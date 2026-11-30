@@ -58,7 +58,7 @@ export class WaterSystem {
             uRipples: { value: this.ripples },
         };
 
-        const geo = new THREE.PlaneGeometry(160, 160, 64, 64);
+        const geo = new THREE.PlaneGeometry(360, 360, 72, 72);
         geo.rotateX(-Math.PI / 2);
 
         const mat = new THREE.ShaderMaterial({

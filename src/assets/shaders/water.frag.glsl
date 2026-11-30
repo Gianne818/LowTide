@@ -85,12 +85,16 @@ void main() {
   }
   col = mix(col, uFoamColor, clamp(rippleSum * 0.62, 0.0, 0.72));
 
-  // Exponential distance fog matching scene fog seamlessly
+  // Exponential distance fog matching scene fog seamlessly + gentle far-horizon fade
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
   col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-  // Clearer glaze over ultra-shallow tidal sandbars while keeping swimming koi visible
-  float alpha = mix(0.18, 0.78, smoothstep(0.01, 0.55, depth));
+  // Clearer glaze over ultra-shallow tidal sandbars while keeping swimming koi visible,
+  // while smoothly hiding the outer seabed-mesh border in deep off-shore water
+  float edgeMask = smoothstep(0.41, 0.495, max(abs(hUv.x - 0.5), abs(hUv.y - 0.5)));
+  float horizonFade = 1.0 - smoothstep(125.0, 175.0, length(wp));
+  float baseAlpha = mix(0.18, 0.78, smoothstep(0.01, 0.55, depth));
+  float alpha = mix(baseAlpha, 0.98, edgeMask) * horizonFade;
   gl_FragColor = vec4(col, alpha);
 
   #include <colorspace_fragment>

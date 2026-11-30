@@ -126,7 +126,9 @@ export class TeaPavilion {
 
         const roofRimRadius = 3.15;
         const roofPeakH = 1.48;
-        const roofGeo = new THREE.ConeGeometry(roofRimRadius, roofPeakH, 8, 5, true);
+        // Use a tiny non-zero radiusTop (0.02) instead of ConeGeometry (radiusTop=0)
+        // because Three.js r169 CylinderGeometry omits half the triangles on all rings when radiusTop === 0.
+        const roofGeo = new THREE.CylinderGeometry(0.02, roofRimRadius, roofPeakH, 8, 5, true);
         const rPos = roofGeo.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < rPos.count; i++) {
             const rx = rPos.getX(i);

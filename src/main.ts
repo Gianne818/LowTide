@@ -110,10 +110,15 @@ const camera = new THREE.OrthographicCamera(
     0.5,
     140,
 );
+const perspCamera = new THREE.PerspectiveCamera(48, aspect0, 0.15, 220);
+let activeCamera: THREE.Camera = camera;
+let sitCamBlend = 0;
 
 const BASE_CAM_YAW = 0.24;
 const CAM_DIST = 34;
 const CAM_HEIGHT = 25.5;
+const ISO_MATCH_FOV = 18;
+const DEFAULT_SIT_PITCH = 0.14;
 const camTarget = new THREE.Vector3(-1.35, 0.55, 1.55);
 let fixedCamTarget = camTarget.clone();
 
@@ -131,6 +136,11 @@ let cameraZoom = 1.0;
 let targetZoom = 1.0;
 let orbitYawOffset = 0.0;
 let targetOrbitYaw = 0.0;
+let sitOrbitYaw = 0.0;
+let targetSitOrbitYaw = 0.0;
+let sitOrbitPitch = DEFAULT_SIT_PITCH;
+let targetSitOrbitPitch = DEFAULT_SIT_PITCH;
+let wasSitting = false;
 let audioEnabled = true;
 const mix: SoundscapeMix = { ...DEFAULT_SOUNDSCAPE_MIX };
 
@@ -230,6 +240,8 @@ const settingsDrawer = new SettingsDrawer({
     onResetView: () => {
         followCamera = false;
         targetOrbitYaw = 0;
+        targetSitOrbitYaw = 0;
+        targetSitOrbitPitch = DEFAULT_SIT_PITCH;
         setZoom(1.0);
     },
     onSelectCloak: (cloak) => {
@@ -396,29 +408,48 @@ window.addEventListener('keyup', (e) => {
 
 const raycaster = new THREE.Raycaster();
 const pointerNDC = new THREE.Vector2();
-let isOrbitDragging = false;
+let dragMode: 'none' | 'iso' | 'sit' = 'none';
 let dragStartX = 0;
+let dragStartY = 0;
 let dragStartYaw = 0;
+let dragStartPitch = DEFAULT_SIT_PITCH;
+let dragMoved = false;
+let suppressNextClick = false;
 
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
 renderer.domElement.addEventListener('mousedown', (e) => {
     audio.init();
-    if (e.button === 2) {
-        isOrbitDragging = true;
+    if (e.button === 2 || (wanderer.sitting && e.button === 0)) {
+        dragMode = wanderer.sitting ? 'sit' : 'iso';
         dragStartX = e.clientX;
-        dragStartYaw = targetOrbitYaw;
+        dragStartY = e.clientY;
+        dragStartYaw = dragMode === 'sit' ? targetSitOrbitYaw : targetOrbitYaw;
+        dragStartPitch = targetSitOrbitPitch;
+        dragMoved = false;
     }
 });
 
 window.addEventListener('mousemove', (e) => {
-    if (!isOrbitDragging) return;
+    if (dragMode === 'none') return;
     const dx = e.clientX - dragStartX;
-    targetOrbitYaw = Math.max(-0.55, Math.min(0.55, dragStartYaw - dx * 0.004));
+    const dy = e.clientY - dragStartY;
+    if (!dragMoved && Math.hypot(dx, dy) > 6) {
+        dragMoved = true;
+    }
+    if (dragMode === 'sit') {
+        targetSitOrbitYaw = dragStartYaw - dx * 0.0065;
+        targetSitOrbitPitch = Math.max(-0.22, Math.min(0.62, dragStartPitch + dy * 0.0045));
+    } else {
+        targetOrbitYaw = Math.max(-0.55, Math.min(0.55, dragStartYaw - dx * 0.004));
+    }
 });
 
-window.addEventListener('mouseup', () => {
-    isOrbitDragging = false;
+window.addEventListener('mouseup', (e) => {
+    if (dragMode === 'sit' && dragMoved && e.button === 0) {
+        suppressNextClick = true;
+    }
+    dragMode = 'none';
 });
 
 renderer.domElement.addEventListener(
@@ -439,7 +470,7 @@ function handleGroundTap(clientX: number, clientY: number): void {
     const rect = renderer.domElement.getBoundingClientRect();
     pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-    raycaster.setFromCamera(pointerNDC, camera);
+    raycaster.setFromCamera(pointerNDC, activeCamera);
 
     const targets = wanderer.waterWalkUnlocked
         ? [...zone.raycastTargets, water.mesh]
@@ -453,16 +484,45 @@ function handleGroundTap(clientX: number, clientY: number): void {
 
 renderer.domElement.addEventListener('click', (e) => {
     if (e.button !== 0) return;
+    if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+    }
     handleGroundTap(e.clientX, e.clientY);
 });
 
 let touchStartPos: { x: number; y: number } | null = null;
+let touchStartYaw = 0;
+let touchStartPitch = DEFAULT_SIT_PITCH;
+let touchMoved = false;
+
 renderer.domElement.addEventListener(
     'touchstart',
     (e) => {
         audio.init();
         if (e.touches.length === 1) {
             touchStartPos = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY };
+            touchStartYaw = targetSitOrbitYaw;
+            touchStartPitch = targetSitOrbitPitch;
+            touchMoved = false;
+        }
+    },
+    { passive: true },
+);
+
+renderer.domElement.addEventListener(
+    'touchmove',
+    (e) => {
+        if (!touchStartPos || e.touches.length !== 1 || !wanderer.sitting) return;
+        const t = e.touches[0]!;
+        const dx = t.clientX - touchStartPos.x;
+        const dy = t.clientY - touchStartPos.y;
+        if (!touchMoved && Math.hypot(dx, dy) > 10) {
+            touchMoved = true;
+        }
+        if (touchMoved) {
+            targetSitOrbitYaw = touchStartYaw - dx * 0.0065;
+            targetSitOrbitPitch = Math.max(-0.22, Math.min(0.62, touchStartPitch + dy * 0.0045));
         }
     },
     { passive: true },
@@ -471,13 +531,14 @@ renderer.domElement.addEventListener(
 renderer.domElement.addEventListener(
     'touchend',
     (e) => {
-        if (touchStartPos && e.changedTouches.length === 1) {
+        if (touchStartPos && !touchMoved && e.changedTouches.length === 1) {
             const t = e.changedTouches[0]!;
             if (Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y) < 18) {
                 handleGroundTap(t.clientX, t.clientY);
             }
         }
         touchStartPos = null;
+        touchMoved = false;
     },
     { passive: true },
 );
@@ -493,6 +554,8 @@ window.addEventListener('resize', () => {
     camera.top = frustumSize / 2;
     camera.bottom = -frustumSize / 2;
     camera.updateProjectionMatrix();
+    perspCamera.aspect = aspect;
+    perspCamera.updateProjectionMatrix();
     renderer.setSize(w, h);
 });
 
@@ -503,6 +566,11 @@ const manualDir = new THREE.Vector3();
 const camForward = new THREE.Vector3();
 const camRight = new THREE.Vector3();
 const followTarget = new THREE.Vector3();
+const isoDir = new THREE.Vector3();
+const isoPerspPos = new THREE.Vector3();
+const sitCamPos = new THREE.Vector3();
+const sitCamLookAt = new THREE.Vector3();
+const blendedLookAt = new THREE.Vector3();
 
 let elapsedTime = 0;
 let lastTime = performance.now();
@@ -542,15 +610,28 @@ function animate(now: number): void {
         }
     }
 
-    // Camera smoothing
-    const desiredCam = followCamera
-        ? followTarget.set(wanderer.position.x, wanderer.position.y + 0.45, wanderer.position.z)
-        : fixedCamTarget;
+    // Camera smoothing & 3D behind-the-back sitting transition
+    if (followCamera) {
+        const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+        const worldHalf = (zone?.worldSize ?? 44) * 0.5;
+        const camPitchSin = CAM_HEIGHT / Math.hypot(CAM_DIST, CAM_HEIGHT);
+        const zZoom = Math.max(0.75, cameraZoom);
+        const halfVisX = ((frustumSize * aspect) / (2 * zZoom)) * 1.15;
+        const halfVisZ = (frustumSize / (2 * zZoom * camPitchSin)) * 1.15;
+        const maxPanX = Math.max(0, worldHalf - halfVisX - 1.5);
+        const maxPanZ = Math.max(0, worldHalf - halfVisZ - 1.5);
+
+        followTarget.set(
+            THREE.MathUtils.clamp(wanderer.position.x, -maxPanX, maxPanX),
+            wanderer.position.y + 0.45,
+            THREE.MathUtils.clamp(wanderer.position.z, -maxPanZ, maxPanZ),
+        );
+    }
+    const desiredCam = followCamera ? followTarget : fixedCamTarget;
 
     camTarget.lerp(desiredCam, Math.min(1, dt * 4.0));
     orbitYawOffset = THREE.MathUtils.lerp(orbitYawOffset, targetOrbitYaw, Math.min(1, dt * 6.0));
-    const sitZoomFactor = wanderer.sitting ? 0.9 : 1.0;
-    cameraZoom = THREE.MathUtils.lerp(cameraZoom, targetZoom * sitZoomFactor, Math.min(1, dt * 5.0));
+    cameraZoom = THREE.MathUtils.lerp(cameraZoom, targetZoom, Math.min(1, dt * 5.0));
 
     camera.zoom = cameraZoom;
     camera.updateProjectionMatrix();
@@ -563,8 +644,60 @@ function animate(now: number): void {
     );
     camera.lookAt(camTarget);
 
+    if (wanderer.sitting && !wasSitting) {
+        sitOrbitYaw = 0;
+        targetSitOrbitYaw = 0;
+        sitOrbitPitch = DEFAULT_SIT_PITCH;
+        targetSitOrbitPitch = DEFAULT_SIT_PITCH;
+    }
+    wasSitting = wanderer.sitting;
+
+    const sitTargetBlend = wanderer.sitting ? 1.0 : 0.0;
+    sitCamBlend = THREE.MathUtils.lerp(sitCamBlend, sitTargetBlend, Math.min(1, dt * 3.8));
+    if (!wanderer.sitting && sitCamBlend < 0.004) sitCamBlend = 0;
+    if (wanderer.sitting && sitCamBlend > 0.996) sitCamBlend = 1;
+
+    sitOrbitYaw = THREE.MathUtils.lerp(sitOrbitYaw, targetSitOrbitYaw, Math.min(1, dt * 8.0));
+    sitOrbitPitch = THREE.MathUtils.lerp(sitOrbitPitch, targetSitOrbitPitch, Math.min(1, dt * 8.0));
+
+    if (sitCamBlend > 0.002) {
+        const s = sitCamBlend * sitCamBlend * (3 - 2 * sitCamBlend);
+        const halfH = frustumSize / (2 * Math.max(0.5, cameraZoom));
+        const isoPerspDist = halfH / Math.tan(THREE.MathUtils.degToRad(ISO_MATCH_FOV * 0.5));
+        isoDir.set(Math.sin(yaw) * CAM_DIST, CAM_HEIGHT, Math.cos(yaw) * CAM_DIST).normalize();
+        isoPerspPos.copy(camTarget).addScaledVector(isoDir, isoPerspDist);
+
+        const sitYaw = wanderer.facing + sitOrbitYaw;
+        const cosP = Math.cos(sitOrbitPitch);
+        const sinP = Math.sin(sitOrbitPitch);
+        const fwdX = Math.sin(sitYaw);
+        const fwdZ = Math.cos(sitYaw);
+        const sitDist = 2.95 / Math.max(0.65, cameraZoom * 0.9);
+        const pivotY = wanderer.position.y + 0.95;
+
+        sitCamPos.set(
+            wanderer.position.x - fwdX * cosP * sitDist,
+            pivotY + sinP * sitDist + 0.16,
+            wanderer.position.z - fwdZ * cosP * sitDist,
+        );
+        sitCamLookAt.set(
+            wanderer.position.x + fwdX * cosP * 2.8,
+            pivotY - sinP * 1.15 + 0.15,
+            wanderer.position.z + fwdZ * cosP * 2.8,
+        );
+
+        perspCamera.fov = THREE.MathUtils.lerp(ISO_MATCH_FOV, 48, s);
+        perspCamera.updateProjectionMatrix();
+        perspCamera.position.lerpVectors(isoPerspPos, sitCamPos, s);
+        blendedLookAt.lerpVectors(camTarget, sitCamLookAt, s);
+        perspCamera.lookAt(blendedLookAt);
+        activeCamera = perspCamera;
+    } else {
+        activeCamera = camera;
+    }
+
     audio.update(dt, timeMode, tide.highTide);
-    renderer.render(scene, camera);
+    renderer.render(scene, activeCamera);
 }
 
 requestAnimationFrame(animate);
