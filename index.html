@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>LOWTIDE — Quiet Flooded Valley</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@300;400;500;600&display=swap"
+        rel="stylesheet" />
+</head>
+
+<body>
+    <div id="canvas-container"></div>
+
+    <header
+        class="fixed top-4 left-4 sm:top-6 sm:left-6 z-20 pointer-events-none select-none flex flex-col items-start gap-2">
+        <div>
+            <h1 class="serif-title text-2xl sm:text-3xl font-medium text-[#fcfaf5] leading-none">LOWTIDE</h1>
+            <p id="hud-subtitle"
+                class="subtitle-track text-[10px] sm:text-[11px] font-medium uppercase text-[#f4f1e8]/85 mt-1.5">
+                MORNING &bull; LOW TIDE
+            </p>
+        </div>
+
+        <button id="btn-journal" type="button"
+            class="pointer-events-auto glass-pill rounded-full px-3.5 py-1.5 flex items-center gap-2.5 text-xs text-[#f5f2eb] cursor-pointer"
+            title="Open Field Journal">
+            <span id="moments-label" class="font-medium tracking-wide">Moments 0/4</span>
+            <span class="flex items-center gap-1.5" id="moments-dots">
+                <span class="moment-dot" data-dot="0"></span>
+                <span class="moment-dot" data-dot="1"></span>
+                <span class="moment-dot" data-dot="2"></span>
+                <span class="moment-dot" data-dot="3"></span>
+            </span>
+        </button>
+    </header>
+
+    <nav class="fixed top-4 right-4 sm:top-6 sm:right-6 z-20 flex items-center gap-2 sm:gap-2.5">
+        <button id="btn-time" type="button"
+            class="glass-pill rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer"
+            title="Cycle Time of Day & Weather">
+            <span id="time-icon" class="w-4 h-4 flex items-center justify-center"></span>
+            <span id="time-label">Morning</span>
+        </button>
+
+        <button id="btn-tide" type="button"
+            class="glass-pill rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer"
+            title="Toggle Low Tide / High Tide">
+            <svg class="w-4 h-4 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 10c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
+                <path d="M2 15.5c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
+            </svg>
+            <span id="tide-label">Low Tide</span>
+        </button>
+
+        <button id="btn-audio" type="button"
+            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
+            title="Toggle Ambient Soundscape" aria-label="Toggle Sound">
+            <span id="audio-icon"></span>
+        </button>
+
+        <button id="btn-settings" type="button"
+            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
+            title="Camera, Keepsakes & Sound Settings" aria-label="Open Settings">
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path
+                    d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z">
+                </path>
+            </svg>
+        </button>
+    </nav>
+
+    <div id="moment-toast"
+        class="fixed top-20 sm:top-6 left-1/2 z-30 glass-pill rounded-full px-5 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm text-[#fcf8ee] transition-all duration-500 toast-hidden">
+        <span class="w-2 h-2 rounded-full bg-[#e9c983] shadow-[0_0_8px_#e9c983]"></span>
+        <span id="toast-text" class="tracking-wide font-medium">Moment Recorded</span>
+    </div>
+
+    <button id="action-prompt" type="button"
+        class="fixed bottom-6 sm:bottom-8 left-1/2 z-20 glass-pill rounded-full pl-2.5 pr-4 py-2 flex items-center gap-3 text-xs sm:text-[13.5px] text-[#f9f6ee] cursor-pointer transition-all duration-300 prompt-hidden whitespace-nowrap">
+        <span id="prompt-badge"
+            class="px-2.5 py-1 rounded-full bg-white/15 border border-white/15 text-[11px] font-medium tracking-wide text-[#faf7f0]">
+            Tap / Space
+        </span>
+        <span id="prompt-text" class="font-normal tracking-wide pr-1">Light stone lantern</span>
+    </button>
+
+    <div id="move-hint"
+        class="fixed bottom-6 sm:bottom-8 left-1/2 -translate-x-1/2 z-10 glass-pill rounded-full px-4 py-2 text-[11.5px] sm:text-xs text-[#f4f1e8]/90 tracking-wide pointer-events-none transition-opacity duration-700 whitespace-nowrap">
+        Click or tap anywhere to wander &bull; WASD / Arrows &bull; Right-drag to gently turn view
+    </div>
+
+    <aside id="settings-drawer"
+        class="fixed top-16 sm:top-20 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[330px] max-h-[calc(100vh-6rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
+            <div>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Settings</h2>
+                <p class="text-[11px] text-white/60 mt-0.5">Diorama view, keepsakes &amp; ambience</p>
+            </div>
+            <button id="btn-close-settings" type="button"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
+            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Camera &amp; Perspective
+            </h3>
+            <div class="flex items-center justify-between gap-3">
+                <div>
+                    <div class="text-xs font-medium text-[#f8f5ee]">Follow Character</div>
+                    <div class="text-[11px] text-white/55">Off keeps the steady diorama view</div>
+                </div>
+                <button id="toggle-follow" type="button" class="toggle-track" role="switch" aria-checked="false">
+                    <span class="toggle-thumb"></span>
+                </button>
+            </div>
+
+            <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="font-medium text-[#f8f5ee]">Camera Zoom</span>
+                    <span id="zoom-val" class="text-white/75 tabular-nums font-medium">1.0x</span>
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <button id="btn-zoom-out" type="button"
+                        class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm flex items-center justify-center cursor-pointer transition">&minus;</button>
+                    <input id="slider-zoom" type="range" min="0.8" max="2.2" step="0.05" value="1.0"
+                        class="cozy-slider flex-1" />
+                    <button id="btn-zoom-in" type="button"
+                        class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm flex items-center justify-center cursor-pointer transition">+</button>
+                </div>
+            </div>
+
+            <button id="btn-reset-view" type="button"
+                class="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 text-xs text-[#f6f3eb] font-medium transition cursor-pointer">
+                Reset Diorama View
+            </button>
+        </section>
+
+        <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
+            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Wanderer Keepsakes</h3>
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-[#f8f5ee]">Cloak Dye</span>
+                <div class="flex items-center gap-2" id="cloak-swatches">
+                    <button type="button" class="swatch-btn selected" data-cloak="terracotta" style="background:#d96f49"
+                        title="Terracotta"></button>
+                    <button type="button" class="swatch-btn" data-cloak="sage" style="background:#6d947c"
+                        title="Sage"></button>
+                    <button type="button" class="swatch-btn" data-cloak="indigo" style="background:#465f82"
+                        title="Indigo"></button>
+                    <button type="button" class="swatch-btn" data-cloak="ochre" style="background:#cfa04c"
+                        title="Ochre"></button>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-3">
+                <div>
+                    <div class="text-xs font-medium text-[#f8f5ee]">Woven Straw Hat</div>
+                    <div class="text-[11px] text-white/55">Traditional coastal kasa</div>
+                </div>
+                <button id="toggle-hat" type="button" class="toggle-track active" role="switch" aria-checked="true">
+                    <span class="toggle-thumb"></span>
+                </button>
+            </div>
+        </section>
+
+        <section class="space-y-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Soundscape Mixer</h3>
+                <span id="audio-status-tag"
+                    class="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/70">Gentle</span>
+            </div>
+            <div class="space-y-2.5 text-xs">
+                <div>
+                    <div class="flex justify-between text-white/80 mb-1"><span>Tide Waves</span><span id="mix-waves-v"
+                            class="tabular-nums text-white/55">70%</span></div>
+                    <input id="mix-waves" type="range" min="0" max="1" step="0.05" value="0.7" class="cozy-slider" />
+                </div>
+                <div>
+                    <div class="flex justify-between text-white/80 mb-1"><span>Breeze &amp; Willow Leaves</span><span
+                            id="mix-breeze-v" class="tabular-nums text-white/55">55%</span></div>
+                    <input id="mix-breeze" type="range" min="0" max="1" step="0.05" value="0.55" class="cozy-slider" />
+                </div>
+                <div>
+                    <div class="flex justify-between text-white/80 mb-1"><span>Wind Chimes</span><span id="mix-chimes-v"
+                            class="tabular-nums text-white/55">60%</span></div>
+                    <input id="mix-chimes" type="range" min="0" max="1" step="0.05" value="0.6" class="cozy-slider" />
+                </div>
+                <div>
+                    <div class="flex justify-between text-white/80 mb-1"><span>Wildlife / Rain</span><span
+                            id="mix-nature-v" class="tabular-nums text-white/55">65%</span></div>
+                    <input id="mix-nature" type="range" min="0" max="1" step="0.05" value="0.65" class="cozy-slider" />
+                </div>
+            </div>
+        </section>
+    </aside>
+
+    <aside id="journal-modal"
+        class="fixed top-24 sm:top-28 left-4 sm:left-6 z-30 w-[calc(100vw-2rem)] max-w-[350px] max-h-[calc(100vh-8rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+            <div>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Field Journal
+                </h2>
+                <p class="text-[11px] text-white/60 mt-0.5">Quiet moments gathered across the valley</p>
+            </div>
+            <button id="btn-close-journal" type="button"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <div id="journal-list" class="space-y-2.5"></div>
+
+        <div class="mt-4 pt-3.5 border-t border-white/12">
+            <div class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold mb-2">Ambient Presets
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+                <button type="button" data-preset="calm"
+                    class="preset-btn py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] text-[#f7f4ec] cursor-pointer transition">Still
+                    Sea</button>
+                <button type="button" data-preset="chimes"
+                    class="preset-btn py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] text-[#f7f4ec] cursor-pointer transition">Tea
+                    Breeze</button>
+                <button type="button" data-preset="rain"
+                    class="preset-btn py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] text-[#f7f4ec] cursor-pointer transition">Soft
+                    Rain</button>
+            </div>
+        </div>
+    </aside>
+
+    <script type="module" src="/src/main.ts"></script>
+</body>
+
+</html>

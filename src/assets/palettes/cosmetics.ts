@@ -1,0 +1,56 @@
+export const CLOAK_IDS = ['terracotta', 'sage', 'indigo', 'ochre'] as const;
+
+export type CloakId = (typeof CLOAK_IDS)[number];
+
+export interface CloakPalette {
+    readonly id: CloakId;
+    readonly label: string;
+    readonly swatchHex: string;
+    readonly main: number;
+    readonly lining: number;
+}
+
+export const CLOAK_PALETTES = {
+    terracotta: {
+        id: 'terracotta',
+        label: 'Terracotta',
+        swatchHex: '#d96f49',
+        main: 0xd96f49,
+        lining: 0xefe3cb,
+    },
+    sage: {
+        id: 'sage',
+        label: 'Sage',
+        swatchHex: '#6d947c',
+        main: 0x699177,
+        lining: 0xeae5d3,
+    },
+    indigo: {
+        id: 'indigo',
+        label: 'Indigo',
+        swatchHex: '#465f82',
+        main: 0x445d82,
+        lining: 0xe6e0d4,
+    },
+    ochre: {
+        id: 'ochre',
+        label: 'Ochre',
+        swatchHex: '#cfa04c',
+        main: 0xd19f47,
+        lining: 0xf4ead2,
+    },
+} as const satisfies Record<CloakId, CloakPalette>;
+
+export interface KeepsakeLoadout {
+    cloakColor: CloakId;
+    wearHat: boolean;
+}
+
+export const DEFAULT_KEEPSAKES: Readonly<KeepsakeLoadout> = {
+    cloakColor: 'terracotta',
+    wearHat: true,
+};
+
+export function isCloakId(value: unknown): value is CloakId {
+    return typeof value === 'string' && (CLOAK_IDS as readonly string[]).includes(value);
+}
