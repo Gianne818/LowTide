@@ -203,6 +203,28 @@ input[type="range"].cozy-slider::-moz-range-thumb {
     transform: scale(1.1);
 }
 
+.hair-btn {
+    padding: 0.42rem 0.65rem;
+    border-radius: 0.7rem;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(247, 244, 236, 0.8);
+    font-size: 0.7rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.hair-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.hair-btn.selected {
+    background: rgba(125, 166, 149, 0.35);
+    border-color: rgba(251, 248, 241, 0.7);
+    color: #fbf8f1;
+}
+
 .panel-hidden {
     opacity: 0;
     pointer-events: none;

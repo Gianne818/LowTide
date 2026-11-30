@@ -1,0 +1,688 @@
+import * as THREE from 'three';
+import { CLOAK_PALETTES, type CloakId, type HairId } from '../../assets/palettes/cosmetics';
+import {
+    buildCloakFabricTexture,
+    buildSpiritFaceTexture,
+    createPleatedCloakGeometry,
+} from './wandererAssets';
+import { buildHairStyle, type HairStyleBuildResult } from './hair/HairStyle';
+
+export class WandererRig {
+    public readonly root = new THREE.Group();
+
+    private readonly bodyGroup = new THREE.Group();
+    private readonly torsoGroup = new THREE.Group();
+    private readonly headPivot = new THREE.Group();
+    private readonly hairGroup = new THREE.Group();
+
+    // Articulated limbs
+    private readonly leftHipPivot = new THREE.Group();
+    private readonly rightHipPivot = new THREE.Group();
+    private readonly leftKneePivot = new THREE.Group();
+    private readonly rightKneePivot = new THREE.Group();
+    private readonly leftArmPivot = new THREE.Group();
+    private readonly rightArmPivot = new THREE.Group();
+
+    // Expressive luminous eyes + blink & bench-nap state
+    private readonly leftEyeGroup = new THREE.Group();
+    private readonly rightEyeGroup = new THREE.Group();
+    private readonly eyeGlowMat: THREE.MeshStandardMaterial;
+    private readonly eyeGlintMat: THREE.MeshBasicMaterial;
+    private readonly eyeOutlineMat: THREE.MeshStandardMaterial;
+
+    private eyeCloseBlend = 0;
+    private blinkTimer = 2.8;
+    private blinkRemaining = 0;
+    private benchNapCooldown = 4.2;
+    private benchNapRemaining = 0;
+
+    // Cloth & keepsakes
+    private readonly cloakPivot = new THREE.Group();
+    private readonly cloakMat: THREE.MeshStandardMaterial;
+    private readonly cloakLiningMat: THREE.MeshStandardMaterial;
+    private readonly hairMat: THREE.MeshStandardMaterial;
+    private activeHair: HairStyleBuildResult | null = null;
+    private currentHairId: HairId | null = null;
+    private readonly scarfTailL = new THREE.Group();
+    private readonly scarfTailR = new THREE.Group();
+
+    private readonly fabricTex: THREE.CanvasTexture;
+    private readonly faceTex: THREE.CanvasTexture;
+
+    private readonly geos: THREE.BufferGeometry[] = [];
+    private readonly mats: THREE.Material[] = [];
+
+    constructor(
+        initialCloak: CloakId = 'terracotta',
+        _wearHat = false,
+        initialHair: HairId = 'twoBlockCurtain',
+    ) {
+        this.root.add(this.bodyGroup);
+
+        // Contact shadow disc
+        const shadowGeo = new THREE.CircleGeometry(0.36, 18);
+        const shadowMat = new THREE.MeshBasicMaterial({
+            color: 0x1a2622,
+            transparent: true,
+            opacity: 0.28,
+            depthWrite: false,
+        });
+        const shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
+        shadowDisc.rotation.x = -Math.PI / 2;
+        shadowDisc.position.y = 0.03;
+        this.root.add(shadowDisc);
+
+        // Textures & materials
+        this.fabricTex = buildCloakFabricTexture();
+        this.faceTex = buildSpiritFaceTexture();
+
+        const spiritLimbMat = new THREE.MeshStandardMaterial({ color: 0x2c282e, roughness: 0.92 });
+        const bootMat = new THREE.MeshStandardMaterial({ color: 0x3b333a, roughness: 0.88 });
+        const tunicMat = new THREE.MeshStandardMaterial({ color: 0xe6e1dc, roughness: 0.9 });
+        const tunicTrimMat = new THREE.MeshStandardMaterial({ color: 0xd8c6a8, roughness: 0.85 });
+        const cowlMat = new THREE.MeshStandardMaterial({ color: 0xd1a896, roughness: 0.9 });
+        const cowlDarkMat = new THREE.MeshStandardMaterial({ color: 0xb78e7c, roughness: 0.92 });
+        const satchelMat = new THREE.MeshStandardMaterial({ color: 0x82593e, roughness: 0.84 });
+        const brassMat = new THREE.MeshStandardMaterial({
+            color: 0xe6c36f,
+            roughness: 0.34,
+            metalness: 0.64,
+        });
+        const faceMat = new THREE.MeshStandardMaterial({
+            map: this.faceTex,
+            color: 0xffffff,
+            roughness: 0.82,
+        });
+        const browMat = new THREE.MeshStandardMaterial({
+            color: 0xf6efdc,
+            emissive: 0x5c4f3a,
+            emissiveIntensity: 0.18,
+            roughness: 0.8,
+        });
+        this.eyeOutlineMat = new THREE.MeshStandardMaterial({ color: 0x422d22, roughness: 0.52 });
+        this.eyeGlowMat = new THREE.MeshStandardMaterial({
+            color: 0xfff5d4,
+            emissive: 0xffe498,
+            emissiveIntensity: 0.95,
+            roughness: 0.22,
+            transparent: true,
+            opacity: 1.0,
+        });
+        this.eyeGlintMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.95,
+        });
+
+        this.hairMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            vertexColors: true,
+            emissive: 0x3b4452,
+            emissiveIntensity: 0.26,
+            roughness: 0.88,
+            metalness: 0.0,
+        });
+
+        const pal = CLOAK_PALETTES[initialCloak];
+        this.cloakMat = new THREE.MeshStandardMaterial({
+            map: this.fabricTex,
+            color: pal.main,
+            roughness: 0.84,
+            side: THREE.DoubleSide,
+        });
+        this.cloakLiningMat = new THREE.MeshStandardMaterial({
+            color: pal.lining,
+            roughness: 0.88,
+            side: THREE.DoubleSide,
+        });
+
+        this.mats.push(
+            shadowMat,
+            spiritLimbMat,
+            bootMat,
+            tunicMat,
+            tunicTrimMat,
+            cowlMat,
+            cowlDarkMat,
+            satchelMat,
+            brassMat,
+            faceMat,
+            browMat,
+            this.eyeOutlineMat,
+            this.eyeGlowMat,
+            this.eyeGlintMat,
+            this.hairMat,
+            this.cloakMat,
+            this.cloakLiningMat,
+        );
+
+        // -----------------------------------------------------------------------
+        // 1. Slim Tapered Spirit-Child Legs & Soft Rounded Boots
+        // -----------------------------------------------------------------------
+        const thighGeo = new THREE.CylinderGeometry(0.056, 0.048, 0.17, 10);
+        const kneeCapGeo = new THREE.SphereGeometry(0.046, 8, 8);
+        const shinGeo = new THREE.CylinderGeometry(0.046, 0.038, 0.14, 10);
+        const bootFootGeo = new THREE.SphereGeometry(0.048, 10, 8);
+
+        const buildLeg = (sideX: number, hipPivot: THREE.Group, kneePivot: THREE.Group): void => {
+            hipPivot.position.set(sideX, 0.34, 0);
+            this.bodyGroup.add(hipPivot);
+
+            const thigh = new THREE.Mesh(thighGeo, spiritLimbMat);
+            thigh.position.y = -0.085;
+            thigh.castShadow = true;
+            hipPivot.add(thigh);
+
+            kneePivot.position.set(0, -0.16, 0);
+            hipPivot.add(kneePivot);
+
+            const kneeCap = new THREE.Mesh(kneeCapGeo, spiritLimbMat);
+            kneePivot.add(kneeCap);
+
+            const shin = new THREE.Mesh(shinGeo, spiritLimbMat);
+            shin.position.y = -0.075;
+            shin.castShadow = true;
+            kneePivot.add(shin);
+
+            const bootFoot = new THREE.Mesh(bootFootGeo, bootMat);
+            bootFoot.scale.set(0.95, 0.68, 1.32);
+            bootFoot.position.set(0, -0.155, 0.025);
+            bootFoot.castShadow = true;
+            kneePivot.add(bootFoot);
+        };
+
+        buildLeg(-0.078, this.leftHipPivot, this.leftKneePivot);
+        buildLeg(0.078, this.rightHipPivot, this.rightKneePivot);
+
+        // -----------------------------------------------------------------------
+        // 2. Soft Pale Robe Tunic, Belt & Field-Journal Satchel
+        // -----------------------------------------------------------------------
+        this.bodyGroup.add(this.torsoGroup);
+
+        const tunicProfile = [
+            new THREE.Vector2(0.0, 0.25),
+            new THREE.Vector2(0.245, 0.25),
+            new THREE.Vector2(0.22, 0.42),
+            new THREE.Vector2(0.178, 0.56),
+            new THREE.Vector2(0.188, 0.74),
+            new THREE.Vector2(0.162, 0.87),
+            new THREE.Vector2(0.095, 0.9),
+            new THREE.Vector2(0.0, 0.9),
+        ];
+        const tunicGeo = new THREE.LatheGeometry(tunicProfile, 18);
+        const tunic = new THREE.Mesh(tunicGeo, tunicMat);
+        tunic.castShadow = true;
+        tunic.receiveShadow = true;
+        this.torsoGroup.add(tunic);
+
+        const beltGeo = new THREE.CylinderGeometry(0.182, 0.192, 0.068, 16);
+        const belt = new THREE.Mesh(beltGeo, cowlDarkMat);
+        belt.position.y = 0.55;
+        this.torsoGroup.add(belt);
+
+        const hemTrimGeo = new THREE.TorusGeometry(0.242, 0.012, 6, 20);
+        const hemTrim = new THREE.Mesh(hemTrimGeo, tunicTrimMat);
+        hemTrim.rotation.x = Math.PI / 2;
+        hemTrim.position.y = 0.258;
+        this.torsoGroup.add(hemTrim);
+
+        const satchelGroup = new THREE.Group();
+        satchelGroup.position.set(0.2, 0.46, 0.02);
+        satchelGroup.rotation.z = -0.18;
+        satchelGroup.rotation.y = 0.22;
+
+        const pouchGeo = new THREE.BoxGeometry(0.078, 0.135, 0.128);
+        const pouch = new THREE.Mesh(pouchGeo, satchelMat);
+        pouch.castShadow = true;
+        satchelGroup.add(pouch);
+
+        const flapGeo = new THREE.BoxGeometry(0.086, 0.06, 0.134);
+        const flap = new THREE.Mesh(flapGeo, cowlDarkMat);
+        flap.position.y = 0.04;
+        satchelGroup.add(flap);
+
+        const buckleGeo = new THREE.BoxGeometry(0.018, 0.024, 0.028);
+        const buckle = new THREE.Mesh(buckleGeo, brassMat);
+        buckle.position.set(0.04, 0.012, 0);
+        satchelGroup.add(buckle);
+        this.torsoGroup.add(satchelGroup);
+
+        // -----------------------------------------------------------------------
+        // 3. Soft Sleeves & Tapered Spirit Hands
+        // -----------------------------------------------------------------------
+        const sleeveGeo = new THREE.CylinderGeometry(0.052, 0.076, 0.3, 10);
+        const handGeo = new THREE.SphereGeometry(0.038, 10, 8);
+
+        const buildArm = (side: -1 | 1, armPivot: THREE.Group): void => {
+            armPivot.position.set(side * 0.185, 0.81, 0.02);
+            armPivot.rotation.z = side * 0.18;
+            this.torsoGroup.add(armPivot);
+
+            const sleeve = new THREE.Mesh(sleeveGeo, tunicMat);
+            sleeve.position.y = -0.14;
+            sleeve.castShadow = true;
+            armPivot.add(sleeve);
+
+            const hand = new THREE.Mesh(handGeo, spiritLimbMat);
+            hand.scale.set(0.88, 1.08, 0.88);
+            hand.position.y = -0.305;
+            hand.castShadow = true;
+            armPivot.add(hand);
+        };
+
+        buildArm(-1, this.leftArmPivot);
+        buildArm(1, this.rightArmPivot);
+
+        // -----------------------------------------------------------------------
+        // 4. Star-Speckled Gold-Trimmed Cape & Soft Draped Cowl Scarf
+        // -----------------------------------------------------------------------
+        this.cloakPivot.position.set(0, 0.87, 0);
+        this.torsoGroup.add(this.cloakPivot);
+
+        const cloakGeo = createPleatedCloakGeometry(
+            0.19,
+            0.415,
+            0.7,
+            -Math.PI * 0.72,
+            Math.PI * 1.44,
+            0.045,
+        );
+        const cloakMesh = new THREE.Mesh(cloakGeo, this.cloakMat);
+        cloakMesh.position.y = -0.35;
+        cloakMesh.rotation.y = Math.PI;
+        cloakMesh.castShadow = true;
+        cloakMesh.receiveShadow = true;
+        this.cloakPivot.add(cloakMesh);
+
+        const cloakLiningGeo = createPleatedCloakGeometry(
+            0.18,
+            0.398,
+            0.68,
+            -Math.PI * 0.7,
+            Math.PI * 1.4,
+            0.038,
+        );
+        const cloakLiningMesh = new THREE.Mesh(cloakLiningGeo, this.cloakLiningMat);
+        cloakLiningMesh.position.y = -0.35;
+        cloakLiningMesh.rotation.y = Math.PI;
+        this.cloakPivot.add(cloakLiningMesh);
+
+        const mantleGeo = new THREE.SphereGeometry(
+            0.255,
+            20,
+            10,
+            0,
+            Math.PI * 2,
+            0,
+            Math.PI * 0.44,
+        );
+        const mantle = new THREE.Mesh(mantleGeo, this.cloakMat);
+        mantle.scale.set(1.06, 0.62, 1.02);
+        mantle.position.y = -0.095;
+        mantle.castShadow = true;
+        this.cloakPivot.add(mantle);
+
+        const shoulderTrimGeo = new THREE.TorusGeometry(0.195, 0.013, 8, 22);
+        const shoulderTrim = new THREE.Mesh(shoulderTrimGeo, brassMat);
+        shoulderTrim.rotation.x = Math.PI / 2;
+        shoulderTrim.position.y = -0.015;
+        this.cloakPivot.add(shoulderTrim);
+
+        const cowlDrapeProfile = [
+            new THREE.Vector2(0.195, -0.055),
+            new THREE.Vector2(0.205, -0.015),
+            new THREE.Vector2(0.182, 0.025),
+            new THREE.Vector2(0.168, 0.068),
+            new THREE.Vector2(0.145, 0.088),
+        ];
+        const cowlDrapeGeo = new THREE.LatheGeometry(cowlDrapeProfile, 24);
+        const cowlDrape = new THREE.Mesh(cowlDrapeGeo, cowlMat);
+        cowlDrape.position.set(0, 0.855, 0.006);
+        cowlDrape.scale.set(1.02, 1.0, 0.96);
+        cowlDrape.castShadow = true;
+        cowlDrape.receiveShadow = true;
+        this.torsoGroup.add(cowlDrape);
+
+        const foldGeo = new THREE.TorusGeometry(0.165, 0.032, 10, 24);
+        const fold = new THREE.Mesh(foldGeo, cowlDarkMat);
+        fold.rotation.set(Math.PI / 2 + 0.14, 0.06, -0.1);
+        fold.position.set(0, 0.878, 0.012);
+        fold.scale.set(1.02, 0.96, 0.85);
+        this.torsoGroup.add(fold);
+
+        const scarfTailGeo = new THREE.BoxGeometry(0.085, 0.3, 0.024);
+        scarfTailGeo.translate(0, -0.15, 0);
+
+        this.scarfTailL.position.set(-0.072, 0.86, -0.155);
+        this.scarfTailL.rotation.set(0.18, 0.12, -0.12);
+        const tailMeshL = new THREE.Mesh(scarfTailGeo, cowlMat);
+        tailMeshL.castShadow = true;
+        this.scarfTailL.add(tailMeshL);
+        this.torsoGroup.add(this.scarfTailL);
+
+        this.scarfTailR.position.set(0.052, 0.86, -0.162);
+        this.scarfTailR.rotation.set(0.24, -0.1, 0.1);
+        const tailMeshR = new THREE.Mesh(scarfTailGeo, cowlDarkMat);
+        tailMeshR.scale.set(0.88, 0.82, 1);
+        tailMeshR.castShadow = true;
+        this.scarfTailR.add(tailMeshR);
+        this.torsoGroup.add(this.scarfTailR);
+
+        // -----------------------------------------------------------------------
+        // 5. Round Spirit Head, Mouthless Painted-Blush Face & Glowing Eyes
+        // -----------------------------------------------------------------------
+        this.headPivot.position.set(0, 1.075, 0.01);
+        this.torsoGroup.add(this.headPivot);
+
+        const headGeo = new THREE.SphereGeometry(0.188, 24, 20);
+        const head = new THREE.Mesh(headGeo, faceMat);
+        head.scale.set(1.05, 0.95, 0.97);
+        head.rotation.y = -Math.PI / 2;
+        head.castShadow = true;
+        head.receiveShadow = true;
+        this.headPivot.add(head);
+
+        const eyeOutlineGeo = new THREE.SphereGeometry(0.031, 14, 10);
+        const eyeGlowGeo = new THREE.SphereGeometry(0.024, 14, 10);
+        const glintGeo = new THREE.SphereGeometry(0.008, 6, 6);
+        const browGeo = new THREE.CapsuleGeometry(0.01, 0.022, 6, 8);
+
+        const buildEye = (side: -1 | 1, eyeGroup: THREE.Group): void => {
+            eyeGroup.position.set(side * 0.068, -0.02, 0.169);
+            eyeGroup.rotation.y = side * 0.2;
+            this.headPivot.add(eyeGroup);
+
+            const outline = new THREE.Mesh(eyeOutlineGeo, this.eyeOutlineMat);
+            outline.scale.set(1.0, 1.12, 0.42);
+            eyeGroup.add(outline);
+
+            const glow = new THREE.Mesh(eyeGlowGeo, this.eyeGlowMat);
+            glow.scale.set(0.92, 1.06, 0.48);
+            glow.position.z = 0.005;
+            eyeGroup.add(glow);
+
+            const glint = new THREE.Mesh(glintGeo, this.eyeGlintMat);
+            glint.position.set(side * 0.006, 0.008, 0.016);
+            eyeGroup.add(glint);
+
+            const brow = new THREE.Mesh(browGeo, browMat);
+            brow.scale.set(1.0, 1.0, 0.55);
+            brow.position.set(side * 0.068, 0.032, 0.171);
+            brow.rotation.set(-0.18, side * 0.22, Math.PI / 2 - side * 0.14);
+            this.headPivot.add(brow);
+        };
+
+        buildEye(-1, this.leftEyeGroup);
+        buildEye(1, this.rightEyeGroup);
+
+        // -----------------------------------------------------------------------
+        // 6. Customizable Hair Mount (built via HairStyle registry)
+        // -----------------------------------------------------------------------
+        this.headPivot.add(this.hairGroup);
+        this.setHairStyle(initialHair);
+
+        this.geos.push(
+            shadowGeo,
+            thighGeo,
+            kneeCapGeo,
+            shinGeo,
+            bootFootGeo,
+            tunicGeo,
+            beltGeo,
+            hemTrimGeo,
+            pouchGeo,
+            flapGeo,
+            buckleGeo,
+            sleeveGeo,
+            handGeo,
+            cloakGeo,
+            cloakLiningGeo,
+            mantleGeo,
+            shoulderTrimGeo,
+            cowlDrapeGeo,
+            foldGeo,
+            scarfTailGeo,
+            headGeo,
+            eyeOutlineGeo,
+            eyeGlowGeo,
+            glintGeo,
+            browGeo,
+        );
+    }
+
+    public setHairStyle(hairId: HairId): void {
+        if (this.currentHairId === hairId && this.activeHair) return;
+        if (this.activeHair) {
+            this.hairGroup.remove(this.activeHair.group);
+            this.activeHair.dispose();
+            this.activeHair = null;
+        }
+        const nextHair = buildHairStyle(hairId, this.hairMat);
+        this.hairGroup.add(nextHair.group);
+        this.activeHair = nextHair;
+        this.currentHairId = hairId;
+    }
+
+    public setCloak(cloakId: CloakId): void {
+        const pal = CLOAK_PALETTES[cloakId];
+        this.cloakMat.color.setHex(pal.main);
+        this.cloakLiningMat.color.setHex(pal.lining);
+    }
+
+    public setWearHat(_wearHat: boolean): void {}
+
+    private updateEyes(dt: number, isSitting: boolean): void {
+        let desiredClosed = 0.0;
+
+        if (isSitting) {
+            if (this.benchNapRemaining > 0) {
+                this.benchNapRemaining = Math.max(0, this.benchNapRemaining - dt);
+                desiredClosed = 1.0;
+                if (this.benchNapRemaining === 0) {
+                    this.benchNapCooldown = 4.5 + Math.random() * 5.0;
+                    this.blinkTimer = 2.5 + Math.random() * 2.5;
+                }
+            } else {
+                this.benchNapCooldown -= dt;
+                if (this.benchNapCooldown <= 0) {
+                    this.benchNapRemaining = 2.5 + Math.random() * 2.3;
+                    desiredClosed = 1.0;
+                }
+            }
+        } else {
+            this.benchNapRemaining = 0;
+            this.benchNapCooldown = 3.5 + Math.random() * 3.5;
+        }
+
+        if (desiredClosed < 0.5) {
+            if (this.blinkRemaining > 0) {
+                this.blinkRemaining = Math.max(0, this.blinkRemaining - dt);
+                desiredClosed = 1.0;
+            } else {
+                this.blinkTimer -= dt;
+                if (this.blinkTimer <= 0) {
+                    this.blinkRemaining = 0.13;
+                    this.blinkTimer = 2.6 + Math.random() * 3.4;
+                    desiredClosed = 1.0;
+                }
+            }
+        }
+
+        const lerpSpeed = this.blinkRemaining > 0 ? 28.0 : isSitting ? 5.5 : 16.0;
+        this.eyeCloseBlend = THREE.MathUtils.lerp(
+            this.eyeCloseBlend,
+            desiredClosed,
+            Math.min(1, dt * lerpSpeed),
+        );
+
+        const scaleX = THREE.MathUtils.lerp(1.0, 1.18, this.eyeCloseBlend);
+        const scaleY = THREE.MathUtils.lerp(1.0, 0.24, this.eyeCloseBlend);
+        this.leftEyeGroup.scale.set(scaleX, scaleY, 1.0);
+        this.rightEyeGroup.scale.set(scaleX, scaleY, 1.0);
+
+        const awakeGlow = 1.0 - this.eyeCloseBlend;
+        this.eyeGlowMat.opacity = Math.max(0.04, awakeGlow);
+        this.eyeGlowMat.emissiveIntensity = 0.95 * awakeGlow;
+        this.eyeGlintMat.opacity = 0.95 * awakeGlow * awakeGlow;
+    }
+
+    public updateBlinkAndScarf(dt: number, elapsedTime: number, windStrength: number): void {
+        this.updateEyes(dt, false);
+
+        this.hairGroup.rotation.z = Math.sin(elapsedTime * 2.1) * (0.01 + windStrength * 0.015);
+
+        const flutterSpeed = 2.6 + windStrength * 5.2;
+        const lift = 0.16 + windStrength * 0.55;
+        this.scarfTailL.rotation.x = THREE.MathUtils.lerp(
+            this.scarfTailL.rotation.x,
+            lift + Math.sin(elapsedTime * flutterSpeed) * (0.08 + windStrength * 0.14),
+            Math.min(1, dt * 8),
+        );
+        this.scarfTailR.rotation.x = THREE.MathUtils.lerp(
+            this.scarfTailR.rotation.x,
+            lift +
+                0.06 +
+                Math.cos(elapsedTime * flutterSpeed * 0.92 + 0.8) * (0.09 + windStrength * 0.15),
+            Math.min(1, dt * 8),
+        );
+        this.scarfTailL.rotation.z = -0.12 + Math.sin(elapsedTime * 1.9) * 0.06;
+        this.scarfTailR.rotation.z = 0.1 + Math.cos(elapsedTime * 1.7 + 0.5) * 0.06;
+    }
+
+    public updateJumpPose(dt: number, elapsedTime: number): void {
+        this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, 0.04, dt * 8);
+        this.bodyGroup.position.z = THREE.MathUtils.lerp(this.bodyGroup.position.z, 0, dt * 8);
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, 0.08, dt * 8);
+        this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, -0.58, dt * 10);
+        this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(this.rightHipPivot.rotation.x, 0.18, dt * 10);
+        this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(this.leftKneePivot.rotation.x, 0.72, dt * 10);
+        this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(this.rightKneePivot.rotation.x, 0.42, dt * 10);
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, -0.35, dt * 8);
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, -0.35, dt * 8);
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, -0.52, dt * 8);
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, 0.52, dt * 8);
+        this.cloakPivot.rotation.x = THREE.MathUtils.lerp(this.cloakPivot.rotation.x, 0.48, dt * 8);
+        this.cloakPivot.scale.y = THREE.MathUtils.lerp(this.cloakPivot.scale.y, 1.0, dt * 8);
+        this.headPivot.rotation.y = THREE.MathUtils.lerp(this.headPivot.rotation.y, 0, dt * 8);
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, -0.1, dt * 8);
+        this.updateBlinkAndScarf(dt, elapsedTime, 0.9);
+    }
+
+    public updateSitPose(dt: number, elapsedTime: number): void {
+        const breathe = Math.sin(elapsedTime * 1.7) * 0.01;
+        this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, -0.03 + breathe, dt * 8);
+        this.bodyGroup.position.z = THREE.MathUtils.lerp(this.bodyGroup.position.z, 0.05, dt * 8);
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, -0.04, dt * 6);
+
+        this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, -1.42, dt * 8);
+        this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(this.rightHipPivot.rotation.x, -1.42, dt * 8);
+        this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(
+            this.leftKneePivot.rotation.x,
+            1.32 + Math.sin(elapsedTime * 1.1) * 0.05,
+            dt * 8,
+        );
+        this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(
+            this.rightKneePivot.rotation.x,
+            1.32 + Math.cos(elapsedTime * 1.1) * 0.05,
+            dt * 8,
+        );
+
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, -0.68, dt * 8);
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, -0.68, dt * 8);
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, 0.16, dt * 8);
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, -0.16, dt * 8);
+
+        this.cloakPivot.rotation.x = THREE.MathUtils.lerp(this.cloakPivot.rotation.x, 0.34, dt * 6);
+        this.cloakPivot.scale.y = THREE.MathUtils.lerp(this.cloakPivot.scale.y, 0.84, dt * 6);
+
+        this.headPivot.rotation.y = THREE.MathUtils.lerp(
+            this.headPivot.rotation.y,
+            Math.sin(elapsedTime * 0.42) * 0.22,
+            dt * 2.5,
+        );
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(
+            this.headPivot.rotation.x,
+            0.04 + Math.sin(elapsedTime * 0.68) * 0.04,
+            dt * 2.5,
+        );
+
+        this.updateEyes(dt, true);
+        this.hairGroup.rotation.z = Math.sin(elapsedTime * 1.6) * 0.008;
+        this.scarfTailL.rotation.x = THREE.MathUtils.lerp(
+            this.scarfTailL.rotation.x,
+            0.22 + Math.sin(elapsedTime * 2.2) * 0.05,
+            Math.min(1, dt * 6),
+        );
+        this.scarfTailR.rotation.x = THREE.MathUtils.lerp(
+            this.scarfTailR.rotation.x,
+            0.28 + Math.cos(elapsedTime * 2.0 + 0.7) * 0.05,
+            Math.min(1, dt * 6),
+        );
+    }
+
+    public resetStandingNeutral(dt: number): void {
+        this.bodyGroup.position.z = THREE.MathUtils.lerp(this.bodyGroup.position.z, 0, dt * 8);
+        this.cloakPivot.scale.y = THREE.MathUtils.lerp(this.cloakPivot.scale.y, 1.0, dt * 8);
+        this.headPivot.rotation.y = THREE.MathUtils.lerp(this.headPivot.rotation.y, 0, dt * 6);
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, 0, dt * 6);
+    }
+
+    public updateWalkPose(
+        dt: number,
+        walkPhase: number,
+        currentBoost: number,
+        currentResistance: number,
+    ): void {
+        const swing = Math.sin(walkPhase);
+        this.leftHipPivot.rotation.x = swing * 0.52;
+        this.rightHipPivot.rotation.x = -swing * 0.52;
+        this.leftKneePivot.rotation.x = Math.max(0, swing) * 0.48;
+        this.rightKneePivot.rotation.x = Math.max(0, -swing) * 0.48;
+
+        this.leftArmPivot.rotation.x = -swing * 0.36;
+        this.rightArmPivot.rotation.x = swing * 0.36;
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, -0.18, dt * 10);
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, 0.18, dt * 10);
+
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(
+            this.torsoGroup.rotation.x,
+            0.05 + currentBoost * 0.08 + currentResistance * 0.08,
+            dt * 8,
+        );
+        this.bodyGroup.position.y = Math.abs(swing) * 0.052;
+        this.cloakPivot.rotation.x =
+            0.16 + currentBoost * 0.3 + Math.sin(walkPhase * 2) * 0.04;
+    }
+
+    public updateIdlePose(dt: number, elapsedTime: number): void {
+        this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, 0, dt * 10);
+        this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(this.rightHipPivot.rotation.x, 0, dt * 10);
+        this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(this.leftKneePivot.rotation.x, 0, dt * 10);
+        this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(this.rightKneePivot.rotation.x, 0, dt * 10);
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, 0, dt * 8);
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, 0, dt * 8);
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, -0.18, dt * 8);
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, 0.18, dt * 8);
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, 0, dt * 8);
+
+        this.bodyGroup.position.y = THREE.MathUtils.lerp(
+            this.bodyGroup.position.y,
+            Math.sin(elapsedTime * 2.0) * 0.014,
+            dt * 8,
+        );
+        this.cloakPivot.rotation.x = THREE.MathUtils.lerp(
+            this.cloakPivot.rotation.x,
+            0.04 + Math.sin(elapsedTime * 1.6) * 0.02,
+            dt * 6,
+        );
+    }
+
+    public dispose(): void {
+        this.activeHair?.dispose();
+        this.activeHair = null;
+        this.fabricTex.dispose();
+        this.faceTex.dispose();
+        for (const g of this.geos) g.dispose();
+        for (const m of this.mats) m.dispose();
+    }
+}

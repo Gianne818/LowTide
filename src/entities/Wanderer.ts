@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { CLOAK_PALETTES, type CloakId } from '../assets/palettes/cosmetics';
+import { type CloakId, type HairId } from '../assets/palettes/cosmetics';
 import type { CircleCollider } from '../assets/prefabs/WeepingWillow';
 import type { PierMath } from '../assets/prefabs/WoodenPier';
 import { STEPPING_STONE_MAX_TIDE_Y } from '../environment/TideSystem';
 import type { CurrentSample } from './wildlife/CurrentMinnows';
 import type { JumpPadTrigger } from './wildlife/BellJellyfish';
+import { WandererEffects } from './wanderer/WandererEffects';
+import { WandererRig } from './wanderer/WandererRig';
 
 export interface SitSpot {
     readonly x: number;
@@ -60,19 +62,6 @@ interface JumpArcState {
     elapsed: number;
 }
 
-interface SlipstreamMote {
-    x: number;
-    y: number;
-    z: number;
-    vx: number;
-    vy: number;
-    vz: number;
-    age: number;
-    maxAge: number;
-}
-
-const TRAIL_MOTE_COUNT = 32;
-
 function isInsidePierFootprint(pier: PierMath, x: number, z: number): boolean {
     const loc = pier.getLocal(x, z);
     return (
@@ -82,34 +71,8 @@ function isInsidePierFootprint(pier: PierMath, x: number, z: number): boolean {
     );
 }
 
-function buildWaterHaloTexture(): THREE.CanvasTexture {
-    const size = 128;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d')!;
-    const half = size / 2;
-
-    ctx.clearRect(0, 0, size, size);
-
-    const grad = ctx.createRadialGradient(half, half, half * 0.2, half, half, half);
-    grad.addColorStop(0.0, 'rgba(244, 236, 206, 0.0)');
-    grad.addColorStop(0.46, 'rgba(232, 244, 236, 0.14)');
-    grad.addColorStop(0.64, 'rgba(250, 241, 204, 0.85)');
-    grad.addColorStop(0.74, 'rgba(222, 244, 238, 0.48)');
-    grad.addColorStop(0.92, 'rgba(216, 238, 234, 0.08)');
-    grad.addColorStop(1.0, 'rgba(216, 238, 234, 0.0)');
-
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-}
-
 export class Wanderer {
-    public readonly group = new THREE.Group();
+    public readonly group: THREE.Group;
     public readonly position = new THREE.Vector3();
     public facing = 0.45;
     public readonly speed = 3.15;
@@ -119,23 +82,8 @@ export class Wanderer {
     public waterWalkUnlocked = false;
 
     private readonly scene: THREE.Scene;
-    private readonly bodyGroup = new THREE.Group();
-    private readonly leftLeg: THREE.Mesh;
-    private readonly rightLeg: THREE.Mesh;
-    private readonly cloakPivot = new THREE.Group();
-    private readonly cloakMat: THREE.MeshStandardMaterial;
-    private readonly cloakLiningMat: THREE.MeshStandardMaterial;
-    private readonly hatGroup = new THREE.Group();
-    private readonly waypointRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
-    private readonly waterHaloMesh: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
-    private readonly waterHaloTex: THREE.CanvasTexture;
-
-    private readonly trailGeo: THREE.BufferGeometry;
-    private readonly trailMat: THREE.PointsMaterial;
-    private readonly trailPoints: THREE.Points;
-    private readonly trailMotes: SlipstreamMote[] = [];
-    private nextTrailIdx = 0;
-    private trailEmitTimer = 0;
+    private readonly rig: WandererRig;
+    private readonly effects: WandererEffects;
 
     private walkPhase = 0;
     private stepTimer = 0;
@@ -148,225 +96,18 @@ export class Wanderer {
     private wasElevated = false;
 
     private readonly desiredDir = new THREE.Vector3();
-    private readonly baseHaloColor = new THREE.Color(0xffffff);
-    private readonly boostHaloColor = new THREE.Color(0x88dcff);
-    private readonly geos: THREE.BufferGeometry[] = [];
-    private readonly mats: THREE.Material[] = [];
 
-    constructor(scene: THREE.Scene, initialCloak: CloakId = 'terracotta', wearHat = true) {
+    constructor(
+        scene: THREE.Scene,
+        initialCloak: CloakId = 'terracotta',
+        wearHat = true,
+        initialHair: HairId = 'twoBlockCurtain',
+    ) {
         this.scene = scene;
-        this.group.add(this.bodyGroup);
-
-        const shadowGeo = new THREE.CircleGeometry(0.36, 18);
-        const shadowMat = new THREE.MeshBasicMaterial({
-            color: 0x1a2622,
-            transparent: true,
-            opacity: 0.28,
-            depthWrite: false,
-        });
-        const shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
-        shadowDisc.rotation.x = -Math.PI / 2;
-        shadowDisc.position.y = 0.03;
-        this.group.add(shadowDisc);
-
-        this.waterHaloTex = buildWaterHaloTexture();
-        const haloGeo = new THREE.CircleGeometry(0.64, 32);
-        const haloMat = new THREE.MeshBasicMaterial({
-            map: this.waterHaloTex,
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.0,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-        });
-        this.waterHaloMesh = new THREE.Mesh(haloGeo, haloMat);
-        this.waterHaloMesh.rotation.x = -Math.PI / 2;
-        this.waterHaloMesh.position.y = 0.035;
-        this.waterHaloMesh.renderOrder = 3;
-        this.group.add(this.waterHaloMesh);
-
-        this.trailGeo = new THREE.BufferGeometry();
-        const trailPos = new Float32Array(TRAIL_MOTE_COUNT * 3);
-        for (let i = 0; i < TRAIL_MOTE_COUNT; i++) {
-            trailPos[i * 3 + 1] = -999;
-            this.trailMotes.push({ x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, age: 99, maxAge: 0.7 });
-        }
-        this.trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
-        this.trailMat = new THREE.PointsMaterial({
-            color: 0xbefaf0,
-            size: 0.19,
-            transparent: true,
-            opacity: 0.0,
-            depthWrite: false,
-        });
-        this.trailPoints = new THREE.Points(this.trailGeo, this.trailMat);
-        this.trailPoints.frustumCulled = false;
-        this.trailPoints.renderOrder = 4;
-
-        const bootMat = new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.9 });
-        const tunicMat = new THREE.MeshStandardMaterial({ color: 0x384659, roughness: 0.88 });
-        const skinMat = new THREE.MeshStandardMaterial({ color: 0xedd3b8, roughness: 0.78 });
-        const hairMat = new THREE.MeshStandardMaterial({ color: 0x2c2624, roughness: 0.85 });
-        const strawMat = new THREE.MeshStandardMaterial({
-            color: 0xdec89c,
-            roughness: 0.86,
-            side: THREE.DoubleSide,
-        });
-        const strawRimMat = new THREE.MeshStandardMaterial({ color: 0xc2aa7c, roughness: 0.9 });
-
-        const pal = CLOAK_PALETTES[initialCloak];
-        this.cloakMat = new THREE.MeshStandardMaterial({
-            color: pal.main,
-            roughness: 0.82,
-            side: THREE.DoubleSide,
-        });
-        this.cloakLiningMat = new THREE.MeshStandardMaterial({
-            color: pal.lining,
-            roughness: 0.88,
-            side: THREE.DoubleSide,
-        });
-
-        this.mats.push(
-            shadowMat,
-            haloMat,
-            this.trailMat,
-            bootMat,
-            tunicMat,
-            skinMat,
-            hairMat,
-            strawMat,
-            strawRimMat,
-            this.cloakMat,
-            this.cloakLiningMat,
-        );
-
-        const legGeo = new THREE.CylinderGeometry(0.06, 0.055, 0.34, 8);
-        this.leftLeg = new THREE.Mesh(legGeo, bootMat);
-        this.leftLeg.position.set(-0.09, 0.17, 0);
-        this.leftLeg.castShadow = true;
-        this.bodyGroup.add(this.leftLeg);
-
-        this.rightLeg = new THREE.Mesh(legGeo, bootMat);
-        this.rightLeg.position.set(0.09, 0.17, 0);
-        this.rightLeg.castShadow = true;
-        this.bodyGroup.add(this.rightLeg);
-
-        const tunicGeo = new THREE.CylinderGeometry(0.17, 0.25, 0.68, 12);
-        const tunic = new THREE.Mesh(tunicGeo, tunicMat);
-        tunic.position.y = 0.6;
-        tunic.castShadow = true;
-        tunic.receiveShadow = true;
-        this.bodyGroup.add(tunic);
-
-        this.cloakPivot.position.set(0, 0.96, 0);
-        this.bodyGroup.add(this.cloakPivot);
-
-        const cloakGeo = new THREE.CylinderGeometry(
-            0.17,
-            0.38,
-            0.78,
-            16,
-            1,
-            true,
-            -Math.PI * 0.72,
-            Math.PI * 1.44,
-        );
-        const cloakMesh = new THREE.Mesh(cloakGeo, this.cloakMat);
-        cloakMesh.position.y = -0.39;
-        cloakMesh.rotation.y = Math.PI;
-        cloakMesh.castShadow = true;
-        cloakMesh.receiveShadow = true;
-        this.cloakPivot.add(cloakMesh);
-
-        const cloakLiningGeo = new THREE.CylinderGeometry(
-            0.162,
-            0.365,
-            0.76,
-            16,
-            1,
-            true,
-            -Math.PI * 0.7,
-            Math.PI * 1.4,
-        );
-        const cloakLiningMesh = new THREE.Mesh(cloakLiningGeo, this.cloakLiningMat);
-        cloakLiningMesh.position.y = -0.39;
-        cloakLiningMesh.rotation.y = Math.PI;
-        this.cloakPivot.add(cloakLiningMesh);
-
-        const collarGeo = new THREE.TorusGeometry(0.165, 0.045, 8, 16);
-        const collar = new THREE.Mesh(collarGeo, this.cloakLiningMat);
-        collar.rotation.x = Math.PI / 2;
-        collar.position.y = 0.01;
-        this.cloakPivot.add(collar);
-
-        const headGeo = new THREE.SphereGeometry(0.145, 14, 12);
-        const head = new THREE.Mesh(headGeo, skinMat);
-        head.position.y = 1.07;
-        head.castShadow = true;
-        this.bodyGroup.add(head);
-
-        const hairGeo = new THREE.SphereGeometry(0.15, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
-        const hairCap = new THREE.Mesh(hairGeo, hairMat);
-        hairCap.position.set(0, 1.09, -0.01);
-        this.bodyGroup.add(hairCap);
-
-        this.hatGroup.position.set(0, 1.16, 0);
-        this.bodyGroup.add(this.hatGroup);
-
-        const hatConeGeo = new THREE.ConeGeometry(0.54, 0.29, 20, 1, true);
-        const hatCone = new THREE.Mesh(hatConeGeo, strawMat);
-        hatCone.position.y = 0.13;
-        hatCone.castShadow = true;
-        hatCone.receiveShadow = true;
-        this.hatGroup.add(hatCone);
-
-        const hatCrownGeo = new THREE.SphereGeometry(0.14, 12, 8);
-        const hatCrown = new THREE.Mesh(hatCrownGeo, strawRimMat);
-        hatCrown.scale.set(1, 0.55, 1);
-        hatCrown.position.y = 0.25;
-        this.hatGroup.add(hatCrown);
-
-        const hatBrimGeo = new THREE.TorusGeometry(0.535, 0.016, 6, 24);
-        const hatBrimRing = new THREE.Mesh(hatBrimGeo, strawRimMat);
-        hatBrimRing.rotation.x = Math.PI / 2;
-        hatBrimRing.position.y = -0.01;
-        this.hatGroup.add(hatBrimRing);
-
-        this.hatGroup.visible = wearHat;
-
-        const ringGeo = new THREE.RingGeometry(0.18, 0.26, 24);
-        const ringMat = new THREE.MeshBasicMaterial({
-            color: 0xf7f1df,
-            transparent: true,
-            opacity: 0.0,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-        });
-        this.waypointRing = new THREE.Mesh(ringGeo, ringMat);
-        this.waypointRing.rotation.x = -Math.PI / 2;
-        this.waypointRing.renderOrder = 3;
-
-        this.geos.push(
-            shadowGeo,
-            haloGeo,
-            this.trailGeo,
-            legGeo,
-            tunicGeo,
-            cloakGeo,
-            cloakLiningGeo,
-            collarGeo,
-            headGeo,
-            hairGeo,
-            hatConeGeo,
-            hatCrownGeo,
-            hatBrimGeo,
-            ringGeo,
-        );
-        this.mats.push(ringMat);
-
+        this.rig = new WandererRig(initialCloak, wearHat, initialHair);
+        this.group = this.rig.root;
+        this.effects = new WandererEffects(scene, this.group);
         this.scene.add(this.group);
-        this.scene.add(this.waypointRing);
-        this.scene.add(this.trailPoints);
     }
 
     public setWaterWalk(unlocked: boolean): void {
@@ -386,8 +127,8 @@ export class Wanderer {
         this.position.set(x, surfaceY, z);
         this.group.position.copy(this.position);
         this.group.rotation.y = this.facing;
-        this.waypointRing.material.opacity = 0;
-        this.resetTrailMotes();
+        this.effects.hideWaypoint();
+        this.effects.resetTrailMotes();
     }
 
     public launchArc(trigger: JumpPadTrigger, tideY: number, nav: ZoneNavigationContext): void {
@@ -435,13 +176,15 @@ export class Wanderer {
     }
 
     public setCloak(cloakId: CloakId): void {
-        const pal = CLOAK_PALETTES[cloakId];
-        this.cloakMat.color.setHex(pal.main);
-        this.cloakLiningMat.color.setHex(pal.lining);
+        this.rig.setCloak(cloakId);
     }
 
     public setWearHat(wearHat: boolean): void {
-        this.hatGroup.visible = wearHat;
+        this.rig.setWearHat(wearHat);
+    }
+
+    public setHairStyle(hairId: HairId): void {
+        this.rig.setHairStyle(hairId);
     }
 
     public clearPath(): void {
@@ -466,62 +209,6 @@ export class Wanderer {
         this.onPier = Boolean(spot.onPier);
     }
 
-    private resetTrailMotes(): void {
-        const pos = this.trailGeo.attributes.position as THREE.BufferAttribute;
-        for (let i = 0; i < TRAIL_MOTE_COUNT; i++) {
-            this.trailMotes[i]!.age = 99;
-            pos.setXYZ(i, 0, -999, 0);
-        }
-        pos.needsUpdate = true;
-        this.trailMat.opacity = 0;
-    }
-
-    private emitTrailMote(flowX: number, flowZ: number): void {
-        const m = this.trailMotes[this.nextTrailIdx]!;
-        this.nextTrailIdx = (this.nextTrailIdx + 1) % TRAIL_MOTE_COUNT;
-        const spread = 0.28;
-        m.x = this.position.x + (Math.random() - 0.5) * spread;
-        m.y = this.position.y + 0.08 + Math.random() * 0.22;
-        m.z = this.position.z + (Math.random() - 0.5) * spread;
-        m.vx = -flowX * 0.45 + (Math.random() - 0.5) * 0.25;
-        m.vy = 0.35 + Math.random() * 0.35;
-        m.vz = -flowZ * 0.45 + (Math.random() - 0.5) * 0.25;
-        m.age = 0;
-        m.maxAge = 0.55 + Math.random() * 0.35;
-    }
-
-    private updateTrailMotes(dt: number, active: boolean, flowX: number, flowZ: number): void {
-        if (active) {
-            this.trailEmitTimer -= dt;
-            if (this.trailEmitTimer <= 0) {
-                this.trailEmitTimer = 0.045;
-                this.emitTrailMote(flowX, flowZ);
-            }
-        }
-
-        let anyAlive = false;
-        const pos = this.trailGeo.attributes.position as THREE.BufferAttribute;
-        for (let i = 0; i < TRAIL_MOTE_COUNT; i++) {
-            const m = this.trailMotes[i]!;
-            if (m.age < m.maxAge) {
-                m.age += dt;
-                m.x += m.vx * dt;
-                m.y += m.vy * dt;
-                m.z += m.vz * dt;
-                pos.setXYZ(i, m.x, m.y, m.z);
-                anyAlive = true;
-            } else {
-                pos.setXYZ(i, 0, -999, 0);
-            }
-        }
-        pos.needsUpdate = true;
-        this.trailMat.opacity = THREE.MathUtils.lerp(
-            this.trailMat.opacity,
-            anyAlive ? 0.82 : 0.0,
-            Math.min(1, dt * 8),
-        );
-    }
-
     private computeTargetY(
         x: number,
         z: number,
@@ -534,6 +221,50 @@ export class Wanderer {
             return Math.max(surfaceY, tideY + 0.03);
         }
         return surfaceY;
+    }
+
+    private resolveCollidersAndBounds(
+        x: number,
+        z: number,
+        nav: ZoneNavigationContext,
+    ): { x: number; z: number } {
+        let nextX = x;
+        let nextZ = z;
+        for (let i = 0; i < nav.colliders.length; i++) {
+            const tc = nav.colliders[i]!;
+            if (tc.topY !== undefined && this.position.y >= tc.topY - 0.35) continue;
+            const dx = nextX - tc.x;
+            const dz = nextZ - tc.z;
+            const d = Math.hypot(dx, dz);
+            if (d < tc.r && d > 0.001) {
+                nextX = tc.x + (dx / d) * tc.r;
+                nextZ = tc.z + (dz / d) * tc.r;
+            }
+        }
+
+        const halfBound = nav.worldSize / 2 - 2.0;
+        return {
+            x: Math.max(-halfBound, Math.min(halfBound, nextX)),
+            z: Math.max(-halfBound, Math.min(halfBound, nextZ)),
+        };
+    }
+
+    private handleElevationChange(
+        dt: number,
+        tideY: number,
+        nav: ZoneNavigationContext,
+        callbacks: WandererCallbacks,
+        idleRate: number,
+    ): void {
+        const targetY = this.computeTargetY(this.position.x, this.position.z, this.onPier, tideY, nav);
+        const yRate = targetY < this.position.y - 0.15 ? 7.5 : idleRate;
+        this.position.y = THREE.MathUtils.lerp(this.position.y, targetY, Math.min(1, dt * yRate));
+
+        if (this.wasElevated && this.position.y <= tideY + 0.12) {
+            this.wasElevated = false;
+            callbacks.onRipple(this.position.x, this.position.z, 0.95);
+            callbacks.onPlop?.(0.88, 0.14);
+        }
     }
 
     public guideToPoint(
@@ -554,17 +285,14 @@ export class Wanderer {
 
         const pier = nav.pier;
 
-        // With water-walking unlocked, walk directly to any point (pier or water) with zero detours
         if (this.waterWalkUnlocked) {
             const destOnPier = Boolean(pier && isInsidePierFootprint(pier, clampedX, clampedZ));
             this.targetQueue = [{ x: clampedX, z: clampedZ }];
             const ringY = this.computeTargetY(clampedX, clampedZ, destOnPier, tideY, nav);
-            this.waypointRing.position.set(clampedX, ringY + 0.06, clampedZ);
-            this.waypointRing.material.opacity = 0.72;
+            this.effects.showWaypoint(clampedX, ringY + 0.06, clampedZ);
             return true;
         }
 
-        // Standard land/pier navigation (before water-walking is unlocked)
         const hitLoc = pier ? pier.getLocal(clampedX, clampedZ) : null;
         const clickedPier = Boolean(
             pier &&
@@ -611,8 +339,7 @@ export class Wanderer {
         this.targetQueue = queue;
         const last = queue[queue.length - 1]!;
         const ringY = this.computeTargetY(last.x, last.z, clickedPier, tideY, nav);
-        this.waypointRing.position.set(last.x, ringY + 0.06, last.z);
-        this.waypointRing.material.opacity = 0.72;
+        this.effects.showWaypoint(last.x, ringY + 0.06, last.z);
         return true;
     }
 
@@ -636,17 +363,17 @@ export class Wanderer {
             this.position.y =
                 THREE.MathUtils.lerp(arc.startY, arc.targetY, t) + Math.sin(t * Math.PI) * arc.peakHeight;
 
-            this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, -0.45, dt * 10);
-            this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, 0.25, dt * 10);
-            this.cloakPivot.rotation.x = THREE.MathUtils.lerp(this.cloakPivot.rotation.x, 0.46, dt * 8);
-            this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, 0.04, dt * 8);
-            this.waterHaloMesh.material.opacity = THREE.MathUtils.lerp(
-                this.waterHaloMesh.material.opacity,
+            this.rig.updateJumpPose(dt, elapsedTime);
+            this.effects.updateWaterHalo(dt, elapsedTime, false, 0);
+            this.effects.updateTrailMotes(
+                dt,
+                true,
+                this.position.x,
+                this.position.y,
+                this.position.z,
                 0,
-                dt * 10,
+                0,
             );
-
-            this.updateTrailMotes(dt, true, 0, 0);
             this.group.position.copy(this.position);
             this.group.rotation.y = this.facing;
 
@@ -666,16 +393,17 @@ export class Wanderer {
 
         // 2. Sitting state
         if (this.sitting) {
-            this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, -0.22, dt * 8);
-            this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, -1.15, dt * 8);
-            this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, -1.15, dt * 8);
-            this.cloakPivot.rotation.x = THREE.MathUtils.lerp(this.cloakPivot.rotation.x, 0.08, dt * 6);
-            this.waterHaloMesh.material.opacity = THREE.MathUtils.lerp(
-                this.waterHaloMesh.material.opacity,
+            this.rig.updateSitPose(dt, elapsedTime);
+            this.effects.updateWaterHalo(dt, elapsedTime, false, 0);
+            this.effects.updateTrailMotes(
+                dt,
+                false,
+                this.position.x,
+                this.position.y,
+                this.position.z,
                 0,
-                dt * 6,
+                0,
             );
-            this.updateTrailMotes(dt, false, 0, 0);
             this.group.position.lerp(this.position, dt * 8);
             this.group.rotation.y = this.facing;
             return;
@@ -696,7 +424,7 @@ export class Wanderer {
             }
         }
 
-        // 4. Resolve desired movement direction first, then sample Current Minnows alignment
+        // 4. Resolve desired movement direction & sample Current Minnows alignment
         this.desiredDir.copy(manualMoveDir);
         let isMoving = this.desiredDir.lengthSq() > 0.001;
 
@@ -749,23 +477,20 @@ export class Wanderer {
             Math.min(1, dt * (current ? 6.0 : 4.0)),
         );
 
-        let driftX = 0;
-        let driftZ = 0;
-        if (current) {
-            driftX = current.tangentX * 0.85 * current.strength;
-            driftZ = current.tangentZ * 0.85 * current.strength;
-        }
+        const driftX = current ? current.tangentX * 0.85 * current.strength : 0;
+        const driftZ = current ? current.tangentZ * 0.85 * current.strength : 0;
 
-        if (this.waypointRing.material.opacity > 0) {
-            this.waypointRing.material.opacity = Math.max(
-                0,
-                this.waypointRing.material.opacity - dt * 0.9,
-            );
-        }
+        this.effects.fadeWaypoint(dt);
 
-        const speedMult = Math.max(0.45, 1.0 + this.currentBoost * 0.75 - this.currentResistance * 0.42);
+        const speedMult = Math.max(
+            0.45,
+            1.0 + this.currentBoost * 0.75 - this.currentResistance * 0.42,
+        );
         const effectiveSpeed = this.speed * speedMult;
         const hasMotion = isMoving || Math.hypot(driftX, driftZ) > 0.05;
+        let windIntensity = 0.1 + this.currentBoost * 0.85;
+
+        this.rig.resetStandingNeutral(dt);
 
         if (hasMotion) {
             let vx = driftX;
@@ -777,31 +502,14 @@ export class Wanderer {
 
             let nextX = this.position.x + vx * dt;
             let nextZ = this.position.z + vz * dt;
-
             const pier = nav.pier;
 
             if (this.waterWalkUnlocked) {
-                // Free movement across pier & water: step onto or off the pier seamlessly from any side/end
                 this.onPier = Boolean(pier && isInsidePierFootprint(pier, nextX, nextZ));
-
-                // Soft circular obstacle push-out (skips colliders when standing atop climbable boulders)
-                for (let i = 0; i < nav.colliders.length; i++) {
-                    const tc = nav.colliders[i]!;
-                    if (tc.topY !== undefined && this.position.y >= tc.topY - 0.35) continue;
-                    const dx = nextX - tc.x;
-                    const dz = nextZ - tc.z;
-                    const d = Math.hypot(dx, dz);
-                    if (d < tc.r && d > 0.001) {
-                        nextX = tc.x + (dx / d) * tc.r;
-                        nextZ = tc.z + (dz / d) * tc.r;
-                    }
-                }
-
-                const halfBound = nav.worldSize / 2 - 2.0;
-                nextX = Math.max(-halfBound, Math.min(halfBound, nextX));
-                nextZ = Math.max(-halfBound, Math.min(halfBound, nextZ));
+                const resolved = this.resolveCollidersAndBounds(nextX, nextZ, nav);
+                nextX = resolved.x;
+                nextZ = resolved.z;
             } else if (this.onPier && pier) {
-                // Pre-water-walk: stay safely on pier deck; only exit back onto beach via u < -0.18
                 const nextLoc = pier.getLocal(nextX, nextZ);
                 const clampedV = Math.max(
                     -pier.config.halfWidth + 0.2,
@@ -819,7 +527,6 @@ export class Wanderer {
                     nextZ = clampedWorld.z;
                 }
             } else {
-                // Pre-water-walk land & shoreline movement
                 if (pier) {
                     const curLoc = pier.getLocal(this.position.x, this.position.z);
                     const nextLoc = pier.getLocal(nextX, nextZ);
@@ -858,36 +565,15 @@ export class Wanderer {
                     }
                 }
 
-                for (let i = 0; i < nav.colliders.length; i++) {
-                    const tc = nav.colliders[i]!;
-                    if (tc.topY !== undefined && this.position.y >= tc.topY - 0.35) continue;
-                    const dx = nextX - tc.x;
-                    const dz = nextZ - tc.z;
-                    const d = Math.hypot(dx, dz);
-                    if (d < tc.r && d > 0.001) {
-                        nextX = tc.x + (dx / d) * tc.r;
-                        nextZ = tc.z + (dz / d) * tc.r;
-                    }
-                }
-
-                const halfBound = nav.worldSize / 2 - 2.0;
-                nextX = Math.max(-halfBound, Math.min(halfBound, nextX));
-                nextZ = Math.max(-halfBound, Math.min(halfBound, nextZ));
+                const resolved = this.resolveCollidersAndBounds(nextX, nextZ, nav);
+                nextX = resolved.x;
+                nextZ = resolved.z;
             }
 
             const movedDist = Math.hypot(nextX - this.position.x, nextZ - this.position.z);
             this.position.x = nextX;
             this.position.z = nextZ;
-
-            const targetY = this.computeTargetY(this.position.x, this.position.z, this.onPier, tideY, nav);
-            const yRate = targetY < this.position.y - 0.15 ? 7.5 : 16.0;
-            this.position.y = THREE.MathUtils.lerp(this.position.y, targetY, Math.min(1, dt * yRate));
-
-            if (this.wasElevated && this.position.y <= tideY + 0.12) {
-                this.wasElevated = false;
-                callbacks.onRipple(this.position.x, this.position.z, 0.95);
-                callbacks.onPlop?.(0.88, 0.14);
-            }
+            this.handleElevationChange(dt, tideY, nav, callbacks, 16.0);
 
             if (Math.hypot(vx, vz) > 0.05) {
                 const targetFacing = Math.atan2(vx, vz);
@@ -898,13 +584,10 @@ export class Wanderer {
             }
 
             if (movedDist > 0.002) {
+                windIntensity = 0.45 + this.currentBoost * 0.75;
                 const cadence = 9.5 + this.currentBoost * 4.0 - this.currentResistance * 2.5;
                 this.walkPhase += dt * cadence;
-                this.leftLeg.rotation.x = Math.sin(this.walkPhase) * 0.55;
-                this.rightLeg.rotation.x = -Math.sin(this.walkPhase) * 0.55;
-                this.bodyGroup.position.y = Math.abs(Math.sin(this.walkPhase)) * 0.055;
-                this.cloakPivot.rotation.x =
-                    0.14 + this.currentBoost * 0.28 + Math.sin(this.walkPhase * 2) * 0.04;
+                this.rig.updateWalkPose(dt, this.walkPhase, this.currentBoost, this.currentResistance);
 
                 const terrainH = nav.getTerrainHeight(this.position.x, this.position.z);
                 const onDeepWater =
@@ -932,29 +615,11 @@ export class Wanderer {
                 }
             }
         } else {
-            const targetY = this.computeTargetY(this.position.x, this.position.z, this.onPier, tideY, nav);
-            const yRate = targetY < this.position.y - 0.15 ? 7.5 : 12.0;
-            this.position.y = THREE.MathUtils.lerp(this.position.y, targetY, Math.min(1, dt * yRate));
-
-            if (this.wasElevated && this.position.y <= tideY + 0.12) {
-                this.wasElevated = false;
-                callbacks.onRipple(this.position.x, this.position.z, 0.95);
-                callbacks.onPlop?.(0.88, 0.14);
-            }
-
-            this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, 0, dt * 10);
-            this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, 0, dt * 10);
-            this.bodyGroup.position.y = THREE.MathUtils.lerp(
-                this.bodyGroup.position.y,
-                Math.sin(elapsedTime * 2.0) * 0.014,
-                dt * 8,
-            );
-            this.cloakPivot.rotation.x = THREE.MathUtils.lerp(
-                this.cloakPivot.rotation.x,
-                0.04 + Math.sin(elapsedTime * 1.6) * 0.02,
-                dt * 6,
-            );
+            this.handleElevationChange(dt, tideY, nav, callbacks, 12.0);
+            this.rig.updateIdlePose(dt, elapsedTime);
         }
+
+        this.rig.updateBlinkAndScarf(dt, elapsedTime, windIntensity);
 
         const terrainHere = nav.getTerrainHeight(this.position.x, this.position.z);
         const showWaterHalo =
@@ -962,28 +627,14 @@ export class Wanderer {
             !this.onPier &&
             terrainHere < tideY - 0.08 &&
             this.position.y < tideY + 0.35;
-        const targetHaloOpacity = showWaterHalo ? 0.68 + this.currentBoost * 0.28 : 0.0;
+        this.effects.updateWaterHalo(dt, elapsedTime, showWaterHalo, this.currentBoost);
 
-        this.waterHaloMesh.material.opacity = THREE.MathUtils.lerp(
-            this.waterHaloMesh.material.opacity,
-            targetHaloOpacity,
-            Math.min(1, dt * 6.0),
-        );
-        this.waterHaloMesh.material.color
-            .copy(this.baseHaloColor)
-            .lerp(this.boostHaloColor, this.currentBoost);
-
-        if (this.waterHaloMesh.material.opacity > 0.01) {
-            const pulse =
-                1.0 +
-                this.currentBoost * 0.32 +
-                Math.sin(elapsedTime * (2.6 + this.currentBoost * 3.0)) * 0.05;
-            this.waterHaloMesh.scale.setScalar(pulse);
-        }
-
-        this.updateTrailMotes(
+        this.effects.updateTrailMotes(
             dt,
             this.currentBoost > 0.18,
+            this.position.x,
+            this.position.y,
+            this.position.z,
             current ? current.tangentX : Math.sin(this.facing),
             current ? current.tangentZ : Math.cos(this.facing),
         );
@@ -993,9 +644,8 @@ export class Wanderer {
     }
 
     public dispose(): void {
-        this.scene.remove(this.group, this.waypointRing, this.trailPoints);
-        this.waterHaloTex.dispose();
-        for (const g of this.geos) g.dispose();
-        for (const m of this.mats) m.dispose();
+        this.scene.remove(this.group);
+        this.effects.dispose();
+        this.rig.dispose();
     }
 }

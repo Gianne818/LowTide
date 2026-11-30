@@ -41,14 +41,20 @@ export const CLOAK_PALETTES = {
     },
 } as const satisfies Record<CloakId, CloakPalette>;
 
+export type HairId = string;
+
+export const DEFAULT_HAIR_ID: HairId = 'twoBlockCurtain';
+
 export interface KeepsakeLoadout {
     cloakColor: CloakId;
     wearHat: boolean;
+    hairStyle: HairId;
 }
 
 export const DEFAULT_KEEPSAKES: Readonly<KeepsakeLoadout> = {
     cloakColor: 'terracotta',
     wearHat: true,
+    hairStyle: DEFAULT_HAIR_ID,
 };
 
 export function isCloakId(value: unknown): value is CloakId {

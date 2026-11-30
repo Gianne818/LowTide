@@ -1,7 +1,8 @@
 import './ui/styles/main.css';
 import * as THREE from 'three';
 import { getNextTimeMode, type TimeMode } from './assets/palettes/timePalettes';
-import { isCloakId, type CloakId } from './assets/palettes/cosmetics';
+import { DEFAULT_HAIR_ID, isCloakId, type CloakId, type HairId } from './assets/palettes/cosmetics';
+import { isHairId } from './entities/wanderer/hair/HairStyle';
 import { AtmosphereSystem } from './environment/AtmosphereSystem';
 import { AudioEngine, DEFAULT_SOUNDSCAPE_MIX, type SoundscapeMix } from './environment/AudioEngine';
 import { TideSystem } from './environment/TideSystem';
@@ -27,6 +28,7 @@ const SAVE_KEY = 'lowtide_cozy_save_v2';
 interface LowtideSave {
     cloakColor: CloakId;
     wearHat: boolean;
+    hairStyle: HairId;
     waterWalkUnlocked: boolean;
     moments: string[];
     litLanterns: Record<string, string[]>;
@@ -42,6 +44,7 @@ function loadSave(): LowtideSave {
     const fallback: LowtideSave = {
         cloakColor: 'terracotta',
         wearHat: true,
+        hairStyle: DEFAULT_HAIR_ID,
         waterWalkUnlocked: false,
         moments: [],
         litLanterns: getDefaultLitLanterns(),
@@ -53,6 +56,7 @@ function loadSave(): LowtideSave {
         return {
             cloakColor: isCloakId(parsed.cloakColor) ? parsed.cloakColor : fallback.cloakColor,
             wearHat: typeof parsed.wearHat === 'boolean' ? parsed.wearHat : fallback.wearHat,
+            hairStyle: isHairId(parsed.hairStyle) ? parsed.hairStyle : fallback.hairStyle,
             waterWalkUnlocked:
                 typeof parsed.waterWalkUnlocked === 'boolean'
                     ? parsed.waterWalkUnlocked
@@ -152,6 +156,7 @@ function persist(): void {
     writeSave({
         cloakColor: saveData.cloakColor,
         wearHat: saveData.wearHat,
+        hairStyle: saveData.hairStyle,
         waterWalkUnlocked: saveData.waterWalkUnlocked,
         moments: Array.from(unlockedMoments),
         litLanterns: litObj,
@@ -167,7 +172,7 @@ const weather = new WeatherParticles(scene);
 const audio = new AudioEngine();
 const projectiles = new ProjectileSystem(scene);
 const interactables = new InteractableManager();
-const wanderer = new Wanderer(scene, saveData.cloakColor, saveData.wearHat);
+const wanderer = new Wanderer(scene, saveData.cloakColor, saveData.wearHat, saveData.hairStyle);
 wanderer.setWaterWalk(saveData.waterWalkUnlocked);
 
 const projectileCallbacks = {
@@ -247,6 +252,11 @@ const settingsDrawer = new SettingsDrawer({
     onSelectCloak: (cloak) => {
         saveData.cloakColor = cloak;
         wanderer.setCloak(cloak);
+        persist();
+    },
+    onSelectHair: (hair) => {
+        saveData.hairStyle = hair;
+        wanderer.setHairStyle(hair);
         persist();
     },
     onToggleHat: () => {
@@ -380,6 +390,7 @@ hud.syncTopHud(timeMode, tide.highTide, audioEnabled);
 settingsDrawer.syncFollow(followCamera);
 settingsDrawer.syncZoom(targetZoom);
 settingsDrawer.syncCloak(saveData.cloakColor);
+settingsDrawer.syncHair(saveData.hairStyle);
 settingsDrawer.syncHat(saveData.wearHat);
 settingsDrawer.syncMix(mix);
 
