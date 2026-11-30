@@ -39,6 +39,8 @@ import {
     WORLD_SIZE,
 } from './terrain';
 
+const ALL_LANTERN_IDS = LANTERN_PLACEMENTS.map((l) => l.id);
+
 function sampleMeadowGrass(): GrassSample[] {
     const samples: GrassSample[] = [];
     let attempts = 0;
@@ -162,7 +164,12 @@ export const terraceMeadowZone: ZoneDefinition = {
                 action: () => {
                     const isNowLit = ctx.toggleLantern('terraceMeadow', l.id);
                     ctx.playLanternTone(isNowLit);
-                    if (isNowLit) ctx.unlockMoment('lantern');
+                    if (isNowLit) {
+                        ctx.unlockMoment('lantern');
+                        if (ctx.areAllLanternsLit('terraceMeadow', ALL_LANTERN_IDS) && !ctx.hasWaterWalk()) {
+                            ctx.showToast('All lanterns lit — ring the pavilion wind bell');
+                        }
+                    }
                 },
             });
         }
@@ -172,11 +179,27 @@ export const terraceMeadowZone: ZoneDefinition = {
             x: pavilion.bellWorldPos.x,
             z: pavilion.bellWorldPos.z,
             radius: 2.15,
-            getLabel: () => 'Ring hanging wind bell',
+            getLabel: () => {
+                if (ctx.areAllLanternsLit('terraceMeadow', ALL_LANTERN_IDS) && !ctx.hasWaterWalk()) {
+                    return 'Ring bell to walk on water';
+                }
+                return ctx.isHighTide() ? 'Ring wind bell (Lower tide)' : 'Ring wind bell (Raise tide)';
+            },
             action: () => {
                 pavilion.ringBell(4.2);
                 ctx.playWindChime(0.32, 3);
                 ctx.unlockMoment('pavilion');
+
+                if (ctx.areAllLanternsLit('terraceMeadow', ALL_LANTERN_IDS) && !ctx.hasWaterWalk()) {
+                    ctx.unlockWaterWalk();
+                } else {
+                    const nowHigh = ctx.toggleTide();
+                    ctx.showToast(
+                        nowHigh
+                            ? 'The tide rises across the valley'
+                            : 'The tide recedes, revealing the stepping stones',
+                    );
+                }
             },
         });
 
@@ -281,6 +304,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             interactables,
             moments: TERRACE_MOMENTS,
             navigation: {
+                worldSize: WORLD_SIZE,
                 getTerrainHeight,
                 getSurfaceHeight,
                 getSteppingStoneHeight,
@@ -299,6 +323,14 @@ export const terraceMeadowZone: ZoneDefinition = {
                 grassField.update(elapsedTime, playerPos);
                 crane.update(dt, elapsedTime);
                 koiSchool.update(dt, elapsedTime, tideY);
+
+                // Pier-to-Open-Shallows transition trigger once water-walking is unlocked
+                if (ctx.hasWaterWalk()) {
+                    const loc = PIER_MATH.getLocal(playerPos.x, playerPos.z);
+                    if (loc.u > PIER_CONFIG.length + 1.5 && Math.abs(loc.v) < 3.5) {
+                        ctx.requestZoneTransition('openShallows');
+                    }
+                }
             },
 
             dispose() {

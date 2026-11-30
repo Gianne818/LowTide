@@ -38,19 +38,23 @@ export class KoiSchool {
 
         for (let k = 0; k < count; k++) {
             const kg = new THREE.Group();
+            const hex = colors[k % colors.length]!;
             const kMat = new THREE.MeshStandardMaterial({
-                color: colors[k % colors.length]!,
-                roughness: 0.45,
+                color: hex,
+                emissive: hex,
+                emissiveIntensity: 0.38,
+                roughness: 0.42,
             });
             this.mats.push(kMat);
 
             const body = new THREE.Mesh(this.bodyGeo, kMat);
-            body.scale.set(0.75, 0.65, 2.0);
+            body.scale.set(0.88, 0.72, 2.25);
             kg.add(body);
 
             const tail = new THREE.Mesh(this.tailGeo, kMat);
             tail.rotation.x = -Math.PI / 2;
-            tail.position.z = -0.24;
+            tail.position.z = -0.26;
+            tail.scale.setScalar(1.15);
             kg.add(tail);
 
             this.group.add(kg);
@@ -78,7 +82,8 @@ export class KoiSchool {
             k.angle += k.speed * speedBoost * dt;
             const kx = this.centerX + Math.cos(k.angle) * k.radius;
             const kz = this.centerZ + Math.sin(k.angle) * k.radius;
-            k.group.position.set(kx, tideY - 0.14, kz);
+            const bob = Math.sin(elapsedTime * 1.8 + k.angle * 2.0) * 0.012;
+            k.group.position.set(kx, tideY - 0.045 + bob, kz);
             k.group.rotation.y = -k.angle;
             k.tail.rotation.y = Math.sin(elapsedTime * 9 * speedBoost + k.angle) * 0.42;
         }

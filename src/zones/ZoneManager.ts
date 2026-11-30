@@ -4,7 +4,7 @@ import type { WeatherParticles } from '../environment/WeatherParticles';
 import type { InteractableManager } from '../entities/InteractableManager';
 import type { ProjectileSystem } from '../entities/Projectiles';
 import type { Wanderer } from '../entities/Wanderer';
-import type { ZoneBuildContext, ZoneDefinition, ZoneId, ZoneInstance } from './ZoneTypes';
+import type { SpawnPoint, ZoneBuildContext, ZoneDefinition, ZoneId, ZoneInstance } from './ZoneTypes';
 
 export interface ZoneManagerDeps {
     readonly buildContext: ZoneBuildContext;
@@ -21,9 +21,15 @@ export class ZoneManager {
     private readonly registry = new Map<ZoneId, ZoneDefinition>();
     private readonly deps: ZoneManagerDeps;
     private activeZone: ZoneInstance | null = null;
+    private transitioning = false;
+    private transitionTimers: number[] = [];
 
     constructor(deps: ZoneManagerDeps) {
         this.deps = deps;
+    }
+
+    public get isTransitioning(): boolean {
+        return this.transitioning;
     }
 
     public register(definition: ZoneDefinition): void {
@@ -38,7 +44,7 @@ export class ZoneManager {
         return Array.from(this.registry.values());
     }
 
-    public loadZone(id: ZoneId): ZoneInstance {
+    public loadZone(id: ZoneId, spawnOverride?: SpawnPoint): ZoneInstance {
         const def = this.registry.get(id);
         if (!def) {
             throw new Error(`Zone "${id}" is not registered.`);
@@ -67,15 +73,42 @@ export class ZoneManager {
         this.deps.weather.reseedMotes(instance.navigation.getTerrainHeight);
         this.deps.interactables.setInteractables([...instance.interactables]);
 
-        const { x, z, facing } = instance.spawnPoint;
-        const spawnY = instance.navigation.getSurfaceHeight(x, z, false);
-        this.deps.wanderer.spawnAt(x, z, spawnY, facing);
+        const spawn = spawnOverride ?? instance.spawnPoint;
+        const onPier = Boolean(spawn.onPier);
+        let spawnY = instance.navigation.getSurfaceHeight(spawn.x, spawn.z, onPier);
+        if (this.deps.wanderer.waterWalkUnlocked && !onPier) {
+            spawnY = Math.max(spawnY, this.deps.water.uniforms.uTideY.value + 0.03);
+        }
+        this.deps.wanderer.spawnAt(spawn.x, spawn.z, spawnY, spawn.facing, onPier);
 
         this.deps.onZoneLoaded?.(instance);
         return instance;
     }
 
+    public transitionTo(
+        id: ZoneId,
+        spawnOverride?: SpawnPoint,
+        onFade?: (faded: boolean) => void,
+    ): void {
+        if (this.transitioning) return;
+        this.transitioning = true;
+        this.deps.wanderer.clearPath();
+        onFade?.(true);
+
+        const swapTimer = window.setTimeout(() => {
+            this.loadZone(id, spawnOverride);
+            const revealTimer = window.setTimeout(() => {
+                onFade?.(false);
+                this.transitioning = false;
+            }, 90);
+            this.transitionTimers.push(revealTimer);
+        }, 520);
+        this.transitionTimers.push(swapTimer);
+    }
+
     public dispose(): void {
+        for (const t of this.transitionTimers) window.clearTimeout(t);
+        this.transitionTimers = [];
         if (!this.activeZone) return;
         this.deps.buildContext.scene.remove(this.activeZone.root);
         this.activeZone.dispose();

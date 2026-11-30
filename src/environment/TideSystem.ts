@@ -2,11 +2,12 @@ import * as THREE from 'three';
 
 export const LOW_TIDE_Y = 0.0;
 export const HIGH_TIDE_Y = 0.36;
+export const STEPPING_STONE_MAX_TIDE_Y = 0.16;
 
 export class TideSystem {
-    public currentY = LOW_TIDE_Y;
-    public targetY = LOW_TIDE_Y;
-    private isHigh = false;
+    public currentY = HIGH_TIDE_Y;
+    public targetY = HIGH_TIDE_Y;
+    private isHigh = true;
 
     public get highTide(): boolean {
         return this.isHigh;

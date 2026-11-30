@@ -21,7 +21,7 @@
             <h1 class="serif-title text-2xl sm:text-3xl font-medium text-[#fcfaf5] leading-none">LOWTIDE</h1>
             <p id="hud-subtitle"
                 class="subtitle-track text-[10px] sm:text-[11px] font-medium uppercase text-[#f4f1e8]/85 mt-1.5">
-                MORNING &bull; LOW TIDE
+                MORNING &bull; HIGH TIDE
             </p>
         </div>
 
@@ -46,16 +46,16 @@
             <span id="time-label">Morning</span>
         </button>
 
-        <button id="btn-tide" type="button"
-            class="glass-pill rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer"
-            title="Toggle Low Tide / High Tide">
+        <div id="tide-indicator"
+            class="glass-pill glass-status rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] select-none cursor-default"
+            title="Ring the pavilion wind bell to shift the tide">
             <svg class="w-4 h-4 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round">
                 <path d="M2 10c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
                 <path d="M2 15.5c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
             </svg>
-            <span id="tide-label">Low Tide</span>
-        </button>
+            <span id="tide-label">High Tide</span>
+        </div>
 
         <button id="btn-audio" type="button"
             class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
@@ -201,6 +201,13 @@
                 </div>
             </div>
         </section>
+
+        <section class="pt-4 mt-4 border-t border-white/12">
+            <button id="btn-reset-progress" type="button"
+                class="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 text-xs text-[#f6f3eb]/90 font-medium transition cursor-pointer">
+                Reset Journey Progress
+            </button>
+        </section>
     </aside>
 
     <aside id="journal-modal"
@@ -237,6 +244,8 @@
             </div>
         </div>
     </aside>
+
+    <div id="zone-fade" class="zone-fade-overlay"></div>
 
     <script type="module" src="/src/main.ts"></script>
 </body>

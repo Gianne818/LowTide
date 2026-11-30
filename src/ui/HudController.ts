@@ -20,7 +20,6 @@ const AUDIO_ICONS = {
 
 export interface HudCallbacks {
     readonly onCycleTime: () => void;
-    readonly onToggleTide: () => void;
     readonly onToggleAudio: () => void;
     readonly onToggleSettings: () => void;
     readonly onToggleJournal: () => void;
@@ -38,13 +37,13 @@ export class HudController {
     private readonly elMoveHint = document.getElementById('move-hint');
     private readonly elToast = document.getElementById('moment-toast');
     private readonly elToastText = document.getElementById('toast-text');
+    private readonly elZoneFade = document.getElementById('zone-fade');
 
     private toastTimeout: number | null = null;
     private hasMoved = false;
 
     constructor(callbacks: HudCallbacks) {
         document.getElementById('btn-time')?.addEventListener('click', callbacks.onCycleTime);
-        document.getElementById('btn-tide')?.addEventListener('click', callbacks.onToggleTide);
         document.getElementById('btn-audio')?.addEventListener('click', callbacks.onToggleAudio);
         document.getElementById('btn-settings')?.addEventListener('click', callbacks.onToggleSettings);
         document.getElementById('btn-journal')?.addEventListener('click', callbacks.onToggleJournal);
@@ -93,5 +92,9 @@ export class HudController {
             this.elToast?.classList.remove('toast-visible');
             this.elToast?.classList.add('toast-hidden');
         }, 3200);
+    }
+
+    public setZoneFade(faded: boolean): void {
+        this.elZoneFade?.classList.toggle('active', faded);
     }
 }

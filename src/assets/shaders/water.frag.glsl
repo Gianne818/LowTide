@@ -61,11 +61,12 @@ void main() {
   float glint = sin(wp.x * 1.15 + wp.y * 0.75 + uTime * 1.25) * 0.5 + 0.5;
   col += uFoamColor * smoothstep(0.92, 1.0, glint * n1) * 0.07;
 
-  // Soft animated shoreline foam ribbon hugging coastlines & submerged stones/pilings
+  // Soft animated shoreline foam ribbon hugging coastlines, stepping stones & deep sea boulders
   float foamWave = sin(depth * 26.0 - uTime * 2.1 + vnoise(wp * 0.7) * 3.0);
   float shoreBand = smoothstep(0.14, 0.01, depth);
   float outerLine = smoothstep(0.16, 0.07, abs(depth - 0.14)) * smoothstep(0.20, 0.78, foamWave) * 0.36;
-  float stoneRim = smoothstep(0.12, 0.65, foamMask) * smoothstep(0.32, 0.04, uTideY) * (0.28 + 0.14 * sin(uTime * 2.0 + wp.x));
+  float stoneTideFade = mix(smoothstep(0.32, 0.04, uTideY), 1.0, smoothstep(-0.4, -0.8, terrainH));
+  float stoneRim = smoothstep(0.12, 0.65, foamMask) * stoneTideFade * (0.28 + 0.14 * sin(uTime * 2.0 + wp.x));
   float foamAmt = clamp(shoreBand * 0.42 + outerLine + stoneRim, 0.0, 0.68);
   col = mix(col, uFoamColor, foamAmt);
 
@@ -88,8 +89,8 @@ void main() {
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
   col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-  // Clearer glaze over ultra-shallow tidal sandbars
-  float alpha = mix(0.20, 0.95, smoothstep(0.01, 0.40, depth));
+  // Clearer glaze over ultra-shallow tidal sandbars while keeping swimming koi visible
+  float alpha = mix(0.18, 0.78, smoothstep(0.01, 0.55, depth));
   gl_FragColor = vec4(col, alpha);
 
   #include <colorspace_fragment>

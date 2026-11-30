@@ -13,6 +13,7 @@ import { Wanderer } from './entities/Wanderer';
 import { ZoneManager } from './zones/ZoneManager';
 import type { ZoneId } from './zones/ZoneTypes';
 import { terraceMeadowZone } from './zones/terraceMeadow';
+import { openShallowsZone } from './zones/openShallows';
 import { LANTERN_PLACEMENTS } from './zones/terraceMeadow/layout';
 import { HudController } from './ui/HudController';
 import { SettingsDrawer } from './ui/SettingsDrawer';
@@ -26,17 +27,24 @@ const SAVE_KEY = 'lowtide_cozy_save_v2';
 interface LowtideSave {
     cloakColor: CloakId;
     wearHat: boolean;
+    waterWalkUnlocked: boolean;
     moments: string[];
     litLanterns: Record<string, string[]>;
 }
 
+function getDefaultLitLanterns(): Record<string, string[]> {
+    return {
+        terraceMeadow: LANTERN_PLACEMENTS.filter((l) => l.defaultLit).map((l) => l.id),
+    };
+}
+
 function loadSave(): LowtideSave {
-    const defaultLit = LANTERN_PLACEMENTS.filter((l) => l.defaultLit).map((l) => l.id);
     const fallback: LowtideSave = {
         cloakColor: 'terracotta',
         wearHat: true,
+        waterWalkUnlocked: false,
         moments: [],
-        litLanterns: { terraceMeadow: defaultLit },
+        litLanterns: getDefaultLitLanterns(),
     };
     try {
         const raw = localStorage.getItem(SAVE_KEY);
@@ -45,6 +53,10 @@ function loadSave(): LowtideSave {
         return {
             cloakColor: isCloakId(parsed.cloakColor) ? parsed.cloakColor : fallback.cloakColor,
             wearHat: typeof parsed.wearHat === 'boolean' ? parsed.wearHat : fallback.wearHat,
+            waterWalkUnlocked:
+                typeof parsed.waterWalkUnlocked === 'boolean'
+                    ? parsed.waterWalkUnlocked
+                    : fallback.waterWalkUnlocked,
             moments: Array.isArray(parsed.moments) ? parsed.moments.filter((x) => typeof x === 'string') : [],
             litLanterns:
                 parsed.litLanterns && typeof parsed.litLanterns === 'object'
@@ -130,6 +142,7 @@ function persist(): void {
     writeSave({
         cloakColor: saveData.cloakColor,
         wearHat: saveData.wearHat,
+        waterWalkUnlocked: saveData.waterWalkUnlocked,
         moments: Array.from(unlockedMoments),
         litLanterns: litObj,
     });
@@ -138,12 +151,14 @@ function persist(): void {
 // Environment & entity systems
 const tide = new TideSystem();
 const water = new WaterSystem(scene);
+water.update(0, tide.currentY);
 const atmosphere = new AtmosphereSystem(scene, water);
 const weather = new WeatherParticles(scene);
 const audio = new AudioEngine();
 const projectiles = new ProjectileSystem(scene);
 const interactables = new InteractableManager();
 const wanderer = new Wanderer(scene, saveData.cloakColor, saveData.wearHat);
+wanderer.setWaterWalk(saveData.waterWalkUnlocked);
 
 const projectileCallbacks = {
     onRipple: (x: number, z: number, strength: number) => water.spawnRipple(x, z, strength),
@@ -180,11 +195,6 @@ const hud = new HudController({
     onCycleTime: () => {
         audio.init();
         timeMode = getNextTimeMode(timeMode);
-        hud.syncTopHud(timeMode, tide.highTide, audioEnabled);
-    },
-    onToggleTide: () => {
-        audio.init();
-        tide.toggle();
         hud.syncTopHud(timeMode, tide.highTide, audioEnabled);
     },
     onToggleAudio: () => {
@@ -238,6 +248,24 @@ const settingsDrawer = new SettingsDrawer({
         mix[channel] = val;
         audio.setMix({ [channel]: val });
     },
+    onResetProgress: () => {
+        audio.init();
+        saveData.waterWalkUnlocked = false;
+        wanderer.setWaterWalk(false);
+        unlockedMoments.clear();
+        litLanternMap.clear();
+        for (const [zoneKey, ids] of Object.entries(getDefaultLitLanterns())) {
+            litLanternMap.set(zoneKey, new Set(ids));
+        }
+        tide.setHighTide(true);
+        tide.currentY = tide.targetY;
+        water.update(elapsedTime, tide.currentY);
+        persist();
+        closeAllDrawers();
+        hud.syncTopHud(timeMode, tide.highTide, audioEnabled);
+        zoneManager.loadZone('terraceMeadow');
+        hud.showToast('Journey progress reset — High Tide returns');
+    },
     onClose: closeAllDrawers,
 });
 
@@ -279,6 +307,29 @@ const zoneManager = new ZoneManager({
             persist();
             return nextLit;
         },
+        areAllLanternsLit: (zoneId: ZoneId, lanternIds: readonly string[]) => {
+            const set = litLanternMap.get(zoneId);
+            return Boolean(set && lanternIds.every((id) => set.has(id)));
+        },
+        isHighTide: () => tide.highTide,
+        toggleTide: () => {
+            const nowHigh = tide.toggle();
+            hud.syncTopHud(timeMode, nowHigh, audioEnabled);
+            return nowHigh;
+        },
+        hasWaterWalk: () => wanderer.waterWalkUnlocked,
+        unlockWaterWalk: () => {
+            if (wanderer.waterWalkUnlocked) return;
+            wanderer.setWaterWalk(true);
+            saveData.waterWalkUnlocked = true;
+            persist();
+            audio.playMomentChime();
+            hud.showToast('Blessing Awakened — You can now walk across water');
+        },
+        showToast: (message: string) => hud.showToast(message),
+        requestZoneTransition: (targetZone, spawnOverride) => {
+            zoneManager.transitionTo(targetZone, spawnOverride, (faded) => hud.setZoneFade(faded));
+        },
         unlockMoment: (momentId: string) => {
             if (unlockedMoments.has(momentId)) return;
             unlockedMoments.add(momentId);
@@ -309,6 +360,7 @@ const zoneManager = new ZoneManager({
 });
 
 zoneManager.register(terraceMeadowZone);
+zoneManager.register(openShallowsZone);
 zoneManager.loadZone('terraceMeadow');
 
 // Sync initial UI
@@ -379,6 +431,7 @@ renderer.domElement.addEventListener(
 );
 
 function handleGroundTap(clientX: number, clientY: number): void {
+    if (zoneManager.isTransitioning) return;
     const zone = zoneManager.getCurrent();
     if (!zone) return;
     audio.init();
@@ -388,7 +441,10 @@ function handleGroundTap(clientX: number, clientY: number): void {
     pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointerNDC, camera);
 
-    const hits = raycaster.intersectObjects([...zone.raycastTargets], true);
+    const targets = wanderer.waterWalkUnlocked
+        ? [...zone.raycastTargets, water.mesh]
+        : [...zone.raycastTargets];
+    const hits = raycaster.intersectObjects(targets, true);
     if (!hits.length) return;
 
     const moved = wanderer.guideToPoint(hits[0]!.point, tide.currentY, zone.navigation, wandererCallbacks);
@@ -463,7 +519,7 @@ function animate(now: number): void {
     weather.update(dt, elapsedTime, timeCfg, tideY, (x, z, s) => water.spawnRipple(x, z, s));
 
     const zone = zoneManager.getCurrent();
-    if (zone) {
+    if (zone && !zoneManager.isTransitioning) {
         // Camera-aligned WASD / Arrow movement vector
         const yaw = BASE_CAM_YAW + orbitYawOffset;
         camForward.set(-Math.sin(yaw), 0, -Math.cos(yaw));

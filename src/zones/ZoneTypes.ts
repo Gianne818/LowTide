@@ -3,7 +3,20 @@ import type { TimeConfig, TimePaletteOverride } from '../assets/palettes/timePal
 import type { Interactable } from '../entities/InteractableManager';
 import type { SitSpot, ZoneNavigationContext } from '../entities/Wanderer';
 
-export type ZoneId = 'terraceMeadow' | 'sunkenMarket' | 'rainwoodGrove' | 'glassFlats' | 'sanctuary';
+export type ZoneId =
+    | 'terraceMeadow'
+    | 'openShallows'
+    | 'sunkenMarket'
+    | 'rainwoodGrove'
+    | 'glassFlats'
+    | 'sanctuary';
+
+export interface SpawnPoint {
+    readonly x: number;
+    readonly z: number;
+    readonly facing: number;
+    readonly onPier?: boolean;
+}
 
 export interface MomentEntry {
     readonly id: string;
@@ -17,6 +30,13 @@ export interface ZoneBuildContext {
     readonly scene: THREE.Scene;
     isLanternLit(zoneId: ZoneId, lanternId: string): boolean;
     toggleLantern(zoneId: ZoneId, lanternId: string): boolean;
+    areAllLanternsLit(zoneId: ZoneId, lanternIds: readonly string[]): boolean;
+    isHighTide(): boolean;
+    toggleTide(): boolean;
+    hasWaterWalk(): boolean;
+    unlockWaterWalk(): void;
+    showToast(message: string): void;
+    requestZoneTransition(targetZone: ZoneId, spawnOverride?: SpawnPoint): void;
     unlockMoment(momentId: string): void;
     toggleSit(spot: SitSpot): void;
     isPlayerSitting(): boolean;
@@ -35,7 +55,7 @@ export interface ZoneInstance {
     readonly raycastTargets: readonly THREE.Object3D[];
     readonly interactables: readonly Interactable[];
     readonly moments: readonly MomentEntry[];
-    readonly spawnPoint: { readonly x: number; readonly z: number; readonly facing: number };
+    readonly spawnPoint: SpawnPoint;
     readonly fixedCameraTarget: THREE.Vector3;
     readonly worldSize: number;
     readonly atmosphereOverride?: TimePaletteOverride;

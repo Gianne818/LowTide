@@ -63,6 +63,16 @@ export class FieldJournal {
         }
 
         if (this.elList) {
+            if (moments.length === 0) {
+                this.elList.innerHTML = `
+            <div class="rounded-xl p-3 border bg-white/5 border-white/10">
+              <p class="text-[11px] leading-relaxed text-white/60 italic">
+                Open water stretches quietly toward the horizon. Return across the pier to revisit Terrace Meadow's moments.
+              </p>
+            </div>
+          `;
+                return;
+            }
             this.elList.innerHTML = moments
                 .map((m) => {
                     const discovered = unlockedIds.has(m.id);

@@ -8,6 +8,7 @@ export interface SettingsDrawerCallbacks {
     readonly onSelectCloak: (cloak: CloakId) => void;
     readonly onToggleHat: () => boolean;
     readonly onChangeMix: (channel: keyof SoundscapeMix, value: number) => void;
+    readonly onResetProgress: () => void;
     readonly onClose: () => void;
 }
 
@@ -69,6 +70,10 @@ export class SettingsDrawer {
         this.bindMixSlider('breeze', 'mix-breeze', 'mix-breeze-v', callbacks.onChangeMix);
         this.bindMixSlider('chimes', 'mix-chimes', 'mix-chimes-v', callbacks.onChangeMix);
         this.bindMixSlider('nature', 'mix-nature', 'mix-nature-v', callbacks.onChangeMix);
+
+        document.getElementById('btn-reset-progress')?.addEventListener('click', () => {
+            callbacks.onResetProgress();
+        });
     }
 
     private bindMixSlider(
