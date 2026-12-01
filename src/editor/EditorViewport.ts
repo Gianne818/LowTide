@@ -400,6 +400,7 @@ export class EditorViewport {
         }
 
         if (layer === 'delta') terrain.syncVertices();
+        else if (layer === 'grassMask') terrain.syncGrass();
         else if (layer === 'transition' || layer === 'blocked') this.syncGridOverlay(zone, true);
     }
 }

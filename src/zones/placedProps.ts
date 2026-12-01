@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import type { TimeConfig } from '../assets/palettes/timePalettes';
 import { createMossyBoulders, createSkipPebbleCluster } from '../assets/prefabs/Boulders';
+import { CoastalPine, type CoastalPineVariant } from '../assets/prefabs/CoastalPine';
+import { CoconutTree, type CoconutTreeVariant } from '../assets/prefabs/CoconutTree';
+import { ForestShrine, type ForestShrineVariant } from '../assets/prefabs/ForestShrine';
 import { GrassField } from '../assets/prefabs/GrassField';
+import { JapaneseMaple, type JapaneseMapleVariant } from '../assets/prefabs/JapaneseMaple';
+import { LayeredCedar, type LayeredCedarVariant } from '../assets/prefabs/LayeredCedar';
+import { StorybookOak, type StorybookOakVariant } from '../assets/prefabs/StorybookOak';
 import { createSteppingStoneCluster, isPointOnSteppingStone, type SteppingStoneSpec, type SteppingStoneType } from '../assets/prefabs/SteppingStone';
 import { StoneLantern } from '../assets/prefabs/StoneLantern';
 import { PAVILION_RADIUS, TeaPavilion } from '../assets/prefabs/TeaPavilion';
@@ -33,12 +39,18 @@ export type PrefabKind =
     | 'seashell'
     | 'steppingStone'
     | 'willow'
+    | 'coastalPine'
+    | 'coconutTree'
+    | 'storybookOak'
+    | 'layeredCedar'
+    | 'japaneseMaple'
     | 'grass'
     | 'flowerPatch'
     | 'reeds'
     | 'lilyPad'
     | 'mooringPost'
     | 'torii'
+    | 'shrine'
     | 'pavilion'
     | 'pier'
     | 'crane'
@@ -64,12 +76,18 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
         variants: ['broadSlab', 'riverPebble', 'weatheredLobe', 'coastalFlag'],
     },
     willow: { label: 'Willow', variants: ['Medium', 'Full', 'Sapling'] },
+    coastalPine: { label: 'Coastal Pine', variants: ['Windswept', 'Tall', 'Bonsai'] },
+    coconutTree: { label: 'Coconut Tree', variants: ['Leaning', 'Tall', 'Young'] },
+    storybookOak: { label: 'Storybook Oak', variants: ['Grand', 'Medium', 'Sapling'] },
+    layeredCedar: { label: 'Layered Cedar', variants: ['Tall', 'Medium', 'Young'] },
+    japaneseMaple: { label: 'Japanese Maple', variants: ['Autumn', 'Coral', 'Golden'] },
     grass: { label: 'Grass' },
     flowerPatch: { label: 'Flowers', variants: ['Meadow', 'Warm', 'Cool'] },
     reeds: { label: 'Reeds', variants: ['Cluster', 'Tall'] },
     lilyPad: { label: 'Lily Pad', variants: ['Blossom', 'Plain'] },
     mooringPost: { label: 'Mooring Post', variants: ['Single', 'Pair'] },
     torii: { label: 'Torii Gate', variants: ['Vermilion', 'Weathered'] },
+    shrine: { label: 'Forest Shrine', variants: ['Timber', 'Mossy Stone', 'Vermilion'] },
     pavilion: { label: 'Pavilion' },
     pier: { label: 'Pier' },
     crane: { label: 'Crane' },
@@ -475,8 +493,12 @@ export function createPlacedProp(
     let pebblesMeta = false;
     let steppingMeta: SteppingStoneType | undefined;
     let willowMeta: { scale: number } | undefined;
+    let pineMeta: { scale: number } | undefined;
+    let palmMeta: { height: number } | undefined;
+    let treeTrunkMeta: { r: number; topY: number } | undefined;
     let mooringPairMeta: boolean | undefined;
     let toriiMeta = false;
+    let shrineCtrl: ForestShrine | undefined;
     let pavilionCtrl: TeaPavilion | undefined;
     let craneCtrl: Crane | undefined;
     let koiCtrl: KoiSchool | undefined;
@@ -745,6 +767,54 @@ export function createPlacedProp(
             dispose = () => grove.dispose();
             break;
         }
+        case 'coastalPine': {
+            const pineVariant = (variant as CoastalPineVariant) || 'Windswept';
+            const scaleMult = pineVariant === 'Tall' ? 1.12 : pineVariant === 'Bonsai' ? 0.72 : 1.0;
+            pineMeta = { scale: scaleMult };
+            const pine = new CoastalPine({ variant: pineVariant, seed: idSeed * 1.7 });
+            object = pine.group;
+            update = (_dt, t) => pine.update(t);
+            dispose = () => pine.dispose();
+            break;
+        }
+        case 'coconutTree': {
+            const palmVariant = (variant as CoconutTreeVariant) || 'Leaning';
+            palmMeta = { height: palmVariant === 'Tall' ? 4.4 : palmVariant === 'Young' ? 2.7 : 3.6 };
+            const palm = new CoconutTree({ variant: palmVariant, seed: idSeed * 1.7 });
+            object = palm.group;
+            update = (_dt, t) => palm.update(t);
+            dispose = () => palm.dispose();
+            break;
+        }
+        case 'storybookOak': {
+            const oakVariant = (variant as StorybookOakVariant) || 'Medium';
+            const scaleMult = oakVariant === 'Grand' ? 1.18 : oakVariant === 'Sapling' ? 0.7 : 0.95;
+            treeTrunkMeta = { r: 0.62 * scaleMult, topY: 3.9 * scaleMult };
+            const oak = new StorybookOak({ variant: oakVariant, seed: idSeed * 1.7 });
+            object = oak.group;
+            update = (_dt, t) => oak.update(t);
+            dispose = () => oak.dispose();
+            break;
+        }
+        case 'layeredCedar': {
+            const cedarVariant = (variant as LayeredCedarVariant) || 'Tall';
+            const height = cedarVariant === 'Tall' ? 5.2 : cedarVariant === 'Young' ? 3.1 : 4.2;
+            treeTrunkMeta = { r: 0.42, topY: height };
+            const cedar = new LayeredCedar({ variant: cedarVariant, seed: idSeed * 1.7 });
+            object = cedar.group;
+            update = (_dt, t) => cedar.update(t);
+            dispose = () => cedar.dispose();
+            break;
+        }
+        case 'japaneseMaple': {
+            const mapleVariant = (variant as JapaneseMapleVariant) || 'Autumn';
+            treeTrunkMeta = { r: 0.4, topY: 3.2 };
+            const maple = new JapaneseMaple({ variant: mapleVariant, seed: idSeed * 1.7 });
+            object = maple.group;
+            update = (_dt, t) => maple.update(t);
+            dispose = () => maple.dispose();
+            break;
+        }
         case 'grass':
         case 'flowerPatch': {
             const isFlower = type === 'flowerPatch';
@@ -956,6 +1026,15 @@ export function createPlacedProp(
             dispose = built.dispose;
             break;
         }
+        case 'shrine': {
+            const shrineVariant = (variant as ForestShrineVariant) || 'Timber';
+            const shrine = new ForestShrine({ variant: shrineVariant, seed: idSeed * 1.7 });
+            shrineCtrl = shrine;
+            object = shrine.group;
+            update = (dt, t, _tide, cfg) => shrine.update(dt, t, cfg.lanternBoost);
+            dispose = () => shrine.dispose();
+            break;
+        }
         case 'pavilion': {
             const pavilion = new TeaPavilion({ x: 0, z: 0, baseY: 0 });
             pavilionCtrl = pavilion;
@@ -1122,7 +1201,7 @@ export function createPlacedProp(
         isRaycastable = true;
         getClimbSurfaceHeight = (px, pz, playerY) => {
             if (Math.hypot(px - x, pz - z) > climbR) return null;
-            if (playerY !== undefined && playerY < topY - 0.55) return null;
+            if (playerY !== undefined && playerY < topY - 0.12) return null;
             return topY;
         };
     }
@@ -1156,6 +1235,33 @@ export function createPlacedProp(
         colliders.push({ x, z, r: 0.62 * willowMeta.scale * s, topY: finalY + 3.2 * s });
     }
 
+    if (pineMeta) {
+        colliders.push({
+            x,
+            z,
+            r: 0.52 * pineMeta.scale * s,
+            topY: finalY + 3.1 * pineMeta.scale * s,
+        });
+    }
+
+    if (palmMeta) {
+        colliders.push({
+            x,
+            z,
+            r: 0.36 * s,
+            topY: finalY + palmMeta.height * s,
+        });
+    }
+
+    if (treeTrunkMeta) {
+        colliders.push({
+            x,
+            z,
+            r: treeTrunkMeta.r * s,
+            topY: finalY + treeTrunkMeta.topY * s,
+        });
+    }
+
     if (mooringPairMeta !== undefined) {
         const offsets = mooringPairMeta ? [-0.36, 0.36] : [0];
         for (const ox of offsets) {
@@ -1168,6 +1274,27 @@ export function createPlacedProp(
         for (const ox of [-1.05, 1.05]) {
             const pos = localToWorldXZ(x, z, yaw, s, ox, 0);
             colliders.push({ x: pos.x, z: pos.z, r: 0.36 * s, topY: finalY + 2.95 * s });
+        }
+    }
+
+    if (shrineCtrl) {
+        const shrine = shrineCtrl;
+        colliders.push({ x, z, r: 0.92 * s, topY: finalY + 2.15 * s });
+        if (ctx) {
+            const front = localToWorldXZ(x, z, yaw, s, 0, 0.85);
+            interactables.push({
+                id: `placed_shrine_${idSeed}`,
+                x: front.x,
+                z: front.z,
+                radius: 2.0 * Math.max(0.85, s),
+                getLabel: () => 'Offer quiet prayer',
+                action: () => {
+                    shrine.pray();
+                    ctx.playWindChime(0.26, 3);
+                    ctx.playLanternTone(true);
+                    ctx.showToast('A warm stillness settles around the shrine');
+                },
+            });
         }
     }
 

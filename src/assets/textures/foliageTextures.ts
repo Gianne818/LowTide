@@ -183,3 +183,72 @@ export function disposeSharedWillowTextures(): void {
     cachedWillowTextures.lock.dispose();
     cachedWillowTextures = null;
 }
+
+let cachedOakLeafTex: THREE.CanvasTexture | null = null;
+
+/**
+ * Soft scalloped oak leaf-cluster alpha texture.
+ * Kept low-contrast and near-neutral so per-instance canopy height & sun shading
+ * create one cohesive sunlit-top to shadowed-bottom crown instead of noisy spots.
+ */
+export function buildOakLeafClusterTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, size, size);
+
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+
+    const drawLeaf = (x: number, y: number, rx: number, ry: number, rot: number, fill: string): void => {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    };
+
+    // Soft solid leafy core so cards never leave pinholes
+    ctx.fillStyle = '#dce8cf';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer scalloped leaf lobes (gentle subtle tonal step, no harsh dark ring)
+    const outerCount = 10;
+    for (let i = 0; i < outerCount; i++) {
+        const ang = (i / outerCount) * Math.PI * 2 + 0.2;
+        const dist = 60 + (i % 2) * 8;
+        const lx = cx + Math.cos(ang) * dist;
+        const ly = cy + Math.sin(ang) * dist;
+        const shade = Math.sin(ang) > 0.2 ? '#c5d6b6' : '#e0ecd4';
+        drawLeaf(lx, ly, 36, 26, ang, shade);
+    }
+
+    // Gentle painterly inner leaf dabs for subtle texture character
+    const innerCount = 8;
+    for (let i = 0; i < innerCount; i++) {
+        const ang = (i / innerCount) * Math.PI * 2 + 0.5;
+        const dist = 28 + (i % 2) * 10;
+        const lx = cx + Math.cos(ang) * dist;
+        const ly = cy + Math.sin(ang) * dist;
+        drawLeaf(lx, ly, 30, 22, ang + 0.3, i % 2 === 0 ? '#ecf5e1' : '#d5e3c6');
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+}
+
+export function getSharedOakLeafTexture(): THREE.CanvasTexture {
+    if (!cachedOakLeafTex) {
+        cachedOakLeafTex = buildOakLeafClusterTexture();
+    }
+    return cachedOakLeafTex;
+}

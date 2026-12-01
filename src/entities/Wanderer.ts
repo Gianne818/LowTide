@@ -229,7 +229,7 @@ export class Wanderer {
         let nextZ = z;
         for (let i = 0; i < nav.colliders.length; i++) {
             const tc = nav.colliders[i]!;
-            if (tc.topY !== undefined && this.position.y >= tc.topY - 0.35) continue;
+            if (tc.topY !== undefined && this.position.y >= tc.topY - 0.08) continue;
             if (tc.bottomY !== undefined && this.position.y + 0.9 <= tc.bottomY) continue;
             const dx = nextX - tc.x;
             const dz = nextZ - tc.z;
@@ -260,8 +260,17 @@ export class Wanderer {
         idleRate: number,
     ): void {
         const targetY = this.computeTargetY(this.position.x, this.position.z, this.onPier, tideY, nav);
-        const yRate = targetY < this.position.y - 0.15 ? 7.5 : idleRate;
-        this.position.y = THREE.MathUtils.lerp(this.position.y, targetY, Math.min(1, dt * yRate));
+        if (targetY < this.position.y - 0.22) {
+            this.onPier = false;
+            this.jumpArc = {
+                velY: 0,
+                riseGravity: 17.5,
+                fallGravity: 23.5,
+                elapsed: 0.2,
+            };
+            return;
+        }
+        this.position.y = THREE.MathUtils.lerp(this.position.y, targetY, Math.min(1, dt * idleRate));
 
         if (this.wasElevated && this.position.y <= tideY + 0.12) {
             this.wasElevated = false;

@@ -259,6 +259,11 @@ export class SceneEditor {
         }
         const tErase = this.checkbox('Erase 3D Grass', false);
         this.terrainEraseInput = tErase.input;
+        this.terrainEraseInput.addEventListener('change', () => {
+            if (this.terrainEraseInput.checked && this.tool !== 'grass3d') {
+                this.setTool('grass3d');
+            }
+        });
         paintSec.append(paintGrid, tErase.label);
 
         const brushCard = this.el('div', 'lt-card');
@@ -396,7 +401,7 @@ export class SceneEditor {
         document.body.appendChild(this.panel);
         deps.domElement.addEventListener('pointerdown', this.onPointerDown);
         deps.domElement.addEventListener('pointermove', this.onPointerMove);
-        deps.domElement.addEventListener('pointerup', this.onPointerUp);
+        window.addEventListener('pointerup', this.onPointerUp);
         window.addEventListener('keydown', this.onKeyDown);
 
         this.syncZoneDropdowns();
@@ -739,6 +744,52 @@ export class SceneEditor {
         }
     }
 
+    private applyBrushAt(
+        zone: ZoneInstance,
+        layer: GridLayer,
+        buffer: Float32Array | Uint8Array,
+        point: THREE.Vector3,
+    ): void {
+        const erase =
+            this.tool === 'grass3d' ? this.terrainEraseInput.checked : this.worldEraseInput.checked;
+        this.viewport.applyBrush({
+            zone,
+            tool: this.tool,
+            layer,
+            buffer,
+            point,
+            radius: this.brushRadius,
+            strength: this.brushStrength,
+            erase,
+            flattenTargetY: this.flattenTargetY,
+            exitTargetId: this.exitZoneSelect.value,
+            strokeBefore: this.strokeBefore,
+        });
+        if (this.tool === 'grass3d' && erase) {
+            this.erasePlacedGrassNear(point);
+        }
+    }
+
+    private erasePlacedGrassNear(point: THREE.Vector3): void {
+        let removedAny = false;
+        for (const [obj, entry] of Array.from(this.tracked.entries())) {
+            if (!entry.saveable || (entry.kind !== 'grass' && entry.kind !== 'flowerPatch')) continue;
+            if (!obj.parent) continue;
+            if (Math.hypot(obj.position.x - point.x, obj.position.z - point.z) <= this.brushRadius) {
+                if (this.selected === obj) this.select(null);
+                const parent = obj.parent;
+                parent.remove(obj);
+                this.tracked.delete(obj);
+                this.history.push({ type: 'delete', entry, parent });
+                removedAny = true;
+            }
+        }
+        if (removedAny) {
+            this.setDirty(true);
+            this.syncHistoryButtons();
+        }
+    }
+
     private onPointerDown = (e: PointerEvent): void => {
         if (!this.active || e.button !== 0) {
             this.downPos = null;
@@ -756,19 +807,7 @@ export class SceneEditor {
             this.flattenTargetY = hit.y;
             this.strokeBefore = new Map();
             this.strokeLayer = layer;
-            this.viewport.applyBrush({
-                zone,
-                tool: this.tool,
-                layer,
-                buffer,
-                point: hit,
-                radius: this.brushRadius,
-                strength: this.brushStrength,
-                erase: this.tool === 'grass3d' ? this.terrainEraseInput.checked : this.worldEraseInput.checked,
-                flattenTargetY: this.flattenTargetY,
-                exitTargetId: this.exitZoneSelect.value,
-                strokeBefore: this.strokeBefore,
-            });
+            this.applyBrushAt(zone, layer, buffer, hit);
             return;
         }
         if (this.viewport.controls.dragging || this.viewport.controls.axis !== null) {
@@ -793,22 +832,7 @@ export class SceneEditor {
             if (this.painting && this.strokeLayer) {
                 const buffer = this.getLayerBuffer(this.strokeLayer);
                 if (buffer) {
-                    this.viewport.applyBrush({
-                        zone,
-                        tool: this.tool,
-                        layer: this.strokeLayer,
-                        buffer,
-                        point: hit,
-                        radius: this.brushRadius,
-                        strength: this.brushStrength,
-                        erase:
-                            this.tool === 'grass3d'
-                                ? this.terrainEraseInput.checked
-                                : this.worldEraseInput.checked,
-                        flattenTargetY: this.flattenTargetY,
-                        exitTargetId: this.exitZoneSelect.value,
-                        strokeBefore: this.strokeBefore,
-                    });
+                    this.applyBrushAt(zone, this.strokeLayer, buffer, hit);
                 }
             }
         } else {
