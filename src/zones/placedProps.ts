@@ -1,0 +1,1474 @@
+import * as THREE from 'three';
+import type { TimeConfig } from '../assets/palettes/timePalettes';
+import { createMossyBoulders, createSkipPebbleCluster } from '../assets/prefabs/Boulders';
+import { GrassField } from '../assets/prefabs/GrassField';
+import { createSteppingStoneCluster, isPointOnSteppingStone, type SteppingStoneSpec, type SteppingStoneType } from '../assets/prefabs/SteppingStone';
+import { StoneLantern } from '../assets/prefabs/StoneLantern';
+import { PAVILION_RADIUS, TeaPavilion } from '../assets/prefabs/TeaPavilion';
+import { WeepingWillowGrove } from '../assets/prefabs/WeepingWillow';
+import { createPierGeometryMath, WoodenPier, type PierMath } from '../assets/prefabs/WoodenPier';
+import { BellJellyfish, type JumpPadTrigger } from '../entities/wildlife/BellJellyfish';
+import { Crane } from '../entities/wildlife/Crane';
+import { CurrentMinnows, type CurrentSample } from '../entities/wildlife/CurrentMinnows';
+import { KoiSchool } from '../entities/wildlife/KoiSchool';
+import { HIGH_TIDE_Y } from '../environment/TideSystem';
+import type { Interactable } from '../entities/InteractableManager';
+import type { WalkableCollider } from '../entities/Wanderer';
+import type {
+    PlacedMomentSpec,
+    SpawnPoint,
+    TransitionGridData,
+    ZoneBuildContext,
+    ZoneId,
+    ZoneTerrainHooks,
+} from './ZoneTypes';
+
+export type PrefabKind =
+    | 'bench'
+    | 'lantern'
+    | 'boulder'
+    | 'pebbles'
+    | 'starfish'
+    | 'clamshell'
+    | 'seashell'
+    | 'steppingStone'
+    | 'willow'
+    | 'grass'
+    | 'flowerPatch'
+    | 'reeds'
+    | 'lilyPad'
+    | 'mooringPost'
+    | 'torii'
+    | 'pavilion'
+    | 'pier'
+    | 'crane'
+    | 'koi'
+    | 'jellyfish'
+    | 'minnows';
+
+export interface PrefabDef {
+    readonly label: string;
+    readonly variants?: readonly string[];
+}
+
+export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
+    bench: { label: 'Bench', variants: ['Wood', 'Stone'] },
+    lantern: { label: 'Lantern', variants: ['Lit', 'Unlit'] },
+    boulder: { label: 'Boulder', variants: ['Medium', 'Small', 'Large Sea', 'Tall Perch'] },
+    pebbles: { label: 'Pebbles' },
+    starfish: { label: 'Starfish', variants: ['Coral', 'Ochre', 'Blush'] },
+    clamshell: { label: 'Clam Shell', variants: ['Ivory', 'Sand', 'Lavender'] },
+    seashell: { label: 'Seashell', variants: ['Spiral', 'Scallop', 'Cluster'] },
+    steppingStone: {
+        label: 'Step Stone',
+        variants: ['broadSlab', 'riverPebble', 'weatheredLobe', 'coastalFlag'],
+    },
+    willow: { label: 'Willow', variants: ['Medium', 'Full', 'Sapling'] },
+    grass: { label: 'Grass' },
+    flowerPatch: { label: 'Flowers', variants: ['Meadow', 'Warm', 'Cool'] },
+    reeds: { label: 'Reeds', variants: ['Cluster', 'Tall'] },
+    lilyPad: { label: 'Lily Pad', variants: ['Blossom', 'Plain'] },
+    mooringPost: { label: 'Mooring Post', variants: ['Single', 'Pair'] },
+    torii: { label: 'Torii Gate', variants: ['Vermilion', 'Weathered'] },
+    pavilion: { label: 'Pavilion' },
+    pier: { label: 'Pier' },
+    crane: { label: 'Crane' },
+    koi: { label: 'Koi', variants: ['Mixed (4)', 'Orange (1)', 'White (1)', 'Gold (1)', 'Red (1)'] },
+    jellyfish: { label: 'Jellyfish', variants: ['Teal', 'Lavender', 'Coral'] },
+    minnows: { label: 'Minnows' },
+};
+
+export interface PlacedPropSpec {
+    readonly type: PrefabKind;
+    readonly variant?: string;
+    readonly x: number;
+    readonly y?: number;
+    readonly z: number;
+    readonly rotation?: readonly number[];
+    readonly rotationY?: number;
+    readonly scale?: number;
+}
+
+export interface PropTransformOverride {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly rotation?: readonly number[];
+    readonly rotationY?: number;
+    readonly scale?: number;
+}
+
+export const TERRAIN_GRID_N = 65;
+
+export interface PlacedZoneFile {
+    readonly props: readonly PlacedPropSpec[];
+    readonly overrides?: Readonly<Record<string, PropTransformOverride>>;
+    readonly terrainDelta?: readonly number[];
+    readonly surfacePaint?: readonly number[];
+    readonly grassMask?: readonly number[];
+    readonly transitions?: TransitionGridData;
+    readonly blockedCells?: readonly number[];
+    readonly spawnPoint?: SpawnPoint;
+    readonly entrySpawns?: Readonly<Record<string, SpawnPoint>>;
+    readonly moments?: readonly PlacedMomentSpec[];
+}
+
+export function sampleTerrainDelta(
+    grid: ArrayLike<number> | null | undefined,
+    worldSize: number,
+    x: number,
+    z: number,
+): number {
+    const n = TERRAIN_GRID_N;
+    if (!grid || grid.length !== n * n) return 0;
+    const gx = Math.max(0, Math.min(n - 1, ((x / worldSize) + 0.5) * (n - 1)));
+    const gz = Math.max(0, Math.min(n - 1, ((z / worldSize) + 0.5) * (n - 1)));
+    const x0 = Math.floor(gx);
+    const z0 = Math.floor(gz);
+    const x1 = Math.min(n - 1, x0 + 1);
+    const z1 = Math.min(n - 1, z0 + 1);
+    const tx = gx - x0;
+    const tz = gz - z0;
+    const h00 = grid[z0 * n + x0] ?? 0;
+    const h10 = grid[z0 * n + x1] ?? 0;
+    const h01 = grid[z1 * n + x0] ?? 0;
+    const h11 = grid[z1 * n + x1] ?? 0;
+    const a = h00 + (h10 - h00) * tx;
+    const b = h01 + (h11 - h01) * tx;
+    return a + (b - a) * tz;
+}
+
+function exportFloatGrid(grid: Float32Array, scale = 1000): number[] | undefined {
+    let hasAny = false;
+    const out = new Array<number>(grid.length);
+    for (let i = 0; i < grid.length; i++) {
+        const v = Math.round(grid[i]! * scale) / scale;
+        if (Math.abs(v) > 0.002) hasAny = true;
+        out[i] = v;
+    }
+    return hasAny ? out : undefined;
+}
+
+export function createTerrainHooks(
+    root: THREE.Group,
+    mesh: THREE.Mesh,
+    worldSize: number,
+    baseHeight: (x: number, z: number) => number,
+    defaultSpawn: SpawnPoint,
+    data: PlacedZoneJson,
+    repaint?: () => void,
+): ZoneTerrainHooks & {
+    getHeight(x: number, z: number): number;
+    sampleSurfacePaint(x: number, z: number): number;
+    isBlocked(x: number, z: number): boolean;
+    update(elapsedTime: number, playerPos: THREE.Vector3, ctx: ZoneBuildContext): void;
+    dispose(): void;
+} {
+    const file = 'props' in data ? data : undefined;
+    const total = TERRAIN_GRID_N * TERRAIN_GRID_N;
+    const delta = new Float32Array(total);
+    const surfacePaint = new Float32Array(total);
+    const grassMask = new Float32Array(total);
+    const transitionCells = new Uint8Array(total);
+    const transitionTargets: ZoneId[] = file?.transitions ? [...file.transitions.targets] : [];
+    const blockedCells = new Uint8Array(total);
+    const entrySpawns: Record<string, SpawnPoint> = {};
+    if (file?.entrySpawns) {
+        for (const [k, sp] of Object.entries(file.entrySpawns)) {
+            entrySpawns[k] = { ...sp };
+        }
+    }
+    const moments: PlacedMomentSpec[] = file?.moments ? file.moments.map((m) => ({ ...m })) : [];
+
+    if (file?.terrainDelta?.length === total) delta.set(file.terrainDelta);
+    if (file?.surfacePaint?.length === total) surfacePaint.set(file.surfacePaint);
+    if (file?.grassMask?.length === total) grassMask.set(file.grassMask);
+    if (file?.transitions?.cells.length === total) transitionCells.set(file.transitions.cells);
+    if (file?.blockedCells?.length === total) blockedCells.set(file.blockedCells);
+
+    const getHeight = (x: number, z: number): number =>
+        baseHeight(x, z) + sampleTerrainDelta(delta, worldSize, x, z);
+
+    const sampleSurfacePaint = (x: number, z: number): number =>
+        sampleTerrainDelta(surfacePaint, worldSize, x, z);
+
+    const syncVertices = (): void => {
+        const geo = mesh.geometry;
+        const pos = geo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) {
+            pos.setY(i, getHeight(pos.getX(i), pos.getZ(i)));
+        }
+        pos.needsUpdate = true;
+        geo.computeVertexNormals();
+    };
+
+    let paintedGrass: GrassField | null = null;
+    const syncGrass = (): void => {
+        if (paintedGrass) {
+            root.remove(paintedGrass.group);
+            paintedGrass.dispose();
+            paintedGrass = null;
+        }
+        const samples: { x: number; y: number; z: number }[] = [];
+        const n = TERRAIN_GRID_N;
+        const step = worldSize / (n - 1);
+        for (let iz = 0; iz < n; iz++) {
+            const baseZ = (iz / (n - 1) - 0.5) * worldSize;
+            for (let ix = 0; ix < n; ix++) {
+                const density = grassMask[iz * n + ix]!;
+                if (density < 0.15) continue;
+                const count = Math.max(1, Math.round(density * 5));
+                for (let k = 0; k < count; k++) {
+                    const h1 = Math.sin(ix * 12.9898 + iz * 78.233 + k * 37.719) * 43758.5453;
+                    const h2 = Math.sin(ix * 39.346 + iz * 11.135 + k * 83.155) * 24634.6345;
+                    const ox = (h1 - Math.floor(h1) - 0.5) * step;
+                    const oz = (h2 - Math.floor(h2) - 0.5) * step;
+                    const wx = (ix / (n - 1) - 0.5) * worldSize + ox;
+                    const wz = baseZ + oz;
+                    samples.push({ x: wx, y: getHeight(wx, wz) - 0.03, z: wz });
+                }
+            }
+        }
+        if (samples.length === 0) return;
+        paintedGrass = new GrassField({ samples, flowerCount: Math.min(80, Math.floor(samples.length / 18)) });
+        root.add(paintedGrass.group);
+    };
+
+    let activeZoneTarget: ZoneId | null = null;
+    let exitArmed = false;
+    const sampleGridIndex = (x: number, z: number): number => {
+        const n = TERRAIN_GRID_N;
+        const ix = Math.round(((x / worldSize) + 0.5) * (n - 1));
+        const iz = Math.round(((z / worldSize) + 0.5) * (n - 1));
+        if (ix < 0 || ix >= n || iz < 0 || iz >= n) return -1;
+        return iz * n + ix;
+    };
+
+    const sampleTransition = (x: number, z: number): ZoneId | null => {
+        const idx = sampleGridIndex(x, z);
+        if (idx < 0) return null;
+        const cell = transitionCells[idx]!;
+        return cell > 0 ? (transitionTargets[cell - 1] ?? null) : null;
+    };
+
+    const isBlocked = (x: number, z: number): boolean => {
+        const idx = sampleGridIndex(x, z);
+        return idx >= 0 && blockedCells[idx]! > 0;
+    };
+
+    const exportBlocked = (): number[] | undefined => {
+        let hasAny = false;
+        const out = new Array<number>(total);
+        for (let i = 0; i < total; i++) {
+            const v = blockedCells[i]!;
+            if (v > 0) hasAny = true;
+            out[i] = v;
+        }
+        return hasAny ? out : undefined;
+    };
+
+    const exportTransitions = (): TransitionGridData | undefined => {
+        const used = new Map<number, number>();
+        const compactTargets: ZoneId[] = [];
+        const outCells = new Array<number>(total).fill(0);
+        for (let i = 0; i < total; i++) {
+            const raw = transitionCells[i]!;
+            if (raw === 0) continue;
+            const target = transitionTargets[raw - 1];
+            if (!target) continue;
+            let mapped = used.get(raw);
+            if (mapped === undefined) {
+                compactTargets.push(target);
+                mapped = compactTargets.length;
+                used.set(raw, mapped);
+            }
+            outCells[i] = mapped;
+        }
+        return compactTargets.length > 0 ? { targets: compactTargets, cells: outCells } : undefined;
+    };
+
+    const hooks = {
+        mesh,
+        delta,
+        surfacePaint,
+        grassMask,
+        transitionCells,
+        transitionTargets,
+        blockedCells,
+        spawnPoint: file?.spawnPoint ? { ...file.spawnPoint } : { ...defaultSpawn },
+        entrySpawns,
+        moments,
+        getHeight,
+        sampleSurfacePaint,
+        isBlocked,
+        syncVertices,
+        repaint,
+        syncGrass,
+        exportDelta: () => exportFloatGrid(delta),
+        exportSurfacePaint: () => exportFloatGrid(surfacePaint, 100),
+        exportGrassMask: () => exportFloatGrid(grassMask, 100),
+        exportTransitions,
+        exportBlocked,
+        exportEntrySpawns: () => (Object.keys(entrySpawns).length > 0 ? entrySpawns : undefined),
+        exportMoments: () => (moments.length > 0 ? moments : undefined),
+        update(elapsedTime: number, playerPos: THREE.Vector3, ctx: ZoneBuildContext): void {
+            paintedGrass?.update(elapsedTime, playerPos);
+            for (const m of moments) {
+                if (Math.hypot(playerPos.x - m.x, playerPos.z - m.z) <= m.radius) {
+                    ctx.unlockMoment(m.id);
+                }
+            }
+            const dest = sampleTransition(playerPos.x, playerPos.z);
+            if (!dest) {
+                exitArmed = true;
+                activeZoneTarget = null;
+            } else if (exitArmed && dest !== activeZoneTarget) {
+                activeZoneTarget = dest;
+                ctx.requestZoneTransition(dest);
+            }
+        },
+        dispose(): void {
+            paintedGrass?.dispose();
+            paintedGrass = null;
+        },
+    };
+    syncGrass();
+    return hooks;
+}
+
+export type PlacedZoneJson = readonly PlacedPropSpec[] | PlacedZoneFile;
+
+export interface PlacedPropInstance {
+    readonly kind: PrefabKind;
+    readonly variant?: string;
+    readonly object: THREE.Object3D;
+    readonly yOffset: number;
+    readonly pierMath?: PierMath;
+    readonly colliders?: readonly WalkableCollider[];
+    readonly interactables?: readonly Interactable[];
+    readonly steppingStone?: SteppingStoneSpec;
+    readonly getClimbSurfaceHeight?: (x: number, z: number, playerY?: number) => number | null;
+    readonly checkJumpPad?: (
+        x: number,
+        y: number,
+        z: number,
+        facing: number,
+        tideY: number,
+    ) => JumpPadTrigger | null;
+    readonly sampleCurrent?: (x: number, z: number) => CurrentSample | null;
+    readonly isRaycastable?: boolean;
+    readonly update?: (
+        dt: number,
+        elapsedTime: number,
+        tideY: number,
+        timeCfg: TimeConfig,
+        playerPos: THREE.Vector3,
+    ) => void;
+    readonly dispose: () => void;
+}
+
+const BOULDER_PRESETS: Record<string, { r: number; sy: number }> = {
+    Medium: { r: 0.92, sy: 0.78 },
+    Small: { r: 0.74, sy: 0.7 },
+    'Large Sea': { r: 1.55, sy: 0.84 },
+    'Tall Perch': { r: 1.95, sy: 0.92 },
+};
+
+const WILLOW_PRESETS: Record<string, { scale: number; fullness: number }> = {
+    Medium: { scale: 0.82, fullness: 0.82 },
+    Full: { scale: 0.95, fullness: 0.94 },
+    Sapling: { scale: 0.7, fullness: 0.74 },
+};
+
+const KOI_PRESETS: Record<string, { count: number; colors?: readonly number[] }> = {
+    'Mixed (4)': { count: 4 },
+    'Orange (1)': { count: 1, colors: [0xe86e3c] },
+    'White (1)': { count: 1, colors: [0xf2ede4] },
+    'Gold (1)': { count: 1, colors: [0xeb983b] },
+    'Red (1)': { count: 1, colors: [0xde5638] },
+};
+
+const JELLY_PRESETS: Record<
+    string,
+    { color: number; emissive: number; jumpDistance: number; peakHeight: number }
+> = {
+    Teal: { color: 0xd8f4f5, emissive: 0x6ec9d6, jumpDistance: 3.0, peakHeight: 2.35 },
+    Lavender: { color: 0xe6e0f8, emissive: 0x9b8ee0, jumpDistance: 2.8, peakHeight: 2.05 },
+    Coral: { color: 0xf7e3dc, emissive: 0xe09682, jumpDistance: 2.9, peakHeight: 2.2 },
+};
+
+const PAVILION_COL_ANGLES = [0.35, 1.38, 2.42, 3.46, 4.5, 5.54] as const;
+
+function localToWorldXZ(
+    cx: number,
+    cz: number,
+    yaw: number,
+    s: number,
+    lx: number,
+    lz: number,
+): { x: number; z: number } {
+    const c = Math.cos(yaw);
+    const sn = Math.sin(yaw);
+    return {
+        x: cx + (lx * c + lz * sn) * s,
+        z: cz + (-lx * sn + lz * c) * s,
+    };
+}
+
+function worldToLocalXZ(
+    cx: number,
+    cz: number,
+    yaw: number,
+    s: number,
+    wx: number,
+    wz: number,
+): { x: number; z: number } {
+    const inv = s > 0.001 ? 1 / s : 1;
+    const dx = (wx - cx) * inv;
+    const dz = (wz - cz) * inv;
+    const c = Math.cos(yaw);
+    const sn = Math.sin(yaw);
+    return {
+        x: dx * c - dz * sn,
+        z: dx * sn + dz * c,
+    };
+}
+
+const FLOWER_PALETTES: Record<string, readonly number[]> = {
+    Meadow: [0xf7f2e4, 0xf2c6cc, 0xc7d9ee, 0xf4e095],
+    Warm: [0xf4e095, 0xf2a785, 0xf7d6c1, 0xe87b64],
+    Cool: [0xc7d9ee, 0xd8e8f5, 0xd4c8f0, 0xf7f2e4],
+};
+
+function makeSimpleProp(build: (g: THREE.Group, geos: THREE.BufferGeometry[], mats: THREE.Material[]) => void) {
+    const group = new THREE.Group();
+    const geos: THREE.BufferGeometry[] = [];
+    const mats: THREE.Material[] = [];
+    build(group, geos, mats);
+    return {
+        group,
+        dispose() {
+            for (const g of geos) g.dispose();
+            for (const m of mats) m.dispose();
+        },
+    };
+}
+
+export function createPlacedProp(
+    spec: PlacedPropSpec,
+    getTerrainHeight: (x: number, z: number) => number,
+    idSeed: number,
+    ctx?: ZoneBuildContext,
+): PlacedPropInstance {
+    const { type, variant, x, z } = spec;
+    const groundY = getTerrainHeight(x, z);
+    const surfaceY = Math.max(groundY, HIGH_TIDE_Y);
+
+    let object: THREE.Object3D;
+    let defaultY = groundY;
+    let update: PlacedPropInstance['update'];
+    let dispose: () => void;
+
+    let benchMeta = false;
+    let lanternCtrl: { isLit: () => boolean; toggle: () => boolean } | undefined;
+    let boulderMeta: { r: number; sy: number } | undefined;
+    let pebblesMeta = false;
+    let steppingMeta: SteppingStoneType | undefined;
+    let willowMeta: { scale: number } | undefined;
+    let mooringPairMeta: boolean | undefined;
+    let toriiMeta = false;
+    let pavilionCtrl: TeaPavilion | undefined;
+    let craneCtrl: Crane | undefined;
+    let koiCtrl: KoiSchool | undefined;
+    let jellyCtrl: BellJellyfish | undefined;
+    let minnowCtrl: CurrentMinnows | undefined;
+
+    switch (type) {
+        case 'bench': {
+            const isStone = variant === 'Stone';
+            benchMeta = true;
+            const built = makeSimpleProp((g, geos, mats) => {
+                const topMat = new THREE.MeshStandardMaterial({
+                    color: isStone ? 0xbcb7aa : 0x9e7d5f,
+                    roughness: isStone ? 0.92 : 0.84,
+                });
+                const legMat = new THREE.MeshStandardMaterial({
+                    color: isStone ? 0x9c988c : 0x6c533f,
+                    roughness: 0.9,
+                });
+                mats.push(topMat, legMat);
+                const topGeo = new THREE.BoxGeometry(0.42, 0.08, 1.18);
+                const top = new THREE.Mesh(topGeo, topMat);
+                top.position.y = 0.34;
+                top.castShadow = true;
+                top.receiveShadow = true;
+                g.add(top);
+                const legGeo = new THREE.BoxGeometry(0.32, 0.34, 0.09);
+                for (const lz of [-0.42, 0.42]) {
+                    const leg = new THREE.Mesh(legGeo, legMat);
+                    leg.position.set(0, 0.17, lz);
+                    leg.castShadow = true;
+                    leg.receiveShadow = true;
+                    g.add(leg);
+                }
+                geos.push(topGeo, legGeo);
+            });
+            object = built.group;
+            dispose = built.dispose;
+            break;
+        }
+        case 'lantern': {
+            let lit = variant !== 'Unlit';
+            const lantern = new StoneLantern({
+                id: `placed_lantern_${idSeed}`,
+                name: `Lantern ${idSeed}`,
+                x,
+                z,
+                groundY,
+                initialLit: lit,
+            });
+            lanternCtrl = {
+                isLit: () => lit,
+                toggle: () => {
+                    lit = !lit;
+                    return lit;
+                },
+            };
+            object = lantern.group;
+            defaultY = groundY - 0.05;
+            update = (dt, t, _tide, cfg) => lantern.update(dt, t, lit, cfg.lanternBoost);
+            dispose = () => lantern.dispose();
+            break;
+        }
+        case 'boulder': {
+            const preset = (variant && BOULDER_PRESETS[variant]) || BOULDER_PRESETS.Medium!;
+            boulderMeta = preset;
+            const cluster = createMossyBoulders([{ x: 0, z: 0, ...preset }], () => 0);
+            object = cluster.group;
+            dispose = () => cluster.dispose();
+            break;
+        }
+        case 'pebbles': {
+            pebblesMeta = true;
+            const pebbles = createSkipPebbleCluster(0, 0, () => 0);
+            object = pebbles.group;
+            dispose = () => pebbles.dispose();
+            break;
+        }
+        case 'starfish': {
+            const colorMap: Record<string, number> = {
+                Coral: 0xe07a5f,
+                Ochre: 0xdfa458,
+                Blush: 0xe6a4a4,
+            };
+            const built = makeSimpleProp((g, geos, mats) => {
+                const bodyMat = new THREE.MeshStandardMaterial({
+                    color: colorMap[variant ?? 'Coral'] ?? 0xe07a5f,
+                    roughness: 0.78,
+                    flatShading: true,
+                });
+                const dotMat = new THREE.MeshStandardMaterial({ color: 0xf7efe4, roughness: 0.85 });
+                mats.push(bodyMat, dotMat);
+
+                const centerGeo = new THREE.SphereGeometry(0.085, 8, 6);
+                centerGeo.scale(1, 0.42, 1);
+                const center = new THREE.Mesh(centerGeo, bodyMat);
+                center.position.y = 0.028;
+                center.castShadow = true;
+                center.receiveShadow = true;
+                g.add(center);
+
+                const armGeo = new THREE.ConeGeometry(0.056, 0.25, 5);
+                armGeo.rotateX(Math.PI / 2);
+                armGeo.scale(1, 0.42, 1);
+                const dotGeo = new THREE.SphereGeometry(0.014, 5, 4);
+                geos.push(centerGeo, armGeo, dotGeo);
+
+                for (let i = 0; i < 5; i++) {
+                    const ang = (i / 5) * Math.PI * 2;
+                    const arm = new THREE.Mesh(armGeo, bodyMat);
+                    arm.position.set(Math.sin(ang) * 0.145, 0.025, Math.cos(ang) * 0.145);
+                    arm.rotation.y = ang;
+                    arm.castShadow = true;
+                    arm.receiveShadow = true;
+                    g.add(arm);
+
+                    const dot = new THREE.Mesh(dotGeo, dotMat);
+                    dot.position.set(Math.sin(ang) * 0.095, 0.052, Math.cos(ang) * 0.095);
+                    g.add(dot);
+                }
+            });
+            object = built.group;
+            dispose = built.dispose;
+            break;
+        }
+        case 'clamshell': {
+            const shellColors: Record<string, number> = {
+                Ivory: 0xefe6da,
+                Pearl: 0xefe6da,
+                Sand: 0xdccbb2,
+                Lavender: 0xded6ec,
+            };
+            const topPivot = new THREE.Group();
+            const built = makeSimpleProp((g, geos, mats) => {
+                const shellMat = new THREE.MeshStandardMaterial({
+                    color: shellColors[variant ?? 'Ivory'] ?? 0xefe6da,
+                    roughness: 0.68,
+                    flatShading: true,
+                    side: THREE.DoubleSide,
+                });
+                mats.push(shellMat);
+
+                const halfGeo = new THREE.SphereGeometry(0.18, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.5);
+                halfGeo.scale(1.12, 0.38, 0.96);
+                const pos = halfGeo.attributes.position as THREE.BufferAttribute;
+                for (let i = 0; i < pos.count; i++) {
+                    const vx = pos.getX(i);
+                    const vy = pos.getY(i);
+                    const vz = pos.getZ(i);
+                    const ang = Math.atan2(vz, vx);
+                    const rib = 1 + 0.06 * Math.sin(ang * 9);
+                    pos.setXYZ(i, vx * rib, vy, vz * rib);
+                }
+                halfGeo.computeVertexNormals();
+                geos.push(halfGeo);
+
+                const bottom = new THREE.Mesh(halfGeo, shellMat);
+                bottom.rotation.x = Math.PI;
+                bottom.position.set(0, 0.065, 0);
+                bottom.castShadow = true;
+                bottom.receiveShadow = true;
+                g.add(bottom);
+
+                topPivot.position.set(0, 0.065, -0.15);
+                const top = new THREE.Mesh(halfGeo, shellMat);
+                top.position.set(0, 0, 0.15);
+                top.castShadow = true;
+                top.receiveShadow = true;
+                topPivot.add(top);
+                topPivot.rotation.x = -0.48;
+                g.add(topPivot);
+            });
+            object = built.group;
+            let openAmt = 0.48;
+            update = (dt, t, _tide, _cfg, playerPos) => {
+                const dist = Math.hypot(object.position.x - playerPos.x, object.position.z - playerPos.z);
+                const target = dist < 1.15 * object.scale.x ? 0.06 : 0.48 + Math.sin(t * 1.4 + idSeed) * 0.04;
+                openAmt = THREE.MathUtils.lerp(openAmt, target, Math.min(1, dt * 6));
+                topPivot.rotation.x = -openAmt;
+            };
+            dispose = built.dispose;
+            break;
+        }
+        case 'seashell': {
+            const style = variant ?? 'Spiral';
+            const built = makeSimpleProp((g, geos, mats) => {
+                const creamMat = new THREE.MeshStandardMaterial({ color: 0xf3e7d8, roughness: 0.72, flatShading: true });
+                const blushMat = new THREE.MeshStandardMaterial({ color: 0xe6bfb2, roughness: 0.72, flatShading: true });
+                mats.push(creamMat, blushMat);
+
+                const addSpiral = (ox: number, oz: number, rotY: number, sc: number): void => {
+                    const sg = new THREE.Group();
+                    sg.position.set(ox, 0.045 * sc, oz);
+                    sg.rotation.y = rotY;
+                    sg.scale.setScalar(sc);
+                    const coneGeo = new THREE.ConeGeometry(0.085, 0.28, 7);
+                    coneGeo.rotateZ(-Math.PI / 2);
+                    const cone = new THREE.Mesh(coneGeo, creamMat);
+                    cone.castShadow = true;
+                    sg.add(cone);
+                    const bulbGeo = new THREE.SphereGeometry(0.082, 7, 6);
+                    bulbGeo.scale(1.15, 0.85, 0.9);
+                    const bulb = new THREE.Mesh(bulbGeo, blushMat);
+                    bulb.position.x = -0.07;
+                    bulb.castShadow = true;
+                    sg.add(bulb);
+                    geos.push(coneGeo, bulbGeo);
+                    g.add(sg);
+                };
+
+                const addScallop = (ox: number, oz: number, rotY: number, sc: number): void => {
+                    const fanGeo = new THREE.CylinderGeometry(0.15, 0.04, 0.035, 7, 1, false, -0.9, 1.8);
+                    fanGeo.scale(1, 1, 1.1);
+                    const fan = new THREE.Mesh(fanGeo, blushMat);
+                    fan.position.set(ox, 0.022 * sc, oz);
+                    fan.rotation.y = rotY;
+                    fan.scale.setScalar(sc);
+                    fan.castShadow = true;
+                    fan.receiveShadow = true;
+                    geos.push(fanGeo);
+                    g.add(fan);
+                };
+
+                if (style === 'Scallop') {
+                    addScallop(0, 0, 0, 1.15);
+                } else if (style === 'Cluster') {
+                    addSpiral(-0.14, 0.06, 0.5, 0.85);
+                    addScallop(0.12, -0.04, 2.2, 0.9);
+                    addSpiral(0.04, 0.16, -1.1, 0.65);
+                } else {
+                    addSpiral(0, 0, 0, 1.1);
+                }
+            });
+            object = built.group;
+            dispose = built.dispose;
+            break;
+        }
+        case 'steppingStone': {
+            const stoneType = (variant as SteppingStoneType) || 'broadSlab';
+            steppingMeta = stoneType;
+            const stone = createSteppingStoneCluster([
+                {
+                    x: 0,
+                    z: 0,
+                    rx: 0.62,
+                    rz: 0.48,
+                    rot: 0.2,
+                    topY: 0.12,
+                    type: stoneType,
+                    color: 0xb4afa2,
+                    seed: idSeed * 1.3,
+                },
+            ]);
+            object = stone.group;
+            defaultY = surfaceY - 0.12;
+            dispose = () => stone.dispose();
+            break;
+        }
+        case 'willow': {
+            const preset = (variant && WILLOW_PRESETS[variant]) || WILLOW_PRESETS.Medium!;
+            willowMeta = { scale: preset.scale };
+            const grove = new WeepingWillowGrove();
+            grove.addWillow({ x: 0, z: 0, seed: idSeed * 1.7, ...preset }, () => 0);
+            object = grove.group;
+            update = (_dt, t) => grove.update(t);
+            dispose = () => grove.dispose();
+            break;
+        }
+        case 'grass':
+        case 'flowerPatch': {
+            const isFlower = type === 'flowerPatch';
+            const samples = Array.from({ length: isFlower ? 42 : 36 }, (_, i) => {
+                const a = i * 2.39996;
+                const rad = Math.sqrt(i / (isFlower ? 42 : 36)) * 1.4;
+                return { x: Math.cos(a) * rad, y: 0, z: Math.sin(a) * rad };
+            });
+            const grass = new GrassField({
+                samples,
+                flowerCount: isFlower ? 24 : 4,
+                flowerColors: isFlower ? FLOWER_PALETTES[variant ?? 'Meadow'] : undefined,
+            });
+            object = grass.group;
+            update = (_dt, t, _tide, _cfg, playerPos) => grass.update(t, playerPos);
+            dispose = () => grass.dispose();
+            break;
+        }
+        case 'reeds': {
+            const tall = variant === 'Tall';
+            const stalks: { pivot: THREE.Group; baseX: number; baseZ: number; phase: number }[] = [];
+            const built = makeSimpleProp((g, geos, mats) => {
+                const stemMat = new THREE.MeshStandardMaterial({ color: 0x6b8550, roughness: 0.88 });
+                const headMat = new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.92 });
+                mats.push(stemMat, headMat);
+                const count = tall ? 9 : 7;
+                for (let i = 0; i < count; i++) {
+                    const ang = (i / count) * Math.PI * 2 + idSeed;
+                    const rad = 0.08 + (i % 3) * 0.11;
+                    const h = (tall ? 1.15 : 0.78) + (i % 3) * 0.16;
+                    const pivot = new THREE.Group();
+                    pivot.position.set(Math.cos(ang) * rad, 0, Math.sin(ang) * rad);
+                    const baseX = Math.sin(ang) * 0.1;
+                    const baseZ = Math.cos(ang) * 0.1;
+                    pivot.rotation.set(baseX, 0, baseZ);
+
+                    const sGeo = new THREE.CylinderGeometry(0.012, 0.022, h, 5);
+                    const stem = new THREE.Mesh(sGeo, stemMat);
+                    stem.position.y = h * 0.5;
+                    stem.castShadow = true;
+                    pivot.add(stem);
+                    geos.push(sGeo);
+
+                    if (i % 2 === 0) {
+                        const cGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.18, 6);
+                        const head = new THREE.Mesh(cGeo, headMat);
+                        head.position.y = h * 0.88;
+                        pivot.add(head);
+                        geos.push(cGeo);
+                    }
+                    g.add(pivot);
+                    stalks.push({ pivot, baseX, baseZ, phase: idSeed * 1.7 + i * 0.9 });
+                }
+            });
+            object = built.group;
+            let bendX = 0;
+            let bendZ = 0;
+            update = (dt, t, _tide, _cfg, playerPos) => {
+                const dx = object.position.x - playerPos.x;
+                const dz = object.position.z - playerPos.z;
+                const dist = Math.hypot(dx, dz);
+                let targetX = 0;
+                let targetZ = 0;
+                if (dist > 0.001 && dist < 1.3) {
+                    const push = (1 - dist / 1.3) * 0.55;
+                    targetX = (dz / dist) * push;
+                    targetZ = -(dx / dist) * push;
+                }
+                const lerp = Math.min(1, dt * 7);
+                bendX = THREE.MathUtils.lerp(bendX, targetX, lerp);
+                bendZ = THREE.MathUtils.lerp(bendZ, targetZ, lerp);
+                for (const s of stalks) {
+                    const sway = Math.sin(t * 1.65 + s.phase) * 0.075;
+                    s.pivot.rotation.x = s.baseX + sway + bendX;
+                    s.pivot.rotation.z = s.baseZ + sway * 0.6 + bendZ;
+                }
+            };
+            dispose = built.dispose;
+            break;
+        }
+        case 'lilyPad': {
+            const hasBlossom = variant !== 'Plain';
+            const built = makeSimpleProp((g, geos, mats) => {
+                const padMat = new THREE.MeshStandardMaterial({ color: 0x5c8a56, roughness: 0.72 });
+                mats.push(padMat);
+                const padGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.025, 16, 1, false, 0.25, Math.PI * 1.85);
+                const pad = new THREE.Mesh(padGeo, padMat);
+                pad.receiveShadow = true;
+                g.add(pad);
+                geos.push(padGeo);
+                if (hasBlossom) {
+                    const petalMat = new THREE.MeshStandardMaterial({
+                        color: 0xf7d6dc,
+                        emissive: 0xe8a5b5,
+                        emissiveIntensity: 0.18,
+                        roughness: 0.6,
+                    });
+                    mats.push(petalMat);
+                    const petalGeo = new THREE.ConeGeometry(0.065, 0.14, 5);
+                    for (let i = 0; i < 6; i++) {
+                        const a = (i / 6) * Math.PI * 2;
+                        const p = new THREE.Mesh(petalGeo, petalMat);
+                        p.position.set(Math.cos(a) * 0.06, 0.06, Math.sin(a) * 0.06);
+                        p.rotation.set(Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55);
+                        g.add(p);
+                    }
+                    geos.push(petalGeo);
+                }
+            });
+            object = built.group;
+            defaultY = surfaceY + 0.02;
+            let dip = 0;
+            let rippleCooldown = 0;
+            update = (dt, t, tideY, _cfg, playerPos) => {
+                if (rippleCooldown > 0) rippleCooldown = Math.max(0, rippleCooldown - dt);
+                const dist = Math.hypot(object.position.x - playerPos.x, object.position.z - playerPos.z);
+                if (dist < 0.85 * object.scale.x && rippleCooldown <= 0) {
+                    dip = 0.065;
+                    rippleCooldown = 1.6;
+                    ctx?.spawnRipple(object.position.x, object.position.z, 0.7);
+                    ctx?.playWaterPlop(1.25, 0.08);
+                }
+                dip = THREE.MathUtils.lerp(dip, 0, Math.min(1, dt * 5));
+                object.position.y = tideY + 0.02 + Math.sin(t * 1.6 + idSeed) * 0.008 - dip;
+                object.rotation.x = Math.sin(t * 1.1 + idSeed) * 0.04;
+                object.rotation.z = Math.cos(t * 0.9 + idSeed) * 0.04;
+            };
+            dispose = built.dispose;
+            break;
+        }
+        case 'mooringPost': {
+            const isPair = variant === 'Pair';
+            mooringPairMeta = isPair;
+            const built = makeSimpleProp((g, geos, mats) => {
+                const woodMat = new THREE.MeshStandardMaterial({ color: 0x6f5843, roughness: 0.9 });
+                const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc2b28f, roughness: 0.95 });
+                mats.push(woodMat, ropeMat);
+                const offsets = isPair ? [-0.36, 0.36] : [0];
+                const postGeo = new THREE.CylinderGeometry(0.11, 0.13, 1.35, 8);
+                const ropeGeo = new THREE.TorusGeometry(0.125, 0.024, 6, 14);
+                geos.push(postGeo, ropeGeo);
+                for (const ox of offsets) {
+                    const post = new THREE.Mesh(postGeo, woodMat);
+                    post.position.set(ox, 0.48, 0);
+                    post.castShadow = true;
+                    post.receiveShadow = true;
+                    g.add(post);
+                    for (const ry of [0.82, 0.88]) {
+                        const rope = new THREE.Mesh(ropeGeo, ropeMat);
+                        rope.rotation.x = Math.PI / 2;
+                        rope.position.set(ox, ry, 0);
+                        g.add(rope);
+                    }
+                }
+            });
+            object = built.group;
+            dispose = built.dispose;
+            break;
+        }
+        case 'torii': {
+            toriiMeta = true;
+            const weathered = variant === 'Weathered';
+            const built = makeSimpleProp((g, geos, mats) => {
+                const mainMat = new THREE.MeshStandardMaterial({
+                    color: weathered ? 0x7c624c : 0xb84a39,
+                    roughness: 0.82,
+                });
+                const capMat = new THREE.MeshStandardMaterial({ color: 0x3b4248, roughness: 0.86 });
+                mats.push(mainMat, capMat);
+                const pillarGeo = new THREE.CylinderGeometry(0.12, 0.15, 2.8, 8);
+                const topBeamGeo = new THREE.BoxGeometry(3.2, 0.18, 0.24);
+                const capGeo = new THREE.BoxGeometry(3.45, 0.1, 0.3);
+                const subBeamGeo = new THREE.BoxGeometry(2.55, 0.13, 0.14);
+                geos.push(pillarGeo, topBeamGeo, capGeo, subBeamGeo);
+                for (const px of [-1.05, 1.05]) {
+                    const p = new THREE.Mesh(pillarGeo, mainMat);
+                    p.position.set(px, 1.4, 0);
+                    p.castShadow = true;
+                    p.receiveShadow = true;
+                    g.add(p);
+                }
+                const topBeam = new THREE.Mesh(topBeamGeo, mainMat);
+                topBeam.position.y = 2.75;
+                topBeam.castShadow = true;
+                g.add(topBeam);
+                const cap = new THREE.Mesh(capGeo, capMat);
+                cap.position.y = 2.88;
+                cap.castShadow = true;
+                g.add(cap);
+                const subBeam = new THREE.Mesh(subBeamGeo, mainMat);
+                subBeam.position.y = 2.25;
+                subBeam.castShadow = true;
+                g.add(subBeam);
+            });
+            object = built.group;
+            let wasUnder = false;
+            let chimeCooldown = 0;
+            update = (dt, _t, _tide, _cfg, playerPos) => {
+                if (chimeCooldown > 0) chimeCooldown = Math.max(0, chimeCooldown - dt);
+                const under =
+                    Math.hypot(object.position.x - playerPos.x, object.position.z - playerPos.z) <
+                    1.15 * object.scale.x;
+                if (under && !wasUnder && chimeCooldown <= 0) {
+                    chimeCooldown = 3.0;
+                    ctx?.playWindChime(0.18, 2);
+                }
+                wasUnder = under;
+            };
+            dispose = built.dispose;
+            break;
+        }
+        case 'pavilion': {
+            const pavilion = new TeaPavilion({ x: 0, z: 0, baseY: 0 });
+            pavilionCtrl = pavilion;
+            object = pavilion.group;
+            update = (dt, t) => pavilion.update(dt, t);
+            dispose = () => pavilion.dispose();
+            break;
+        }
+        case 'pier': {
+            const pier = new WoodenPier({
+                startX: 0,
+                startZ: 0,
+                angle: 0,
+                length: 5.5,
+                halfWidth: 0.9,
+                startY: 0.1,
+                endY: 0.1,
+                archHeight: 0.12,
+            });
+            object = pier.group;
+            defaultY = surfaceY;
+            dispose = () => pier.dispose();
+            break;
+        }
+        case 'crane': {
+            const crane = new Crane({ x, z, groundY: spec.y ?? groundY, rotationY: spec.rotationY ?? 0.75 });
+            craneCtrl = crane;
+            object = crane.group;
+            update = (dt, t) => crane.update(dt, t);
+            dispose = () => crane.dispose();
+            break;
+        }
+        case 'koi': {
+            const preset = (variant && KOI_PRESETS[variant]) || KOI_PRESETS['Mixed (4)']!;
+            const koi = new KoiSchool({ centerX: 0, centerZ: 0, ...preset });
+            koiCtrl = koi;
+            object = koi.group;
+            defaultY = 0;
+            update = (dt, t, tideY) => koi.update(dt, t, tideY);
+            dispose = () => koi.dispose();
+            break;
+        }
+        case 'jellyfish': {
+            const preset = (variant && JELLY_PRESETS[variant]) || JELLY_PRESETS.Teal!;
+            const preScale = spec.scale ?? 1;
+            const scaleBoost = Math.max(0.75, Math.sqrt(preScale));
+            const jelly = new BellJellyfish({
+                id: `placed_jelly_${idSeed}`,
+                x,
+                y: spec.y,
+                z,
+                radius: 1.05 * preScale,
+                jumpDistance: preset.jumpDistance * scaleBoost,
+                peakHeight: preset.peakHeight * scaleBoost,
+                color: preset.color,
+                emissive: preset.emissive,
+            });
+            jellyCtrl = jelly;
+            object = jelly.group;
+            defaultY = surfaceY;
+            update = (dt, t, tideY) => jelly.update(dt, t, tideY);
+            dispose = () => jelly.dispose();
+            break;
+        }
+        case 'minnows': {
+            const minnows = new CurrentMinnows({
+                waypoints: [
+                    [-2.5, -1.5],
+                    [2.5, -1.5],
+                    [2.5, 1.5],
+                    [-2.5, 1.5],
+                ],
+                count: 24,
+                streamWidth: 1.4,
+            });
+            minnowCtrl = minnows;
+            object = minnows.group;
+            defaultY = 0;
+            const localPlayer = new THREE.Vector3();
+            update = (dt, t, tideY, _cfg, playerPos) => {
+                const s = spec.scale ?? 1;
+                const yaw = new THREE.Euler().setFromQuaternion(object.quaternion, 'YXZ').y;
+                const loc = worldToLocalXZ(x, z, yaw, s, playerPos.x, playerPos.z);
+                localPlayer.set(loc.x, playerPos.y, loc.z);
+                minnows.update(dt, t, tideY, localPlayer);
+            };
+            dispose = () => minnows.dispose();
+            break;
+        }
+    }
+
+    const finalY = spec.y ?? defaultY;
+    object.position.set(x, finalY, z);
+    if (spec.rotation && spec.rotation.length >= 3) {
+        object.rotation.set(spec.rotation[0], spec.rotation[1], spec.rotation[2]);
+    } else if (spec.rotationY !== undefined) object.rotation.y = spec.rotationY;
+    if (spec.scale !== undefined) object.scale.setScalar(spec.scale);
+
+    const s = spec.scale ?? 1;
+    const yaw = new THREE.Euler().setFromQuaternion(object.quaternion, 'YXZ').y;
+    const colliders: WalkableCollider[] = [];
+    const interactables: Interactable[] = [];
+    let steppingStone: SteppingStoneSpec | undefined;
+    let getClimbSurfaceHeight: PlacedPropInstance['getClimbSurfaceHeight'];
+    let checkJumpPad: PlacedPropInstance['checkJumpPad'];
+    let sampleCurrent: PlacedPropInstance['sampleCurrent'];
+    let isRaycastable = false;
+
+    if (benchMeta) {
+        colliders.push({ x, z, r: 0.45 * s, topY: finalY + 0.38 * s });
+        if (ctx) {
+            interactables.push({
+                id: `placed_bench_${idSeed}`,
+                x,
+                z,
+                radius: 1.65,
+                getLabel: () => (ctx.isPlayerSitting() ? 'Stand up' : 'Sit on bench'),
+                action: () => {
+                    ctx.toggleSit({
+                        x: object.position.x,
+                        y: object.position.y + 0.16 * object.scale.y,
+                        z: object.position.z,
+                        facing:
+                            new THREE.Euler().setFromQuaternion(object.quaternion, 'YXZ').y +
+                            Math.PI / 2,
+                        onPier: false,
+                    });
+                },
+            });
+        }
+    }
+
+    if (lanternCtrl) {
+        colliders.push({ x, z, r: 0.42 * s, topY: finalY + 1.45 * s });
+        if (ctx) {
+            const ctrl = lanternCtrl;
+            interactables.push({
+                id: `placed_lantern_${idSeed}`,
+                x,
+                z,
+                radius: 2.05 * Math.max(0.85, s),
+                getLabel: () => (ctrl.isLit() ? 'Dim stone lantern' : 'Light stone lantern'),
+                action: () => {
+                    const isNowLit = ctrl.toggle();
+                    ctx.playLanternTone(isNowLit);
+                },
+            });
+        }
+    }
+
+    if (boulderMeta) {
+        const meta = boulderMeta;
+        const climbR = meta.r * 0.92 * s + 0.25;
+        const topY = finalY + meta.r * meta.sy * 1.38 * s;
+        const bottomY =
+            finalY > groundY + 0.85 ? finalY - meta.r * meta.sy * 0.58 * s : undefined;
+        colliders.push({
+            x,
+            z,
+            r: climbR,
+            topY,
+            bottomY,
+        });
+        isRaycastable = true;
+        getClimbSurfaceHeight = (px, pz, playerY) => {
+            if (Math.hypot(px - x, pz - z) > climbR) return null;
+            if (playerY !== undefined && playerY < topY - 0.55) return null;
+            return topY;
+        };
+    }
+
+    if (pebblesMeta && ctx) {
+        interactables.push({
+            id: `placed_pebbles_${idSeed}`,
+            x,
+            z,
+            radius: 1.95,
+            getLabel: () => 'Skip flat stone',
+            action: () => ctx.launchSkippedStone(x, z),
+        });
+    }
+
+    if (steppingMeta) {
+        steppingStone = {
+            x,
+            z,
+            rx: 0.62 * s,
+            rz: 0.48 * s,
+            rot: yaw + 0.2,
+            topY: finalY + 0.12 * s,
+            type: steppingMeta,
+            color: 0xb4afa2,
+            seed: idSeed * 1.3,
+        };
+    }
+
+    if (willowMeta) {
+        colliders.push({ x, z, r: 0.62 * willowMeta.scale * s, topY: finalY + 3.2 * s });
+    }
+
+    if (mooringPairMeta !== undefined) {
+        const offsets = mooringPairMeta ? [-0.36, 0.36] : [0];
+        for (const ox of offsets) {
+            const pos = localToWorldXZ(x, z, yaw, s, ox, 0);
+            colliders.push({ x: pos.x, z: pos.z, r: 0.34 * s, topY: finalY + 1.15 * s });
+        }
+    }
+
+    if (toriiMeta) {
+        for (const ox of [-1.05, 1.05]) {
+            const pos = localToWorldXZ(x, z, yaw, s, ox, 0);
+            colliders.push({ x: pos.x, z: pos.z, r: 0.36 * s, topY: finalY + 2.95 * s });
+        }
+    }
+
+    if (pavilionCtrl) {
+        const pav = pavilionCtrl;
+        isRaycastable = true;
+        for (const ang of PAVILION_COL_ANGLES) {
+            const pos = localToWorldXZ(x, z, yaw, s, Math.cos(ang) * 2.02, Math.sin(ang) * 2.02);
+            colliders.push({ x: pos.x, z: pos.z, r: 0.28 * s });
+        }
+        const innerBenchPos = localToWorldXZ(x, z, yaw, s, -0.75, -0.55);
+        colliders.push({ x: innerBenchPos.x, z: innerBenchPos.z, r: 0.52 * s });
+        getClimbSurfaceHeight = (px, pz) =>
+            Math.hypot(px - x, pz - z) <= PAVILION_RADIUS * s ? finalY + 0.03 * s : null;
+        if (ctx) {
+            const bellPos = localToWorldXZ(x, z, yaw, s, 1.85, 1.65);
+            interactables.push({
+                id: `placed_pavilion_bell_${idSeed}`,
+                x: bellPos.x,
+                z: bellPos.z,
+                radius: 2.15 * Math.max(0.85, s),
+                getLabel: () =>
+                    ctx.isHighTide() ? 'Ring wind bell (Lower tide)' : 'Ring wind bell (Raise tide)',
+                action: () => {
+                    pav.ringBell(4.2);
+                    ctx.playWindChime(0.32, 3);
+                    const nowHigh = ctx.toggleTide();
+                    ctx.showToast(
+                        nowHigh
+                            ? 'The tide rises across the shore'
+                            : 'The tide recedes, revealing the shore',
+                    );
+                },
+            });
+            const sitInteract = localToWorldXZ(x, z, yaw, s, -0.55, -0.25);
+            const seatWorld = localToWorldXZ(x, z, yaw, s, -0.72, -0.45);
+            interactables.push({
+                id: `placed_pavilion_sit_${idSeed}`,
+                x: sitInteract.x,
+                z: sitInteract.z,
+                radius: 1.75 * Math.max(0.85, s),
+                getLabel: () => (ctx.isPlayerSitting() ? 'Stand up' : 'Sit in tea pavilion'),
+                action: () => {
+                    ctx.toggleSit({
+                        x: seatWorld.x,
+                        y: finalY + 0.16 * s,
+                        z: seatWorld.z,
+                        facing: yaw + 0.65,
+                        onPier: false,
+                    });
+                },
+            });
+        }
+    }
+
+    if (craneCtrl && ctx) {
+        const crane = craneCtrl;
+        interactables.push({
+            id: `placed_crane_${idSeed}`,
+            x,
+            z,
+            radius: 2.35,
+            getLabel: () => 'Greet white crane',
+            action: () => {
+                crane.greet(2.6);
+                ctx.playDistantBird(0.14);
+            },
+        });
+    }
+
+    if (koiCtrl && ctx) {
+        const koi = koiCtrl;
+        interactables.push({
+            id: `placed_koi_${idSeed}`,
+            x,
+            z,
+            radius: 2.15,
+            getLabel: () => 'Feed drifting koi',
+            action: () => {
+                koi.excite(3.2);
+                ctx.spawnRipple(x, z, 0.85);
+                ctx.playWaterPlop(1.05, 0.12);
+            },
+        });
+    }
+
+    if (jellyCtrl) {
+        const jelly = jellyCtrl;
+        isRaycastable = true;
+        checkJumpPad = (px, py, pz, facing, tideY) => jelly.tryTrigger(px, py, pz, facing, tideY);
+    }
+
+    if (minnowCtrl) {
+        const minnows = minnowCtrl;
+        const c = Math.cos(yaw);
+        const sn = Math.sin(yaw);
+        let chimeCooldown = 0;
+        const prevUpdate = update;
+        update = (dt, t, tideY, cfg, playerPos) => {
+            if (chimeCooldown > 0) chimeCooldown = Math.max(0, chimeCooldown - dt);
+            prevUpdate?.(dt, t, tideY, cfg, playerPos);
+        };
+        sampleCurrent = (wx, wz) => {
+            const loc = worldToLocalXZ(x, z, yaw, s, wx, wz);
+            const sample = minnows.sampleCurrent(loc.x, loc.z);
+            if (!sample) return null;
+            if (sample.entered && chimeCooldown <= 0) {
+                chimeCooldown = 1.4;
+                ctx?.playWindChime(0.14, 2);
+                ctx?.playWaterPlop(1.35, 0.1);
+                ctx?.spawnRipple(wx, wz, 1.0);
+            }
+            return {
+                tangentX: sample.tangentX * c + sample.tangentZ * sn,
+                tangentZ: -sample.tangentX * sn + sample.tangentZ * c,
+                strength: sample.strength,
+                entered: sample.entered,
+            };
+        };
+    }
+
+    let pierMath: PierMath | undefined;
+    if (type === 'pier') {
+        isRaycastable = true;
+        pierMath = createPierGeometryMath({
+            startX: x,
+            startZ: z,
+            angle: -yaw,
+            length: 5.5 * s,
+            halfWidth: 0.9 * s,
+            startY: finalY + 0.1 * s,
+            endY: finalY + 0.1 * s,
+            archHeight: 0.12 * s,
+        });
+        if (ctx) {
+            const benchU = (5.5 - 0.42) * s;
+            const benchPos = pierMath.localToWorld(benchU, 0);
+            const seatPos = pierMath.localToWorld((5.5 - 0.52) * s, 0);
+            const seatY = pierMath.getDeckY((5.5 - 0.52) * s) + 0.18 * s;
+            interactables.push({
+                id: `placed_pier_bench_${idSeed}`,
+                x: benchPos.x,
+                z: benchPos.z,
+                radius: 1.65,
+                requirePier: true,
+                getLabel: () => (ctx.isPlayerSitting() ? 'Stand up' : 'Sit on pier bench'),
+                action: () => {
+                    ctx.toggleSit({
+                        x: seatPos.x,
+                        y: seatY,
+                        z: seatPos.z,
+                        facing: yaw + Math.PI / 2,
+                        onPier: true,
+                    });
+                },
+            });
+        }
+    }
+
+    const instance: PlacedPropInstance = {
+        kind: type,
+        variant,
+        object,
+        yOffset: finalY - groundY,
+        pierMath,
+        colliders: colliders.length > 0 ? colliders : undefined,
+        interactables: interactables.length > 0 ? interactables : undefined,
+        steppingStone,
+        getClimbSurfaceHeight,
+        checkJumpPad,
+        sampleCurrent,
+        isRaycastable,
+        update,
+        dispose,
+    };
+    object.userData.placedProp = instance;
+    return instance;
+}
+
+export function mountPlacedProps(
+    root: THREE.Group,
+    data: PlacedZoneJson,
+    getTerrainHeight: (x: number, z: number) => number,
+    ctx?: ZoneBuildContext,
+) {
+    const props: readonly PlacedPropSpec[] = 'props' in data ? data.props : data;
+    const overrides = 'props' in data ? data.overrides : undefined;
+
+    if (overrides) {
+        for (const [name, ov] of Object.entries(overrides)) {
+            const target = root.getObjectByName(name);
+            if (!target) continue;
+            target.position.set(ov.x, ov.y, ov.z);
+            if (ov.rotation && ov.rotation.length >= 3) {
+                target.rotation.set(ov.rotation[0], ov.rotation[1], ov.rotation[2]);
+            } else if (ov.rotationY !== undefined) target.rotation.y = ov.rotationY;
+            if (ov.scale !== undefined) target.scale.setScalar(ov.scale);
+            target.userData.savedOverride = true;
+        }
+    }
+
+    const items = props.map((spec, i) => {
+        const inst = createPlacedProp(spec, getTerrainHeight, i + 1, ctx);
+        root.add(inst.object);
+        return inst;
+    });
+    const interactables: Interactable[] = items.flatMap((item) => item.interactables ?? []);
+    const colliders: WalkableCollider[] = items.flatMap((item) => item.colliders ?? []);
+    const piers: PierMath[] = items
+        .map((item) => item.pierMath)
+        .filter((item): item is PierMath => item !== undefined);
+    const steppingStones: SteppingStoneSpec[] = items
+        .map((item) => item.steppingStone)
+        .filter((item): item is SteppingStoneSpec => item !== undefined);
+    const climbables = items.filter((item) => item.getClimbSurfaceHeight !== undefined);
+    const jumpPads = items.filter((item) => item.checkJumpPad !== undefined);
+    const currents = items.filter((item) => item.sampleCurrent !== undefined);
+    const raycastTargets: THREE.Object3D[] = items
+        .filter((item) => item.isRaycastable)
+        .map((item) => item.object);
+
+    return {
+        interactables,
+        colliders,
+        piers,
+        raycastTargets,
+        getPierSurfaceHeight(x: number, z: number): number | null {
+            for (const p of piers) {
+                const loc = p.getLocal(x, z);
+                if (
+                    loc.u >= -0.45 &&
+                    loc.u <= p.config.length + 0.15 &&
+                    Math.abs(loc.v) <= p.config.halfWidth + 0.15
+                ) {
+                    if (loc.u < 0) {
+                        const rampT = Math.max(0, Math.min(1, (loc.u + 0.45) / 0.45));
+                        return THREE.MathUtils.lerp(getTerrainHeight(x, z), p.getDeckY(0) + 0.05, rampT);
+                    }
+                    return p.getDeckY(loc.u) + 0.05;
+                }
+            }
+            return null;
+        },
+        getSteppingStoneHeight(x: number, z: number): number | null {
+            for (const st of steppingStones) {
+                if (isPointOnSteppingStone(st, x, z)) return st.topY;
+            }
+            return null;
+        },
+        isOnSteppingStoneCauseway(x: number, z: number): boolean {
+            for (const st of steppingStones) {
+                if (Math.hypot(x - st.x, z - st.z) <= Math.max(st.rx, st.rz) + 0.7) return true;
+            }
+            return false;
+        },
+        getClimbSurfaceHeight(x: number, z: number, playerY?: number): number | null {
+            let best: number | null = null;
+            for (const item of climbables) {
+                const h = item.getClimbSurfaceHeight!(x, z, playerY);
+                if (h !== null && (best === null || h > best)) best = h;
+            }
+            return best;
+        },
+        checkJumpPad(
+            x: number,
+            y: number,
+            z: number,
+            facing: number,
+            tideY: number,
+        ): JumpPadTrigger | null {
+            for (const item of jumpPads) {
+                const trigger = item.checkJumpPad!(x, y, z, facing, tideY);
+                if (trigger) {
+                    ctx?.spawnRipple(item.object.position.x, item.object.position.z, 1.2);
+                    ctx?.playWaterPlop(1.45, 0.16);
+                    ctx?.playWindChime(0.2, 2);
+                    return trigger;
+                }
+            }
+            return null;
+        },
+        sampleCurrent(x: number, z: number): CurrentSample | null {
+            for (const item of currents) {
+                const sample = item.sampleCurrent!(x, z);
+                if (sample) return sample;
+            }
+            return null;
+        },
+        update(
+            dt: number,
+            elapsedTime: number,
+            tideY: number,
+            timeCfg: TimeConfig,
+            playerPos: THREE.Vector3,
+        ): void {
+            for (const item of items) {
+                item.update?.(dt, elapsedTime, tideY, timeCfg, playerPos);
+            }
+        },
+        dispose(): void {
+            for (const item of items) item.dispose();
+        },
+    };
+}

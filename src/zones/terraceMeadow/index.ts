@@ -12,6 +12,13 @@ import { Crane } from '../../entities/wildlife/Crane';
 import { KoiSchool } from '../../entities/wildlife/KoiSchool';
 import type { ZoneBuildContext, ZoneDefinition, ZoneInstance } from '../ZoneTypes';
 import {
+    createTerrainHooks,
+    mountPlacedProps,
+    sampleTerrainDelta,
+    type PlacedZoneJson,
+} from '../placedProps';
+import placedPropsData from './placedProps.json';
+import {
     BOULDERS,
     CRANE_HOME,
     FIXED_CAMERA_TARGET,
@@ -71,27 +78,42 @@ export const terraceMeadowZone: ZoneDefinition = {
         // 1. Sculpted terrain mesh
         const terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 132, 132);
         terrainGeo.rotateX(-Math.PI / 2);
-        const tPos = terrainGeo.attributes.position as THREE.BufferAttribute;
-        for (let i = 0; i < tPos.count; i++) {
-            tPos.setY(i, getTerrainHeight(tPos.getX(i), tPos.getZ(i)));
-        }
-        terrainGeo.computeVertexNormals();
 
-        const terrainTex = buildTerrainTexture({
-            worldSize: WORLD_SIZE,
-            getTerrainHeight,
-            getPathFactor: getSandPathFactor,
-            getShadowMask: getPavilionShadowMask,
-            getSandbarMask,
-        });
         const terrainMat = new THREE.MeshStandardMaterial({
-            map: terrainTex,
             roughness: 0.94,
             metalness: 0.02,
         });
         const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
         terrainMesh.receiveShadow = true;
         root.add(terrainMesh);
+
+        let terrainTex: THREE.CanvasTexture | null = null;
+        const zoneData = placedPropsData as PlacedZoneJson;
+        const paintTerrain = (): void => {
+            const nextTex = buildTerrainTexture({
+                worldSize: WORLD_SIZE,
+                getTerrainHeight: terrain.getHeight,
+                getPathFactor: getSandPathFactor,
+                getShadowMask: getPavilionShadowMask,
+                getSandbarMask,
+                getSurfacePaint: terrain.sampleSurfacePaint,
+            });
+            terrainTex?.dispose();
+            terrainTex = nextTex;
+            terrainMat.map = nextTex;
+            terrainMat.needsUpdate = true;
+        };
+        const terrain = createTerrainHooks(
+            root,
+            terrainMesh,
+            WORLD_SIZE,
+            getTerrainHeight,
+            SPAWN_POINT,
+            zoneData,
+            paintTerrain,
+        );
+        terrain.syncVertices();
+        paintTerrain();
 
         // 2. Landmarks & Props
         const pavilion = new TeaPavilion({
@@ -107,10 +129,10 @@ export const terraceMeadowZone: ZoneDefinition = {
         const steppingStones = createSteppingStoneCluster(STEPPING_STONES);
         root.add(steppingStones.group);
 
-        const skipPebbles = createSkipPebbleCluster(SKIP_SPOT.x, SKIP_SPOT.z, getTerrainHeight);
+        const skipPebbles = createSkipPebbleCluster(SKIP_SPOT.x, SKIP_SPOT.z, terrain.getHeight);
         root.add(skipPebbles.group);
 
-        const boulders = createMossyBoulders(BOULDERS, getTerrainHeight);
+        const boulders = createMossyBoulders(BOULDERS, terrain.getHeight);
         root.add(boulders.group);
 
         // 3. Persistent Stone Lanterns
@@ -120,7 +142,7 @@ export const terraceMeadowZone: ZoneDefinition = {
                 name: lp.name,
                 x: lp.x,
                 z: lp.z,
-                groundY: getTerrainHeight(lp.x, lp.z),
+                groundY: terrain.getHeight(lp.x, lp.z),
                 initialLit: ctx.isLanternLit('terraceMeadow', lp.id),
             });
             root.add(lantern.group);
@@ -130,7 +152,7 @@ export const terraceMeadowZone: ZoneDefinition = {
         // 4. Weeping Willows & Swaying Meadow Grass
         const willowGrove = new WeepingWillowGrove();
         for (const w of WILLOW_PLACEMENTS) {
-            willowGrove.addWillow(w, getTerrainHeight);
+            willowGrove.addWillow(w, terrain.getHeight);
         }
         root.add(willowGrove.group);
 
@@ -141,7 +163,7 @@ export const terraceMeadowZone: ZoneDefinition = {
         const crane = new Crane({
             x: CRANE_HOME.x,
             z: CRANE_HOME.z,
-            groundY: getTerrainHeight(CRANE_HOME.x, CRANE_HOME.z),
+            groundY: terrain.getHeight(CRANE_HOME.x, CRANE_HOME.z),
             rotationY: CRANE_HOME.rotationY,
         });
         root.add(crane.group);
@@ -149,6 +171,8 @@ export const terraceMeadowZone: ZoneDefinition = {
         const koiCenter = PIER_MATH.localToWorld(PIER_CONFIG.length + 0.35, -1.65);
         const koiSchool = new KoiSchool({ centerX: koiCenter.x, centerZ: koiCenter.z });
         root.add(koiSchool.group);
+
+        const placedProps = mountPlacedProps(root, zoneData, terrain.getHeight, ctx);
 
         // 6. Contextual Interactables
         const interactables: Interactable[] = [];
@@ -294,23 +318,57 @@ export const terraceMeadowZone: ZoneDefinition = {
             id: 'terraceMeadow',
             root,
             worldSize: WORLD_SIZE,
-            spawnPoint: SPAWN_POINT,
+            spawnPoint: terrain.spawnPoint,
             fixedCameraTarget: new THREE.Vector3(
                 FIXED_CAMERA_TARGET.x,
                 FIXED_CAMERA_TARGET.y,
                 FIXED_CAMERA_TARGET.z,
             ),
-            raycastTargets: [terrainMesh, pier.group, pavilion.group],
-            interactables,
-            moments: TERRACE_MOMENTS,
+            raycastTargets: [terrainMesh, pier.group, pavilion.group, ...placedProps.raycastTargets],
+            interactables: [...interactables, ...placedProps.interactables],
+            moments: [...TERRACE_MOMENTS, ...terrain.moments],
+            terrain,
             navigation: {
                 worldSize: WORLD_SIZE,
-                getTerrainHeight,
-                getSurfaceHeight,
-                getSteppingStoneHeight,
-                isOnSteppingStoneCauseway,
+                getTerrainHeight: terrain.getHeight,
+                getSurfaceHeight: (x, z, onPier, currentY) => {
+                    if (onPier) {
+                        const extraY = placedProps.getPierSurfaceHeight(x, z);
+                        if (extraY !== null) {
+                            const mainLoc = PIER_MATH.getLocal(x, z);
+                            const onMain =
+                                mainLoc.u >= -0.45 &&
+                                mainLoc.u <= PIER_CONFIG.length + 0.15 &&
+                                Math.abs(mainLoc.v) <= PIER_CONFIG.halfWidth + 0.15;
+                            if (!onMain) return extraY;
+                        }
+                    }
+                    const base = getSurfaceHeight(x, z, onPier);
+                    if (onPier) return base;
+                    const d = sampleTerrainDelta(terrain.delta, WORLD_SIZE, x, z);
+                    let h = d === 0 ? base : Math.max(-1.05, base + d);
+                    const climbY = placedProps.getClimbSurfaceHeight(x, z, currentY);
+                    if (climbY !== null) h = Math.max(h, climbY);
+                    const stoneY = placedProps.getSteppingStoneHeight(x, z);
+                    if (stoneY !== null) h = Math.max(h, stoneY);
+                    return h;
+                },
+                getSteppingStoneHeight: (x, z) =>
+                    getSteppingStoneHeight(x, z) ?? placedProps.getSteppingStoneHeight(x, z),
+                isOnSteppingStoneCauseway: (x, z) =>
+                    isOnSteppingStoneCauseway(x, z) || placedProps.isOnSteppingStoneCauseway(x, z),
                 pier: PIER_MATH,
-                colliders: willowGrove.colliders,
+                extraPiers: placedProps.piers,
+                colliders: [
+                    ...willowGrove.colliders,
+                    ...BOULDERS.map((b) => ({ x: b.x, z: b.z, r: b.r * 0.92 + 0.25 })),
+                    ...LANTERN_PLACEMENTS.map((l) => ({ x: l.x, z: l.z, r: 0.42 })),
+                    ...placedProps.colliders,
+                ],
+                isBlocked: terrain.isBlocked,
+                sampleCurrent: (x, z) => placedProps.sampleCurrent(x, z),
+                checkJumpPad: (x, y, z, facing, tideY) =>
+                    placedProps.checkJumpPad(x, y, z, facing, tideY),
             },
             getFoamMask,
 
@@ -323,6 +381,8 @@ export const terraceMeadowZone: ZoneDefinition = {
                 grassField.update(elapsedTime, playerPos);
                 crane.update(dt, elapsedTime);
                 koiSchool.update(dt, elapsedTime, tideY);
+                placedProps.update(dt, elapsedTime, tideY, timeCfg, playerPos);
+                terrain.update(elapsedTime, playerPos, ctx);
 
                 // Pier-to-Open-Shallows transition trigger once water-walking is unlocked
                 if (ctx.hasWaterWalk()) {
@@ -337,7 +397,7 @@ export const terraceMeadowZone: ZoneDefinition = {
                 for (const id of pendingTimeouts) window.clearTimeout(id);
                 terrainGeo.dispose();
                 terrainMat.dispose();
-                terrainTex.dispose();
+                terrainTex?.dispose();
                 pavilion.dispose();
                 pier.dispose();
                 steppingStones.dispose();
@@ -348,6 +408,8 @@ export const terraceMeadowZone: ZoneDefinition = {
                 grassField.dispose();
                 crane.dispose();
                 koiSchool.dispose();
+                placedProps.dispose();
+                terrain.dispose();
             },
         };
     },

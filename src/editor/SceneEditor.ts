@@ -1,0 +1,1249 @@
+import './editor.css';
+import * as THREE from 'three';
+import { HIGH_TIDE_Y } from '../environment/TideSystem';
+import type { CustomZoneData } from '../zones/customZone';
+import {
+    createPlacedProp,
+    PREFAB_CATALOG,
+    type PlacedPropInstance,
+    type PlacedPropSpec,
+    type PrefabKind,
+    type PropTransformOverride,
+} from '../zones/placedProps';
+import type {
+    PlacedMomentSpec,
+    TerrainTheme,
+    ZoneDefinition,
+    ZoneId,
+    ZoneInstance,
+} from '../zones/ZoneTypes';
+import {
+    EditorHistory,
+    type GridCellChange,
+    type GridLayer,
+    type TrackedPropEntry,
+    type TransformSnapshot,
+} from './EditorHistory';
+import { EditorViewport, type ToolMode } from './EditorViewport';
+
+export interface SceneEditorDeps {
+    readonly scene: THREE.Scene;
+    readonly domElement: HTMLElement;
+    readonly getCamera: () => THREE.Camera;
+    readonly getZone: () => ZoneInstance | null;
+    readonly getZones: () => readonly ZoneDefinition[];
+    readonly switchZone: (id: ZoneId) => void;
+    readonly registerZone: (data: CustomZoneData) => void;
+    readonly getSpawnOrigin: () => THREE.Vector3;
+    readonly onTerrainPainted?: () => void;
+    readonly onBeforeSave?: () => void;
+    readonly onSaveError?: () => void;
+}
+
+type TabId = 'props' | 'terrain' | 'world' | 'moments';
+
+const r2 = (n: number): number => Math.round(n * 100) / 100;
+const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+const tmpYawEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+function getObjectYaw(obj: THREE.Object3D): number {
+    return r2(tmpYawEuler.setFromQuaternion(obj.quaternion, 'YXZ').y);
+}
+
+function serializeRotation(obj: THREE.Object3D): readonly [number, number, number] | undefined {
+    const rx = r3(obj.rotation.x);
+    const ry = r3(obj.rotation.y);
+    const rz = r3(obj.rotation.z);
+    return Math.abs(rx) > 0.002 || Math.abs(ry) > 0.002 || Math.abs(rz) > 0.002
+        ? [rx, ry, rz]
+        : undefined;
+}
+
+const ICON_CLOSE =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+const ICON_UNDO =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
+const ICON_REDO =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>';
+
+export function serializePlacedProp(
+    entry: Pick<TrackedPropEntry, 'kind' | 'variant' | 'object'>,
+): PlacedPropSpec {
+    const p = entry.object.position;
+    const rotation = serializeRotation(entry.object);
+    const scale = r2(entry.object.scale.x);
+    return {
+        type: entry.kind as PrefabKind,
+        ...(entry.variant ? { variant: entry.variant } : {}),
+        x: r2(p.x),
+        y: r2(p.y),
+        z: r2(p.z),
+        ...(rotation ? { rotation } : {}),
+        ...(Math.abs(scale - 1) > 0.005 ? { scale } : {}),
+    };
+}
+
+export function serializeOverride(object: THREE.Object3D): PropTransformOverride {
+    const p = object.position;
+    const rotation = serializeRotation(object);
+    const scale = r2(object.scale.x);
+    return {
+        x: r2(p.x),
+        y: r2(p.y),
+        z: r2(p.z),
+        ...(rotation ? { rotation } : {}),
+        ...(Math.abs(scale - 1) > 0.005 ? { scale } : {}),
+    };
+}
+
+export class SceneEditor {
+    private readonly deps: SceneEditorDeps;
+    private readonly viewport: EditorViewport;
+    private readonly history = new EditorHistory();
+    private readonly tracked = new Map<THREE.Object3D, TrackedPropEntry>();
+
+    private readonly panel: HTMLElement;
+    private readonly dirtyDot: HTMLSpanElement;
+    private readonly tabButtons = new Map<TabId, HTMLButtonElement>();
+    private readonly tabPanes = new Map<TabId, HTMLDivElement>();
+    private readonly toolButtons = new Map<ToolMode, HTMLButtonElement>();
+
+    private readonly kindSelect: HTMLSelectElement;
+    private readonly variantSelect: HTMLSelectElement;
+    private readonly snapInput: HTMLInputElement;
+    private readonly propReadout: HTMLPreElement;
+    private readonly propDeleteBtn: HTMLButtonElement;
+
+    private readonly terrainEraseInput: HTMLInputElement;
+    private readonly worldEraseInput: HTMLInputElement;
+    private readonly zoneSelect: HTMLSelectElement;
+    private readonly newZoneCard: HTMLDivElement;
+    private readonly exitZoneSelect: HTMLSelectElement;
+    private readonly spawnFromCard: HTMLDivElement;
+    private readonly spawnFromSelect: HTMLSelectElement;
+    private readonly spawnReadout: HTMLPreElement;
+
+    private readonly momentList: HTMLDivElement;
+    private readonly momentForm: HTMLDivElement;
+    private readonly momentTitleInput: HTMLInputElement;
+    private readonly momentPoemInput: HTMLTextAreaElement;
+    private readonly momentHintInput: HTMLInputElement;
+    private readonly momentRadiusInput: HTMLInputElement;
+    private readonly momentRadiusVal: HTMLSpanElement;
+
+    private readonly undoBtn: HTMLButtonElement;
+    private readonly redoBtn: HTMLButtonElement;
+    private readonly saveBtn: HTMLButtonElement;
+
+    private active = false;
+    private activeTab: TabId = 'props';
+    private tool: ToolMode = 'select';
+    private brushRadius = 2.6;
+    private brushStrength = 0.25;
+    private selected: THREE.Object3D | null = null;
+    private spawnCounter = 1000;
+    private dragStart: TransformSnapshot | null = null;
+    private downPos: { x: number; y: number } | null = null;
+    private painting = false;
+    private flattenTargetY = 0;
+    private strokeBefore: Map<number, number> | null = null;
+    private strokeLayer: GridLayer | null = null;
+
+    constructor(deps: SceneEditorDeps) {
+        this.deps = deps;
+        this.viewport = new EditorViewport(deps.scene, deps.domElement, deps.getCamera);
+
+        this.viewport.controls.addEventListener('dragging-changed', (e) => {
+            if (this.active) this.viewport.orbit.enabled = !(e as { value: boolean }).value;
+        });
+        this.viewport.controls.addEventListener('objectChange', this.onObjectChange);
+        this.viewport.controls.addEventListener('mouseDown', this.onDragStart);
+        this.viewport.controls.addEventListener('mouseUp', this.onDragEnd);
+
+        this.panel = document.createElement('aside');
+        this.panel.className = 'lt-editor';
+        this.panel.setAttribute('aria-label', 'Scene Editor');
+
+        // Header
+        const header = this.el('div', 'lt-editor-header');
+        const title = this.el('div', 'lt-editor-title');
+        this.dirtyDot = this.el('span', 'lt-dirty-dot');
+        title.append(document.createTextNode('Scene Editor'), this.dirtyDot);
+        const closeBtn = this.btn('', 'lt-btn lt-btn-icon', () => this.setActive(false));
+        closeBtn.innerHTML = ICON_CLOSE;
+        closeBtn.setAttribute('aria-label', 'Close Scene Editor');
+        header.append(title, closeBtn);
+        this.panel.appendChild(header);
+
+        // Segmented Tabs
+        const tabs = this.el('div', 'lt-tabs');
+        tabs.setAttribute('role', 'tablist');
+        for (const [id, label] of [
+            ['props', 'Props'],
+            ['terrain', 'Terrain'],
+            ['world', 'World'],
+            ['moments', 'Moments'],
+        ] as const) {
+            const b = this.btn(label, 'lt-tab', () => this.setTab(id));
+            b.setAttribute('role', 'tab');
+            this.tabButtons.set(id, b);
+            tabs.appendChild(b);
+        }
+        this.panel.appendChild(tabs);
+
+        const body = this.el('div', 'lt-editor-body');
+
+        // ---- Tab 1: Props ----
+        const propsPane = this.el('div', 'lt-pane');
+        const spawnSec = this.section('Place Asset');
+        const spawnRow = this.el('div', 'lt-row');
+        this.kindSelect = this.selectEl();
+        for (const [kind, def] of Object.entries(PREFAB_CATALOG)) {
+            this.kindSelect.add(new Option(def.label, kind));
+        }
+        this.kindSelect.addEventListener('change', () => this.syncVariantOptions());
+        spawnRow.append(
+            this.kindSelect,
+            this.btn('+ Spawn', 'lt-btn lt-btn-primary', () =>
+                this.spawnPrefab(this.kindSelect.value as PrefabKind, this.variantSelect.value || undefined),
+            ),
+        );
+        this.variantSelect = this.selectEl();
+        spawnSec.append(spawnRow, this.variantSelect);
+
+        const xformSec = this.section('Transform');
+        const modeGrid = this.el('div', 'lt-grid-3');
+        modeGrid.append(
+            this.btn('Move (G)', 'lt-btn', () => this.viewport.controls.setMode('translate')),
+            this.btn('Rot (R)', 'lt-btn', () => this.viewport.controls.setMode('rotate')),
+            this.btn('Scale (S)', 'lt-btn', () => this.viewport.controls.setMode('scale')),
+        );
+        const snapCheck = this.checkbox('Snap Y to terrain', true);
+        this.snapInput = snapCheck.input;
+        xformSec.append(modeGrid, snapCheck.label);
+
+        const selCard = this.el('div', 'lt-card');
+        this.propReadout = this.el('pre', 'lt-readout');
+        this.propDeleteBtn = this.btn('Delete Selected', 'lt-btn lt-btn-danger', () => this.deleteSelected());
+        this.propDeleteBtn.style.display = 'none';
+        selCard.append(this.propReadout, this.propDeleteBtn);
+
+        propsPane.append(spawnSec, xformSec, selCard);
+        this.tabPanes.set('props', propsPane);
+
+        // ---- Tab 2: Terrain ----
+        const terrainPane = this.el('div', 'lt-pane');
+        const sculptSec = this.section('Sculpt Height');
+        const sculptGrid = this.el('div', 'lt-grid-3');
+        for (const [mode, label] of [
+            ['raise', 'Raise'],
+            ['lower', 'Lower'],
+            ['flatten', 'Flatten'],
+        ] as const) {
+            const b = this.btn(label, 'lt-btn', () => this.setTool(mode));
+            this.toolButtons.set(mode, b);
+            sculptGrid.appendChild(b);
+        }
+        sculptSec.appendChild(sculptGrid);
+
+        const paintSec = this.section('Surface & Foliage');
+        const paintGrid = this.el('div', 'lt-grid-3');
+        for (const [mode, label] of [
+            ['grassTex', 'Grass'],
+            ['sandTex', 'Sand'],
+            ['grass3d', '3D Grass'],
+        ] as const) {
+            const b = this.btn(label, 'lt-btn', () => this.setTool(mode));
+            this.toolButtons.set(mode, b);
+            paintGrid.appendChild(b);
+        }
+        const tErase = this.checkbox('Erase 3D Grass', false);
+        this.terrainEraseInput = tErase.input;
+        paintSec.append(paintGrid, tErase.label);
+
+        const brushCard = this.el('div', 'lt-card');
+        brushCard.append(
+            this.slider('Size', 0.8, 8, 0.2, this.brushRadius, (v) => (this.brushRadius = v)),
+            this.slider('Power', 0.05, 0.8, 0.05, this.brushStrength, (v) => (this.brushStrength = v)),
+            this.textEl('div', 'lt-hint', 'L-drag paint • R-drag pan • Mid orbit • Esc select'),
+        );
+        terrainPane.append(sculptSec, paintSec, brushCard);
+        this.tabPanes.set('terrain', terrainPane);
+
+        // ---- Tab 3: World ----
+        const worldPane = this.el('div', 'lt-pane');
+        const zoneSec = this.section('Active Zone');
+        const zoneRow = this.el('div', 'lt-row');
+        this.zoneSelect = this.selectEl();
+        this.zoneSelect.addEventListener('change', () => {
+            const id = this.zoneSelect.value;
+            if (id && id !== this.deps.getZone()?.id) this.deps.switchZone(id);
+        });
+        zoneRow.append(
+            this.zoneSelect,
+            this.btn('+ New', 'lt-btn', () => {
+                this.newZoneCard.style.display = this.newZoneCard.style.display === 'none' ? 'flex' : 'none';
+            }),
+        );
+        this.newZoneCard = this.el('div', 'lt-card');
+        this.newZoneCard.style.display = 'none';
+        const nameInput = this.el('input', 'lt-input');
+        nameInput.placeholder = 'Zone name (e.g. Sunlit Cove)';
+        const themeSel = this.selectEl();
+        themeSel.add(new Option('Sand Land', 'sand'));
+        themeSel.add(new Option('Meadow Land', 'meadow'));
+        themeSel.add(new Option('Sea Shallows', 'shallows'));
+        const createRow = this.el('div', 'lt-row');
+        createRow.append(
+            themeSel,
+            this.btn('Create', 'lt-btn lt-btn-primary', () => {
+                void this.createZone(nameInput.value, themeSel.value as TerrainTheme, nameInput);
+            }),
+        );
+        this.newZoneCard.append(nameInput, createRow);
+        zoneSec.append(zoneRow, this.newZoneCard);
+
+        const regionSec = this.section('Boundaries & Exits');
+        const regionGrid = this.el('div', 'lt-grid-2');
+        for (const [mode, label] of [
+            ['exit', 'Exit Brush'],
+            ['block', 'Wall Brush'],
+        ] as const) {
+            const b = this.btn(label, 'lt-btn', () => this.setTool(mode));
+            this.toolButtons.set(mode, b);
+            regionGrid.appendChild(b);
+        }
+        const exitRow = this.el('div', 'lt-row');
+        this.exitZoneSelect = this.selectEl();
+        exitRow.append(this.textEl('span', 'lt-hint', 'Exit to:'), this.exitZoneSelect);
+        const wErase = this.checkbox('Erase Exit / Wall', false);
+        this.worldEraseInput = wErase.input;
+        regionSec.append(regionGrid, exitRow, wErase.label);
+
+        const spSec = this.section('Spawn Points');
+        spSec.append(this.btn('+ Add Entry Spawn', 'lt-btn', () => this.addEntrySpawn()));
+        this.spawnFromCard = this.el('div', 'lt-card');
+        this.spawnFromCard.style.display = 'none';
+        const spFromRow = this.el('div', 'lt-row');
+        this.spawnFromSelect = this.selectEl();
+        this.spawnFromSelect.addEventListener('change', () => this.reassignSelectedSpawn());
+        spFromRow.append(this.textEl('span', 'lt-hint', 'Arriving from:'), this.spawnFromSelect);
+        this.spawnReadout = this.el('pre', 'lt-readout');
+        const delSpawnBtn = this.btn('Delete Spawn', 'lt-btn lt-btn-danger', () => this.deleteSelected());
+        this.spawnFromCard.append(spFromRow, this.spawnReadout, delSpawnBtn);
+        spSec.append(this.spawnFromCard);
+
+        worldPane.append(zoneSec, regionSec, spSec);
+        this.tabPanes.set('world', worldPane);
+
+        // ---- Tab 4: Moments ----
+        const momentsPane = this.el('div', 'lt-pane');
+        const mHeader = this.el('div', 'lt-row');
+        mHeader.style.justifyContent = 'space-between';
+        mHeader.append(
+            this.textEl('span', 'lt-label', 'Zone Moments'),
+            this.btn('+ Add Moment', 'lt-btn lt-btn-primary', () => this.addMoment()),
+        );
+        this.momentList = this.el('div', 'lt-section');
+
+        this.momentForm = this.el('div', 'lt-card');
+        this.momentForm.style.display = 'none';
+        this.momentTitleInput = this.el('input', 'lt-input');
+        this.momentTitleInput.placeholder = 'Title';
+        this.momentPoemInput = this.el('textarea', 'lt-textarea');
+        this.momentPoemInput.placeholder = 'Journal poem...';
+        this.momentHintInput = this.el('input', 'lt-input');
+        this.momentHintInput.placeholder = 'Discovery hint';
+        const mRadRow = this.el('label', 'lt-slider-row');
+        this.momentRadiusInput = document.createElement('input');
+        this.momentRadiusInput.type = 'range';
+        this.momentRadiusInput.min = '0.8';
+        this.momentRadiusInput.max = '6';
+        this.momentRadiusInput.step = '0.2';
+        this.momentRadiusVal = this.el('span', 'lt-slider-val');
+        mRadRow.append(this.textEl('span', 'lt-slider-name', 'Radius'), this.momentRadiusInput, this.momentRadiusVal);
+        const applyMomentEdit = (): void => this.updateSelectedMoment();
+        this.momentTitleInput.addEventListener('input', applyMomentEdit);
+        this.momentPoemInput.addEventListener('input', applyMomentEdit);
+        this.momentHintInput.addEventListener('input', applyMomentEdit);
+        this.momentRadiusInput.addEventListener('input', applyMomentEdit);
+
+        this.momentForm.append(
+            this.momentTitleInput,
+            this.momentPoemInput,
+            this.momentHintInput,
+            mRadRow,
+            this.btn('Delete Moment', 'lt-btn lt-btn-danger', () => this.deleteSelected()),
+        );
+        momentsPane.append(mHeader, this.momentList, this.momentForm);
+        this.tabPanes.set('moments', momentsPane);
+
+        body.append(propsPane, terrainPane, worldPane, momentsPane);
+        this.panel.appendChild(body);
+
+        // Sticky Footer
+        const footer = this.el('div', 'lt-editor-footer');
+        this.undoBtn = this.btn('', 'lt-btn lt-btn-icon', () => this.undo());
+        this.undoBtn.innerHTML = ICON_UNDO;
+        this.undoBtn.setAttribute('aria-label', 'Undo');
+        this.redoBtn = this.btn('', 'lt-btn lt-btn-icon', () => this.redo());
+        this.redoBtn.innerHTML = ICON_REDO;
+        this.redoBtn.setAttribute('aria-label', 'Redo');
+        this.saveBtn = this.btn('Save', 'lt-btn lt-btn-primary', () => void this.saveToDisk());
+        footer.append(this.undoBtn, this.redoBtn, this.saveBtn);
+        this.panel.appendChild(footer);
+
+        document.body.appendChild(this.panel);
+        deps.domElement.addEventListener('pointerdown', this.onPointerDown);
+        deps.domElement.addEventListener('pointermove', this.onPointerMove);
+        deps.domElement.addEventListener('pointerup', this.onPointerUp);
+        window.addEventListener('keydown', this.onKeyDown);
+
+        this.syncZoneDropdowns();
+        this.syncVariantOptions();
+        this.setTab('props');
+        this.syncHistoryButtons();
+        this.hydrateZoneProps();
+    }
+
+    public get isActive(): boolean {
+        return this.active;
+    }
+
+    public get isDragging(): boolean {
+        return this.active && (this.viewport.controls.dragging || this.painting);
+    }
+
+    public setActive(next: boolean): void {
+        if (this.active === next) return;
+        this.active = next;
+        this.panel.classList.toggle('is-open', next);
+        this.viewport.setVisible(next, this.tool === 'select', this.selected !== null);
+        if (next) {
+            this.viewport.orbit.object = this.deps.getCamera();
+            this.viewport.orbit.target.copy(this.deps.getSpawnOrigin());
+            this.viewport.orbit.update();
+            this.refreshAll();
+        } else {
+            this.painting = false;
+            this.select(null);
+        }
+    }
+
+    public toggle(): void {
+        this.setActive(!this.active);
+    }
+
+    public syncCamera(camera: THREE.Camera): void {
+        if (!this.active) return;
+        this.viewport.syncCamera(camera);
+    }
+
+    public clearOnZoneChange(): void {
+        this.painting = false;
+        this.strokeBefore = null;
+        this.strokeLayer = null;
+        this.select(null);
+        this.history.clear();
+        this.dragStart = null;
+        for (const entry of this.tracked.values()) {
+            if (entry.saveable && !entry.object.userData.fromZone) entry.dispose?.();
+        }
+        this.tracked.clear();
+        this.setDirty(false);
+        this.refreshAll();
+    }
+
+    private refreshAll(): void {
+        const zone = this.deps.getZone();
+        this.hydrateZoneProps();
+        this.syncZoneDropdowns();
+        this.viewport.syncSpawnMarkers(zone, this.active);
+        this.viewport.syncMomentMarkers(zone, this.active);
+        this.viewport.syncGridOverlay(zone, this.active);
+        this.renderMomentList();
+        this.syncHistoryButtons();
+    }
+
+    private setDirty(dirty: boolean): void {
+        this.dirtyDot.classList.toggle('visible', dirty);
+    }
+
+    private setTab(tab: TabId): void {
+        this.activeTab = tab;
+        for (const [id, b] of this.tabButtons) {
+            b.classList.toggle('active', id === tab);
+            b.setAttribute('aria-selected', String(id === tab));
+        }
+        for (const [id, p] of this.tabPanes) {
+            p.classList.toggle('active', id === tab);
+        }
+        if (tab === 'props' || tab === 'moments') {
+            this.setTool('select');
+        }
+    }
+
+    private setTool(mode: ToolMode): void {
+        this.tool = mode;
+        const isBrush = mode !== 'select';
+        if (isBrush) this.select(null);
+        this.viewport.controls.enabled = this.active && !isBrush;
+        this.viewport.brushRing.visible = false;
+        this.viewport.setMouseButtons(isBrush);
+        for (const [m, b] of this.toolButtons) {
+            b.classList.toggle('active', m === mode);
+        }
+        this.updateReadout();
+    }
+
+    private hydrateZoneProps(): void {
+        const zone = this.deps.getZone();
+        if (!zone) return;
+        zone.root.traverse((obj) => {
+            if (this.tracked.has(obj)) return;
+            const inst = obj.userData.placedProp as PlacedPropInstance | undefined;
+            if (inst) {
+                obj.userData.fromZone = true;
+                this.tracked.set(obj, {
+                    kind: inst.kind,
+                    variant: inst.variant,
+                    object: obj,
+                    saveable: true,
+                    dirty: false,
+                    yOffset: inst.yOffset,
+                });
+            } else if (obj.userData.savedOverride && obj.name) {
+                const groundY = zone.navigation.getTerrainHeight(obj.position.x, obj.position.z);
+                this.tracked.set(obj, {
+                    kind: obj.name,
+                    object: obj,
+                    saveable: false,
+                    dirty: true,
+                    yOffset: obj.position.y - groundY,
+                });
+            }
+        });
+    }
+
+    private syncZoneDropdowns(): void {
+        const zones = this.deps.getZones();
+        const curId = this.deps.getZone()?.id ?? '';
+        this.zoneSelect.innerHTML = '';
+        this.exitZoneSelect.innerHTML = '';
+        this.spawnFromSelect.innerHTML = '';
+        for (const z of zones) {
+            this.zoneSelect.add(new Option(z.name, z.id));
+            if (z.id !== curId) {
+                this.exitZoneSelect.add(new Option(z.name, z.id));
+                this.spawnFromSelect.add(new Option(z.name, z.id));
+            }
+        }
+        this.zoneSelect.value = curId;
+    }
+
+    private syncVariantOptions(): void {
+        const variants = PREFAB_CATALOG[this.kindSelect.value as PrefabKind]?.variants;
+        this.variantSelect.innerHTML = '';
+        if (!variants?.length) {
+            this.variantSelect.style.display = 'none';
+            return;
+        }
+        for (const v of variants) this.variantSelect.add(new Option(v, v));
+        this.variantSelect.style.display = 'block';
+    }
+
+    private async createZone(rawName: string, theme: TerrainTheme, input: HTMLInputElement): Promise<void> {
+        const name = rawName.trim();
+        if (!name) return;
+        const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 32);
+        if (!id) return;
+        const res = await fetch('/__editor/create-zone', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, name, theme }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as CustomZoneData;
+        input.value = '';
+        this.newZoneCard.style.display = 'none';
+        this.deps.registerZone(data);
+        this.syncZoneDropdowns();
+    }
+
+    private spawnPrefab(kind: PrefabKind, variant?: string): void {
+        const zone = this.deps.getZone();
+        if (!zone) return;
+        this.setTool('select');
+        const origin = this.viewport.orbit.target;
+        const inst = createPlacedProp(
+            { type: kind, variant, x: r2(origin.x), z: r2(origin.z) },
+            zone.navigation.getTerrainHeight,
+            ++this.spawnCounter,
+        );
+        const entry: TrackedPropEntry = {
+            kind: inst.kind,
+            variant: inst.variant,
+            object: inst.object,
+            saveable: true,
+            dirty: true,
+            yOffset: inst.yOffset,
+            dispose: inst.dispose,
+        };
+        zone.root.add(inst.object);
+        this.tracked.set(inst.object, entry);
+        this.history.push({ type: 'spawn', entry, parent: zone.root });
+        this.setDirty(true);
+        this.syncHistoryButtons();
+        this.select(inst.object);
+    }
+
+    private addEntrySpawn(): void {
+        const zone = this.deps.getZone();
+        if (!zone?.terrain) return;
+        const others = this.deps.getZones().filter((z) => z.id !== zone.id);
+        const free = others.find((z) => !zone.terrain!.entrySpawns[z.id]) ?? others[0];
+        if (!free) return;
+        this.setTool('select');
+        zone.terrain.entrySpawns[free.id] = {
+            x: r2(this.viewport.orbit.target.x),
+            z: r2(this.viewport.orbit.target.z),
+            facing: 0,
+        };
+        this.viewport.syncSpawnMarkers(zone, this.active);
+        this.setDirty(true);
+        this.select(this.viewport.spawnMarkers.get(free.id) ?? null);
+    }
+
+    private reassignSelectedSpawn(): void {
+        const zone = this.deps.getZone();
+        const terrain = zone?.terrain;
+        if (!zone || !terrain || !this.selected) return;
+        const oldKey = this.selected.userData.spawnKey as string | undefined;
+        const newKey = this.spawnFromSelect.value;
+        if (!oldKey || !newKey || oldKey === newKey) return;
+        const sp = terrain.entrySpawns[oldKey];
+        if (!sp) return;
+        delete terrain.entrySpawns[oldKey];
+        terrain.entrySpawns[newKey] = sp;
+        this.viewport.syncSpawnMarkers(zone, this.active);
+        this.setDirty(true);
+        this.select(this.viewport.spawnMarkers.get(newKey) ?? null);
+    }
+
+    private addMoment(): void {
+        const zone = this.deps.getZone();
+        if (!zone?.terrain) return;
+        this.setTool('select');
+        const id = `${zone.id}_moment_${Date.now().toString(36).slice(-4)}`;
+        const spec: PlacedMomentSpec = {
+            id,
+            zoneId: zone.id,
+            title: 'New Moment',
+            poem: 'Quiet tides linger along this shore.',
+            hint: 'Explore near this spot.',
+            x: r2(this.viewport.orbit.target.x),
+            z: r2(this.viewport.orbit.target.z),
+            radius: 2.0,
+        };
+        zone.terrain.moments.push(spec);
+        this.viewport.syncMomentMarkers(zone, this.active);
+        this.renderMomentList();
+        this.setDirty(true);
+        this.select(this.viewport.momentMarkers.get(id) ?? null);
+    }
+
+    private renderMomentList(): void {
+        const zone = this.deps.getZone();
+        this.momentList.innerHTML = '';
+        const list = zone?.terrain?.moments ?? [];
+        if (list.length === 0) {
+            this.momentList.appendChild(
+                this.textEl('div', 'lt-hint', 'No custom moments yet. Click + Add Moment to drop a gold trigger.'),
+            );
+            return;
+        }
+        const selectedId = this.selected?.userData.momentId as string | undefined;
+        for (const m of list) {
+            const item = this.btn('', `lt-moment-item${m.id === selectedId ? ' active' : ''}`, () => {
+                this.setTool('select');
+                this.select(this.viewport.momentMarkers.get(m.id) ?? null);
+            });
+            item.append(
+                this.textEl('span', '', m.title || m.id),
+                this.textEl('span', 'lt-hint', `${m.radius}m`),
+            );
+            this.momentList.appendChild(item);
+        }
+    }
+
+    private updateSelectedMoment(): void {
+        const zone = this.deps.getZone();
+        const id = this.selected?.userData.momentId as string | undefined;
+        if (!zone?.terrain || !id) return;
+        const spec = zone.terrain.moments.find((m) => m.id === id);
+        if (!spec) return;
+        const nextRadius = Number(this.momentRadiusInput.value);
+        const radiusChanged = Math.abs(spec.radius - nextRadius) > 0.01;
+        Object.assign(spec, {
+            title: this.momentTitleInput.value,
+            poem: this.momentPoemInput.value,
+            hint: this.momentHintInput.value,
+            radius: nextRadius,
+        });
+        this.momentRadiusVal.textContent = `${nextRadius.toFixed(1)}m`;
+        this.setDirty(true);
+        if (radiusChanged) {
+            this.viewport.syncMomentMarkers(zone, this.active);
+            this.select(this.viewport.momentMarkers.get(id) ?? null);
+        } else {
+            this.renderMomentList();
+        }
+    }
+
+    private getActiveLayer(): GridLayer {
+        if (this.tool === 'grassTex' || this.tool === 'sandTex') return 'surfacePaint';
+        if (this.tool === 'grass3d') return 'grassMask';
+        if (this.tool === 'exit') return 'transition';
+        if (this.tool === 'block') return 'blocked';
+        return 'delta';
+    }
+
+    private getLayerBuffer(layer: GridLayer): Float32Array | Uint8Array | null {
+        const terrain = this.deps.getZone()?.terrain;
+        if (!terrain) return null;
+        if (layer === 'surfacePaint') return terrain.surfacePaint;
+        if (layer === 'grassMask') return terrain.grassMask;
+        if (layer === 'transition') return terrain.transitionCells;
+        if (layer === 'blocked') return terrain.blockedCells;
+        return terrain.delta;
+    }
+
+    private commitLayerVisuals(layer: GridLayer): void {
+        const zone = this.deps.getZone();
+        const terrain = zone?.terrain;
+        if (!zone || !terrain) return;
+        if (layer === 'delta') {
+            terrain.syncVertices();
+            terrain.repaint?.();
+            terrain.syncGrass();
+            this.viewport.syncSpawnMarkers(zone, this.active);
+            this.viewport.syncMomentMarkers(zone, this.active);
+            this.viewport.syncGridOverlay(zone, this.active);
+            this.deps.onTerrainPainted?.();
+        } else if (layer === 'surfacePaint') {
+            terrain.repaint?.();
+        } else if (layer === 'grassMask') {
+            terrain.syncGrass();
+        } else {
+            this.viewport.syncGridOverlay(zone, this.active);
+        }
+    }
+
+    private onPointerDown = (e: PointerEvent): void => {
+        if (!this.active || e.button !== 0) {
+            this.downPos = null;
+            return;
+        }
+        const zone = this.deps.getZone();
+        if (!zone) return;
+        if (this.tool !== 'select') {
+            const hit = this.viewport.raycastTerrain(zone, this.tool, e.clientX, e.clientY);
+            if (!hit) return;
+            const layer = this.getActiveLayer();
+            const buffer = this.getLayerBuffer(layer);
+            if (!buffer) return;
+            this.painting = true;
+            this.flattenTargetY = hit.y;
+            this.strokeBefore = new Map();
+            this.strokeLayer = layer;
+            this.viewport.applyBrush({
+                zone,
+                tool: this.tool,
+                layer,
+                buffer,
+                point: hit,
+                radius: this.brushRadius,
+                strength: this.brushStrength,
+                erase: this.tool === 'grass3d' ? this.terrainEraseInput.checked : this.worldEraseInput.checked,
+                flattenTargetY: this.flattenTargetY,
+                exitTargetId: this.exitZoneSelect.value,
+                strokeBefore: this.strokeBefore,
+            });
+            return;
+        }
+        if (this.viewport.controls.dragging || this.viewport.controls.axis !== null) {
+            this.downPos = null;
+            return;
+        }
+        this.downPos = { x: e.clientX, y: e.clientY };
+    };
+
+    private onPointerMove = (e: PointerEvent): void => {
+        if (!this.active || this.tool === 'select') return;
+        const zone = this.deps.getZone();
+        const hit = this.viewport.raycastTerrain(zone, this.tool, e.clientX, e.clientY);
+        if (hit && zone) {
+            const ringY =
+                this.tool === 'exit' || this.tool === 'block'
+                    ? Math.max(hit.y, HIGH_TIDE_Y) + 0.08
+                    : hit.y + 0.05;
+            this.viewport.brushRing.position.set(hit.x, ringY, hit.z);
+            this.viewport.brushRing.scale.setScalar(this.brushRadius);
+            this.viewport.brushRing.visible = true;
+            if (this.painting && this.strokeLayer) {
+                const buffer = this.getLayerBuffer(this.strokeLayer);
+                if (buffer) {
+                    this.viewport.applyBrush({
+                        zone,
+                        tool: this.tool,
+                        layer: this.strokeLayer,
+                        buffer,
+                        point: hit,
+                        radius: this.brushRadius,
+                        strength: this.brushStrength,
+                        erase:
+                            this.tool === 'grass3d'
+                                ? this.terrainEraseInput.checked
+                                : this.worldEraseInput.checked,
+                        flattenTargetY: this.flattenTargetY,
+                        exitTargetId: this.exitZoneSelect.value,
+                        strokeBefore: this.strokeBefore,
+                    });
+                }
+            }
+        } else {
+            this.viewport.brushRing.visible = false;
+        }
+    };
+
+    private onPointerUp = (e: PointerEvent): void => {
+        if (!this.active || e.button !== 0) return;
+        if (this.painting) {
+            this.painting = false;
+            const layer = this.strokeLayer;
+            const buffer = layer ? this.getLayerBuffer(layer) : null;
+            if (layer && buffer && this.strokeBefore && this.strokeBefore.size > 0) {
+                const changes: GridCellChange[] = [];
+                for (const [idx, before] of this.strokeBefore) {
+                    const after = buffer[idx]!;
+                    if (Math.abs(after - before) > 1e-5) changes.push({ idx, before, after });
+                }
+                if (changes.length > 0) {
+                    this.history.push({ type: 'grid', layer, buffer, changes });
+                    this.setDirty(true);
+                    this.syncHistoryButtons();
+                }
+                this.commitLayerVisuals(layer);
+            }
+            this.strokeBefore = null;
+            this.strokeLayer = null;
+            return;
+        }
+
+        if (!this.downPos) return;
+        const moved = Math.hypot(e.clientX - this.downPos.x, e.clientY - this.downPos.y);
+        this.downPos = null;
+        if (moved > 5 || this.viewport.controls.dragging) return;
+
+        const zone = this.deps.getZone();
+        if (!zone) return;
+        const picked = this.viewport.pickMarkerOrProp(zone, e.clientX, e.clientY, (o) => this.tracked.has(o));
+        if (!picked) {
+            this.select(null);
+            return;
+        }
+        if (
+            picked.userData.spawnKey === undefined &&
+            picked.userData.momentId === undefined &&
+            !this.tracked.has(picked)
+        ) {
+            const groundY = zone.navigation.getTerrainHeight(picked.position.x, picked.position.z);
+            this.tracked.set(picked, {
+                kind: picked.name || 'prop',
+                object: picked,
+                saveable: false,
+                dirty: false,
+                yOffset: picked.position.y - groundY,
+            });
+        }
+        this.select(picked);
+    };
+
+    private select(obj: THREE.Object3D | null): void {
+        this.selected = obj;
+        this.spawnFromCard.style.display = 'none';
+        this.momentForm.style.display = 'none';
+        this.propDeleteBtn.style.display = 'none';
+
+        if (!obj) {
+            this.viewport.controls.detach();
+            this.viewport.helper.visible = false;
+            this.renderMomentList();
+            this.updateReadout();
+            return;
+        }
+
+        this.viewport.controls.attach(obj);
+        this.viewport.helper.visible = this.tool === 'select';
+
+        const spawnKey = obj.userData.spawnKey as string | undefined;
+        const momentId = obj.userData.momentId as string | undefined;
+        if (spawnKey !== undefined) {
+            if (this.activeTab !== 'world') this.setTab('world');
+            this.spawnFromCard.style.display = 'flex';
+            this.spawnFromSelect.disabled = !spawnKey;
+            if (spawnKey) this.spawnFromSelect.value = spawnKey;
+        } else if (momentId !== undefined) {
+            if (this.activeTab !== 'moments') this.setTab('moments');
+            const spec = this.deps.getZone()?.terrain?.moments.find((m) => m.id === momentId);
+            if (spec) {
+                this.momentForm.style.display = 'flex';
+                this.momentTitleInput.value = spec.title;
+                this.momentPoemInput.value = spec.poem;
+                this.momentHintInput.value = spec.hint;
+                this.momentRadiusInput.value = String(spec.radius);
+                this.momentRadiusVal.textContent = `${spec.radius.toFixed(1)}m`;
+            }
+        } else {
+            if (this.activeTab !== 'props') this.setTab('props');
+            this.propDeleteBtn.style.display = this.tracked.get(obj)?.saveable ? 'inline-flex' : 'none';
+        }
+        this.renderMomentList();
+        this.updateReadout();
+    }
+
+    private onObjectChange = (): void => {
+        if (!this.selected) return;
+        const zone = this.deps.getZone();
+        const spawnKey = this.selected.userData.spawnKey as string | undefined;
+        const momentId = this.selected.userData.momentId as string | undefined;
+
+        if (spawnKey !== undefined && zone?.terrain) {
+            const p = this.selected.position;
+            p.y = Math.max(zone.navigation.getTerrainHeight(p.x, p.z), HIGH_TIDE_Y);
+            const sp = { x: r2(p.x), z: r2(p.z), facing: getObjectYaw(this.selected) };
+            if (spawnKey) zone.terrain.entrySpawns[spawnKey] = sp;
+            else zone.terrain.spawnPoint = sp;
+            this.setDirty(true);
+            this.updateReadout();
+            return;
+        }
+
+        if (momentId !== undefined && zone?.terrain) {
+            const p = this.selected.position;
+            p.y = Math.max(zone.navigation.getTerrainHeight(p.x, p.z), HIGH_TIDE_Y);
+            const spec = zone.terrain.moments.find((m) => m.id === momentId);
+            if (spec) {
+                spec.x = r2(p.x);
+                spec.z = r2(p.z);
+                this.setDirty(true);
+            }
+            return;
+        }
+
+        const entry = this.tracked.get(this.selected);
+        if (entry) entry.dirty = true;
+        if (zone && this.viewport.controls.getMode() === 'translate') {
+            const groundY = zone.navigation.getTerrainHeight(this.selected.position.x, this.selected.position.z);
+            if (this.viewport.controls.axis?.includes('Y')) {
+                if (entry) entry.yOffset = this.selected.position.y - groundY;
+            } else if (this.snapInput.checked) {
+                this.selected.position.y = groundY + (entry?.yOffset ?? 0);
+            }
+        }
+        this.setDirty(true);
+        this.updateReadout();
+    };
+
+    private snapshot(obj: THREE.Object3D): TransformSnapshot {
+        return {
+            pos: obj.position.clone(),
+            rot: obj.rotation.clone(),
+            scale: obj.scale.clone(),
+            yOffset: this.tracked.get(obj)?.yOffset ?? 0,
+            spawnKey: obj.userData.spawnKey as string | undefined,
+            momentId: obj.userData.momentId as string | undefined,
+        };
+    }
+
+    private applySnapshot(obj: THREE.Object3D, snap: TransformSnapshot): void {
+        obj.position.copy(snap.pos);
+        obj.rotation.copy(snap.rot);
+        obj.scale.copy(snap.scale);
+        const entry = this.tracked.get(obj);
+        if (entry) entry.yOffset = snap.yOffset;
+        const terrain = this.deps.getZone()?.terrain;
+        if (!terrain) return;
+        if (snap.spawnKey !== undefined) {
+            const sp = { x: r2(obj.position.x), z: r2(obj.position.z), facing: getObjectYaw(obj) };
+            if (snap.spawnKey) terrain.entrySpawns[snap.spawnKey] = sp;
+            else terrain.spawnPoint = sp;
+        } else if (snap.momentId !== undefined) {
+            const spec = terrain.moments.find((m) => m.id === snap.momentId);
+            if (spec) {
+                spec.x = r2(obj.position.x);
+                spec.z = r2(obj.position.z);
+            }
+        }
+    }
+
+    private onDragStart = (): void => {
+        this.dragStart = this.selected ? this.snapshot(this.selected) : null;
+    };
+
+    private onDragEnd = (): void => {
+        if (!this.selected || !this.dragStart) return;
+        const after = this.snapshot(this.selected);
+        const before = this.dragStart;
+        this.dragStart = null;
+        if (before.pos.equals(after.pos) && before.rot.equals(after.rot) && before.scale.equals(after.scale)) {
+            return;
+        }
+        this.history.push({ type: 'transform', object: this.selected, before, after });
+        this.syncHistoryButtons();
+    };
+
+    public undo(): void {
+        const action = this.history.popUndo();
+        if (!action) return;
+        if (action.type === 'grid') {
+            for (const c of action.changes) action.buffer[c.idx] = c.before;
+            this.commitLayerVisuals(action.layer);
+        } else if (action.type === 'transform') {
+            this.applySnapshot(action.object, action.before);
+            this.select(action.object);
+        } else if (action.type === 'spawn') {
+            if (this.selected === action.entry.object) this.select(null);
+            action.parent.remove(action.entry.object);
+            this.tracked.delete(action.entry.object);
+        } else {
+            action.parent.add(action.entry.object);
+            this.tracked.set(action.entry.object, action.entry);
+            this.select(action.entry.object);
+        }
+        this.setDirty(true);
+        this.syncHistoryButtons();
+    }
+
+    public redo(): void {
+        const action = this.history.popRedo();
+        if (!action) return;
+        if (action.type === 'grid') {
+            for (const c of action.changes) action.buffer[c.idx] = c.after;
+            this.commitLayerVisuals(action.layer);
+        } else if (action.type === 'transform') {
+            this.applySnapshot(action.object, action.after);
+            this.select(action.object);
+        } else if (action.type === 'spawn') {
+            action.parent.add(action.entry.object);
+            this.tracked.set(action.entry.object, action.entry);
+            this.select(action.entry.object);
+        } else {
+            if (this.selected === action.entry.object) this.select(null);
+            action.parent.remove(action.entry.object);
+            this.tracked.delete(action.entry.object);
+        }
+        this.setDirty(true);
+        this.syncHistoryButtons();
+    }
+
+    private syncHistoryButtons(): void {
+        this.undoBtn.disabled = !this.history.canUndo;
+        this.redoBtn.disabled = !this.history.canRedo;
+    }
+
+    private updateReadout(): void {
+        if (!this.selected) {
+            this.propReadout.textContent = 'Click any prop to inspect.\nL-drag orbit • R-drag pan • Scroll zoom';
+            return;
+        }
+        const p = this.selected.position;
+        const spawnKey = this.selected.userData.spawnKey as string | undefined;
+        if (spawnKey !== undefined) {
+            const title = spawnKey ? `Entry from ${spawnKey}` : 'Default Zone Spawn';
+            this.spawnReadout.textContent = `${title}\nx: ${r2(p.x)}  z: ${r2(p.z)}  yaw: ${getObjectYaw(this.selected)}`;
+            return;
+        }
+        const entry = this.tracked.get(this.selected);
+        const label = entry?.variant ? `${entry.kind} (${entry.variant})` : (entry?.kind ?? 'prop');
+        this.propReadout.textContent =
+            `${label}\n` +
+            `x: ${r2(p.x)}  y: ${r2(p.y)}  z: ${r2(p.z)}\n` +
+            `yaw: ${getObjectYaw(this.selected)}  scale: ${r2(this.selected.scale.x)}`;
+    }
+
+    private deleteSelected(): void {
+        if (!this.selected) return;
+        const zone = this.deps.getZone();
+        const terrain = zone?.terrain;
+        const spawnKey = this.selected.userData.spawnKey as string | undefined;
+        if (spawnKey !== undefined) {
+            if (!spawnKey || !terrain) return;
+            delete terrain.entrySpawns[spawnKey];
+            this.select(null);
+            this.viewport.syncSpawnMarkers(zone, this.active);
+            this.setDirty(true);
+            return;
+        }
+        const momentId = this.selected.userData.momentId as string | undefined;
+        if (momentId !== undefined && terrain) {
+            const idx = terrain.moments.findIndex((m) => m.id === momentId);
+            if (idx >= 0) terrain.moments.splice(idx, 1);
+            this.select(null);
+            this.viewport.syncMomentMarkers(zone, this.active);
+            this.renderMomentList();
+            this.setDirty(true);
+            return;
+        }
+        const entry = this.tracked.get(this.selected);
+        if (!entry?.saveable || !entry.object.parent) return;
+        const parent = entry.object.parent;
+        this.select(null);
+        parent.remove(entry.object);
+        this.tracked.delete(entry.object);
+        this.history.push({ type: 'delete', entry, parent });
+        this.setDirty(true);
+        this.syncHistoryButtons();
+    }
+
+    private async saveToDisk(): Promise<void> {
+        const zone = this.deps.getZone();
+        if (!zone) return;
+        const props: PlacedPropSpec[] = [];
+        const overrides: Record<string, PropTransformOverride> = {};
+        for (const e of this.tracked.values()) {
+            if (!e.object.parent) continue;
+            if (e.saveable) props.push(serializePlacedProp(e));
+            else if (e.dirty && e.object.name) overrides[e.object.name] = serializeOverride(e.object);
+        }
+        const terrain = zone.terrain;
+        this.deps.onBeforeSave?.();
+        const res = await fetch('/__editor/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                zoneId: zone.id,
+                props,
+                overrides,
+                terrainDelta: terrain?.exportDelta(),
+                surfacePaint: terrain?.exportSurfacePaint(),
+                grassMask: terrain?.exportGrassMask(),
+                transitions: terrain?.exportTransitions(),
+                blockedCells: terrain?.exportBlocked(),
+                spawnPoint: terrain?.spawnPoint,
+                entrySpawns: terrain?.exportEntrySpawns(),
+                moments: terrain?.exportMoments(),
+            }),
+        });
+        if (res.ok) this.setDirty(false);
+        else this.deps.onSaveError?.();
+        this.saveBtn.textContent = res.ok ? 'Saved!' : 'Error';
+        window.setTimeout(() => {
+            this.saveBtn.textContent = 'Save';
+        }, 1300);
+    }
+
+    private onKeyDown = (e: KeyboardEvent): void => {
+        if (!this.active) return;
+        if (
+            e.target instanceof HTMLInputElement ||
+            e.target instanceof HTMLSelectElement ||
+            e.target instanceof HTMLTextAreaElement
+        ) {
+            return;
+        }
+        const k = e.key.toLowerCase();
+        if ((e.metaKey || e.ctrlKey) && k === 's') {
+            e.preventDefault();
+            void this.saveToDisk();
+            return;
+        }
+        if ((e.metaKey || e.ctrlKey) && k === 'z') {
+            e.preventDefault();
+            if (e.shiftKey) this.redo();
+            else this.undo();
+            return;
+        }
+        if ((e.metaKey || e.ctrlKey) && k === 'y') {
+            e.preventDefault();
+            this.redo();
+            return;
+        }
+        if (k === 'g') this.viewport.controls.setMode('translate');
+        else if (k === 'r') this.viewport.controls.setMode('rotate');
+        else if (k === 's') this.viewport.controls.setMode('scale');
+        else if (k === 'escape') {
+            if (this.tool !== 'select') this.setTool('select');
+            else this.select(null);
+        } else if (k === 'delete' || k === 'backspace') this.deleteSelected();
+    };
+
+    // Tiny DOM helpers
+    private el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        return node;
+    }
+
+    private textEl<K extends keyof HTMLElementTagNameMap>(
+        tag: K,
+        className: string,
+        text: string,
+    ): HTMLElementTagNameMap[K] {
+        const node = this.el(tag, className);
+        node.textContent = text;
+        return node;
+    }
+
+    private section(label: string): HTMLDivElement {
+        const sec = this.el('div', 'lt-section');
+        sec.appendChild(this.textEl('div', 'lt-label', label));
+        return sec;
+    }
+
+    private btn(label: string, className: string, onClick: () => void): HTMLButtonElement {
+        const b = this.el('button', className);
+        b.type = 'button';
+        if (label) b.textContent = label;
+        b.addEventListener('click', onClick);
+        return b;
+    }
+
+    private selectEl(): HTMLSelectElement {
+        return this.el('select', 'lt-select');
+    }
+
+    private checkbox(label: string, checked: boolean): { label: HTMLLabelElement; input: HTMLInputElement } {
+        const wrap = this.el('label', 'lt-check');
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = checked;
+        wrap.append(input, document.createTextNode(label));
+        return { label: wrap, input };
+    }
+
+    private slider(
+        label: string,
+        min: number,
+        max: number,
+        step: number,
+        value: number,
+        onChange: (v: number) => void,
+    ): HTMLLabelElement {
+        const row = this.el('label', 'lt-slider-row');
+        const val = this.textEl('span', 'lt-slider-val', value.toFixed(1));
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.min = String(min);
+        input.max = String(max);
+        input.step = String(step);
+        input.value = String(value);
+        input.addEventListener('input', () => {
+            const v = Number(input.value);
+            val.textContent = v.toFixed(1);
+            onChange(v);
+        });
+        row.append(this.textEl('span', 'lt-slider-name', label), input, val);
+        return row;
+    }
+}

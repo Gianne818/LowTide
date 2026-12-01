@@ -24,16 +24,19 @@ export interface TargetWaypoint {
 
 export interface WalkableCollider extends CircleCollider {
     readonly topY?: number;
+    readonly bottomY?: number;
 }
 
 export interface ZoneNavigationContext {
     readonly worldSize: number;
     readonly getTerrainHeight: (x: number, z: number) => number;
-    readonly getSurfaceHeight: (x: number, z: number, onPier: boolean) => number;
+    readonly getSurfaceHeight: (x: number, z: number, onPier: boolean, currentY?: number) => number;
     readonly getSteppingStoneHeight: (x: number, z: number) => number | null;
     readonly isOnSteppingStoneCauseway: (x: number, z: number) => boolean;
     readonly pier?: PierMath;
+    readonly extraPiers?: readonly PierMath[];
     readonly colliders: readonly WalkableCollider[];
+    readonly isBlocked?: (x: number, z: number) => boolean;
     readonly sampleCurrent?: (x: number, z: number) => CurrentSample | null;
     readonly checkJumpPad?: (
         x: number,
@@ -51,14 +54,9 @@ export interface WandererCallbacks {
 }
 
 interface JumpArcState {
-    startX: number;
-    startY: number;
-    startZ: number;
-    targetX: number;
-    targetY: number;
-    targetZ: number;
-    peakHeight: number;
-    duration: number;
+    velY: number;
+    riseGravity: number;
+    fallGravity: number;
     elapsed: number;
 }
 
@@ -69,6 +67,33 @@ function isInsidePierFootprint(pier: PierMath, x: number, z: number): boolean {
         loc.u <= pier.config.length + 0.06 &&
         Math.abs(loc.v) <= pier.config.halfWidth + 0.04
     );
+}
+
+function getAllPiers(nav: ZoneNavigationContext): PierMath[] {
+    const list: PierMath[] = [];
+    if (nav.pier) list.push(nav.pier);
+    if (nav.extraPiers) list.push(...nav.extraPiers);
+    return list;
+}
+
+function findPierAt(
+    nav: ZoneNavigationContext,
+    x: number,
+    z: number,
+    uMin = -0.15,
+    vPad = 0.04,
+): PierMath | null {
+    for (const pier of getAllPiers(nav)) {
+        const loc = pier.getLocal(x, z);
+        if (
+            loc.u >= uMin &&
+            loc.u <= pier.config.length + 0.06 &&
+            Math.abs(loc.v) <= pier.config.halfWidth + vPad
+        ) {
+            return pier;
+        }
+    }
+    return null;
 }
 
 export class Wanderer {
@@ -131,48 +156,20 @@ export class Wanderer {
         this.effects.resetTrailMotes();
     }
 
-    public launchArc(trigger: JumpPadTrigger, tideY: number, nav: ZoneNavigationContext): void {
+    public launchArc(trigger: JumpPadTrigger, _tideY: number, _nav: ZoneNavigationContext): void {
         this.sitting = false;
         this.sitSpot = null;
         this.onPier = false;
         this.targetQueue = [];
 
-        const halfBound = nav.worldSize / 2 - 2.0;
-        let targetX = Math.max(-halfBound, Math.min(halfBound, trigger.targetX));
-        let targetZ = Math.max(-halfBound, Math.min(halfBound, trigger.targetZ));
-        let targetY = this.computeTargetY(targetX, targetZ, false, tideY, nav);
-
-        for (let i = 0; i < nav.colliders.length; i++) {
-            const tc = nav.colliders[i]!;
-            if (tc.topY !== undefined && targetY >= tc.topY - 0.35) continue;
-            const dx = targetX - tc.x;
-            const dz = targetZ - tc.z;
-            const d = Math.hypot(dx, dz);
-            if (d < tc.r) {
-                const pushDirX = d > 0.001 ? dx / d : Math.sin(this.facing);
-                const pushDirZ = d > 0.001 ? dz / d : Math.cos(this.facing);
-                targetX = Math.max(-halfBound, Math.min(halfBound, tc.x + pushDirX * tc.r));
-                targetZ = Math.max(-halfBound, Math.min(halfBound, tc.z + pushDirZ * tc.r));
-                targetY = this.computeTargetY(targetX, targetZ, false, tideY, nav);
-            }
-        }
-
+        const tApex = Math.max(0.25, trigger.duration * 0.5);
+        const riseGravity = (2 * trigger.peakHeight) / (tApex * tApex);
         this.jumpArc = {
-            startX: this.position.x,
-            startY: this.position.y,
-            startZ: this.position.z,
-            targetX,
-            targetY,
-            targetZ,
-            peakHeight: trigger.peakHeight,
-            duration: trigger.duration,
+            velY: (2 * trigger.peakHeight) / tApex,
+            riseGravity,
+            fallGravity: riseGravity * 1.35,
             elapsed: 0,
         };
-        const dx = targetX - this.position.x;
-        const dz = targetZ - this.position.z;
-        if (Math.hypot(dx, dz) > 0.05) {
-            this.facing = Math.atan2(dx, dz);
-        }
     }
 
     public setCloak(cloakId: CloakId): void {
@@ -216,7 +213,7 @@ export class Wanderer {
         tideY: number,
         nav: ZoneNavigationContext,
     ): number {
-        const surfaceY = nav.getSurfaceHeight(x, z, onPier);
+        const surfaceY = nav.getSurfaceHeight(x, z, onPier, this.position.y);
         if (this.waterWalkUnlocked && !onPier) {
             return Math.max(surfaceY, tideY + 0.03);
         }
@@ -233,6 +230,7 @@ export class Wanderer {
         for (let i = 0; i < nav.colliders.length; i++) {
             const tc = nav.colliders[i]!;
             if (tc.topY !== undefined && this.position.y >= tc.topY - 0.35) continue;
+            if (tc.bottomY !== undefined && this.position.y + 0.9 <= tc.bottomY) continue;
             const dx = nextX - tc.x;
             const dz = nextZ - tc.z;
             const d = Math.hypot(dx, dz);
@@ -243,10 +241,15 @@ export class Wanderer {
         }
 
         const halfBound = nav.worldSize / 2 - 2.0;
-        return {
-            x: Math.max(-halfBound, Math.min(halfBound, nextX)),
-            z: Math.max(-halfBound, Math.min(halfBound, nextZ)),
-        };
+        const bx = Math.max(-halfBound, Math.min(halfBound, nextX));
+        const bz = Math.max(-halfBound, Math.min(halfBound, nextZ));
+        if (nav.isBlocked?.(bx, bz)) {
+            if (!nav.isBlocked(bx, this.position.z)) return { x: bx, z: this.position.z };
+            if (!nav.isBlocked(this.position.x, bz)) return { x: this.position.x, z: bz };
+            this.targetQueue = [];
+            return { x: this.position.x, z: this.position.z };
+        }
+        return { x: bx, z: bz };
     }
 
     private handleElevationChange(
@@ -278,15 +281,17 @@ export class Wanderer {
         const halfBound = nav.worldSize / 2 - 2.0;
         const clampedX = Math.max(-halfBound, Math.min(halfBound, pt.x));
         const clampedZ = Math.max(-halfBound, Math.min(halfBound, pt.z));
+        if (nav.isBlocked?.(clampedX, clampedZ)) return false;
 
         if (this.sitting) {
             this.standUp();
         }
 
-        const pier = nav.pier;
+        const clickedPierObj = findPierAt(nav, clampedX, clampedZ, 0.0, 0.18);
+        const pier = clickedPierObj ?? findPierAt(nav, this.position.x, this.position.z, -0.35, 0.25) ?? nav.pier;
 
         if (this.waterWalkUnlocked) {
-            const destOnPier = Boolean(pier && isInsidePierFootprint(pier, clampedX, clampedZ));
+            const destOnPier = findPierAt(nav, clampedX, clampedZ) !== null;
             this.targetQueue = [{ x: clampedX, z: clampedZ }];
             const ringY = this.computeTargetY(clampedX, clampedZ, destOnPier, tideY, nav);
             this.effects.showWaypoint(clampedX, ringY + 0.06, clampedZ);
@@ -294,13 +299,7 @@ export class Wanderer {
         }
 
         const hitLoc = pier ? pier.getLocal(clampedX, clampedZ) : null;
-        const clickedPier = Boolean(
-            pier &&
-            hitLoc &&
-            hitLoc.u >= 0.0 &&
-            hitLoc.u <= pier.config.length &&
-            Math.abs(hitLoc.v) <= pier.config.halfWidth + 0.18,
-        );
+        const clickedPier = Boolean(clickedPierObj);
 
         const pierBeachGate = pier ? pier.localToWorld(-0.42, 0) : null;
         const queue: TargetWaypoint[] = [];
@@ -351,17 +350,77 @@ export class Wanderer {
         nav: ZoneNavigationContext,
         callbacks: WandererCallbacks,
     ): void {
-        // 1. Floaty parabolic jump arc (Bell Jellyfish bounce)
+        // 1. Vertical jump physics (Bell Jellyfish bounce: zero default X/Z shove, optional WASD air steering)
         if (this.jumpArc) {
-            const arc = this.jumpArc;
-            arc.elapsed += dt;
-            const t = Math.min(1, arc.elapsed / arc.duration);
-            const smoothT = t * t * (3 - 2 * t);
+            const jump = this.jumpArc;
+            jump.elapsed += dt;
 
-            this.position.x = THREE.MathUtils.lerp(arc.startX, arc.targetX, smoothT);
-            this.position.z = THREE.MathUtils.lerp(arc.startZ, arc.targetZ, smoothT);
-            this.position.y =
-                THREE.MathUtils.lerp(arc.startY, arc.targetY, t) + Math.sin(t * Math.PI) * arc.peakHeight;
+            if (manualMoveDir.lengthSq() > 0.001) {
+                this.desiredDir.copy(manualMoveDir).normalize();
+                const resolved = this.resolveCollidersAndBounds(
+                    this.position.x + this.desiredDir.x * this.speed * dt,
+                    this.position.z + this.desiredDir.z * this.speed * dt,
+                    nav,
+                );
+                this.position.x = resolved.x;
+                this.position.z = resolved.z;
+
+                const targetFacing = Math.atan2(this.desiredDir.x, this.desiredDir.z);
+                let facingDiff = targetFacing - this.facing;
+                while (facingDiff > Math.PI) facingDiff -= Math.PI * 2;
+                while (facingDiff < -Math.PI) facingDiff += Math.PI * 2;
+                this.facing += facingDiff * Math.min(1, dt * 11);
+            }
+
+            const gravity = jump.velY >= 0 ? jump.riseGravity : jump.fallGravity;
+            jump.velY = Math.max(-11.0, jump.velY - gravity * dt);
+            this.position.y += jump.velY * dt;
+
+            if (jump.velY <= 0.4 && jump.elapsed >= 0.2 && nav.checkJumpPad) {
+                const pad = nav.checkJumpPad(
+                    this.position.x,
+                    this.position.y,
+                    this.position.z,
+                    this.facing,
+                    tideY,
+                );
+                if (pad) {
+                    this.launchArc(pad, tideY, nav);
+                    this.group.position.copy(this.position);
+                    this.group.rotation.y = this.facing;
+                    return;
+                }
+            }
+
+            if (jump.velY < 0) {
+                const landOnPier = findPierAt(nav, this.position.x, this.position.z) !== null;
+                const landY = this.computeTargetY(
+                    this.position.x,
+                    this.position.z,
+                    landOnPier,
+                    tideY,
+                    nav,
+                );
+                if (this.position.y <= landY) {
+                    this.position.y = landY;
+                    this.onPier = landOnPier;
+                    this.jumpArc = null;
+                    this.wasElevated = landY > tideY + 0.5;
+                    if (
+                        !this.wasElevated &&
+                        !landOnPier &&
+                        nav.getTerrainHeight(this.position.x, this.position.z) < tideY - 0.05
+                    ) {
+                        callbacks.onRipple(this.position.x, this.position.z, 0.95);
+                        callbacks.onPlop?.(0.95, 0.14);
+                    } else {
+                        callbacks.onFootstep(false);
+                    }
+                    this.group.position.copy(this.position);
+                    this.group.rotation.y = this.facing;
+                    return;
+                }
+            }
 
             this.rig.updateJumpPose(dt, elapsedTime);
             this.effects.updateWaterHalo(dt, elapsedTime, false, 0);
@@ -376,18 +435,6 @@ export class Wanderer {
             );
             this.group.position.copy(this.position);
             this.group.rotation.y = this.facing;
-
-            if (t >= 1) {
-                this.position.set(arc.targetX, arc.targetY, arc.targetZ);
-                this.jumpArc = null;
-                this.wasElevated = arc.targetY > tideY + 0.5;
-                if (!this.wasElevated && nav.getTerrainHeight(arc.targetX, arc.targetZ) < tideY - 0.05) {
-                    callbacks.onRipple(arc.targetX, arc.targetZ, 0.95);
-                    callbacks.onPlop?.(0.95, 0.14);
-                } else {
-                    callbacks.onFootstep(false);
-                }
-            }
             return;
         }
 
@@ -502,63 +549,67 @@ export class Wanderer {
 
             let nextX = this.position.x + vx * dt;
             let nextZ = this.position.z + vz * dt;
-            const pier = nav.pier;
+            const activePier =
+                findPierAt(nav, this.position.x, this.position.z, -0.35, 0.25) ?? nav.pier;
 
             if (this.waterWalkUnlocked) {
-                this.onPier = Boolean(pier && isInsidePierFootprint(pier, nextX, nextZ));
+                this.onPier = findPierAt(nav, nextX, nextZ) !== null;
                 const resolved = this.resolveCollidersAndBounds(nextX, nextZ, nav);
                 nextX = resolved.x;
                 nextZ = resolved.z;
-            } else if (this.onPier && pier) {
-                const nextLoc = pier.getLocal(nextX, nextZ);
+            } else if (this.onPier && activePier) {
+                const nextLoc = activePier.getLocal(nextX, nextZ);
                 const clampedV = Math.max(
-                    -pier.config.halfWidth + 0.2,
-                    Math.min(pier.config.halfWidth - 0.2, nextLoc.v),
+                    -activePier.config.halfWidth + 0.2,
+                    Math.min(activePier.config.halfWidth - 0.2, nextLoc.v),
                 );
-                const clampedU = Math.min(pier.config.length - 0.56, nextLoc.u);
+                const clampedU = Math.min(activePier.config.length - 0.56, nextLoc.u);
                 if (clampedU < -0.18) {
                     this.onPier = false;
-                    const outShore = pier.localToWorld(clampedU, clampedV);
+                    const outShore = activePier.localToWorld(clampedU, clampedV);
                     nextX = outShore.x;
                     nextZ = outShore.z;
                 } else {
-                    const clampedWorld = pier.localToWorld(clampedU, clampedV);
+                    const clampedWorld = activePier.localToWorld(clampedU, clampedV);
                     nextX = clampedWorld.x;
                     nextZ = clampedWorld.z;
                 }
             } else {
-                if (pier) {
-                    const curLoc = pier.getLocal(this.position.x, this.position.z);
-                    const nextLoc = pier.getLocal(nextX, nextZ);
+                for (const p of getAllPiers(nav)) {
+                    const curLoc = p.getLocal(this.position.x, this.position.z);
+                    const nextLoc = p.getLocal(nextX, nextZ);
                     const nearBeachEntrance =
                         nextLoc.u >= 0.02 &&
                         nextLoc.u <= 0.65 &&
-                        Math.abs(nextLoc.v) <= pier.config.halfWidth - 0.16 &&
+                        Math.abs(nextLoc.v) <= p.config.halfWidth - 0.16 &&
                         curLoc.u <= 0.15 &&
-                        Math.abs(curLoc.v) <= pier.config.halfWidth;
+                        Math.abs(curLoc.v) <= p.config.halfWidth;
 
                     if (nearBeachEntrance) {
                         this.onPier = true;
-                    } else {
-                        const insidePierSide =
-                            nextLoc.u > 0.25 &&
-                            nextLoc.u < pier.config.length + 0.35 &&
-                            Math.abs(nextLoc.v) < pier.config.halfWidth + 0.32;
-                        if (insidePierSide) {
-                            nextX = this.position.x;
-                            nextZ = this.position.z;
-                            this.targetQueue = [];
-                        }
+                        break;
+                    }
+                    const insidePierSide =
+                        nextLoc.u > 0.25 &&
+                        nextLoc.u < p.config.length + 0.35 &&
+                        Math.abs(nextLoc.v) < p.config.halfWidth + 0.32;
+                    if (insidePierSide) {
+                        nextX = this.position.x;
+                        nextZ = this.position.z;
+                        this.targetQueue = [];
+                        break;
                     }
                 }
 
                 if (!this.onPier) {
+                    const hCurr = nav.getTerrainHeight(this.position.x, this.position.z);
                     const hNext = nav.getTerrainHeight(nextX, nextZ);
                     const stonesPassable = tideY <= STEPPING_STONE_MAX_TIDE_Y;
                     const stoneH = stonesPassable ? nav.getSteppingStoneHeight(nextX, nextZ) : null;
                     const onCauseway = stonesPassable && nav.isOnSteppingStoneCauseway(nextX, nextZ);
+                    const currDepth = tideY - hCurr;
                     const waterDepth = tideY - Math.max(hNext, stoneH !== null ? stoneH : -99);
-                    if (waterDepth > 0.28 && !onCauseway) {
+                    if (waterDepth > 0.28 && !onCauseway && waterDepth >= currDepth) {
                         nextX = this.position.x;
                         nextZ = this.position.z;
                         this.targetQueue = [];

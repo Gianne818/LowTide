@@ -36,7 +36,10 @@ export const WILLOW_PLACEMENTS: readonly WillowPlacement[] = [
     { x: 2.8, z: -4.6, scale: 0.88, seed: 5.4, fullness: 0.86 },
     { x: 5.6, z: -0.8, scale: 0.96, seed: 6.8, fullness: 0.95 },
     { x: -10.8, z: 8.2, scale: 0.72, seed: 8.3, fullness: 0.76 },
+
 ];
+
+
 
 export const TERRACE_MOMENTS: readonly MomentEntry[] = [
     {

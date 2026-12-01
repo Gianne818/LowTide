@@ -1,6 +1,191 @@
-import { defineConfig } from 'vite';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 
+const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const BUILTIN_ZONES = new Set(['terraceMeadow', 'openShallows']);
+const VALID_THEMES = new Set(['sand', 'meadow', 'shallows']);
+const ZONE_SLUG_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+
+async function readJsonBody(req: AsyncIterable<Buffer | string>): Promise<Record<string, unknown>> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+}
+
+function sceneEditorSavePlugin(): Plugin {
+    return {
+        name: 'lowtide-scene-editor-save',
+        configureServer(server) {
+            server.middlewares.use('/__editor/create-zone', async (req, res) => {
+                if (req.method !== 'POST') {
+                    res.statusCode = 405;
+                    res.end('Method Not Allowed');
+                    return;
+                }
+                try {
+                    const body = await readJsonBody(req);
+                    const id = body.id;
+                    const name = body.name;
+                    const theme = body.theme;
+                    if (
+                        typeof id !== 'string' ||
+                        !ZONE_SLUG_RE.test(id) ||
+                        BUILTIN_ZONES.has(id) ||
+                        typeof name !== 'string' ||
+                        !name.trim() ||
+                        typeof theme !== 'string' ||
+                        !VALID_THEMES.has(theme)
+                    ) {
+                        res.statusCode = 400;
+                        res.end('Invalid zone payload');
+                        return;
+                    }
+                    const dir = path.resolve(ROOT_DIR, 'src/zones/custom');
+                    await fs.mkdir(dir, { recursive: true });
+                    const target = path.resolve(dir, `${id}.json`);
+                    try {
+                        await fs.access(target);
+                        res.statusCode = 409;
+                        res.end('Zone already exists');
+                        return;
+                    } catch {
+                        // File does not exist yet
+                    }
+                    const data = { id, name: name.trim(), theme, worldSize: 44, props: [] };
+                    await fs.writeFile(target, JSON.stringify(data, null, 2) + '\n', 'utf8');
+                    res.statusCode = 200;
+                    res.setHeader('Content-Type', 'application/json');
+                    res.end(JSON.stringify(data));
+                } catch {
+                    res.statusCode = 400;
+                    res.end('Invalid JSON');
+                }
+            });
+
+            server.middlewares.use('/__editor/save', async (req, res) => {
+                if (req.method !== 'POST') {
+                    res.statusCode = 405;
+                    res.end('Method Not Allowed');
+                    return;
+                }
+                try {
+                    const payload = await readJsonBody(req);
+                    const isNumArray = (v: unknown): boolean =>
+                        v === undefined || (Array.isArray(v) && v.every((x) => typeof x === 'number' && Number.isFinite(x)));
+                    const validOverrides =
+                        payload.overrides === undefined ||
+                        (typeof payload.overrides === 'object' &&
+                            payload.overrides !== null &&
+                            !Array.isArray(payload.overrides));
+                    const validTransitions =
+                        payload.transitions === undefined ||
+                        (typeof payload.transitions === 'object' &&
+                            payload.transitions !== null &&
+                            Array.isArray((payload.transitions as Record<string, unknown>).targets) &&
+                            isNumArray((payload.transitions as Record<string, unknown>).cells));
+                    const isSpawnObj = (s: unknown): boolean =>
+                        typeof s === 'object' &&
+                        s !== null &&
+                        typeof (s as Record<string, unknown>).x === 'number' &&
+                        typeof (s as Record<string, unknown>).z === 'number';
+                    const validSpawn = payload.spawnPoint === undefined || isSpawnObj(payload.spawnPoint);
+                    const validEntrySpawns =
+                        payload.entrySpawns === undefined ||
+                        (typeof payload.entrySpawns === 'object' &&
+                            payload.entrySpawns !== null &&
+                            !Array.isArray(payload.entrySpawns) &&
+                            Object.values(payload.entrySpawns as Record<string, unknown>).every(isSpawnObj));
+                    const isMomentObj = (m: unknown): boolean =>
+                        typeof m === 'object' &&
+                        m !== null &&
+                        typeof (m as Record<string, unknown>).id === 'string' &&
+                        typeof (m as Record<string, unknown>).title === 'string' &&
+                        typeof (m as Record<string, unknown>).x === 'number' &&
+                        typeof (m as Record<string, unknown>).z === 'number' &&
+                        typeof (m as Record<string, unknown>).radius === 'number';
+                    const validMoments =
+                        payload.moments === undefined ||
+                        (Array.isArray(payload.moments) && payload.moments.every(isMomentObj));
+                    if (
+                        typeof payload.zoneId !== 'string' ||
+                        !ZONE_SLUG_RE.test(payload.zoneId) ||
+                        !Array.isArray(payload.props) ||
+                        !validOverrides ||
+                        !isNumArray(payload.terrainDelta) ||
+                        !isNumArray(payload.surfacePaint) ||
+                        !isNumArray(payload.grassMask) ||
+                        !isNumArray(payload.blockedCells) ||
+                        !validTransitions ||
+                        !validSpawn ||
+                        !validEntrySpawns ||
+                        !validMoments
+                    ) {
+                        res.statusCode = 400;
+                        res.end('Invalid payload');
+                        return;
+                    }
+
+                    const extras: Record<string, unknown> = {};
+                    if (payload.overrides && Object.keys(payload.overrides as object).length > 0) {
+                        extras.overrides = payload.overrides;
+                    }
+                    if (Array.isArray(payload.terrainDelta) && payload.terrainDelta.length > 0) {
+                        extras.terrainDelta = payload.terrainDelta;
+                    }
+                    if (Array.isArray(payload.surfacePaint) && payload.surfacePaint.length > 0) {
+                        extras.surfacePaint = payload.surfacePaint;
+                    }
+                    if (Array.isArray(payload.grassMask) && payload.grassMask.length > 0) {
+                        extras.grassMask = payload.grassMask;
+                    }
+                    if (Array.isArray(payload.blockedCells) && payload.blockedCells.length > 0) {
+                        extras.blockedCells = payload.blockedCells;
+                    }
+                    if (payload.transitions) extras.transitions = payload.transitions;
+                    if (payload.spawnPoint) extras.spawnPoint = payload.spawnPoint;
+                    if (payload.entrySpawns && Object.keys(payload.entrySpawns as object).length > 0) {
+                        extras.entrySpawns = payload.entrySpawns;
+                    }
+                    if (Array.isArray(payload.moments) && payload.moments.length > 0) {
+                        extras.moments = payload.moments;
+                    }
+
+                    if (BUILTIN_ZONES.has(payload.zoneId)) {
+                        const target = path.resolve(ROOT_DIR, 'src/zones', payload.zoneId, 'placedProps.json');
+                        const out =
+                            Object.keys(extras).length > 0 ? { props: payload.props, ...extras } : payload.props;
+                        await fs.writeFile(target, JSON.stringify(out, null, 2) + '\n', 'utf8');
+                    } else {
+                        const target = path.resolve(ROOT_DIR, 'src/zones/custom', `${payload.zoneId}.json`);
+                        const existing = JSON.parse(await fs.readFile(target, 'utf8')) as Record<string, unknown>;
+                        const out = {
+                            id: existing.id,
+                            name: existing.name,
+                            theme: existing.theme,
+                            worldSize: existing.worldSize ?? 44,
+                            props: payload.props,
+                            ...extras,
+                        };
+                        await fs.writeFile(target, JSON.stringify(out, null, 2) + '\n', 'utf8');
+                    }
+
+                    res.statusCode = 200;
+                    res.setHeader('Content-Type', 'application/json');
+                    res.end('{"ok":true}');
+                } catch {
+                    res.statusCode = 400;
+                    res.end('Invalid JSON or unknown zone');
+                }
+            });
+        },
+    };
+}
+
 export default defineConfig({
-    plugins: [tailwindcss()]
+    plugins: [tailwindcss(), sceneEditorSavePlugin()],
 });

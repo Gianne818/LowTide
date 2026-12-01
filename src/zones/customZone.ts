@@ -1,0 +1,146 @@
+import * as THREE from 'three';
+import { buildTerrainTexture } from '../assets/textures/terrainPainter';
+import { createTerrainHooks, mountPlacedProps, type PlacedZoneFile } from './placedProps';
+import type { TerrainTheme, ZoneBuildContext, ZoneDefinition, ZoneInstance } from './ZoneTypes';
+
+export interface CustomZoneData extends PlacedZoneFile {
+    readonly id: string;
+    readonly name: string;
+    readonly theme: TerrainTheme;
+    readonly worldSize?: number;
+}
+
+const DEFAULT_WORLD_SIZE = 44;
+
+function makeBaseHeight(theme: TerrainTheme): (x: number, z: number) => number {
+    if (theme === 'shallows') return () => -1.2;
+    const peak = theme === 'sand' ? 1.15 : 1.45;
+    const base = theme === 'sand' ? -0.58 : -0.68;
+    return (x: number, z: number): number => {
+        const r = Math.hypot(x / 8.5, z / 8.0);
+        const undulation = 0.05 * Math.sin(x * 0.55) * Math.cos(z * 0.55);
+        return Math.max(-1.1, peak * Math.exp(-r * r * 1.35) + base + undulation);
+    };
+}
+
+export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition {
+    const worldSize = data.worldSize ?? DEFAULT_WORLD_SIZE;
+    const baseHeight = makeBaseHeight(data.theme);
+
+    return {
+        id: data.id,
+        name: data.name,
+        moments: [],
+
+        build(ctx: ZoneBuildContext): ZoneInstance {
+            const root = new THREE.Group();
+            const segs = data.theme === 'shallows' ? 96 : 120;
+            const terrainGeo = new THREE.PlaneGeometry(worldSize, worldSize, segs, segs);
+            terrainGeo.rotateX(-Math.PI / 2);
+
+            const terrainMat = new THREE.MeshStandardMaterial({
+                color: data.theme === 'shallows' ? 0x5c7570 : 0xffffff,
+                roughness: 0.94,
+                metalness: 0.02,
+            });
+            const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+            terrainMesh.receiveShadow = true;
+            root.add(terrainMesh);
+
+            let terrainTex: THREE.CanvasTexture | null = null;
+            const paintTerrain = (): void => {
+                if (data.theme === 'shallows' && !terrain.exportSurfacePaint()) {
+                    terrainTex?.dispose();
+                    terrainTex = null;
+                    terrainMat.map = null;
+                    terrainMat.color.setHex(0x5c7570);
+                    terrainMat.needsUpdate = true;
+                    return;
+                }
+                const nextTex = buildTerrainTexture({
+                    worldSize,
+                    getTerrainHeight: terrain.getHeight,
+                    getPathFactor: data.theme === 'sand' ? () => 1 : () => 0,
+                    getSurfacePaint: terrain.sampleSurfacePaint,
+                });
+                terrainTex?.dispose();
+                terrainTex = nextTex;
+                terrainMat.map = nextTex;
+                terrainMat.color.setHex(0xffffff);
+                terrainMat.needsUpdate = true;
+            };
+
+            const terrain = createTerrainHooks(
+                root,
+                terrainMesh,
+                worldSize,
+                baseHeight,
+                { x: 0, z: 2.0, facing: 0 },
+                data,
+                paintTerrain,
+            );
+            terrain.syncVertices();
+            paintTerrain();
+
+            const placedProps = mountPlacedProps(root, data, terrain.getHeight, ctx);
+
+            return {
+                id: data.id,
+                root,
+                worldSize,
+                spawnPoint: terrain.spawnPoint,
+                fixedCameraTarget: new THREE.Vector3(0, 0.45, 0),
+                raycastTargets: [terrainMesh, ...placedProps.raycastTargets],
+                interactables: [...placedProps.interactables],
+                moments: [...terrain.moments],
+                terrain,
+                navigation: {
+                    worldSize,
+                    getTerrainHeight: terrain.getHeight,
+                    getSurfaceHeight: (x, z, onPier, currentY) => {
+                        if (onPier) {
+                            const pierY = placedProps.getPierSurfaceHeight(x, z);
+                            if (pierY !== null) return pierY;
+                        }
+                        let h = terrain.getHeight(x, z);
+                        const climbY = placedProps.getClimbSurfaceHeight(x, z, currentY);
+                        if (climbY !== null) h = Math.max(h, climbY);
+                        const stoneY = placedProps.getSteppingStoneHeight(x, z);
+                        if (stoneY !== null) h = Math.max(h, stoneY);
+                        return h;
+                    },
+                    getSteppingStoneHeight: (x, z) => placedProps.getSteppingStoneHeight(x, z),
+                    isOnSteppingStoneCauseway: (x, z) => placedProps.isOnSteppingStoneCauseway(x, z),
+                    extraPiers: placedProps.piers,
+                    colliders: placedProps.colliders,
+                    isBlocked: terrain.isBlocked,
+                    sampleCurrent: (x, z) => placedProps.sampleCurrent(x, z),
+                    checkJumpPad: (x, y, z, facing, tideY) =>
+                        placedProps.checkJumpPad(x, y, z, facing, tideY),
+                },
+                getFoamMask: () => 0,
+
+                update(dt, elapsedTime, tideY, timeCfg, playerPos) {
+                    placedProps.update(dt, elapsedTime, tideY, timeCfg, playerPos);
+                    terrain.update(elapsedTime, playerPos, ctx);
+                },
+
+                dispose() {
+                    terrainGeo.dispose();
+                    terrainMat.dispose();
+                    terrainTex?.dispose();
+                    placedProps.dispose();
+                    terrain.dispose();
+                },
+            };
+        },
+    };
+}
+
+export function loadCustomZoneDefinitions(): ZoneDefinition[] {
+    const modules = import.meta.glob<CustomZoneData>('./custom/*.json', {
+        eager: true,
+        import: 'default',
+    });
+    return Object.values(modules).map(buildCustomZoneDefinition);
+}

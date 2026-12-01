@@ -50,6 +50,8 @@ export class ZoneManager {
             throw new Error(`Zone "${id}" is not registered.`);
         }
 
+        const prevZoneId = this.activeZone?.id;
+
         // Dispose previous zone cleanly to prevent GPU memory leaks
         if (this.activeZone) {
             this.deps.buildContext.scene.remove(this.activeZone.root);
@@ -73,7 +75,10 @@ export class ZoneManager {
         this.deps.weather.reseedMotes(instance.navigation.getTerrainHeight);
         this.deps.interactables.setInteractables([...instance.interactables]);
 
-        const spawn = spawnOverride ?? instance.spawnPoint;
+        const spawn =
+            (prevZoneId ? instance.terrain?.entrySpawns[prevZoneId] : undefined) ??
+            spawnOverride ??
+            instance.spawnPoint;
         const onPier = Boolean(spawn.onPier);
         let spawnY = instance.navigation.getSurfaceHeight(spawn.x, spawn.z, onPier);
         if (this.deps.wanderer.waterWalkUnlocked && !onPier) {

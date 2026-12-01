@@ -3,13 +3,17 @@ import type { TimeConfig, TimePaletteOverride } from '../assets/palettes/timePal
 import type { Interactable } from '../entities/InteractableManager';
 import type { SitSpot, ZoneNavigationContext } from '../entities/Wanderer';
 
-export type ZoneId =
+export type BuiltinZoneId =
     | 'terraceMeadow'
     | 'openShallows'
     | 'sunkenMarket'
     | 'rainwoodGrove'
     | 'glassFlats'
     | 'sanctuary';
+
+export type ZoneId = BuiltinZoneId | (string & {});
+
+export type TerrainTheme = 'sand' | 'meadow' | 'shallows';
 
 export interface SpawnPoint {
     readonly x: number;
@@ -24,6 +28,12 @@ export interface MomentEntry {
     readonly title: string;
     readonly poem: string;
     readonly hint: string;
+}
+
+export interface PlacedMomentSpec extends MomentEntry {
+    x: number;
+    z: number;
+    radius: number;
 }
 
 export interface ZoneBuildContext {
@@ -48,6 +58,34 @@ export interface ZoneBuildContext {
     playDistantBird(volume: number): void;
 }
 
+export interface TransitionGridData {
+    readonly targets: readonly ZoneId[];
+    readonly cells: readonly number[];
+}
+
+export interface ZoneTerrainHooks {
+    readonly mesh: THREE.Mesh;
+    readonly delta: Float32Array;
+    readonly surfacePaint: Float32Array;
+    readonly grassMask: Float32Array;
+    readonly transitionCells: Uint8Array;
+    readonly transitionTargets: ZoneId[];
+    readonly blockedCells: Uint8Array;
+    spawnPoint: SpawnPoint;
+    readonly entrySpawns: Record<string, SpawnPoint>;
+    readonly moments: PlacedMomentSpec[];
+    syncVertices(): void;
+    repaint?(): void;
+    syncGrass(): void;
+    exportDelta(): number[] | undefined;
+    exportSurfacePaint(): number[] | undefined;
+    exportGrassMask(): number[] | undefined;
+    exportTransitions(): TransitionGridData | undefined;
+    exportBlocked(): number[] | undefined;
+    exportEntrySpawns(): Record<string, SpawnPoint> | undefined;
+    exportMoments(): PlacedMomentSpec[] | undefined;
+}
+
 export interface ZoneInstance {
     readonly id: ZoneId;
     readonly root: THREE.Group;
@@ -59,6 +97,7 @@ export interface ZoneInstance {
     readonly fixedCameraTarget: THREE.Vector3;
     readonly worldSize: number;
     readonly atmosphereOverride?: TimePaletteOverride;
+    readonly terrain?: ZoneTerrainHooks;
     getFoamMask(x: number, z: number): number;
     update(
         dt: number,

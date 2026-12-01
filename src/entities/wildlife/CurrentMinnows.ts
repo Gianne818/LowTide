@@ -204,11 +204,11 @@ export class CurrentMinnows {
             },
             vertexShader: `
                 varying vec2 vUv;
-                varying vec3 vWorldPos;
+                varying vec3 vLocalPos;
                 void main() {
                     vUv = uv;
+                    vLocalPos = position;
                     vec4 worldPos = modelMatrix * vec4(position, 1.0);
-                    vWorldPos = worldPos.xyz;
                     gl_Position = projectionMatrix * viewMatrix * worldPos;
                 }
             `,
@@ -230,7 +230,7 @@ export class CurrentMinnows {
                 uniform vec3 uForward[FWD_COUNT];
 
                 varying vec2 vUv;
-                varying vec3 vWorldPos;
+                varying vec3 vLocalPos;
 
                 float hash21(vec2 p) {
                     p = fract(p * vec2(127.1, 311.7));
@@ -250,7 +250,7 @@ export class CurrentMinnows {
                 }
 
                 void main() {
-                    vec2 wp = vWorldPos.xz;
+                    vec2 wp = vLocalPos.xz;
                     vec2 texUv = vec2(vUv.x * 9.0 + uTexOffset, vUv.y);
                     vec4 texCol = texture2D(uRibbonTex, texUv);
 

@@ -15,6 +15,7 @@ import { ZoneManager } from './zones/ZoneManager';
 import type { ZoneId } from './zones/ZoneTypes';
 import { terraceMeadowZone } from './zones/terraceMeadow';
 import { openShallowsZone } from './zones/openShallows';
+import { buildCustomZoneDefinition, loadCustomZoneDefinitions } from './zones/customZone';
 import { LANTERN_PLACEMENTS } from './zones/terraceMeadow/layout';
 import { HudController } from './ui/HudController';
 import { SettingsDrawer } from './ui/SettingsDrawer';
@@ -378,12 +379,123 @@ const zoneManager = new ZoneManager({
         fixedCamTarget = zone.fixedCameraTarget.clone();
         camTarget.copy(fixedCamTarget);
         fieldJournal.render(zone.moments, unlockedMoments);
+        sceneEditor?.clearOnZoneChange();
     },
 });
 
+let sceneEditor: import('./editor/SceneEditor').SceneEditor | null = null;
+const EDITOR_RESUME_KEY = 'lowtide_editor_resume_v1';
+interface EditorResumeState {
+    zoneId: ZoneId;
+    x: number;
+    z: number;
+    facing: number;
+    onPier: boolean;
+    open: boolean;
+}
+
+let pendingResume: EditorResumeState | null = null;
+let toggleEditorFn: (() => void) | null = null;
+
+if (import.meta.env.DEV) {
+    let editorPromise: Promise<import('./editor/SceneEditor').SceneEditor> | null = null;
+    const toggleEditor = (): void => {
+        editorPromise ??= import('./editor/SceneEditor').then(
+            ({ SceneEditor }) =>
+                (sceneEditor = new SceneEditor({
+                    scene,
+                    domElement: renderer.domElement,
+                    getCamera: () => activeCamera,
+                    getZone: () => zoneManager.getCurrent(),
+                    getZones: () => zoneManager.getRegisteredZones(),
+                    switchZone: (id) => {
+                        zoneManager.loadZone(id);
+                    },
+                    registerZone: (data) => {
+                        zoneManager.register(buildCustomZoneDefinition(data));
+                        zoneManager.loadZone(data.id);
+                    },
+                    getSpawnOrigin: () => camTarget,
+                    onTerrainPainted: () => {
+                        const z = zoneManager.getCurrent();
+                        if (!z) return;
+                        water.rebuildHeightMap({
+                            worldSize: z.worldSize,
+                            getTerrainHeight: z.navigation.getTerrainHeight,
+                            getFoamMask: (x, zPos) => z.getFoamMask(x, zPos),
+                        });
+                    },
+                    onBeforeSave: () => {
+                        const z = zoneManager.getCurrent();
+                        if (!z) return;
+                        sessionStorage.setItem(
+                            EDITOR_RESUME_KEY,
+                            JSON.stringify({
+                                zoneId: z.id,
+                                x: wanderer.position.x,
+                                z: wanderer.position.z,
+                                facing: wanderer.facing,
+                                onPier: wanderer.onPier,
+                                open: Boolean(sceneEditor?.isActive),
+                            } satisfies EditorResumeState),
+                        );
+                    },
+                    onSaveError: () => sessionStorage.removeItem(EDITOR_RESUME_KEY),
+                })),
+        );
+        void editorPromise.then((ed) => ed.toggle());
+    };
+    toggleEditorFn = toggleEditor;
+
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'F2') {
+            e.preventDefault();
+            toggleEditor();
+        }
+    });
+
+    const editorParam = new URLSearchParams(window.location.search).get('editor');
+    if (editorParam === '1' || editorParam === 'true') {
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.textContent = 'Scene Editor';
+        const topNav = document.querySelector('nav');
+        toggleBtn.className = topNav
+            ? 'glass-pill rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer'
+            : 'fixed top-4 right-4 z-30 glass-pill rounded-full px-3.5 py-2 text-xs font-medium text-[#f8f6f0] cursor-pointer';
+        toggleBtn.addEventListener('click', toggleEditor);
+        (topNav ? topNav.prepend(toggleBtn) : document.body.appendChild(toggleBtn));
+    }
+
+    try {
+        const rawResume = sessionStorage.getItem(EDITOR_RESUME_KEY);
+        if (rawResume) {
+            sessionStorage.removeItem(EDITOR_RESUME_KEY);
+            pendingResume = JSON.parse(rawResume) as EditorResumeState;
+        }
+    } catch {
+        // Ignore malformed resume state
+    }
+}
+
 zoneManager.register(terraceMeadowZone);
 zoneManager.register(openShallowsZone);
-zoneManager.loadZone('terraceMeadow');
+for (const customZone of loadCustomZoneDefinitions()) {
+    zoneManager.register(customZone);
+}
+
+const registeredIds = new Set(zoneManager.getRegisteredZones().map((z) => z.id));
+if (pendingResume && registeredIds.has(pendingResume.zoneId)) {
+    zoneManager.loadZone(pendingResume.zoneId, {
+        x: pendingResume.x,
+        z: pendingResume.z,
+        facing: pendingResume.facing,
+        onPier: pendingResume.onPier,
+    });
+    if (pendingResume.open) toggleEditorFn?.();
+} else {
+    zoneManager.loadZone('terraceMeadow');
+}
 
 // Sync initial UI
 hud.syncTopHud(timeMode, tide.highTide, audioEnabled);
@@ -399,6 +511,7 @@ settingsDrawer.syncMix(mix);
 // ---------------------------------------------------------------------------
 const keys: Record<string, boolean> = {};
 window.addEventListener('keydown', (e) => {
+    if (sceneEditor?.isActive) return;
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
         audio.init();
@@ -430,6 +543,7 @@ let suppressNextClick = false;
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
 renderer.domElement.addEventListener('mousedown', (e) => {
+    if (sceneEditor?.isActive) return;
     audio.init();
     if (e.button === 2 || (wanderer.sitting && e.button === 0)) {
         dragMode = wanderer.sitting ? 'sit' : 'iso';
@@ -466,6 +580,7 @@ window.addEventListener('mouseup', (e) => {
 renderer.domElement.addEventListener(
     'wheel',
     (e) => {
+        if (sceneEditor?.isActive) return;
         e.preventDefault();
         setZoom(targetZoom + (e.deltaY > 0 ? -0.1 : 0.1));
     },
@@ -473,7 +588,7 @@ renderer.domElement.addEventListener(
 );
 
 function handleGroundTap(clientX: number, clientY: number): void {
-    if (zoneManager.isTransitioning) return;
+    if (sceneEditor?.isActive || zoneManager.isTransitioning) return;
     const zone = zoneManager.getCurrent();
     if (!zone) return;
     audio.init();
@@ -621,92 +736,95 @@ function animate(now: number): void {
         }
     }
 
-    // Camera smoothing & 3D behind-the-back sitting transition
-    if (followCamera) {
-        const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-        const worldHalf = (zone?.worldSize ?? 44) * 0.5;
-        const camPitchSin = CAM_HEIGHT / Math.hypot(CAM_DIST, CAM_HEIGHT);
-        const zZoom = Math.max(0.75, cameraZoom);
-        const halfVisX = ((frustumSize * aspect) / (2 * zZoom)) * 1.15;
-        const halfVisZ = (frustumSize / (2 * zZoom * camPitchSin)) * 1.15;
-        const maxPanX = Math.max(0, worldHalf - halfVisX - 1.5);
-        const maxPanZ = Math.max(0, worldHalf - halfVisZ - 1.5);
+    // Camera smoothing & 3D behind-the-back sitting transition (yields to OrbitControls in dev editor)
+    if (!sceneEditor?.isActive) {
+        if (followCamera) {
+            const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+            const worldHalf = (zone?.worldSize ?? 44) * 0.5;
+            const camPitchSin = CAM_HEIGHT / Math.hypot(CAM_DIST, CAM_HEIGHT);
+            const zZoom = Math.max(0.75, cameraZoom);
+            const halfVisX = ((frustumSize * aspect) / (2 * zZoom)) * 1.15;
+            const halfVisZ = (frustumSize / (2 * zZoom * camPitchSin)) * 1.15;
+            const maxPanX = Math.max(0, worldHalf - halfVisX - 1.5);
+            const maxPanZ = Math.max(0, worldHalf - halfVisZ - 1.5);
 
-        followTarget.set(
-            THREE.MathUtils.clamp(wanderer.position.x, -maxPanX, maxPanX),
-            wanderer.position.y + 0.45,
-            THREE.MathUtils.clamp(wanderer.position.z, -maxPanZ, maxPanZ),
+            followTarget.set(
+                THREE.MathUtils.clamp(wanderer.position.x, -maxPanX, maxPanX),
+                wanderer.position.y + 0.45,
+                THREE.MathUtils.clamp(wanderer.position.z, -maxPanZ, maxPanZ),
+            );
+        }
+        const desiredCam = followCamera ? followTarget : fixedCamTarget;
+
+        camTarget.lerp(desiredCam, Math.min(1, dt * 4.0));
+        orbitYawOffset = THREE.MathUtils.lerp(orbitYawOffset, targetOrbitYaw, Math.min(1, dt * 6.0));
+        cameraZoom = THREE.MathUtils.lerp(cameraZoom, targetZoom, Math.min(1, dt * 5.0));
+
+        camera.zoom = cameraZoom;
+        camera.updateProjectionMatrix();
+
+        const yaw = BASE_CAM_YAW + orbitYawOffset;
+        camera.position.set(
+            camTarget.x + Math.sin(yaw) * CAM_DIST,
+            camTarget.y + CAM_HEIGHT,
+            camTarget.z + Math.cos(yaw) * CAM_DIST,
         );
-    }
-    const desiredCam = followCamera ? followTarget : fixedCamTarget;
+        camera.lookAt(camTarget);
 
-    camTarget.lerp(desiredCam, Math.min(1, dt * 4.0));
-    orbitYawOffset = THREE.MathUtils.lerp(orbitYawOffset, targetOrbitYaw, Math.min(1, dt * 6.0));
-    cameraZoom = THREE.MathUtils.lerp(cameraZoom, targetZoom, Math.min(1, dt * 5.0));
+        if (wanderer.sitting && !wasSitting) {
+            sitOrbitYaw = 0;
+            targetSitOrbitYaw = 0;
+            sitOrbitPitch = DEFAULT_SIT_PITCH;
+            targetSitOrbitPitch = DEFAULT_SIT_PITCH;
+        }
+        wasSitting = wanderer.sitting;
 
-    camera.zoom = cameraZoom;
-    camera.updateProjectionMatrix();
+        const sitTargetBlend = wanderer.sitting ? 1.0 : 0.0;
+        sitCamBlend = THREE.MathUtils.lerp(sitCamBlend, sitTargetBlend, Math.min(1, dt * 3.8));
+        if (!wanderer.sitting && sitCamBlend < 0.004) sitCamBlend = 0;
+        if (wanderer.sitting && sitCamBlend > 0.996) sitCamBlend = 1;
 
-    const yaw = BASE_CAM_YAW + orbitYawOffset;
-    camera.position.set(
-        camTarget.x + Math.sin(yaw) * CAM_DIST,
-        camTarget.y + CAM_HEIGHT,
-        camTarget.z + Math.cos(yaw) * CAM_DIST,
-    );
-    camera.lookAt(camTarget);
+        sitOrbitYaw = THREE.MathUtils.lerp(sitOrbitYaw, targetSitOrbitYaw, Math.min(1, dt * 8.0));
+        sitOrbitPitch = THREE.MathUtils.lerp(sitOrbitPitch, targetSitOrbitPitch, Math.min(1, dt * 8.0));
 
-    if (wanderer.sitting && !wasSitting) {
-        sitOrbitYaw = 0;
-        targetSitOrbitYaw = 0;
-        sitOrbitPitch = DEFAULT_SIT_PITCH;
-        targetSitOrbitPitch = DEFAULT_SIT_PITCH;
-    }
-    wasSitting = wanderer.sitting;
+        if (sitCamBlend > 0.002) {
+            const s = sitCamBlend * sitCamBlend * (3 - 2 * sitCamBlend);
+            const halfH = frustumSize / (2 * Math.max(0.5, cameraZoom));
+            const isoPerspDist = halfH / Math.tan(THREE.MathUtils.degToRad(ISO_MATCH_FOV * 0.5));
+            isoDir.set(Math.sin(yaw) * CAM_DIST, CAM_HEIGHT, Math.cos(yaw) * CAM_DIST).normalize();
+            isoPerspPos.copy(camTarget).addScaledVector(isoDir, isoPerspDist);
 
-    const sitTargetBlend = wanderer.sitting ? 1.0 : 0.0;
-    sitCamBlend = THREE.MathUtils.lerp(sitCamBlend, sitTargetBlend, Math.min(1, dt * 3.8));
-    if (!wanderer.sitting && sitCamBlend < 0.004) sitCamBlend = 0;
-    if (wanderer.sitting && sitCamBlend > 0.996) sitCamBlend = 1;
+            const sitYaw = wanderer.facing + sitOrbitYaw;
+            const cosP = Math.cos(sitOrbitPitch);
+            const sinP = Math.sin(sitOrbitPitch);
+            const fwdX = Math.sin(sitYaw);
+            const fwdZ = Math.cos(sitYaw);
+            const sitDist = 2.95 / Math.max(0.65, cameraZoom * 0.9);
+            const pivotY = wanderer.position.y + 0.95;
 
-    sitOrbitYaw = THREE.MathUtils.lerp(sitOrbitYaw, targetSitOrbitYaw, Math.min(1, dt * 8.0));
-    sitOrbitPitch = THREE.MathUtils.lerp(sitOrbitPitch, targetSitOrbitPitch, Math.min(1, dt * 8.0));
+            sitCamPos.set(
+                wanderer.position.x - fwdX * cosP * sitDist,
+                pivotY + sinP * sitDist + 0.16,
+                wanderer.position.z - fwdZ * cosP * sitDist,
+            );
+            sitCamLookAt.set(
+                wanderer.position.x + fwdX * cosP * 2.8,
+                pivotY - sinP * 1.15 + 0.15,
+                wanderer.position.z + fwdZ * cosP * 2.8,
+            );
 
-    if (sitCamBlend > 0.002) {
-        const s = sitCamBlend * sitCamBlend * (3 - 2 * sitCamBlend);
-        const halfH = frustumSize / (2 * Math.max(0.5, cameraZoom));
-        const isoPerspDist = halfH / Math.tan(THREE.MathUtils.degToRad(ISO_MATCH_FOV * 0.5));
-        isoDir.set(Math.sin(yaw) * CAM_DIST, CAM_HEIGHT, Math.cos(yaw) * CAM_DIST).normalize();
-        isoPerspPos.copy(camTarget).addScaledVector(isoDir, isoPerspDist);
-
-        const sitYaw = wanderer.facing + sitOrbitYaw;
-        const cosP = Math.cos(sitOrbitPitch);
-        const sinP = Math.sin(sitOrbitPitch);
-        const fwdX = Math.sin(sitYaw);
-        const fwdZ = Math.cos(sitYaw);
-        const sitDist = 2.95 / Math.max(0.65, cameraZoom * 0.9);
-        const pivotY = wanderer.position.y + 0.95;
-
-        sitCamPos.set(
-            wanderer.position.x - fwdX * cosP * sitDist,
-            pivotY + sinP * sitDist + 0.16,
-            wanderer.position.z - fwdZ * cosP * sitDist,
-        );
-        sitCamLookAt.set(
-            wanderer.position.x + fwdX * cosP * 2.8,
-            pivotY - sinP * 1.15 + 0.15,
-            wanderer.position.z + fwdZ * cosP * 2.8,
-        );
-
-        perspCamera.fov = THREE.MathUtils.lerp(ISO_MATCH_FOV, 48, s);
-        perspCamera.updateProjectionMatrix();
-        perspCamera.position.lerpVectors(isoPerspPos, sitCamPos, s);
-        blendedLookAt.lerpVectors(camTarget, sitCamLookAt, s);
-        perspCamera.lookAt(blendedLookAt);
-        activeCamera = perspCamera;
-    } else {
-        activeCamera = camera;
+            perspCamera.fov = THREE.MathUtils.lerp(ISO_MATCH_FOV, 48, s);
+            perspCamera.updateProjectionMatrix();
+            perspCamera.position.lerpVectors(isoPerspPos, sitCamPos, s);
+            blendedLookAt.lerpVectors(camTarget, sitCamLookAt, s);
+            perspCamera.lookAt(blendedLookAt);
+            activeCamera = perspCamera;
+        } else {
+            activeCamera = camera;
+        }
     }
 
+    sceneEditor?.syncCamera(activeCamera);
     audio.update(dt, timeMode, tide.highTide);
     renderer.render(scene, activeCamera);
 }

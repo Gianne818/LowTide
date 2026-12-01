@@ -3,6 +3,7 @@ import * as THREE from 'three';
 export interface BellJellyfishOptions {
     readonly id: string;
     readonly x: number;
+    readonly y?: number;
     readonly z: number;
     readonly jumpDistance?: number;
     readonly peakHeight?: number;
@@ -39,6 +40,8 @@ export class BellJellyfish {
     private squishVel = 0;
     private flash = 0;
     private cooldown = 0;
+    private customY: number | null;
+    private lastTideY: number | null = null;
 
     private readonly geos: THREE.BufferGeometry[] = [];
     private readonly mats: THREE.Material[] = [];
@@ -47,11 +50,12 @@ export class BellJellyfish {
         this.id = options.id;
         this.x = options.x;
         this.z = options.z;
+        this.customY = options.y ?? null;
         this.jumpDistance = options.jumpDistance ?? 2.95;
         this.peakHeight = options.peakHeight ?? 2.3;
         this.triggerRadius = options.radius ?? 1.05;
 
-        this.group.position.set(options.x, 0, options.z);
+        this.group.position.set(options.x, options.y ?? 0, options.z);
         this.group.add(this.bellGroup);
 
         // Sculpted scalloped translucent bell dome
@@ -151,20 +155,27 @@ export class BellJellyfish {
         tideY: number,
     ): JumpPadTrigger | null {
         if (this.cooldown > 0) return null;
-        // Only trigger when near water level (don't re-catch players standing on an adjacent high boulder)
-        if (playerY > tideY + 0.65) return null;
+        const padX = this.group.position.x;
+        const padZ = this.group.position.z;
+        const padY = this.customY ?? tideY;
+        const sy = this.group.scale.y || 1;
+        // Only trigger near this pad's elevation (don't catch players far above on boulders or far below elevated pads)
+        if (playerY > padY + 0.9 * sy) return null;
+        if (this.customY !== null && this.customY > tideY + 0.5 && playerY < padY - 0.65 * sy) {
+            return null;
+        }
 
-        const dist = Math.hypot(playerX - this.x, playerZ - this.z);
+        const dist = Math.hypot(playerX - padX, playerZ - padZ);
         if (dist > this.triggerRadius) return null;
 
-        this.cooldown = 1.6;
+        this.cooldown = 0.45;
         this.squish = 1.0;
         this.squishVel = -4.5;
         this.flash = 1.0;
 
         return {
-            targetX: playerX + Math.sin(facing) * this.jumpDistance,
-            targetZ: playerZ + Math.cos(facing) * this.jumpDistance,
+            targetX: playerX,
+            targetZ: playerZ,
             peakHeight: this.peakHeight,
             duration: 1.05,
         };
@@ -181,7 +192,16 @@ export class BellJellyfish {
         const idlePulse = Math.sin(elapsedTime * 2.2 + this.phase);
         const bob = Math.sin(elapsedTime * 1.6 + this.phase) * 0.055;
 
-        this.group.position.y = tideY;
+        if (this.customY === null) {
+            if (this.lastTideY !== null && Math.abs(this.group.position.y - this.lastTideY) > 0.02) {
+                this.customY = this.group.position.y;
+            } else {
+                this.group.position.y = tideY;
+                this.lastTideY = tideY;
+            }
+        } else {
+            this.customY = this.group.position.y;
+        }
         this.bellGroup.position.y = 0.16 + bob;
 
         const sxz = 1.0 + idlePulse * 0.045 + this.squish * 0.34;

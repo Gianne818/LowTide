@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildTerrainTexture } from '../../assets/textures/terrainPainter';
 import { createMossyBoulders, type BoulderSpec } from '../../assets/prefabs/Boulders';
 import type { WalkableCollider } from '../../entities/Wanderer';
 import { BellJellyfish } from '../../entities/wildlife/BellJellyfish';
@@ -6,6 +7,8 @@ import { CurrentMinnows } from '../../entities/wildlife/CurrentMinnows';
 import { HIGH_TIDE_Y } from '../../environment/TideSystem';
 import { PIER_CONFIG, PIER_MATH } from '../terraceMeadow/terrain';
 import type { SpawnPoint, ZoneBuildContext, ZoneDefinition, ZoneInstance } from '../ZoneTypes';
+import { createTerrainHooks, mountPlacedProps, type PlacedZoneJson } from '../placedProps';
+import placedPropsData from './placedProps.json';
 
 const WORLD_SIZE = 44;
 const SEABED_Y = -1.2;
@@ -105,8 +108,8 @@ export const openShallowsZone: ZoneDefinition = {
     build(ctx: ZoneBuildContext): ZoneInstance {
         const root = new THREE.Group();
 
-        // 1. Flat submerged seabed beneath WaterSystem
-        const seabedGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 8, 8);
+        // 1. Sculptable submerged seabed beneath WaterSystem
+        const seabedGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 96, 96);
         seabedGeo.rotateX(-Math.PI / 2);
         const seabedMat = new THREE.MeshStandardMaterial({
             color: 0x5c7570,
@@ -114,12 +117,48 @@ export const openShallowsZone: ZoneDefinition = {
             metalness: 0.02,
         });
         const seabedMesh = new THREE.Mesh(seabedGeo, seabedMat);
-        seabedMesh.position.y = SEABED_Y;
         seabedMesh.receiveShadow = true;
         root.add(seabedMesh);
 
+        let seabedTex: THREE.CanvasTexture | null = null;
+        const zoneData = placedPropsData as PlacedZoneJson;
+        const paintSeabed = (): void => {
+            if (!terrain.exportSurfacePaint()) {
+                seabedTex?.dispose();
+                seabedTex = null;
+                seabedMat.map = null;
+                seabedMat.color.setHex(0x5c7570);
+                seabedMat.needsUpdate = true;
+                return;
+            }
+            const nextTex = buildTerrainTexture({
+                worldSize: WORLD_SIZE,
+                getTerrainHeight: terrain.getHeight,
+                getPathFactor: () => 0,
+                getSurfacePaint: terrain.sampleSurfacePaint,
+            });
+            seabedTex?.dispose();
+            seabedTex = nextTex;
+            seabedMat.map = nextTex;
+            seabedMat.color.setHex(0xffffff);
+            seabedMat.needsUpdate = true;
+        };
+        const terrain = createTerrainHooks(
+            root,
+            seabedMesh,
+            WORLD_SIZE,
+            getTerrainHeight,
+            ENTRY_SPAWN,
+            zoneData,
+            paintSeabed,
+        );
+        terrain.syncVertices();
+        paintSeabed();
+
         // 2. Seven mossy sea boulders rising cleanly above High Tide
         const seaBoulders = createMossyBoulders(SEA_BOULDERS, () => BOULDER_ANCHOR_Y);
+        seaBoulders.group.name = 'seaBoulders';
+        seaBoulders.group.children.forEach((c, i) => (c.name = `seaBoulder:${i}`));
         root.add(seaBoulders.group);
 
         // 3. Current Minnows guided speed lane
@@ -129,6 +168,7 @@ export const openShallowsZone: ZoneDefinition = {
             streamWidth: 1.85,
             speed: 0.045,
         });
+        currentMinnows.group.name = 'currentMinnows';
         root.add(currentMinnows.group);
 
         // 4. Three Bell Jellyfish floating beside the 3 tallest climbable boulders
@@ -159,7 +199,12 @@ export const openShallowsZone: ZoneDefinition = {
                 emissive: 0xe09682,
             }),
         ];
-        for (const j of jellyfishes) root.add(j.group);
+        for (const j of jellyfishes) {
+            j.group.name = `jelly:${j.id}`;
+            root.add(j.group);
+        }
+
+        const placedProps = mountPlacedProps(root, zoneData, terrain.getHeight, ctx);
 
         let currentChimeCooldown = 0;
 
@@ -167,18 +212,33 @@ export const openShallowsZone: ZoneDefinition = {
             id: 'openShallows',
             root,
             worldSize: WORLD_SIZE,
-            spawnPoint: ENTRY_SPAWN,
+            spawnPoint: terrain.spawnPoint,
             fixedCameraTarget: new THREE.Vector3(0.2, 0.35, 0.4),
-            raycastTargets: [seabedMesh, seaBoulders.group, ...jellyfishes.map((j) => j.group)],
-            interactables: [],
-            moments: [],
+            raycastTargets: [seabedMesh, seaBoulders.group, ...jellyfishes.map((j) => j.group), ...placedProps.raycastTargets],
+            interactables: [...placedProps.interactables],
+            moments: [...terrain.moments],
+            terrain,
             navigation: {
                 worldSize: WORLD_SIZE,
-                getTerrainHeight,
-                getSurfaceHeight,
-                getSteppingStoneHeight: () => null,
-                isOnSteppingStoneCauseway: () => false,
-                colliders: BOULDER_COLLIDERS,
+                getTerrainHeight: terrain.getHeight,
+                getSurfaceHeight: (x, z, onPier, currentY) => {
+                    if (onPier) {
+                        const pierY = placedProps.getPierSurfaceHeight(x, z);
+                        if (pierY !== null) return pierY;
+                    }
+                    const base = getSurfaceHeight(x, z);
+                    let h = base > SEABED_Y ? base : terrain.getHeight(x, z);
+                    const climbY = placedProps.getClimbSurfaceHeight(x, z, currentY);
+                    if (climbY !== null) h = Math.max(h, climbY);
+                    const stoneY = placedProps.getSteppingStoneHeight(x, z);
+                    if (stoneY !== null) h = Math.max(h, stoneY);
+                    return h;
+                },
+                getSteppingStoneHeight: (x, z) => placedProps.getSteppingStoneHeight(x, z),
+                isOnSteppingStoneCauseway: (x, z) => placedProps.isOnSteppingStoneCauseway(x, z),
+                extraPiers: placedProps.piers,
+                colliders: [...BOULDER_COLLIDERS, ...placedProps.colliders],
+                isBlocked: terrain.isBlocked,
 
                 sampleCurrent: (x, z) => {
                     const sample = currentMinnows.sampleCurrent(x, z);
@@ -188,7 +248,7 @@ export const openShallowsZone: ZoneDefinition = {
                         ctx.playWaterPlop(1.35, 0.1);
                         ctx.spawnRipple(x, z, 1.0);
                     }
-                    return sample;
+                    return sample ?? placedProps.sampleCurrent(x, z);
                 },
 
                 checkJumpPad: (x, y, z, facing, tideY) => {
@@ -201,7 +261,7 @@ export const openShallowsZone: ZoneDefinition = {
                             return trigger;
                         }
                     }
-                    return null;
+                    return placedProps.checkJumpPad(x, y, z, facing, tideY);
                 },
             },
             getFoamMask: getBoulderFoamMask,
@@ -215,6 +275,8 @@ export const openShallowsZone: ZoneDefinition = {
                 for (const j of jellyfishes) {
                     j.update(dt, elapsedTime, tideY);
                 }
+                placedProps.update(dt, elapsedTime, tideY, _timeCfg, playerPos);
+                terrain.update(elapsedTime, playerPos, ctx);
 
                 // Walking back past the entry edge returns smoothly to Terrace Meadow's pier
                 const behindEntry =
@@ -229,9 +291,12 @@ export const openShallowsZone: ZoneDefinition = {
             dispose() {
                 seabedGeo.dispose();
                 seabedMat.dispose();
+                seabedTex?.dispose();
                 seaBoulders.dispose();
                 currentMinnows.dispose();
                 for (const j of jellyfishes) j.dispose();
+                placedProps.dispose();
+                terrain.dispose();
             },
         };
     },

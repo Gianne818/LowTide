@@ -12,11 +12,12 @@ export interface TerrainPaintOptions {
     readonly getPathFactor: (x: number, z: number) => number;
     readonly getShadowMask?: (x: number, z: number) => number;
     readonly getSandbarMask?: (x: number, z: number, height: number) => number;
+    readonly getSurfacePaint?: (x: number, z: number) => number;
 }
 
 export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasTexture {
     const size = options.resolution ?? 512;
-    const { worldSize, getTerrainHeight, getPathFactor, getShadowMask, getSandbarMask } = options;
+    const { worldSize, getTerrainHeight, getPathFactor, getShadowMask, getSandbarMask, getSurfacePaint } = options;
 
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -53,7 +54,14 @@ export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasT
 
             const sandbarMask = getSandbarMask ? getSandbarMask(wx, wz, h) : 0;
             const shoreBlend = smoothstep(0.42, 0.06, h);
-            const totalSand = Math.max(shoreBlend, sandbarMask * 0.96, pathF * smoothstep(-0.08, 0.38, h));
+            const autoSand = Math.max(shoreBlend, sandbarMask * 0.96, pathF * smoothstep(-0.08, 0.38, h));
+            const paint = getSurfacePaint ? getSurfacePaint(wx, wz) : 0;
+            const totalSand =
+                paint > 0
+                    ? Math.max(autoSand, Math.min(1, paint))
+                    : paint < 0
+                      ? autoSand * Math.max(0, 1 + paint)
+                      : autoSand;
 
             r = THREE.MathUtils.lerp(r, sandR, totalSand);
             g = THREE.MathUtils.lerp(g, sandG, totalSand);
