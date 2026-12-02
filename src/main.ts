@@ -445,9 +445,13 @@ function getWarmLightSlots(quality: GraphicsQuality): number {
     return MAX_WARM_LIGHTS;
 }
 
+const weather = new WeatherParticles(scene);
+const audio = new AudioEngine();
+
 function applyGraphicsQuality(quality: GraphicsQuality, saveChoice = true): void {
     if (saveChoice) graphicsQuality = quality;
     activeQuality = quality;
+    audio.setQuality(quality);
     const preset = GRAPHICS_PRESETS[quality];
     maxPixelRatio = preset.maxDpr;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
@@ -487,8 +491,6 @@ const initWithEditorParam = import.meta.env.DEV
 const startWithPortal = initWithEditorParam !== '1' && initWithEditorParam !== 'true';
 applyGraphicsQuality(startWithPortal ? 'low' : graphicsQuality, false);
 if (startWithPortal) minFrameMs = 1000 / 30;
-const weather = new WeatherParticles(scene);
-const audio = new AudioEngine();
 const audioRightVec = new THREE.Vector3(1, 0, 0);
 const projectiles = new ProjectileSystem(scene);
 const interactables = new InteractableManager();

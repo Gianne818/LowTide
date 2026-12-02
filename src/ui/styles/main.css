@@ -12,6 +12,16 @@
 * {
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.inst-shell,
+.inst-shell *,
+.inst-shell svg text {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
     user-select: none;
 }
 

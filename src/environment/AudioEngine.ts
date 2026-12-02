@@ -18,6 +18,22 @@ export const DEFAULT_SOUNDSCAPE_MIX: Readonly<SoundscapeMix> = {
 };
 
 export type FootstepSurface = 'water' | 'wood' | 'stone' | 'sand' | 'grass';
+export type AudioQuality = 'low' | 'medium' | 'high';
+
+interface ActiveUkuleleVoice {
+    readonly osc: OscillatorNode;
+    readonly env: GainNode;
+    endTime: number;
+}
+
+const AUDIO_QUALITY_BUDGET: Record<
+    AudioQuality,
+    { maxVoices: number; maxOneShots: number; useConvolver: boolean; pluckNoiseCutoff: number }
+> = {
+    low: { maxVoices: 6, maxOneShots: 10, useConvolver: false, pluckNoiseCutoff: 0 },
+    medium: { maxVoices: 10, maxOneShots: 16, useConvolver: false, pluckNoiseCutoff: 5 },
+    high: { maxVoices: 14, maxOneShots: 22, useConvolver: true, pluckNoiseCutoff: 10 },
+};
 
 export interface AudioListenerFrame {
     readonly x: number;
@@ -50,6 +66,9 @@ export class AudioEngine {
     private master: GainNode | null = null;
     private limiter: DynamicsCompressorNode | null = null;
     private reverb: ConvolverNode | null = null;
+    private convolverGate: GainNode | null = null;
+    private delayGate: GainNode | null = null;
+    private reverbBus: GainNode | null = null;
     private reverbReturn: GainNode | null = null;
 
     private buses: {
@@ -57,6 +76,7 @@ export class AudioEngine {
         chimes: GainNode;
         sfx: GainNode;
         instrument: GainNode;
+        instrumentIn: GainNode;
     } | null = null;
 
     private gains: {
@@ -72,6 +92,7 @@ export class AudioEngine {
     } | null = null;
 
     private cracklePan: StereoPannerNode | null = null;
+    private ukuleleWave: PeriodicWave | null = null;
 
     // Shared pre-allocated noise/impulse buffers (zero per-shot allocation)
     private pinkBuf: AudioBuffer | null = null;
@@ -80,15 +101,23 @@ export class AudioEngine {
 
     private started = false;
     private enabled = true;
+    private quality: AudioQuality = 'high';
     private mix: SoundscapeMix = { ...DEFAULT_SOUNDSCAPE_MIX };
     private chimeTimer = 3.5;
     private cricketTimer = 1.2;
     private listener: AudioListenerFrame = { x: 0, z: 0, rightX: 1, rightZ: 0 };
-    private activeOneShots = 0;
+    private readonly activeVoiceEnds: number[] = [];
+    private readonly ukuleleVoices: ActiveUkuleleVoice[] = [];
     private paramSyncCooldown = 0;
 
     public get isStarted(): boolean {
         return this.started;
+    }
+
+    public setQuality(quality: AudioQuality): void {
+        if (this.quality === quality) return;
+        this.quality = quality;
+        this.syncReverbMode();
     }
 
     public setEnabled(enabled: boolean): void {
@@ -125,10 +154,10 @@ export class AudioEngine {
             master.gain.value = this.enabled ? 0.62 : 0.0;
 
             const limiter = ctx.createDynamicsCompressor();
-            limiter.threshold.value = -4.0;
+            limiter.threshold.value = -6.0;
             limiter.knee.value = 6.0;
-            limiter.ratio.value = 8.0;
-            limiter.attack.value = 0.003;
+            limiter.ratio.value = 10.0;
+            limiter.attack.value = 0.002;
             limiter.release.value = 0.14;
 
             master.connect(limiter);
@@ -146,17 +175,48 @@ export class AudioEngine {
             chimes.connect(master);
             sfx.connect(master);
             instrument.connect(master);
-            this.buses = { ambience, chimes, sfx, instrument };
 
-            // Shared lightweight coastal reverb send
-            const reverb = ctx.createConvolver();
-            reverb.buffer = this.buildCoastalImpulse(ctx, 1.85);
+            // Shared coastal reverb bus (Convolver on high quality; lightweight Delay on low/medium)
+            const reverbBus = ctx.createGain();
             const reverbReturn = ctx.createGain();
             reverbReturn.gain.value = 0.24;
-            reverb.connect(reverbReturn);
             reverbReturn.connect(master);
-            this.reverb = reverb;
+
+            const delayGate = ctx.createGain();
+            delayGate.gain.value = 0;
+            const liteDelay = ctx.createDelay(0.4);
+            liteDelay.delayTime.value = 0.14;
+            const liteLP = ctx.createBiquadFilter();
+            liteLP.type = 'lowpass';
+            liteLP.frequency.value = 1450;
+            const liteFeedback = ctx.createGain();
+            liteFeedback.gain.value = 0.28;
+            reverbBus.connect(delayGate);
+            delayGate.connect(liteDelay);
+            liteDelay.connect(liteLP);
+            liteLP.connect(liteFeedback);
+            liteFeedback.connect(liteDelay);
+            liteLP.connect(reverbReturn);
+
+            this.reverbBus = reverbBus;
+            this.delayGate = delayGate;
             this.reverbReturn = reverbReturn;
+            this.syncReverbMode();
+
+            // Shared ukulele wooden body resonance + reverb send on instrument bus
+            const instBodyRes = ctx.createBiquadFilter();
+            instBodyRes.type = 'peaking';
+            instBodyRes.frequency.value = 450;
+            instBodyRes.Q.value = 1.6;
+            instBodyRes.gain.value = 3.5;
+            const instRevSend = ctx.createGain();
+            instRevSend.gain.value = 0.22;
+            instBodyRes.connect(instrument);
+            instBodyRes.connect(instRevSend);
+            instRevSend.connect(reverbBus);
+
+            this.buses = { ambience, chimes, sfx, instrument, instrumentIn: instBodyRes };
+            this.ukuleleWave = this.buildUkuleleWave(ctx);
 
             // Pre-allocate shared noise buffers once
             this.pinkBuf = this.buildPinkNoiseBuffer(ctx, 4.0);
@@ -260,8 +320,8 @@ export class AudioEngine {
 
             lanternCrackle.connect(cracklePan);
             cracklePan.connect(sfx);
-            if (this.reverb) {
-                cracklePan.connect(this.reverb);
+            if (this.reverbBus) {
+                cracklePan.connect(this.reverbBus);
             }
 
             crackleSrc.start();
@@ -886,74 +946,103 @@ export class AudioEngine {
     }
 
     public playUkuleleNote(midiNote: number, x?: number, z?: number): void {
-        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        if (!this.started || !this.ctx || !this.buses || !this.enabled) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
-        const decay = Math.max(0.75, Math.min(1.4, 1.35 - (midiNote - 55) * 0.014));
-        const out = this.createSpatialSend(this.buses.instrument, x, z, 30, 0.22);
+        const budget = AUDIO_QUALITY_BUDGET[this.quality];
 
-        // Plucked string brightness sweep into warm wooden body resonance
+        // Drop finished voices cleanly before checking polyphony cap
+        for (let i = this.ukuleleVoices.length - 1; i >= 0; i--) {
+            if (this.ukuleleVoices[i]!.endTime <= now) {
+                this.ukuleleVoices.splice(i, 1);
+            }
+        }
+
+        // Steal oldest note gracefully when spamming notes
+        while (this.ukuleleVoices.length >= budget.maxVoices) {
+            const oldest = this.ukuleleVoices.shift()!;
+            try {
+                oldest.env.gain.cancelScheduledValues(now);
+                oldest.env.gain.setTargetAtTime(0, now, 0.005);
+                oldest.osc.stop(now + 0.028);
+            } catch {
+                // Ignore already-stopped oscillator
+            }
+        }
+
+        const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
+        const decay = Math.max(0.72, Math.min(1.35, 1.3 - (midiNote - 55) * 0.014));
+
+        // Plucked string brightness sweep into shared wooden body resonance & reverb bus
         const pluckFilter = ctx.createBiquadFilter();
         pluckFilter.type = 'lowpass';
-        pluckFilter.Q.value = 1.15;
-        pluckFilter.frequency.setValueAtTime(Math.min(7600, freq * 7.0), now);
-        pluckFilter.frequency.exponentialRampToValueAtTime(Math.min(2800, freq * 1.9), now + 0.19);
-
-        const bodyRes = ctx.createBiquadFilter();
-        bodyRes.type = 'peaking';
-        bodyRes.frequency.value = 450;
-        bodyRes.Q.value = 1.6;
-        bodyRes.gain.value = 3.5;
+        pluckFilter.Q.value = 1.1;
+        pluckFilter.frequency.setValueAtTime(Math.min(7200, freq * 6.8), now);
+        pluckFilter.frequency.exponentialRampToValueAtTime(Math.min(2600, freq * 1.9), now + 0.19);
 
         const env = ctx.createGain();
         env.gain.setValueAtTime(0.0001, now);
-        env.gain.exponentialRampToValueAtTime(0.24, now + 0.004);
-        env.gain.exponentialRampToValueAtTime(0.095, now + 0.085);
+        env.gain.exponentialRampToValueAtTime(0.22, now + 0.004);
+        env.gain.exponentialRampToValueAtTime(0.09, now + 0.085);
         env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
 
-        pluckFilter.connect(bodyRes);
-        bodyRes.connect(env);
-        env.connect(out);
+        const osc = ctx.createOscillator();
+        if (this.ukuleleWave) {
+            osc.setPeriodicWave(this.ukuleleWave);
+        } else {
+            osc.type = 'triangle';
+        }
+        osc.frequency.setValueAtTime(freq, now);
 
-        const partials: Array<[type: OscillatorType, mult: number, gain: number, dur: number]> = [
-            ['triangle', 1, 0.85, decay],
-            ['sine', 2, 0.28, decay * 0.72],
-            ['sine', 3, 0.09, 0.08],
-            ['sine', 4, 0.04, 0.04],
-        ];
-        for (const [type, mult, level, dur] of partials) {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = type;
-            osc.frequency.setValueAtTime(freq * mult, now);
-            g.gain.setValueAtTime(level, now);
-            if (dur < decay) g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-            osc.connect(g);
-            g.connect(pluckFilter);
-            osc.start(now);
-            osc.stop(now + dur + 0.04);
+        osc.connect(pluckFilter);
+        pluckFilter.connect(env);
+
+        // Skip spatial pan/gain nodes for local player or near-listener notes
+        let connectedSpatial = false;
+        if (x !== undefined && z !== undefined) {
+            const dx = x - this.listener.x;
+            const dz = z - this.listener.z;
+            const distSq = dx * dx + dz * dz;
+            if (distSq >= 0.25) {
+                const dist = Math.sqrt(distSq);
+                const atten =
+                    dist <= 1.5 ? 1.0 : Math.pow(Math.max(0.06, 1 - (dist - 1.5) / 30), 1.35);
+                const gain = ctx.createGain();
+                gain.gain.value = atten;
+                const panner = ctx.createStereoPanner();
+                panner.pan.value = this.computePan(x, z);
+                env.connect(gain);
+                gain.connect(panner);
+                panner.connect(this.buses.instrumentIn);
+                connectedSpatial = true;
+            }
+        }
+        if (!connectedSpatial) {
+            env.connect(this.buses.instrumentIn);
         }
 
-        // Subtle finger/nylon pluck attack transient
-        if (this.whiteBuf) {
+        const endTime = now + decay + 0.04;
+        osc.start(now);
+        osc.stop(endTime);
+        this.ukuleleVoices.push({ osc, env, endTime });
+
+        // Finger/nylon attack transient only on medium/high quality under light load
+        if (this.whiteBuf && this.ukuleleVoices.length <= budget.pluckNoiseCutoff) {
             const pluckNoise = ctx.createBufferSource();
             pluckNoise.buffer = this.whiteBuf;
             const pFilter = ctx.createBiquadFilter();
             pFilter.type = 'bandpass';
-            pFilter.frequency.value = Math.min(4800, freq * 4.5);
+            pFilter.frequency.value = Math.min(4600, freq * 4.2);
             pFilter.Q.value = 1.4;
             const pg = ctx.createGain();
             pg.gain.setValueAtTime(0.001, now);
-            pg.gain.exponentialRampToValueAtTime(0.08, now + 0.002);
+            pg.gain.exponentialRampToValueAtTime(0.075, now + 0.002);
             pg.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
             pluckNoise.connect(pFilter);
             pFilter.connect(pg);
             pg.connect(pluckFilter);
-            pluckNoise.start(now, Math.random() * 0.5, 0.025);
+            pluckNoise.start(now, Math.random() * 0.5, 0.024);
         }
-
-        this.trackOneShot(decay + 0.05);
     }
 
     public dispose(): void {
@@ -963,17 +1052,57 @@ export class AudioEngine {
             this.master = null;
             this.limiter = null;
             this.reverb = null;
+            this.convolverGate = null;
+            this.delayGate = null;
+            this.reverbBus = null;
             this.reverbReturn = null;
             this.buses = null;
             this.filters = null;
             this.gains = null;
             this.cracklePan = null;
+            this.ukuleleWave = null;
             this.pinkBuf = null;
             this.whiteBuf = null;
             this.crackleBuf = null;
             this.started = false;
-            this.activeOneShots = 0;
+            this.activeVoiceEnds.length = 0;
+            this.ukuleleVoices.length = 0;
         }
+    }
+
+    private syncReverbMode(): void {
+        if (!this.ctx || !this.reverbBus || !this.reverbReturn || !this.delayGate) return;
+        const wantConvolver = AUDIO_QUALITY_BUDGET[this.quality].useConvolver;
+        if (wantConvolver && !this.reverb) {
+            const convolver = this.ctx.createConvolver();
+            convolver.buffer = this.buildCoastalImpulse(this.ctx, 1.45);
+            const convolverGate = this.ctx.createGain();
+            convolverGate.gain.value = 0;
+            this.reverbBus.connect(convolver);
+            convolver.connect(convolverGate);
+            convolverGate.connect(this.reverbReturn);
+            this.reverb = convolver;
+            this.convolverGate = convolverGate;
+        }
+        const now = this.ctx.currentTime;
+        this.delayGate.gain.setTargetAtTime(wantConvolver ? 0 : 1, now, 0.03);
+        if (this.convolverGate) {
+            this.convolverGate.gain.setTargetAtTime(wantConvolver ? 1 : 0, now, 0.03);
+        }
+    }
+
+    private buildUkuleleWave(ctx: AudioContext): PeriodicWave {
+        const harmonics = 10;
+        const real = new Float32Array(harmonics);
+        const imag = new Float32Array(harmonics);
+        for (let k = 1; k < harmonics; k += 2) {
+            const tri = (8 / (Math.PI * Math.PI)) * (Math.pow(-1, (k - 1) / 2) / (k * k));
+            imag[k] = tri * 0.85;
+        }
+        imag[2] += 0.28;
+        imag[3] += 0.09;
+        imag[4] += 0.04;
+        return ctx.createPeriodicWave(real, imag);
     }
 
     private applyBusTargets(tau: number): void {
@@ -985,14 +1114,20 @@ export class AudioEngine {
     }
 
     private canPlayOneShot(): boolean {
-        return this.started && this.ctx !== null && this.buses !== null && this.enabled && this.activeOneShots < 24;
+        if (!this.started || !this.ctx || !this.buses || !this.enabled) return false;
+        const now = this.ctx.currentTime;
+        for (let i = this.activeVoiceEnds.length - 1; i >= 0; i--) {
+            if (this.activeVoiceEnds[i]! <= now) {
+                this.activeVoiceEnds.splice(i, 1);
+            }
+        }
+        const maxOneShots = AUDIO_QUALITY_BUDGET[this.quality].maxOneShots;
+        return this.activeVoiceEnds.length + this.ukuleleVoices.length < maxOneShots;
     }
 
     private trackOneShot(durationSec: number): void {
-        this.activeOneShots++;
-        window.setTimeout(() => {
-            this.activeOneShots = Math.max(0, this.activeOneShots - 1);
-        }, Math.ceil(durationSec * 1000));
+        if (!this.ctx) return;
+        this.activeVoiceEnds.push(this.ctx.currentTime + durationSec);
     }
 
     private computePan(worldX: number, worldZ: number): number {
@@ -1013,13 +1148,13 @@ export class AudioEngine {
         const target = bus;
 
         if (x === undefined || z === undefined) {
-            if (this.reverb && reverbSendAmount > 0) {
+            if (this.reverbBus && reverbSendAmount > 0) {
                 const split = ctx.createGain();
                 split.connect(target);
                 const rev = ctx.createGain();
                 rev.gain.value = reverbSendAmount;
                 split.connect(rev);
-                rev.connect(this.reverb);
+                rev.connect(this.reverbBus);
                 return split;
             }
             return target;
@@ -1038,11 +1173,11 @@ export class AudioEngine {
 
         gain.connect(panner);
         panner.connect(target);
-        if (this.reverb && reverbSendAmount > 0) {
+        if (this.reverbBus && reverbSendAmount > 0) {
             const rev = ctx.createGain();
             rev.gain.value = reverbSendAmount;
             panner.connect(rev);
-            rev.connect(this.reverb);
+            rev.connect(this.reverbBus);
         }
         return gain;
     }

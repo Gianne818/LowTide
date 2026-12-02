@@ -31,7 +31,6 @@ export class FriendshipModal {
     private readonly elStarlight = document.getElementById('friend-starlight');
     private readonly elTreeList = document.getElementById('friendship-tree-list');
     private readonly elActions = document.getElementById('friendship-actions');
-    private readonly elEmoteRow = document.getElementById('friendship-emote-row');
     private readonly elVoiceRow = document.getElementById('friendship-voice-row');
     private readonly btnVoice = document.getElementById('btn-friend-voice') as HTMLButtonElement | null;
     private readonly btnMute = document.getElementById('btn-friend-mute') as HTMLButtonElement | null;
@@ -239,37 +238,14 @@ export class FriendshipModal {
     }
 
     private renderInteractions(): void {
-        if (!this.elActions || !this.elEmoteRow || !this.elChatBox || !this.elVoiceRow || !this.targetUserId) {
+        if (!this.elActions || !this.elChatBox || !this.elVoiceRow || !this.targetUserId) {
             return;
         }
-        const targetId = this.targetUserId;
         const hasChat = this.unlockedNodes.has('friend_chat');
         const hasVoice = this.unlockedNodes.has('friend_voice');
-        const interactions = FRIENDSHIP_TREE.filter(
-            (n) => n.kind === 'interaction' && this.unlockedNodes.has(n.id),
-        );
 
-        const anyVisible = hasChat || hasVoice || interactions.length > 0;
+        const anyVisible = hasChat || hasVoice;
         this.elActions.classList.toggle('hidden', !anyVisible);
-
-        this.elEmoteRow.innerHTML = '';
-        for (const inter of interactions) {
-            const offering = this.callbacks.isOfferingEmote?.(targetId, inter.id) ?? false;
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = `hair-btn cursor-pointer ${offering ? '' : 'selected'}`;
-            btn.textContent = offering ? `Cancel ${inter.label}` : `Offer ${inter.label}`;
-            btn.addEventListener('click', () => {
-                if (offering) {
-                    this.callbacks.onCancelEmote?.(targetId, inter.id);
-                } else {
-                    this.callbacks.onSendEmote(targetId, inter.id);
-                }
-                if (this.isOpen()) this.render();
-            });
-            this.elEmoteRow.appendChild(btn);
-        }
-        this.elEmoteRow.classList.toggle('hidden', interactions.length === 0);
 
         this.elVoiceRow.classList.toggle('hidden', !hasVoice);
         this.elChatBox.classList.toggle('hidden', !hasChat);
