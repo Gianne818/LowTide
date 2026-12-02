@@ -211,9 +211,9 @@ export async function upsertPlayerSave(
     sunmotes: number,
     starlight: number,
     saveData: Record<string, unknown>,
-): Promise<void> {
+): Promise<{ error: string | null }> {
     const sb = getSupabase();
-    if (!sb) return;
+    if (!sb) return { error: 'Supabase not configured' };
     try {
         const { error } = await sb.from('player_saves').upsert(
             {
@@ -227,9 +227,12 @@ export async function upsertPlayerSave(
         );
         if (error) {
             console.warn('Cloud save write failed:', error.message);
+            return { error: error.message };
         }
+        return { error: null };
     } catch (err) {
         console.warn('Cloud save upsert error:', err);
+        return { error: err instanceof Error ? err.message : 'Cloud save failed' };
     }
 }
 

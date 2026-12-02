@@ -1056,12 +1056,16 @@ const friendshipModal = new FriendshipModal({
             return false;
         }
         const payload = buildSavePayload();
-        await upsertPlayerSave(
+        const saveRes = await upsertPlayerSave(
             activeUserId,
             resources.sunmotes,
             resources.starlight,
             payload as unknown as Record<string, unknown>,
         );
+        if (saveRes.error) {
+            hud.showToast(`Cloud save failed: ${saveRes.error}`);
+            return false;
+        }
         const res = await unlockFriendshipNode(targetUserId, node.id);
         if (res.error) {
             hud.showToast(res.error);
@@ -1303,7 +1307,7 @@ const entryPortal = new EntryPortal({
             const cloudSave = await withTimeout(fetchPlayerSave(session.user.id), 5000, null);
             if (cloudSave && Object.keys(cloudSave.saveData).length > 0) {
                 hydrateFromCloudSave(cloudSave.saveData, cloudSave.sunmotes, cloudSave.starlight);
-            } else if (activeProfile) {
+            } else {
                 const payload = buildSavePayload();
                 await withTimeout(
                     upsertPlayerSave(
@@ -1313,7 +1317,7 @@ const entryPortal = new EntryPortal({
                         payload as unknown as Record<string, unknown>,
                     ),
                     5000,
-                    undefined,
+                    { error: 'Timeout' },
                 );
             }
         } catch (err) {

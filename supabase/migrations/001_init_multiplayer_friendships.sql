@@ -269,3 +269,7 @@ $$;
 
 revoke all on function public.unlock_friendship_node(uuid, text) from public;
 grant execute on function public.unlock_friendship_node(uuid, text) to authenticated;
+
+grant usage on schema public to authenticated;
+grant select, insert, update on public.profiles, public.player_saves to authenticated;
+grant select on public.friendship_catalog, public.friendships, public.friendship_unlocks to authenticated;
