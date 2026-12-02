@@ -4,7 +4,11 @@ export type CloakId = (typeof CLOAK_IDS)[number];
 
 export type ResourceKind = 'sunmotes' | 'starlight';
 
-export type ShrineCategory = 'appearance' | 'instruments';
+export type ShrineCategory = 'appearance' | 'instruments' | 'blessings';
+
+export const WOODS_FOG_CLEAR_BLESSING_ID = 'clearWoodsFog';
+export const WOODS_FOG_CLEAR_DURATION_MS = 15 * 60 * 1000;
+export const WOODS_FOG_CLEAR_COST_STARLIGHT = 2;
 
 export const INSTRUMENT_IDS = ['ukulele'] as const;
 
@@ -59,6 +63,14 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         description: 'Single spirited crown ahoge sprout on a bare crown',
         costSunmotes: 15,
         costStarlight: 0,
+    },
+    {
+        id: WOODS_FOG_CLEAR_BLESSING_ID,
+        category: 'blessings',
+        label: 'Clear Woods Fog',
+        description: 'Clears fog in Coral Isle Woods, Inner & Innermost Woods for 15 min',
+        costSunmotes: 0,
+        costStarlight: WOODS_FOG_CLEAR_COST_STARLIGHT,
     },
 ];
 
@@ -123,4 +135,12 @@ export const DEFAULT_KEEPSAKES: Readonly<KeepsakeLoadout> = {
 
 export function isCloakId(value: unknown): value is CloakId {
     return typeof value === 'string' && (CLOAK_IDS as readonly string[]).includes(value);
+}
+
+/** Formats a millisecond countdown into `MM:SS`. */
+export function formatCountdown(ms: number): string {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
 }

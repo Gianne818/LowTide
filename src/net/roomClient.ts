@@ -1,0 +1,325 @@
+import type { CloakId, HairId, InstrumentId } from '../assets/palettes/cosmetics';
+
+export interface RoomPlayerState {
+    userId: string;
+    displayName: string;
+    zoneId: string;
+    x: number;
+    y: number;
+    z: number;
+    facing: number;
+    moving: boolean;
+    sprinting: boolean;
+    onPier: boolean;
+    waterWalk: boolean;
+    sitting: boolean;
+    praying: boolean;
+    playingInstrument: InstrumentId | null;
+    cloakColor: CloakId;
+    hairStyle: HairId;
+    wearHat: boolean;
+}
+
+export type RoomConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'full' | 'error';
+
+export interface RoomClientCallbacks {
+    readonly onStatusChange?: (status: RoomConnectionStatus, roomId: string | null) => void;
+    readonly onWelcome?: (selfUserId: string, players: readonly RoomPlayerState[]) => void;
+    readonly onPlayerJoin?: (player: RoomPlayerState) => void;
+    readonly onPlayerLeave?: (userId: string) => void;
+    readonly onPlayerState?: (patch: Partial<RoomPlayerState> & { readonly userId: string }) => void;
+    readonly onPlayerOutfit?: (patch: {
+        readonly userId: string;
+        readonly displayName: string;
+        readonly cloakColor: CloakId;
+        readonly hairStyle: HairId;
+        readonly wearHat: boolean;
+    }) => void;
+    readonly onPlayerUkulele?: (userId: string, zoneId: string, midiNote: number) => void;
+    readonly onPlayerEmote?: (fromUserId: string, targetUserId: string | null, emoteId: string) => void;
+    readonly onFriendChat?: (fromUserId: string, text: string, ts: number) => void;
+    readonly onRtcSignal?: (fromUserId: string, signal: unknown) => void;
+    readonly onFriendshipUnlocked?: (fromUserId: string, nodeId: string) => void;
+}
+
+const RAW_WS_URL = (import.meta.env.VITE_ROOM_WS_URL ?? '').trim().replace(/\/+$/, '');
+const STATE_SEND_INTERVAL_MS = 95;
+
+export function isRoomConfigured(): boolean {
+    return RAW_WS_URL.length > 0;
+}
+
+export class RoomClient {
+    private readonly callbacks: RoomClientCallbacks;
+    private ws: WebSocket | null = null;
+    private status: RoomConnectionStatus = 'disconnected';
+    private roomId: string | null = null;
+    private accessToken: string | null = null;
+    private selfUserId: string | null = null;
+    private reconnectTimer: number | null = null;
+    private reconnectAttempt = 0;
+    private manualClose = false;
+    private lastStateSentAt = 0;
+    private lastStateSignature = '';
+
+    constructor(callbacks: RoomClientCallbacks) {
+        this.callbacks = callbacks;
+    }
+
+    public getStatus(): RoomConnectionStatus {
+        return this.status;
+    }
+
+    public getRoomId(): string | null {
+        return this.roomId;
+    }
+
+    public getSelfUserId(): string | null {
+        return this.selfUserId;
+    }
+
+    public connect(roomId: string, accessToken: string): void {
+        if (!RAW_WS_URL || !accessToken) return;
+        const cleanRoom = roomId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'valley';
+        if (this.ws && this.roomId === cleanRoom && this.accessToken === accessToken) return;
+
+        this.disconnect();
+        this.manualClose = false;
+        this.roomId = cleanRoom;
+        this.accessToken = accessToken;
+        this.reconnectAttempt = 0;
+        this.openSocket();
+    }
+
+    public disconnect(): void {
+        this.manualClose = true;
+        if (this.reconnectTimer !== null) {
+            window.clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+        }
+        if (this.ws) {
+            try {
+                this.ws.close(1000, 'Client disconnect');
+            } catch {
+                // Ignore close error
+            }
+            this.ws = null;
+        }
+        this.selfUserId = null;
+        this.lastStateSignature = '';
+        this.setStatus('disconnected');
+    }
+
+    public sendState(
+        state: Omit<RoomPlayerState, 'userId' | 'displayName' | 'cloakColor' | 'hairStyle' | 'wearHat'>,
+        force = false,
+    ): void {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        const sig = [
+            state.zoneId,
+            state.x.toFixed(2),
+            state.y.toFixed(2),
+            state.z.toFixed(2),
+            state.facing.toFixed(2),
+            state.moving ? 1 : 0,
+            state.sprinting ? 1 : 0,
+            state.onPier ? 1 : 0,
+            state.waterWalk ? 1 : 0,
+            state.sitting ? 1 : 0,
+            state.praying ? 1 : 0,
+            state.playingInstrument ?? '',
+        ].join('|');
+
+        if (!force && sig === this.lastStateSignature) return;
+
+        const now = performance.now();
+        if (!force && state.moving && now - this.lastStateSentAt < STATE_SEND_INTERVAL_MS) return;
+
+        this.lastStateSignature = sig;
+        this.lastStateSentAt = now;
+        this.sendRaw({ type: 'state', ...state });
+    }
+
+    public sendOutfit(outfit: {
+        readonly displayName?: string;
+        readonly cloakColor: CloakId;
+        readonly hairStyle: HairId;
+        readonly wearHat: boolean;
+    }): void {
+        this.sendRaw({ type: 'outfit', ...outfit });
+    }
+
+    public sendUkulele(midiNote: number): void {
+        this.sendRaw({ type: 'ukulele', midiNote });
+    }
+
+    public sendEmote(emoteId: string, targetUserId?: string): void {
+        this.sendRaw({ type: 'emote', emoteId, targetUserId });
+    }
+
+    public sendChat(toUserId: string, text: string): void {
+        this.sendRaw({ type: 'chat', toUserId, text });
+    }
+
+    public sendRtcSignal(toUserId: string, signal: unknown): void {
+        this.sendRaw({ type: 'rtc_signal', toUserId, signal });
+    }
+
+    public sendFriendshipUnlocked(toUserId: string, nodeId: string): void {
+        this.sendRaw({ type: 'friendship_unlocked', toUserId, nodeId });
+    }
+
+    private setStatus(next: RoomConnectionStatus): void {
+        if (this.status === next) return;
+        this.status = next;
+        this.callbacks.onStatusChange?.(next, this.roomId);
+    }
+
+    private openSocket(): void {
+        if (!this.roomId || !this.accessToken || !RAW_WS_URL) return;
+        this.setStatus('connecting');
+        const wsUrl = `${RAW_WS_URL}/room/${encodeURIComponent(this.roomId)}?token=${encodeURIComponent(this.accessToken)}`;
+        const ws = new WebSocket(wsUrl);
+        this.ws = ws;
+
+        ws.addEventListener('open', () => {
+            if (this.ws !== ws) return;
+            this.reconnectAttempt = 0;
+            this.lastStateSignature = '';
+        });
+
+        ws.addEventListener('message', (ev) => {
+            if (this.ws !== ws || typeof ev.data !== 'string') return;
+            this.handleMessage(ev.data);
+        });
+
+        ws.addEventListener('close', (ev) => {
+            if (this.ws !== ws) return;
+            this.ws = null;
+            if (this.manualClose) {
+                this.setStatus('disconnected');
+                return;
+            }
+            if (ev.code === 4000) {
+                this.setStatus('disconnected');
+                return;
+            }
+            if (ev.code === 1008 || ev.reason.includes('full')) {
+                this.setStatus('full');
+                return;
+            }
+            this.setStatus('error');
+            const delay = Math.min(10000, 1000 * Math.pow(1.6, this.reconnectAttempt++));
+            this.reconnectTimer = window.setTimeout(() => {
+                this.reconnectTimer = null;
+                if (!this.manualClose) this.openSocket();
+            }, delay);
+        });
+
+        ws.addEventListener('error', () => {
+            if (this.ws !== ws) return;
+            this.setStatus('error');
+        });
+    }
+
+    private handleMessage(raw: string): void {
+        let msg: Record<string, unknown>;
+        try {
+            msg = JSON.parse(raw) as Record<string, unknown>;
+        } catch {
+            return;
+        }
+
+        switch (msg.type) {
+            case 'welcome': {
+                const selfObj = msg.self as { userId?: string } | undefined;
+                this.selfUserId = typeof selfObj?.userId === 'string' ? selfObj.userId : null;
+                this.setStatus('connected');
+                const players = Array.isArray(msg.players) ? (msg.players as RoomPlayerState[]) : [];
+                if (this.selfUserId) {
+                    this.callbacks.onWelcome?.(this.selfUserId, players);
+                }
+                break;
+            }
+            case 'player_join': {
+                if (msg.player && typeof msg.player === 'object') {
+                    this.callbacks.onPlayerJoin?.(msg.player as RoomPlayerState);
+                }
+                break;
+            }
+            case 'player_leave': {
+                if (typeof msg.userId === 'string') {
+                    this.callbacks.onPlayerLeave?.(msg.userId);
+                }
+                break;
+            }
+            case 'player_state': {
+                if (typeof msg.userId === 'string') {
+                    this.callbacks.onPlayerState?.(
+                        msg as Partial<RoomPlayerState> & { readonly userId: string },
+                    );
+                }
+                break;
+            }
+            case 'player_outfit': {
+                if (typeof msg.userId === 'string') {
+                    this.callbacks.onPlayerOutfit?.({
+                        userId: msg.userId,
+                        displayName: typeof msg.displayName === 'string' ? msg.displayName : 'Wanderer',
+                        cloakColor: msg.cloakColor as CloakId,
+                        hairStyle: msg.hairStyle as HairId,
+                        wearHat: Boolean(msg.wearHat),
+                    });
+                }
+                break;
+            }
+            case 'player_ukulele': {
+                if (
+                    typeof msg.userId === 'string' &&
+                    typeof msg.zoneId === 'string' &&
+                    typeof msg.midiNote === 'number'
+                ) {
+                    this.callbacks.onPlayerUkulele?.(msg.userId, msg.zoneId, msg.midiNote);
+                }
+                break;
+            }
+            case 'player_emote': {
+                if (typeof msg.fromUserId === 'string' && typeof msg.emoteId === 'string') {
+                    this.callbacks.onPlayerEmote?.(
+                        msg.fromUserId,
+                        typeof msg.targetUserId === 'string' ? msg.targetUserId : null,
+                        msg.emoteId,
+                    );
+                }
+                break;
+            }
+            case 'friend_chat': {
+                if (typeof msg.fromUserId === 'string' && typeof msg.text === 'string') {
+                    this.callbacks.onFriendChat?.(
+                        msg.fromUserId,
+                        msg.text,
+                        typeof msg.ts === 'number' ? msg.ts : Date.now(),
+                    );
+                }
+                break;
+            }
+            case 'rtc_signal': {
+                if (typeof msg.fromUserId === 'string') {
+                    this.callbacks.onRtcSignal?.(msg.fromUserId, msg.signal);
+                }
+                break;
+            }
+            case 'friendship_unlocked': {
+                if (typeof msg.fromUserId === 'string' && typeof msg.nodeId === 'string') {
+                    this.callbacks.onFriendshipUnlocked?.(msg.fromUserId, msg.nodeId);
+                }
+                break;
+            }
+        }
+    }
+
+    private sendRaw(payload: unknown): void {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        this.ws.send(JSON.stringify(payload));
+    }
+}

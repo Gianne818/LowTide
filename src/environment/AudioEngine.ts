@@ -885,13 +885,13 @@ export class AudioEngine {
         this.trackOneShot(tail + 0.12);
     }
 
-    public playUkuleleNote(midiNote: number): void {
+    public playUkuleleNote(midiNote: number, x?: number, z?: number): void {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
         const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
         const decay = Math.max(0.75, Math.min(1.4, 1.35 - (midiNote - 55) * 0.014));
-        const out = this.createSpatialSend(this.buses.instrument, undefined, undefined, 30, 0.22);
+        const out = this.createSpatialSend(this.buses.instrument, x, z, 30, 0.22);
 
         // Plucked string brightness sweep into warm wooden body resonance
         const pluckFilter = ctx.createBiquadFilter();

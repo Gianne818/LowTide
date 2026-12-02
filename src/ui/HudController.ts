@@ -1,5 +1,5 @@
 import { TIME_CONFIGS, type TimeMode } from '../assets/palettes/timePalettes';
-import type { ResourceKind } from '../assets/palettes/cosmetics';
+import { formatCountdown, type ResourceKind } from '../assets/palettes/cosmetics';
 import type { LanternProgress } from '../zones/ZoneTypes';
 
 const TIME_ICONS: Record<TimeMode, string> = {
@@ -52,6 +52,8 @@ export class HudController {
     private readonly elLanternTracker = document.getElementById('lantern-tracker');
     private readonly elLanternsLabel = document.getElementById('lanterns-label');
     private readonly elLanternsDots = document.getElementById('lanterns-dots');
+    private readonly elFogClearTracker = document.getElementById('fog-clear-tracker');
+    private readonly elFogClearLabel = document.getElementById('fog-clear-label');
     private readonly elHeader = document.querySelector('header');
     private readonly elNav = document.querySelector('nav');
     private readonly elFullscreenBtn = document.getElementById('btn-fullscreen');
@@ -64,6 +66,7 @@ export class HudController {
 
     private toastTimeout: number | null = null;
     private resourcePulseTimer: number | null = null;
+    private lastFogClearLabel = '';
     private hasMoved = false;
     private mobileAutoHideEnabled = false;
     private mobileHudTimer: number | null = null;
@@ -166,6 +169,24 @@ export class HudController {
                 const deg = Math.round(fill * 360);
                 return `<span class="moment-dot" style="background:conic-gradient(var(--warm-gold) 0deg ${deg}deg,rgba(255,255,255,0.28) ${deg}deg);box-shadow:0 0 6px rgba(233,201,131,0.45)"></span>`;
             }).join('');
+        }
+    }
+
+    public syncFogClear(remainingMs: number): void {
+        if (!this.elFogClearTracker) return;
+        const active = remainingMs > 0;
+        const label = active ? `Clear Woods ${formatCountdown(remainingMs)}` : '';
+        if (label === this.lastFogClearLabel) return;
+        this.lastFogClearLabel = label;
+        if (!active) {
+            this.elFogClearTracker.classList.add('hidden');
+            this.elFogClearTracker.classList.remove('flex');
+            return;
+        }
+        this.elFogClearTracker.classList.remove('hidden');
+        this.elFogClearTracker.classList.add('flex');
+        if (this.elFogClearLabel) {
+            this.elFogClearLabel.textContent = label;
         }
     }
 

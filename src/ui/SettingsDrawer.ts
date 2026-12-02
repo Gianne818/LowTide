@@ -10,6 +10,7 @@ export interface SettingsDrawerCallbacks {
     readonly onSelectQuality: (quality: GraphicsQuality) => void;
     readonly onSelectFps: (fps: FpsCap) => void;
     readonly onChangeMix: (channel: keyof SoundscapeMix, value: number) => void;
+    readonly onAccountAction: () => void;
     readonly onResetProgress: () => void;
     readonly onClose: () => void;
 }
@@ -19,6 +20,10 @@ export class SettingsDrawer {
     private readonly elToggleFollow = document.getElementById('toggle-follow');
     private readonly elSliderZoom = document.getElementById('slider-zoom') as HTMLInputElement | null;
     private readonly elZoomVal = document.getElementById('zoom-val');
+    private readonly elAccountLabel = document.getElementById('settings-account-label');
+    private readonly btnAccountAction = document.getElementById(
+        'btn-account-action',
+    ) as HTMLButtonElement | null;
     private readonly qualityBtns = Array.from(
         document.querySelectorAll<HTMLButtonElement>('#quality-options button[data-quality]'),
     );
@@ -80,6 +85,10 @@ export class SettingsDrawer {
         this.bindMixSlider('chimes', 'mix-chimes', 'mix-chimes-v', callbacks.onChangeMix);
         this.bindMixSlider('nature', 'mix-nature', 'mix-nature-v', callbacks.onChangeMix);
         this.bindMixSlider('sfx', 'mix-sfx', 'mix-sfx-v', callbacks.onChangeMix);
+
+        this.btnAccountAction?.addEventListener('click', () => {
+            callbacks.onAccountAction();
+        });
 
         document.getElementById('btn-reset-progress')?.addEventListener('click', () => {
             callbacks.onResetProgress();
@@ -151,5 +160,18 @@ export class SettingsDrawer {
     public syncGraphics(quality: GraphicsQuality, fps: FpsCap): void {
         this.syncQuality(quality);
         this.syncFps(fps);
+    }
+
+    public syncAccount(displayName: string | null, friendCode?: string | null): void {
+        if (this.elAccountLabel) {
+            this.elAccountLabel.textContent = displayName
+                ? friendCode
+                    ? `${displayName} · #${friendCode}`
+                    : displayName
+                : 'Solo Offline';
+        }
+        if (this.btnAccountAction) {
+            this.btnAccountAction.textContent = displayName ? 'Sign Out' : 'Sign In';
+        }
     }
 }

@@ -121,6 +121,7 @@ export interface ZoneTerrainHooks {
     syncGrass(): void;
     syncFog(): void;
     setFogThickness(thickness: number): void;
+    setFogClearProgress?(clear01: number): void;
     exportDelta(): number[] | undefined;
     exportSurfacePaint(): number[] | undefined;
     exportGrassMask(): number[] | undefined;

@@ -1,5 +1,7 @@
 import {
+    formatCountdown,
     SHRINE_CATALOG,
+    WOODS_FOG_CLEAR_BLESSING_ID,
     type ShrineCategory,
     type UnlockableItemSpec,
 } from '../assets/palettes/cosmetics';
@@ -18,6 +20,10 @@ const EMPTY_COPY: Record<ShrineCategory, { title: string; detail: string }> = {
         title: 'Coastal Instruments',
         detail: 'Melodic chimes and flutes unlockable with Sunmotes and Starlight will appear at this altar.',
     },
+    blessings: {
+        title: 'Shrine Blessings',
+        detail: 'Temporary blessings for the island will appear at this altar.',
+    },
 };
 
 export class ShrineModal {
@@ -33,6 +39,8 @@ export class ShrineModal {
     private sunmotes = 0;
     private starlight = 0;
     private unlockedItems: ReadonlySet<string> = new Set();
+    private woodsFogClearRemainingMs = 0;
+    private lastFogClearLabel = '';
 
     constructor(callbacks: ShrineModalCallbacks) {
         this.callbacks = callbacks;
@@ -41,7 +49,7 @@ export class ShrineModal {
         for (const btn of this.tabBtns) {
             btn.addEventListener('click', () => {
                 const tab = btn.dataset.shrineTab as ShrineCategory | undefined;
-                if (tab === 'appearance' || tab === 'instruments') {
+                if (tab === 'appearance' || tab === 'instruments' || tab === 'blessings') {
                     this.activeTab = tab;
                     for (const b of this.tabBtns) {
                         b.classList.toggle('selected', b.dataset.shrineTab === tab);
@@ -78,6 +86,19 @@ export class ShrineModal {
         if (this.isOpen()) this.render();
     }
 
+    public syncFogClearRemaining(remainingMs: number): void {
+        this.woodsFogClearRemainingMs = Math.max(0, remainingMs);
+        const label =
+            this.woodsFogClearRemainingMs > 0
+                ? `Active · ${formatCountdown(this.woodsFogClearRemainingMs)}`
+                : '';
+        if (label === this.lastFogClearLabel) return;
+        this.lastFogClearLabel = label;
+        if (this.isOpen() && this.activeTab === 'blessings') {
+            this.render();
+        }
+    }
+
     private render(): void {
         if (!this.elList) return;
         const items = SHRINE_CATALOG.filter((i) => i.category === this.activeTab);
@@ -94,7 +115,9 @@ export class ShrineModal {
         }
         this.elList.innerHTML = '';
         for (const item of items) {
-            const owned = this.unlockedItems.has(item.id);
+            const isFogBlessing = item.id === WOODS_FOG_CLEAR_BLESSING_ID;
+            const blessingActive = isFogBlessing && this.woodsFogClearRemainingMs > 0;
+            const owned = !isFogBlessing && this.unlockedItems.has(item.id);
             const canAfford =
                 this.sunmotes >= item.costSunmotes && this.starlight >= item.costStarlight;
             const costParts: string[] = [];
@@ -119,6 +142,10 @@ export class ShrineModal {
                 btn.className = 'hair-btn opacity-55 cursor-default shrink-0';
                 btn.disabled = true;
                 btn.textContent = 'Owned';
+            } else if (blessingActive) {
+                btn.className = 'hair-btn opacity-75 cursor-default shrink-0 tabular-nums';
+                btn.disabled = true;
+                btn.textContent = `Active · ${formatCountdown(this.woodsFogClearRemainingMs)}`;
             } else if (canAfford) {
                 btn.className = 'hair-btn selected shrink-0';
                 btn.textContent = costParts.join(' · ');

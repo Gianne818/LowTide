@@ -51,6 +51,7 @@ export class AtmosphereSystem {
     private readonly scene: THREE.Scene;
     private readonly water: WaterSystem;
     private zoneOverride?: TimePaletteOverride;
+    private fogClearBlend = 0;
     private baseFogDensity: number = TIME_CONFIGS.morning.fogDensity;
     private cameraFogAdd = 0;
 
@@ -112,6 +113,10 @@ export class AtmosphereSystem {
         this.zoneOverride = override;
     }
 
+    public setFogClearBlend(blend: number): void {
+        this.fogClearBlend = THREE.MathUtils.clamp(blend, 0, 1);
+    }
+
     public setShadowQuality(enabled: boolean, mapSize: 512 | 1024): void {
         this.sunLight.castShadow = enabled;
         if (!enabled) return;
@@ -166,7 +171,17 @@ export class AtmosphereSystem {
         out.label = TIME_CONFIGS[pos.displayPhase].label;
         out.skyBg = this.lerpHex(a.skyBg, b.skyBg, t);
         out.fogColor = this.lerpHex(a.fogColor, b.fogColor, t);
-        out.fogDensity = THREE.MathUtils.lerp(a.fogDensity, b.fogDensity, t);
+        const overriddenFog = THREE.MathUtils.lerp(a.fogDensity, b.fogDensity, t);
+        if (this.fogClearBlend > 0.001 && this.zoneOverride?.fogDensity !== undefined) {
+            const baseFog = THREE.MathUtils.lerp(
+                TIME_CONFIGS[pos.from].fogDensity,
+                TIME_CONFIGS[pos.to].fogDensity,
+                t,
+            );
+            out.fogDensity = THREE.MathUtils.lerp(overriddenFog, baseFog, this.fogClearBlend);
+        } else {
+            out.fogDensity = overriddenFog;
+        }
         out.waterDeep = this.lerpHex(a.waterDeep, b.waterDeep, t);
         out.waterShallow = this.lerpHex(a.waterShallow, b.waterShallow, t);
         out.dappleColor = this.lerpHex(a.dappleColor, b.dappleColor, t);

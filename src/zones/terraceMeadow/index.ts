@@ -244,7 +244,7 @@ export const terraceMeadowZone: ZoneDefinition = {
                 ctx.unlockMoment('pavilion');
 
                 if (ctx.areAllLanternsLit('terraceMeadow', lanternIds) && !ctx.hasWaterWalk()) {
-                    pavilion.ringBell(4.2, true);
+                    pavilion.ringBell(5.2, false);
                     ctx.playWindChime(0.32, 3, pavilion.bellWorldPos.x, pavilion.bellWorldPos.z);
                     ctx.playCinematic({
                         duration: 4.2,
@@ -261,20 +261,15 @@ export const terraceMeadowZone: ZoneDefinition = {
                             blendIn: 0.95,
                             blendOut: 1.05,
                         },
-                        onStart: () => {
-                            pavilion.ringBell(5.6);
-                        },
                         onPeak: () => {
                             ctx.playWindChime(0.4, 5, pavilion.bellWorldPos.x, pavilion.bellWorldPos.z);
                             ctx.unlockWaterWalk();
                         },
                     });
                 } else {
-                    pavilion.ringBell(3.2, false);
-                    const nowHigh = ctx.toggleTide(() => {
-                        pavilion.ringBell(4.6, true);
-                        ctx.playWindChime(0.32, 3, pavilion.bellWorldPos.x, pavilion.bellWorldPos.z);
-                    });
+                    pavilion.ringBell(4.6, true);
+                    ctx.playWindChime(0.32, 3, pavilion.bellWorldPos.x, pavilion.bellWorldPos.z);
+                    const nowHigh = ctx.toggleTide();
                     ctx.showToast(
                         nowHigh
                             ? 'The tide rises across the valley'

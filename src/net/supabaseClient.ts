@@ -1,0 +1,227 @@
+import { createClient, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
+
+export interface PlayerProfile {
+    readonly id: string;
+    readonly displayName: string;
+    readonly friendCode: string;
+    readonly cloakColor: string;
+    readonly hairStyle: string;
+    readonly wearHat: boolean;
+}
+
+export interface CloudSaveRecord {
+    readonly userId: string;
+    readonly sunmotes: number;
+    readonly starlight: number;
+    readonly saveData: Record<string, unknown>;
+    readonly updatedAt: string;
+}
+
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
+const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+
+let client: SupabaseClient | null = null;
+
+export function isSupabaseConfigured(): boolean {
+    return SUPABASE_URL.length > 0 && SUPABASE_ANON_KEY.length > 0;
+}
+
+export function getSupabase(): SupabaseClient | null {
+    if (!isSupabaseConfigured()) return null;
+    if (!client) {
+        client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+            auth: {
+                persistSession: true,
+                autoRefreshToken: true,
+                detectSessionInUrl: true,
+            },
+        });
+    }
+    return client;
+}
+
+export async function getCurrentSession(): Promise<Session | null> {
+    const sb = getSupabase();
+    if (!sb) return null;
+    const { data, error } = await sb.auth.getSession();
+    if (error) return null;
+    return data.session ?? null;
+}
+
+export async function signInWithEmail(
+    email: string,
+    password: string,
+): Promise<{ session: Session | null; error: string | null }> {
+    const sb = getSupabase();
+    if (!sb) return { session: null, error: 'Supabase is not configured in .env.' };
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) return { session: null, error: error.message };
+    return { session: data.session ?? null, error: null };
+}
+
+export async function signUpWithEmail(
+    email: string,
+    password: string,
+    displayName: string,
+): Promise<{
+    session: Session | null;
+    needsEmailConfirmation: boolean;
+    error: string | null;
+}> {
+    const sb = getSupabase();
+    if (!sb) {
+        return {
+            session: null,
+            needsEmailConfirmation: false,
+            error: 'Supabase is not configured in .env.',
+        };
+    }
+    const cleanName = displayName.trim().slice(0, 24) || 'Wanderer';
+    const { data, error } = await sb.auth.signUp({
+        email,
+        password,
+        options: {
+            data: { display_name: cleanName },
+        },
+    });
+    if (error) {
+        return { session: null, needsEmailConfirmation: false, error: error.message };
+    }
+    return {
+        session: data.session ?? null,
+        needsEmailConfirmation: Boolean(data.user && !data.session),
+        error: null,
+    };
+}
+
+export async function signInAsGuest(
+    displayName = 'Wanderer',
+): Promise<{ session: Session | null; error: string | null }> {
+    const sb = getSupabase();
+    if (!sb) return { session: null, error: 'Supabase is not configured in .env.' };
+    const cleanName = displayName.trim().slice(0, 24) || 'Wanderer';
+    const { data, error } = await sb.auth.signInAnonymously({
+        options: { data: { display_name: cleanName } },
+    });
+    if (error) return { session: null, error: error.message };
+    return { session: data.session ?? null, error: null };
+}
+
+export async function signOutAccount(): Promise<void> {
+    const sb = getSupabase();
+    if (!sb) return;
+    await sb.auth.signOut();
+}
+
+export async function fetchOrCreateProfile(user: User): Promise<PlayerProfile | null> {
+    const sb = getSupabase();
+    if (!sb) return null;
+    const fallbackName =
+        typeof user.user_metadata?.display_name === 'string' && user.user_metadata.display_name.trim()
+            ? user.user_metadata.display_name.trim().slice(0, 24)
+            : 'Wanderer';
+
+    try {
+        const { data: existing, error: readErr } = await sb
+            .from('profiles')
+            .select('id, display_name, friend_code, cloak_color, hair_style, wear_hat')
+            .eq('id', user.id)
+            .maybeSingle();
+
+        if (readErr) {
+            console.warn('Profile read failed:', readErr.message);
+        }
+
+        if (existing) {
+            return {
+                id: existing.id,
+                displayName: existing.display_name,
+                friendCode: existing.friend_code,
+                cloakColor: existing.cloak_color,
+                hairStyle: existing.hair_style,
+                wearHat: existing.wear_hat,
+            };
+        }
+
+        const { data: created, error: upsertErr } = await sb
+            .from('profiles')
+            .upsert({ id: user.id, display_name: fallbackName }, { onConflict: 'id' })
+            .select('id, display_name, friend_code, cloak_color, hair_style, wear_hat')
+            .maybeSingle();
+
+        if (upsertErr) {
+            console.warn('Profile upsert failed:', upsertErr.message);
+        }
+
+        if (!created) return null;
+        return {
+            id: created.id,
+            displayName: created.display_name,
+            friendCode: created.friend_code,
+            cloakColor: created.cloak_color,
+            hairStyle: created.hair_style,
+            wearHat: created.wear_hat,
+        };
+    } catch (err) {
+        console.warn('Profile sync error:', err);
+        return null;
+    }
+}
+
+export async function fetchPlayerSave(userId: string): Promise<CloudSaveRecord | null> {
+    const sb = getSupabase();
+    if (!sb) return null;
+    try {
+        const { data, error } = await sb
+            .from('player_saves')
+            .select('user_id, sunmotes, starlight, save_data, updated_at')
+            .eq('user_id', userId)
+            .maybeSingle();
+
+        if (error) {
+            console.warn('Cloud save read failed:', error.message);
+            return null;
+        }
+        if (!data) return null;
+        return {
+            userId: data.user_id,
+            sunmotes: data.sunmotes ?? 0,
+            starlight: data.starlight ?? 0,
+            saveData:
+                data.save_data && typeof data.save_data === 'object' && !Array.isArray(data.save_data)
+                    ? (data.save_data as Record<string, unknown>)
+                    : {},
+            updatedAt: data.updated_at,
+        };
+    } catch (err) {
+        console.warn('Cloud save fetch error:', err);
+        return null;
+    }
+}
+
+export async function upsertPlayerSave(
+    userId: string,
+    sunmotes: number,
+    starlight: number,
+    saveData: Record<string, unknown>,
+): Promise<void> {
+    const sb = getSupabase();
+    if (!sb) return;
+    try {
+        const { error } = await sb.from('player_saves').upsert(
+            {
+                user_id: userId,
+                sunmotes,
+                starlight,
+                save_data: saveData,
+                updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'user_id' },
+        );
+        if (error) {
+            console.warn('Cloud save write failed:', error.message);
+        }
+    } catch (err) {
+        console.warn('Cloud save upsert error:', err);
+    }
+}

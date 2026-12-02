@@ -1,0 +1,19 @@
+name = "lowtide-rooms"
+main = "src/index.ts"
+compatibility_date = "2026-03-01"
+
+[durable_objects]
+bindings = [
+    { name = "ISLAND_ROOM", class_name = "IslandRoom" }
+]
+
+# Free tier Durable Objects require SQLite-backed migrations (`new_sqlite_classes`).
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["IslandRoom"]
+
+[vars]
+# Set to "1" only during local `wrangler dev` testing without Supabase auth.
+DEV_ALLOW_GUEST = "0"
+# Optionally restrict WebSocket Origin header in production (comma-separated URLs).
+ALLOWED_ORIGINS = ""

@@ -199,6 +199,7 @@ export class MistField {
                 uFogColor: { value: new THREE.Color(0xc2d5ce) },
                 uPlayerPos: { value: new THREE.Vector3() },
                 uThickness: { value: initialThickness },
+                uClearProgress: { value: 0 },
                 uClearLights: fogClearUniforms.uClearLights,
                 uClearLightCount: fogClearUniforms.uClearLightCount,
             },
@@ -245,6 +246,7 @@ export class MistField {
                 uniform vec3 uPlayerPos;
                 uniform float uTime;
                 uniform float uThickness;
+                uniform float uClearProgress;
                 uniform vec4 uClearLights[${MAX_FOG_CLEAR_LIGHTS}];
                 uniform int uClearLightCount;
                 varying vec2 vUv;
@@ -291,7 +293,7 @@ export class MistField {
                         radial * vDensity * 0.36 * thickScale * angleBoost * playerClear * mix(0.45, 1.0, lanternClear) * camClear,
                         0.0,
                         maxAlpha
-                    );
+                    ) * clamp(1.0 - uClearProgress, 0.0, 1.0);
                     if (alpha < 0.004) discard;
                     vec3 rimTint = mix(vec3(1.0, 0.86, 0.58), vec3(0.55, 0.78, 1.0), rimCool);
                     vec3 mistCol = mix(uFogColor, rimTint, warmRim * 0.2);
@@ -343,6 +345,10 @@ export class MistField {
 
     public setThickness(thickness: number): void {
         this.mat.uniforms.uThickness!.value = Math.max(0, Math.min(1, thickness));
+    }
+
+    public setClearProgress(clear01: number): void {
+        this.mat.uniforms.uClearProgress!.value = Math.max(0, Math.min(1, clear01));
     }
 
     public update(elapsedTime: number, playerPos: THREE.Vector3, fogColor?: THREE.Color): void {

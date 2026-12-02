@@ -297,6 +297,7 @@ export function createTerrainHooks(
     };
 
     let paintedFog: MistField | null = null;
+    let fogClearProgress = 0;
     const syncFog = (): void => {
         if (paintedFog) {
             root.remove(paintedFog.group);
@@ -317,6 +318,7 @@ export function createTerrainHooks(
         }
         if (samples.length === 0) return;
         paintedFog = new MistField(samples, hooks.fogThickness);
+        paintedFog.setClearProgress(fogClearProgress);
         root.add(paintedFog.group);
     };
 
@@ -398,6 +400,11 @@ export function createTerrainHooks(
             const clamped = Math.max(0, Math.min(1, thickness));
             hooks.fogThickness = clamped;
             paintedFog?.setThickness(clamped);
+        },
+        setFogClearProgress(clear01: number): void {
+            const clamped = Math.max(0, Math.min(1, clear01));
+            fogClearProgress = clamped;
+            paintedFog?.setClearProgress(clamped);
         },
         exportDelta: () => exportFloatGrid(delta),
         exportSurfacePaint: () => exportFloatGrid(surfacePaint, 100),
@@ -1789,11 +1796,9 @@ export function createPlacedProp(
                 getLabel: () =>
                     ctx.isHighTide() ? 'Ring wind bell (Lower tide)' : 'Ring wind bell (Raise tide)',
                 action: () => {
-                    pav.ringBell(3.2, false);
-                    const nowHigh = ctx.toggleTide(() => {
-                        pav.ringBell(4.6, true);
-                        ctx.playWindChime(0.32, 3, bellPos.x, bellPos.z);
-                    });
+                    pav.ringBell(4.6, true);
+                    ctx.playWindChime(0.32, 3, bellPos.x, bellPos.z);
+                    const nowHigh = ctx.toggleTide();
                     ctx.showToast(
                         nowHigh
                             ? 'The tide rises across the shore'

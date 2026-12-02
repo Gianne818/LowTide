@@ -135,17 +135,15 @@ export class CinematicDirector {
         return Math.min(inT, outT);
     }
 
-    public applyCamera(
-        perspCamera: THREE.PerspectiveCamera,
-        isoPerspPos: THREE.Vector3,
-        isoLookAt: THREE.Vector3,
-        isoMatchFov: number,
+    public getHeroCameraPose(
         fallbackAnchor: THREE.Vector3,
-    ): boolean {
+        outPos: THREE.Vector3,
+        outLook: THREE.Vector3,
+    ): { readonly fov: number; readonly blend: number } | null {
         const spec = this.current;
-        if (!spec) return false;
-        const s = this.getCameraBlend();
-        if (s <= 0.002) return false;
+        if (!spec) return null;
+        const blend = this.getCameraBlend();
+        if (blend <= 0.002) return null;
 
         const cam = spec.camera ?? {};
         const anchor = cam.anchor ?? fallbackAnchor;
@@ -157,17 +155,29 @@ export class CinematicDirector {
         const height = THREE.MathUtils.lerp(cam.startHeight ?? 1.55, cam.peakHeight ?? 1.95, lift);
         const lookY = anchor.y + (cam.lookAtOffsetY ?? 1.05) + lift * 0.18;
 
-        this.heroPos.set(
+        outPos.set(
             anchor.x + Math.sin(angle) * dist,
             anchor.y + height,
             anchor.z + Math.cos(angle) * dist,
         );
-        this.heroLook.set(anchor.x, lookY, anchor.z);
+        outLook.set(anchor.x, lookY, anchor.z);
+        return { fov: cam.fov ?? 42, blend };
+    }
 
-        perspCamera.fov = THREE.MathUtils.lerp(isoMatchFov, cam.fov ?? 42, s);
+    public applyCamera(
+        perspCamera: THREE.PerspectiveCamera,
+        isoPerspPos: THREE.Vector3,
+        isoLookAt: THREE.Vector3,
+        isoMatchFov: number,
+        fallbackAnchor: THREE.Vector3,
+    ): boolean {
+        const pose = this.getHeroCameraPose(fallbackAnchor, this.heroPos, this.heroLook);
+        if (!pose) return false;
+
+        perspCamera.fov = THREE.MathUtils.lerp(isoMatchFov, pose.fov, pose.blend);
         perspCamera.updateProjectionMatrix();
-        perspCamera.position.lerpVectors(isoPerspPos, this.heroPos, s);
-        this.blendedLook.lerpVectors(isoLookAt, this.heroLook, s);
+        perspCamera.position.lerpVectors(isoPerspPos, this.heroPos, pose.blend);
+        this.blendedLook.lerpVectors(isoLookAt, this.heroLook, pose.blend);
         perspCamera.lookAt(this.blendedLook);
         return true;
     }

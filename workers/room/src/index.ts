@@ -1,0 +1,409 @@
+import { DurableObject } from 'cloudflare:workers';
+
+export interface Env {
+    ISLAND_ROOM: DurableObjectNamespace<IslandRoom>;
+    SUPABASE_URL?: string;
+    SUPABASE_ANON_KEY?: string;
+    DEV_ALLOW_GUEST?: string;
+    ALLOWED_ORIGINS?: string;
+}
+
+const MAX_PLAYERS = 6;
+const ROOM_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+
+interface PlayerSession {
+    userId: string;
+    displayName: string;
+    zoneId: string;
+    x: number;
+    y: number;
+    z: number;
+    facing: number;
+    moving: boolean;
+    sprinting: boolean;
+    onPier: boolean;
+    waterWalk: boolean;
+    sitting: boolean;
+    praying: boolean;
+    playingInstrument: string | null;
+    cloakColor: string;
+    hairStyle: string;
+    wearHat: boolean;
+}
+
+interface VerifiedUser {
+    id: string;
+    displayName: string;
+}
+
+function isOriginAllowed(request: Request, env: Env): boolean {
+    const allowedRaw = env.ALLOWED_ORIGINS?.trim();
+    if (!allowedRaw) return true;
+    const origin = request.headers.get('Origin');
+    if (!origin) return false;
+    const allowed = allowedRaw.split(',').map((s) => s.trim()).filter(Boolean);
+    return allowed.includes(origin);
+}
+
+async function verifySupabaseToken(token: string, env: Env): Promise<VerifiedUser | null> {
+    if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return null;
+    const baseUrl = env.SUPABASE_URL.replace(/\/+$/, '');
+    const res = await fetch(`${baseUrl}/auth/v1/user`, {
+        headers: {
+            apikey: env.SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${token}`,
+        },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+        id?: unknown;
+        user_metadata?: { display_name?: unknown };
+    };
+    if (typeof data.id !== 'string' || !data.id) return null;
+    const metaName = data.user_metadata?.display_name;
+    const displayName =
+        typeof metaName === 'string' && metaName.trim()
+            ? metaName.trim().slice(0, 24)
+            : 'Wanderer';
+    return { id: data.id, displayName };
+}
+
+export default {
+    async fetch(request: Request, env: Env): Promise<Response> {
+        const url = new URL(request.url);
+
+        if (url.pathname === '/health') {
+            return Response.json({ ok: true, maxPlayers: MAX_PLAYERS });
+        }
+
+        const match = /^\/room\/([a-zA-Z0-9_-]{1,32})$/.exec(url.pathname);
+        if (!match) {
+            return new Response('Not Found', { status: 404 });
+        }
+        const roomId = match[1]!;
+        if (!ROOM_ID_RE.test(roomId)) {
+            return new Response('Invalid room id', { status: 400 });
+        }
+
+        if (request.headers.get('Upgrade') !== 'websocket') {
+            return new Response('Expected Upgrade: websocket', { status: 426 });
+        }
+        if (!isOriginAllowed(request, env)) {
+            return new Response('Origin not allowed', { status: 403 });
+        }
+
+        const token = url.searchParams.get('token')?.trim() ?? '';
+        let user: VerifiedUser | null = null;
+
+        if (token) {
+            user = await verifySupabaseToken(token, env);
+        }
+        if (!user && env.DEV_ALLOW_GUEST === '1') {
+            const guestId = url.searchParams.get('guestId')?.trim() || crypto.randomUUID();
+            const guestName = (url.searchParams.get('name')?.trim() || 'Wanderer').slice(0, 24);
+            user = { id: `guest_${guestId.slice(0, 32)}`, displayName: guestName };
+        }
+        if (!user) {
+            return new Response('Unauthorized', { status: 401 });
+        }
+
+        const id = env.ISLAND_ROOM.idFromName(roomId);
+        const stub = env.ISLAND_ROOM.get(id);
+
+        const forwardHeaders = new Headers(request.headers);
+        forwardHeaders.set('x-lt-user-id', user.id);
+        forwardHeaders.set('x-lt-display-name', user.displayName);
+        forwardHeaders.set('x-lt-room-id', roomId);
+
+        return stub.fetch(new Request(request.url, { headers: forwardHeaders }));
+    },
+};
+
+export class IslandRoom extends DurableObject<Env> {
+    constructor(ctx: DurableObjectState, env: Env) {
+        super(ctx, env);
+    }
+
+    async fetch(request: Request): Promise<Response> {
+        const userId = request.headers.get('x-lt-user-id');
+        const displayName = request.headers.get('x-lt-display-name') ?? 'Wanderer';
+        const roomId = request.headers.get('x-lt-room-id') ?? 'default';
+        if (!userId) {
+            return new Response('Missing verified user', { status: 401 });
+        }
+
+        const activeSockets = this.ctx.getWebSockets();
+        let existingForUser: WebSocket | null = null;
+        let distinctOthers = 0;
+
+        for (const ws of activeSockets) {
+            const att = this.readAttachment(ws);
+            if (att?.userId === userId) {
+                existingForUser = ws;
+            } else if (att) {
+                distinctOthers++;
+            }
+        }
+
+        if (!existingForUser && distinctOthers >= MAX_PLAYERS) {
+            return new Response('Room is full (max 6 players)', { status: 409 });
+        }
+
+        if (existingForUser) {
+            try {
+                existingForUser.close(4000, 'Replaced by new connection');
+            } catch {
+                // Ignore closed socket
+            }
+            this.broadcast({ type: 'player_leave', userId }, existingForUser);
+        }
+
+        const pair = new WebSocketPair();
+        const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
+
+        const session: PlayerSession = {
+            userId,
+            displayName,
+            zoneId: 'terraceMeadow',
+            x: 0,
+            y: 0.4,
+            z: 0,
+            facing: 0,
+            moving: false,
+            sprinting: false,
+            onPier: false,
+            waterWalk: false,
+            sitting: false,
+            praying: false,
+            playingInstrument: null,
+            cloakColor: 'terracotta',
+            hairStyle: 'twoBlockCurtain',
+            wearHat: true,
+        };
+
+        this.ctx.acceptWebSocket(server);
+        server.serializeAttachment(session);
+
+        const players: PlayerSession[] = [];
+        for (const ws of this.ctx.getWebSockets()) {
+            if (ws === server) continue;
+            const att = this.readAttachment(ws);
+            if (att) players.push(att);
+        }
+
+        server.send(
+            JSON.stringify({
+                type: 'welcome',
+                roomId,
+                maxPlayers: MAX_PLAYERS,
+                self: session,
+                players,
+            }),
+        );
+
+        this.broadcast({ type: 'player_join', player: session }, server);
+
+        return new Response(null, { status: 101, webSocket: client });
+    }
+
+    async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+        if (typeof raw !== 'string') return;
+        const session = this.readAttachment(ws);
+        if (!session) return;
+
+        let msg: Record<string, unknown>;
+        try {
+            msg = JSON.parse(raw) as Record<string, unknown>;
+        } catch {
+            return;
+        }
+
+        switch (msg.type) {
+            case 'state': {
+                if (typeof msg.zoneId === 'string') session.zoneId = msg.zoneId.slice(0, 48);
+                if (typeof msg.x === 'number' && Number.isFinite(msg.x)) session.x = msg.x;
+                if (typeof msg.y === 'number' && Number.isFinite(msg.y)) session.y = msg.y;
+                if (typeof msg.z === 'number' && Number.isFinite(msg.z)) session.z = msg.z;
+                if (typeof msg.facing === 'number' && Number.isFinite(msg.facing)) {
+                    session.facing = msg.facing;
+                }
+                if (typeof msg.moving === 'boolean') session.moving = msg.moving;
+                if (typeof msg.sprinting === 'boolean') session.sprinting = msg.sprinting;
+                if (typeof msg.onPier === 'boolean') session.onPier = msg.onPier;
+                if (typeof msg.waterWalk === 'boolean') session.waterWalk = msg.waterWalk;
+                if (typeof msg.sitting === 'boolean') session.sitting = msg.sitting;
+                if (typeof msg.praying === 'boolean') session.praying = msg.praying;
+                if (msg.playingInstrument === null || typeof msg.playingInstrument === 'string') {
+                    session.playingInstrument = msg.playingInstrument;
+                }
+                ws.serializeAttachment(session);
+
+                this.broadcast(
+                    {
+                        type: 'player_state',
+                        userId: session.userId,
+                        zoneId: session.zoneId,
+                        x: session.x,
+                        y: session.y,
+                        z: session.z,
+                        facing: session.facing,
+                        moving: session.moving,
+                        sprinting: session.sprinting,
+                        onPier: session.onPier,
+                        waterWalk: session.waterWalk,
+                        sitting: session.sitting,
+                        praying: session.praying,
+                        playingInstrument: session.playingInstrument,
+                    },
+                    ws,
+                );
+                break;
+            }
+
+            case 'outfit': {
+                if (typeof msg.cloakColor === 'string') session.cloakColor = msg.cloakColor.slice(0, 24);
+                if (typeof msg.hairStyle === 'string') session.hairStyle = msg.hairStyle.slice(0, 32);
+                if (typeof msg.wearHat === 'boolean') session.wearHat = msg.wearHat;
+                if (typeof msg.displayName === 'string' && msg.displayName.trim()) {
+                    session.displayName = msg.displayName.trim().slice(0, 24);
+                }
+                ws.serializeAttachment(session);
+
+                this.broadcast(
+                    {
+                        type: 'player_outfit',
+                        userId: session.userId,
+                        displayName: session.displayName,
+                        cloakColor: session.cloakColor,
+                        hairStyle: session.hairStyle,
+                        wearHat: session.wearHat,
+                    },
+                    ws,
+                );
+                break;
+            }
+
+            case 'ukulele': {
+                if (typeof msg.midiNote !== 'number' || !Number.isFinite(msg.midiNote)) return;
+                this.broadcast(
+                    {
+                        type: 'player_ukulele',
+                        userId: session.userId,
+                        zoneId: session.zoneId,
+                        midiNote: msg.midiNote,
+                    },
+                    ws,
+                    session.zoneId,
+                );
+                break;
+            }
+
+            case 'emote': {
+                if (typeof msg.emoteId !== 'string') return;
+                const payload = {
+                    type: 'player_emote',
+                    fromUserId: session.userId,
+                    targetUserId: typeof msg.targetUserId === 'string' ? msg.targetUserId : null,
+                    emoteId: msg.emoteId.slice(0, 32),
+                    zoneId: session.zoneId,
+                };
+                if (payload.targetUserId) {
+                    this.sendToUser(payload.targetUserId, payload);
+                } else {
+                    this.broadcast(payload, ws, session.zoneId);
+                }
+                break;
+            }
+
+            case 'chat': {
+                if (typeof msg.toUserId !== 'string' || typeof msg.text !== 'string') return;
+                const text = msg.text.trim().slice(0, 240);
+                if (!text) return;
+                this.sendToUser(msg.toUserId, {
+                    type: 'friend_chat',
+                    fromUserId: session.userId,
+                    text,
+                    ts: Date.now(),
+                });
+                break;
+            }
+
+            case 'rtc_signal': {
+                if (typeof msg.toUserId !== 'string' || !msg.signal) return;
+                this.sendToUser(msg.toUserId, {
+                    type: 'rtc_signal',
+                    fromUserId: session.userId,
+                    signal: msg.signal,
+                });
+                break;
+            }
+
+            case 'friendship_unlocked': {
+                if (typeof msg.toUserId !== 'string' || typeof msg.nodeId !== 'string') return;
+                this.sendToUser(msg.toUserId, {
+                    type: 'friendship_unlocked',
+                    fromUserId: session.userId,
+                    nodeId: msg.nodeId.slice(0, 32),
+                });
+                break;
+            }
+        }
+    }
+
+    async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+        const session = this.readAttachment(ws);
+        try {
+            ws.close(code, reason);
+        } catch {
+            // Ignore already-closed socket
+        }
+        if (session) {
+            this.broadcast({ type: 'player_leave', userId: session.userId }, ws);
+        }
+    }
+
+    async webSocketError(ws: WebSocket): Promise<void> {
+        const session = this.readAttachment(ws);
+        if (session) {
+            this.broadcast({ type: 'player_leave', userId: session.userId }, ws);
+        }
+    }
+
+    private readAttachment(ws: WebSocket): PlayerSession | null {
+        try {
+            return (ws.deserializeAttachment() as PlayerSession | null) ?? null;
+        } catch {
+            return null;
+        }
+    }
+
+    private sendToUser(targetUserId: string, payload: unknown): void {
+        const encoded = JSON.stringify(payload);
+        for (const ws of this.ctx.getWebSockets()) {
+            const att = this.readAttachment(ws);
+            if (att?.userId === targetUserId) {
+                try {
+                    ws.send(encoded);
+                } catch {
+                    // Ignore dead socket
+                }
+            }
+        }
+    }
+
+    private broadcast(payload: unknown, exclude?: WebSocket, onlyZoneId?: string): void {
+        const encoded = JSON.stringify(payload);
+        for (const ws of this.ctx.getWebSockets()) {
+            if (ws === exclude) continue;
+            if (onlyZoneId) {
+                const att = this.readAttachment(ws);
+                if (!att || att.zoneId !== onlyZoneId) continue;
+            }
+            try {
+                ws.send(encoded);
+            } catch {
+                // Ignore dead socket
+            }
+        }
+    }
+}

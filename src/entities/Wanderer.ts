@@ -208,6 +208,10 @@ export class Wanderer {
         this.rig.setHairStyle(hairId);
     }
 
+    public get hasActivePath(): boolean {
+        return this.targetQueue.length > 0;
+    }
+
     public clearPath(): void {
         this.targetQueue = [];
     }
@@ -337,7 +341,7 @@ export class Wanderer {
         nav: ZoneNavigationContext,
         callbacks: WandererCallbacks,
     ): boolean {
-        if (this.jumpArc) return false;
+        if (this.jumpArc || this.playingInstrument) return false;
 
         const halfBound = nav.worldSize / 2 - 2.0;
         const clampedX = Math.max(-halfBound, Math.min(halfBound, pt.x));

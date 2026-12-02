@@ -9,6 +9,8 @@ import {
 import {
     DEFAULT_HAIR_ID,
     SHRINE_APPEARANCE_IDS,
+    WOODS_FOG_CLEAR_BLESSING_ID,
+    WOODS_FOG_CLEAR_DURATION_MS,
     isCloakId,
     isInstrumentId,
     type CloakId,
@@ -31,6 +33,7 @@ import { WeatherParticles } from './environment/WeatherParticles';
 import { InteractableManager } from './entities/InteractableManager';
 import { CinematicDirector } from './core/CinematicDirector';
 import { findWaterSkipTarget, ProjectileSystem } from './entities/Projectiles';
+import { RemoteWandererManager } from './entities/RemoteWanderers';
 import { Wanderer, type ZoneNavigationContext } from './entities/Wanderer';
 import { ZoneManager } from './zones/ZoneManager';
 import type { ZoneId, ZoneInstance } from './zones/ZoneTypes';
@@ -51,7 +54,17 @@ import { InstrumentOverlay } from './ui/InstrumentOverlay';
 import { SettingsDrawer, type FpsCap, type GraphicsQuality } from './ui/SettingsDrawer';
 import { FieldJournal } from './ui/FieldJournal';
 import { ShrineModal } from './ui/ShrineModal';
+import { EntryPortal } from './ui/EntryPortal';
 import { TouchJoystick } from './ui/TouchJoystick';
+import {
+    fetchOrCreateProfile,
+    fetchPlayerSave,
+    getCurrentSession,
+    signOutAccount,
+    upsertPlayerSave,
+    type PlayerProfile,
+} from './net/supabaseClient';
+import { isRoomConfigured, RoomClient } from './net/roomClient';
 
 const isTouchDevice = (): boolean =>
     window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -92,6 +105,7 @@ interface LowtideSave {
     collectedSpots?: Record<string, Record<string, number>>;
     unlockedItems?: string[];
     unlockedInstruments?: InstrumentId[];
+    woodsFogClearUntilMs?: number;
     graphicsQuality?: GraphicsQuality;
     fpsCap?: FpsCap;
 }
@@ -138,6 +152,7 @@ function loadSave(): LowtideSave {
         collectedSpots: {},
         unlockedItems: [],
         unlockedInstruments: [],
+        woodsFogClearUntilMs: 0,
         graphicsQuality: isTouchDevice() ? 'medium' : 'high',
         fpsCap: 60,
     };
@@ -203,6 +218,11 @@ function loadSave(): LowtideSave {
             unlockedInstruments: Array.isArray(parsed.unlockedInstruments)
                 ? parsed.unlockedInstruments.filter(isInstrumentId)
                 : [],
+            woodsFogClearUntilMs:
+                typeof parsed.woodsFogClearUntilMs === 'number' &&
+                Number.isFinite(parsed.woodsFogClearUntilMs)
+                    ? Math.max(0, parsed.woodsFogClearUntilMs)
+                    : 0,
             graphicsQuality: isGraphicsQuality(parsed.graphicsQuality)
                 ? parsed.graphicsQuality
                 : fallback.graphicsQuality,
@@ -271,7 +291,6 @@ const BASE_CAM_YAW = 0.24;
 const CAM_DIST = 34;
 const CAM_HEIGHT = 25.5;
 const CAM_ORTHO_DIST = Math.hypot(CAM_DIST, CAM_HEIGHT);
-const ISO_MATCH_FOV = 18;
 const DOLLY_ORTHO_FOV = 2.0;
 const CAM_BLEND_DURATION = 0.55;
 const DEFAULT_SIT_PITCH = 0.14;
@@ -301,6 +320,12 @@ if (SHRINE_APPEARANCE_IDS.has(saveData.hairStyle) && !unlockedItems.has(saveData
     saveData.hairStyle = DEFAULT_HAIR_ID;
 }
 const unlockedInstruments = new Set<InstrumentId>(saveData.unlockedInstruments ?? []);
+let woodsFogClearUntilMs = saveData.woodsFogClearUntilMs ?? 0;
+let woodsFogClearBlend = 0;
+
+function getWoodsFogClearRemainingMs(nowMs = Date.now()): number {
+    return Math.max(0, woodsFogClearUntilMs - nowMs);
+}
 
 const isPortraitViewport = (): boolean =>
     window.innerWidth / Math.max(1, window.innerHeight) < 0.85;
@@ -334,7 +359,7 @@ let graphicsQuality: GraphicsQuality = saveData.graphicsQuality ?? (isTouchDevic
 let fpsCap: FpsCap = saveData.fpsCap ?? 60;
 let minFrameMs = 1000 / fpsCap;
 
-function persist(): void {
+function buildSavePayload(): LowtideSave {
     const litObj: Record<string, string[]> = {};
     litLanternMap.forEach((set, z) => {
         litObj[z] = Array.from(set);
@@ -347,7 +372,7 @@ function persist(): void {
         });
         spotsObj[z] = rec;
     });
-    writeSave({
+    return {
         cloakColor: saveData.cloakColor,
         wearHat: saveData.wearHat,
         hairStyle: saveData.hairStyle,
@@ -360,9 +385,35 @@ function persist(): void {
         collectedSpots: spotsObj,
         unlockedItems: Array.from(unlockedItems),
         unlockedInstruments: Array.from(unlockedInstruments),
+        woodsFogClearUntilMs: getWoodsFogClearRemainingMs() > 0 ? woodsFogClearUntilMs : 0,
         graphicsQuality,
         fpsCap,
-    });
+    };
+}
+
+let activeUserId: string | null = null;
+let activeProfile: PlayerProfile | null = null;
+let cloudSyncTimer: number | null = null;
+
+function scheduleCloudSave(): void {
+    if (!activeUserId) return;
+    if (cloudSyncTimer !== null) window.clearTimeout(cloudSyncTimer);
+    const uid = activeUserId;
+    cloudSyncTimer = window.setTimeout(() => {
+        cloudSyncTimer = null;
+        const payload = buildSavePayload();
+        void upsertPlayerSave(
+            uid,
+            resources.sunmotes,
+            resources.starlight,
+            payload as unknown as Record<string, unknown>,
+        );
+    }, 1200);
+}
+
+function persist(): void {
+    writeSave(buildSavePayload());
+    scheduleCloudSave();
 }
 
 // Environment & entity systems
@@ -417,6 +468,7 @@ const cinematic = new CinematicDirector();
 const wanderer = new Wanderer(scene, saveData.cloakColor, saveData.wearHat, saveData.hairStyle);
 applyFogClearingToObject(wanderer.group, 0.42);
 wanderer.setWaterWalk(saveData.waterWalkUnlocked);
+const remoteWanderers = new RemoteWandererManager(scene);
 const resourceSystem = new ResourceSystem(scene, {
     onCollect: (kind, zoneId, spotId) => {
         resources[kind] += 1;
@@ -515,6 +567,7 @@ const renderTeleportList = (): void => {
 };
 
 const hasBlockingModalOpen = (): boolean =>
+    entryPortal.isOpen() ||
     settingsDrawer.isOpen() ||
     customizeDrawer.isOpen() ||
     fieldJournal.isOpen() ||
@@ -530,6 +583,7 @@ const syncInterfaceChrome = (): void => {
 let lastInstrumentTapTime = 0;
 let lastInstrumentTapX = 0;
 let lastInstrumentTapY = 0;
+let instrumentExitTapGuardUntil = 0;
 
 const closeInstrument = (): void => {
     lastInstrumentTapTime = 0;
@@ -705,6 +759,27 @@ const settingsDrawer = new SettingsDrawer({
         mix[channel] = val;
         audio.setMix({ [channel]: val });
     },
+    onAccountAction: () => {
+        audio.init();
+        if (activeUserId) {
+            void signOutAccount().then(() => {
+                activeUserId = null;
+                activeProfile = null;
+                roomClient.disconnect();
+                remoteWanderers.disposeAll();
+                settingsDrawer.syncAccount(null);
+                entryPortal.setSession(null);
+                closeAllDrawers();
+                entryPortal.open('landing');
+                syncInterfaceChrome();
+                hud.showToast('Signed out');
+            });
+        } else {
+            closeAllDrawers();
+            entryPortal.open('auth', 'signin');
+            syncInterfaceChrome();
+        }
+    },
     onResetProgress: () => {
         audio.init();
         cinematic.cancel();
@@ -724,6 +799,8 @@ const settingsDrawer = new SettingsDrawer({
         collectedSpotMap.clear();
         unlockedItems.clear();
         unlockedInstruments.clear();
+        woodsFogClearUntilMs = 0;
+        woodsFogClearBlend = 0;
         if (SHRINE_APPEARANCE_IDS.has(saveData.hairStyle)) {
             saveData.hairStyle = DEFAULT_HAIR_ID;
             wanderer.setHairStyle(DEFAULT_HAIR_ID);
@@ -736,7 +813,9 @@ const settingsDrawer = new SettingsDrawer({
         closeAllDrawers();
         syncHudWeather();
         hud.syncResources(resources.sunmotes, resources.starlight);
+        hud.syncFogClear(0);
         shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+        shrineModal.syncFogClearRemaining(0);
         customizeDrawer.syncUnlockedItems(unlockedItems);
         customizeDrawer.syncInstruments(unlockedInstruments, null);
         zoneManager.loadZone('terraceMeadow');
@@ -745,22 +824,34 @@ const settingsDrawer = new SettingsDrawer({
     onClose: closeAllDrawers,
 });
 
+const sendCurrentOutfit = (): void => {
+    roomClient.sendOutfit({
+        displayName: activeProfile?.displayName,
+        cloakColor: saveData.cloakColor,
+        hairStyle: saveData.hairStyle,
+        wearHat: saveData.wearHat,
+    });
+};
+
 const customizeDrawer = new CustomizationDrawer({
     onSelectCloak: (cloak) => {
         saveData.cloakColor = cloak;
         wanderer.setCloak(cloak);
         persist();
+        sendCurrentOutfit();
     },
     onSelectHair: (hair) => {
         if (SHRINE_APPEARANCE_IDS.has(hair) && !unlockedItems.has(hair)) return;
         saveData.hairStyle = hair;
         wanderer.setHairStyle(hair);
         persist();
+        sendCurrentOutfit();
     },
     onToggleHat: () => {
         saveData.wearHat = !saveData.wearHat;
         wanderer.setWearHat(saveData.wearHat);
         persist();
+        sendCurrentOutfit();
         return saveData.wearHat;
     },
     onTogglePlayInstrument: (id) => {
@@ -783,6 +874,7 @@ const instrumentOverlay = new InstrumentOverlay({
         audio.init();
         audio.playUkuleleNote(midiNote);
         wanderer.triggerStrum();
+        roomClient.sendUkulele(midiNote);
     },
     onScaleChange: (scale) => {
         customizeDrawer.syncInstrumentScale(scale);
@@ -796,10 +888,26 @@ const fieldJournal = new FieldJournal({
 
 const shrineModal = new ShrineModal({
     onPurchase: (item) => {
-        if (unlockedItems.has(item.id)) return false;
         if (resources.sunmotes < item.costSunmotes || resources.starlight < item.costStarlight) {
             return false;
         }
+        if (item.id === WOODS_FOG_CLEAR_BLESSING_ID) {
+            if (getWoodsFogClearRemainingMs() > 0) return false;
+            resources.sunmotes -= item.costSunmotes;
+            resources.starlight -= item.costStarlight;
+            woodsFogClearUntilMs = Date.now() + WOODS_FOG_CLEAR_DURATION_MS;
+            const remainingMs = getWoodsFogClearRemainingMs();
+            persist();
+            audio.init();
+            audio.playResourceChime('starlight');
+            hud.syncResources(resources.sunmotes, resources.starlight);
+            hud.syncFogClear(remainingMs);
+            shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+            shrineModal.syncFogClearRemaining(remainingMs);
+            hud.showToast('Coral Isle woods fog cleared for 15 minutes');
+            return true;
+        }
+        if (unlockedItems.has(item.id)) return false;
         resources.sunmotes -= item.costSunmotes;
         resources.starlight -= item.costStarlight;
         unlockedItems.add(item.id);
@@ -818,6 +926,199 @@ const shrineModal = new ShrineModal({
         return true;
     },
     onClose: closeAllDrawers,
+});
+
+function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: number, cloudStarlight: number): void {
+    if (isCloakId(raw.cloakColor)) {
+        saveData.cloakColor = raw.cloakColor;
+        wanderer.setCloak(raw.cloakColor);
+        customizeDrawer.syncCloak(raw.cloakColor);
+    }
+    if (typeof raw.wearHat === 'boolean') {
+        saveData.wearHat = raw.wearHat;
+        wanderer.setWearHat(raw.wearHat);
+        customizeDrawer.syncHat(raw.wearHat);
+    }
+    if (typeof raw.waterWalkUnlocked === 'boolean') {
+        saveData.waterWalkUnlocked = raw.waterWalkUnlocked;
+        wanderer.setWaterWalk(raw.waterWalkUnlocked);
+    }
+    if (typeof raw.coralTeleportUnlocked === 'boolean') {
+        saveData.coralTeleportUnlocked = raw.coralTeleportUnlocked;
+    }
+    if (Array.isArray(raw.moments)) {
+        unlockedMoments.clear();
+        for (const m of raw.moments) {
+            if (typeof m === 'string') unlockedMoments.add(m);
+        }
+    }
+    if (Array.isArray(raw.completedMomentZones)) {
+        completedMomentZones.clear();
+        for (const z of raw.completedMomentZones) {
+            if (typeof z === 'string') completedMomentZones.add(z);
+        }
+    }
+    if (Array.isArray(raw.unlockedItems)) {
+        unlockedItems.clear();
+        for (const id of raw.unlockedItems) {
+            if (typeof id === 'string') unlockedItems.add(id);
+        }
+        customizeDrawer.syncUnlockedItems(unlockedItems);
+    }
+    if (Array.isArray(raw.unlockedInstruments)) {
+        unlockedInstruments.clear();
+        for (const id of raw.unlockedInstruments) {
+            if (isInstrumentId(id)) unlockedInstruments.add(id);
+        }
+        customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
+    }
+    if (isHairId(raw.hairStyle) && (!SHRINE_APPEARANCE_IDS.has(raw.hairStyle) || unlockedItems.has(raw.hairStyle))) {
+        saveData.hairStyle = raw.hairStyle;
+        wanderer.setHairStyle(raw.hairStyle);
+        customizeDrawer.syncHair(raw.hairStyle);
+    }
+    if (raw.litLanterns && typeof raw.litLanterns === 'object' && !Array.isArray(raw.litLanterns)) {
+        for (const [zk, ids] of Object.entries(raw.litLanterns as Record<string, unknown>)) {
+            if (Array.isArray(ids)) {
+                litLanternMap.set(zk, new Set(ids.filter((x): x is string => typeof x === 'string')));
+            }
+        }
+    }
+    if (typeof raw.woodsFogClearUntilMs === 'number' && Number.isFinite(raw.woodsFogClearUntilMs)) {
+        woodsFogClearUntilMs = Math.max(0, raw.woodsFogClearUntilMs);
+    }
+    resources.sunmotes = Math.max(0, Math.floor(cloudSunmotes));
+    resources.starlight = Math.max(0, Math.floor(cloudStarlight));
+
+    const fogRem = getWoodsFogClearRemainingMs();
+    hud.syncResources(resources.sunmotes, resources.starlight);
+    hud.syncFogClear(fogRem);
+    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+    shrineModal.syncFogClearRemaining(fogRem);
+    const curZone = zoneManager.getCurrent();
+    if (curZone) {
+        fieldJournal.render(curZone.moments, unlockedMoments);
+        hud.syncLanternProgress(curZone.getLanternProgress?.() ?? null);
+    }
+    writeSave(buildSavePayload());
+}
+
+const activeRoomId =
+    new URLSearchParams(window.location.search).get('room')?.trim() || 'valley';
+
+const pushLocalRoomState = (force = false, moving = false): void => {
+    const zoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
+    roomClient.sendState(
+        {
+            zoneId,
+            x: wanderer.position.x,
+            y: wanderer.position.y,
+            z: wanderer.position.z,
+            facing: wanderer.facing,
+            moving,
+            sprinting: wanderer.sprinting,
+            onPier: wanderer.onPier,
+            waterWalk: wanderer.waterWalkUnlocked,
+            sitting: wanderer.sitting,
+            praying: wanderer.praying,
+            playingInstrument: wanderer.playingInstrument,
+        },
+        force,
+    );
+};
+
+const roomClient = new RoomClient({
+    onStatusChange: (status) => {
+        if (status === 'full') {
+            hud.showToast('This island is full (max 6 wanderers)');
+        }
+    },
+    onWelcome: (_selfId, players) => {
+        remoteWanderers.setActiveZone(zoneManager.getCurrent()?.id ?? 'terraceMeadow');
+        remoteWanderers.syncRoster(players);
+        sendCurrentOutfit();
+        pushLocalRoomState(true);
+    },
+    onPlayerJoin: (player) => {
+        remoteWanderers.upsertPlayer(player);
+        hud.showToast(`${player.displayName} arrived on the island`);
+    },
+    onPlayerLeave: (userId) => {
+        const name = remoteWanderers.getPlayer(userId)?.displayName;
+        remoteWanderers.removePlayer(userId);
+        if (name) hud.showToast(`${name} left the island`);
+    },
+    onPlayerState: (patch) => {
+        remoteWanderers.applyStatePatch(patch);
+    },
+    onPlayerOutfit: (patch) => {
+        remoteWanderers.applyOutfitPatch(patch);
+    },
+    onPlayerUkulele: (userId, _zoneId, midiNote) => {
+        const pos = remoteWanderers.triggerUkulele(userId);
+        if (pos) audio.playUkuleleNote(midiNote, pos.x, pos.z);
+    },
+});
+
+const entryPortal = new EntryPortal({
+    onEnterWithSession: async (session) => {
+        activeUserId = session.user.id;
+        const metaName =
+            typeof session.user.user_metadata?.display_name === 'string' &&
+            session.user.user_metadata.display_name.trim()
+                ? session.user.user_metadata.display_name.trim().slice(0, 24)
+                : 'Wanderer';
+
+        const withTimeout = <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+            Promise.race([
+                p,
+                new Promise<T>((resolve) => window.setTimeout(() => resolve(fallback), ms)),
+            ]);
+
+        try {
+            activeProfile = await withTimeout(fetchOrCreateProfile(session.user), 5000, null);
+            const cloudSave = await withTimeout(fetchPlayerSave(session.user.id), 5000, null);
+            if (cloudSave && Object.keys(cloudSave.saveData).length > 0) {
+                hydrateFromCloudSave(cloudSave.saveData, cloudSave.sunmotes, cloudSave.starlight);
+            } else if (activeProfile) {
+                const payload = buildSavePayload();
+                await withTimeout(
+                    upsertPlayerSave(
+                        session.user.id,
+                        resources.sunmotes,
+                        resources.starlight,
+                        payload as unknown as Record<string, unknown>,
+                    ),
+                    5000,
+                    undefined,
+                );
+            }
+        } catch (err) {
+            console.warn('Cloud sync skipped on entry:', err);
+        }
+
+        const name = activeProfile?.displayName ?? metaName;
+        entryPortal.setSession(session, name);
+        settingsDrawer.syncAccount(name, activeProfile?.friendCode ?? null);
+        if (isRoomConfigured() && session.access_token) {
+            roomClient.connect(activeRoomId, session.access_token);
+        }
+        syncInterfaceChrome();
+        hud.revealMobileHud();
+        hud.showToast(`Welcome back, ${name}`);
+    },
+    onEnterOffline: () => {
+        activeUserId = null;
+        activeProfile = null;
+        roomClient.disconnect();
+        remoteWanderers.disposeAll();
+        settingsDrawer.syncAccount(null);
+        syncInterfaceChrome();
+        hud.revealMobileHud();
+    },
+    onVisibilityChange: () => {
+        syncInterfaceChrome();
+    },
 });
 
 const editorParam = import.meta.env.DEV
@@ -914,7 +1215,7 @@ const zoneManager: ZoneManager = new ZoneManager({
         toggleTide: (onCameraReady?: () => void) => {
             const nextHigh = !(pendingTideTarget ?? tide.highTide);
             pendingTideTarget = nextHigh;
-            tideOverviewTimer = 3.2;
+            tideOverviewTimer = 3.8;
             pendingTideReveal = () => {
                 tide.setHighTide(nextHigh);
                 syncHudWeather();
@@ -942,6 +1243,9 @@ const zoneManager: ZoneManager = new ZoneManager({
         showToast: (message: string) => hud.showToast(message),
         playCinematic: (spec) => {
             closeAllDrawers();
+            tideOverviewTimer = 0;
+            pendingTideReveal = null;
+            pendingTideTarget = null;
             cinematic.play({
                 ...spec,
                 onStart: () => {
@@ -1041,6 +1345,7 @@ const zoneManager: ZoneManager = new ZoneManager({
                 shrineCamAnchor.set(shrinePos.x, shrinePos.y, shrinePos.z);
             }
             shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+            shrineModal.syncFogClearRemaining(getWoodsFogClearRemainingMs());
             shrineModal.setOpen(true);
             syncInterfaceChrome();
             hud.revealMobileHud();
@@ -1105,6 +1410,13 @@ const zoneManager: ZoneManager = new ZoneManager({
             hud.showToast(`All ${zone.moments.length} moments complete! (+1 Starlight)`);
         }
         hud.syncLanternProgress(zone.getLanternProgress?.() ?? null);
+        const zoneCleared =
+            CORAL_WOODS_ZONES.includes(zone.id) && getWoodsFogClearRemainingMs() > 0;
+        woodsFogClearBlend = zoneCleared ? 1 : 0;
+        zone.terrain?.setFogClearProgress?.(woodsFogClearBlend);
+        atmosphere.setFogClearBlend(woodsFogClearBlend);
+        remoteWanderers.setActiveZone(zone.id);
+        pushLocalRoomState(true);
         resourceSystem.loadForZone(
             zone,
             collectedSpotMap.get(zone.id),
@@ -1269,7 +1581,10 @@ document.addEventListener('webkitfullscreenchange', syncFsIcon);
 // Sync initial UI
 syncHudWeather();
 hud.syncResources(resources.sunmotes, resources.starlight);
+const initFogClearRemainingMs = getWoodsFogClearRemainingMs();
+hud.syncFogClear(initFogClearRemainingMs);
 shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+shrineModal.syncFogClearRemaining(initFogClearRemainingMs);
 settingsDrawer.syncFollow(followCamera);
 syncZoomLimits();
 customizeDrawer.syncCloak(saveData.cloakColor);
@@ -1280,6 +1595,22 @@ customizeDrawer.syncInstruments(unlockedInstruments, null);
 customizeDrawer.syncInstrumentScale(instrumentOverlay.getScale());
 settingsDrawer.syncMix(mix);
 settingsDrawer.syncGraphics(graphicsQuality, fpsCap);
+settingsDrawer.syncAccount(null);
+
+if (!isEditorMode) {
+    entryPortal.open('landing');
+    syncInterfaceChrome();
+    void getCurrentSession().then(async (session) => {
+        if (!session) return;
+        const prof = await fetchOrCreateProfile(session.user);
+        const name =
+            prof?.displayName ??
+            (typeof session.user.user_metadata?.display_name === 'string'
+                ? session.user.user_metadata.display_name
+                : 'Wanderer');
+        entryPortal.setSession(session, name);
+    });
+}
 
 // ---------------------------------------------------------------------------
 // Input handling (WASD/Arrows, Space/E, click/tap to wander, right-drag orbit)
@@ -1287,6 +1618,8 @@ settingsDrawer.syncGraphics(graphicsQuality, fpsCap);
 const keys: Record<string, boolean> = {};
 window.addEventListener('keydown', (e) => {
     if (sceneEditor?.isActive) return;
+    if (entryPortal.handleKeyDown(e)) return;
+    if (entryPortal.isOpen()) return;
     if (instrumentOverlay.handleKeyDown(e)) {
         audio.init();
         return;
@@ -1352,7 +1685,7 @@ window.addEventListener('mousemove', (e) => {
     if (dragMode === 'none') return;
     const dx = e.clientX - dragStartX;
     const dy = e.clientY - dragStartY;
-    if (!dragMoved && Math.hypot(dx, dy) > 6) {
+    if (!dragMoved && Math.hypot(dx, dy) > 10) {
         dragMoved = true;
     }
     if (dragMode === 'sit') {
@@ -1381,19 +1714,20 @@ renderer.domElement.addEventListener(
 );
 
 function handleGroundTap(clientX: number, clientY: number): void {
-    if (sceneEditor?.isActive || zoneManager.isTransitioning) return;
+    if (sceneEditor?.isActive || zoneManager.isTransitioning || entryPortal.isOpen()) return;
     if (cinematic.isPlaying) {
         cinematic.skip();
         return;
     }
     audio.init();
-    if (instrumentOverlay.isOpen()) {
-        const now = performance.now();
-        const withinTime = now - lastInstrumentTapTime <= 380;
+    const now = performance.now();
+    if (instrumentOverlay.isOpen() || wanderer.playingInstrument !== null) {
+        const withinTime = now - lastInstrumentTapTime <= 500;
         const withinDist =
-            Math.hypot(clientX - lastInstrumentTapX, clientY - lastInstrumentTapY) <= 44;
+            Math.hypot(clientX - lastInstrumentTapX, clientY - lastInstrumentTapY) <= 120;
         if (withinTime && withinDist) {
             closeInstrument();
+            instrumentExitTapGuardUntil = now + 450;
         } else {
             lastInstrumentTapTime = now;
             lastInstrumentTapX = clientX;
@@ -1401,6 +1735,7 @@ function handleGroundTap(clientX: number, clientY: number): void {
         }
         return;
     }
+    if (now < instrumentExitTapGuardUntil) return;
     const zone = zoneManager.getCurrent();
     if (!zone) return;
     if (wanderer.praying || hasBlockingModalOpen()) {
@@ -1453,15 +1788,15 @@ renderer.domElement.addEventListener(
     (e) => {
         if (sceneEditor?.isActive) return;
         audio.init();
-        if (e.touches.length === 2) {
-            pinchStartDist = touchPairDist(e.touches);
+        if (e.targetTouches.length === 2) {
+            pinchStartDist = touchPairDist(e.targetTouches);
             pinchStartZoom = targetZoom;
             wasPinching = true;
             touchStartPos = null;
             return;
         }
-        if (e.touches.length === 1 && !wasPinching) {
-            touchStartPos = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY };
+        if (e.targetTouches.length === 1 && !wasPinching) {
+            touchStartPos = { x: e.targetTouches[0]!.clientX, y: e.targetTouches[0]!.clientY };
             touchStartYaw = targetSitOrbitYaw;
             touchStartPitch = targetSitOrbitPitch;
             touchMoved = false;
@@ -1474,17 +1809,17 @@ renderer.domElement.addEventListener(
     'touchmove',
     (e) => {
         if (sceneEditor?.isActive) return;
-        if (e.touches.length === 2) {
+        if (e.targetTouches.length === 2) {
             e.preventDefault();
-            const curDist = touchPairDist(e.touches);
+            const curDist = touchPairDist(e.targetTouches);
             if (pinchStartDist > 10) {
                 setZoom(pinchStartZoom * (curDist / pinchStartDist));
             }
             return;
         }
         const closeCamActive = wanderer.sitting || wanderer.playingInstrument !== null;
-        if (!touchStartPos || e.touches.length !== 1 || !closeCamActive) return;
-        const t = e.touches[0]!;
+        if (!touchStartPos || e.targetTouches.length !== 1 || !closeCamActive) return;
+        const t = e.targetTouches[0]!;
         const dx = t.clientX - touchStartPos.x;
         const dy = t.clientY - touchStartPos.y;
         if (!touchMoved && Math.hypot(dx, dy) > 10) {
@@ -1501,7 +1836,7 @@ renderer.domElement.addEventListener(
 renderer.domElement.addEventListener(
     'touchend',
     (e) => {
-        if (e.touches.length === 0) {
+        if (e.targetTouches.length === 0) {
             if (wasPinching) {
                 wasPinching = false;
                 touchStartPos = null;
@@ -1689,15 +2024,39 @@ function animate(now: number): void {
     const zone = zoneManager.getCurrent();
     const tideY = tide.update(dt);
     water.update(elapsedTime, tideY);
+    const fogClearRemainingMs = getWoodsFogClearRemainingMs();
+    if (woodsFogClearUntilMs > 0 && fogClearRemainingMs === 0) {
+        woodsFogClearUntilMs = 0;
+        persist();
+        hud.showToast('The mist returns to Coral Isle woods');
+    }
+    hud.syncFogClear(fogClearRemainingMs);
+    shrineModal.syncFogClearRemaining(fogClearRemainingMs);
+
+    const isCoralWoodsCleared = Boolean(
+        zone && CORAL_WOODS_ZONES.includes(zone.id) && fogClearRemainingMs > 0,
+    );
+    const clearTarget = isCoralWoodsCleared ? 1 : 0;
+    if (woodsFogClearBlend !== clearTarget) {
+        const step = dt * 0.75;
+        woodsFogClearBlend =
+            woodsFogClearBlend < clearTarget
+                ? Math.min(1, woodsFogClearBlend + step)
+                : Math.max(0, woodsFogClearBlend - step);
+    }
+    zone?.terrain?.setFogClearProgress?.(woodsFogClearBlend);
+    atmosphere.setFogClearBlend(woodsFogClearBlend);
+
     const zoneFogThickness = zone?.terrain?.fogThickness ?? 0;
+    const effectiveFogThickness = zoneFogThickness * (1 - woodsFogClearBlend);
     const perspFogBlend = Math.max(sitCamBlend, pavilionCamBlend, shrineCamBlend);
     const perspFogCurve = Math.pow(perspFogBlend, 2.2);
-    const fogMult = 1.0 + zoneFogThickness * 1.15;
+    const fogMult = THREE.MathUtils.lerp(1.0 + zoneFogThickness * 1.15, 0.75, woodsFogClearBlend);
     const horizonBoost =
         sitCamBlend > 0.01
             ? THREE.MathUtils.lerp(1.0, 1.25, THREE.MathUtils.clamp(1 - Math.abs(sitOrbitPitch) / 0.45, 0, 1))
             : 1.0;
-    const fogAdd = perspFogCurve * zoneFogThickness * 0.14 * horizonBoost;
+    const fogAdd = perspFogCurve * effectiveFogThickness * 0.14 * horizonBoost;
     const timeCfg = atmosphere.update(dt, cycleElapsed, fogMult, fogAdd);
     const nextPhase = atmosphere.getCurrentPhase(cycleElapsed);
     const nextRainHud = atmosphere.getRainFactor() >= 0.25;
@@ -1717,7 +2076,7 @@ function animate(now: number): void {
         camForward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
         camRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
         manualDir.set(0, 0, 0);
-        if (!cinematic.isPlaying && !instrumentOverlay.isOpen()) {
+        if (!cinematic.isPlaying && !instrumentOverlay.isOpen() && !entryPortal.isOpen()) {
             if (keys['w']) manualDir.add(camForward);
             if (keys['s']) manualDir.sub(camForward);
             if (keys['d']) manualDir.add(camRight);
@@ -1733,6 +2092,9 @@ function animate(now: number): void {
         }
 
         wanderer.update(dt, elapsedTime, manualDir, tideY, zone.navigation, wandererCallbacks);
+        const localMoving = manualDir.lengthSq() > 0.001 || wanderer.hasActivePath;
+        pushLocalRoomState(false, localMoving);
+        remoteWanderers.update(dt, elapsedTime);
         resourceSystem.update(
             dt,
             elapsedTime,
@@ -1748,7 +2110,7 @@ function animate(now: number): void {
                 zone.warmLights,
                 wanderer.position.x,
                 wanderer.position.z,
-                zoneFogThickness,
+                effectiveFogThickness,
             );
         }
         updateFogClearLights(
@@ -1800,7 +2162,15 @@ function animate(now: number): void {
             tideOverviewTimer > 0 ? computeMinZoom(zone?.worldSize ?? 44) : targetZoom;
 
         camTarget.lerp(desiredCam, Math.min(1, dt * 4.0));
-        orbitYawOffset = THREE.MathUtils.lerp(orbitYawOffset, targetOrbitYaw, Math.min(1, dt * 6.0));
+        const portalDrift =
+            entryPortal.isOpen() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                ? Math.sin(elapsedTime * 0.14) * 0.12
+                : 0;
+        orbitYawOffset = THREE.MathUtils.lerp(
+            orbitYawOffset,
+            entryPortal.isOpen() ? portalDrift : targetOrbitYaw,
+            Math.min(1, dt * 4.5),
+        );
         cameraZoom = THREE.MathUtils.lerp(cameraZoom, desiredZoom, Math.min(1, dt * 5.0));
 
         camera.zoom = cameraZoom;
@@ -1843,12 +2213,9 @@ function animate(now: number): void {
 
         if (
             pendingTideReveal &&
-            pavilionCamBlend <= 0 &&
             sitCamBlend <= 0 &&
             shrineCamBlend <= 0 &&
-            ((camTarget.distanceToSquared(desiredCam) < 0.08 &&
-                Math.abs(cameraZoom - desiredZoom) < 0.05) ||
-                tideOverviewTimer < 2.25)
+            (pavilionCamBlend <= 0.25 || tideOverviewTimer < 3.2)
         ) {
             const reveal = pendingTideReveal;
             pendingTideReveal = null;
@@ -1860,63 +2227,78 @@ function animate(now: number): void {
         if (cinematic.isPlaying || sitCamBlend > 0 || shrineCamBlend > 0 || pavilionCamBlend > 0) {
             const halfH = frustumSize / (2 * Math.max(0.5, cameraZoom));
             isoDir.set(Math.sin(yaw) * CAM_DIST, CAM_HEIGHT, Math.cos(yaw) * CAM_DIST).normalize();
+            const orthoDist = halfH / Math.tan(THREE.MathUtils.degToRad(DOLLY_ORTHO_FOV * 0.5));
+            isoPerspPos.copy(camTarget).addScaledVector(isoDir, orthoDist);
+            baseCamLookAt.copy(camTarget);
+            let baseFov = DOLLY_ORTHO_FOV;
+            let baseDist = orthoDist;
+
+            if (pavilionCamBlend > 0 && lastPavilionAnchor) {
+                const ps = pavilionCamBlend * pavilionCamBlend * (3 - 2 * pavilionCamBlend);
+                const pavYaw = lastPavilionAnchor.yaw + 0.18 + orbitYawOffset;
+                const dist = 3.55;
+                sitCamPos.set(
+                    lastPavilionAnchor.x + Math.sin(pavYaw) * dist,
+                    lastPavilionAnchor.y + 1.52,
+                    lastPavilionAnchor.z + Math.cos(pavYaw) * dist,
+                );
+                sitCamLookAt.set(
+                    lastPavilionAnchor.x,
+                    lastPavilionAnchor.y + 0.88,
+                    lastPavilionAnchor.z,
+                );
+                const res = blendDollyPose(
+                    isoPerspPos,
+                    camTarget,
+                    DOLLY_ORTHO_FOV,
+                    sitCamPos,
+                    sitCamLookAt,
+                    50,
+                    ps,
+                    blendedLookAt,
+                    baseCamLookAt,
+                );
+                isoPerspPos.copy(blendedLookAt);
+                baseFov = res.fov;
+                baseDist = res.dist;
+            }
+
+            const setPersp = (fov: number, dist: number, lookAt: THREE.Vector3): void => {
+                perspCamera.fov = fov;
+                perspCamera.near = Math.max(0.15, dist - 90);
+                perspCamera.far = dist + 150;
+                perspCamera.updateProjectionMatrix();
+                perspCamera.lookAt(lookAt);
+                activeCamera = perspCamera;
+                activePerspDist = dist;
+            };
 
             if (cinematic.isPlaying) {
-                const cinDist = halfH / Math.tan(THREE.MathUtils.degToRad(ISO_MATCH_FOV * 0.5));
-                isoPerspPos.copy(camTarget).addScaledVector(isoDir, cinDist);
-                perspCamera.near = 0.15;
-                perspCamera.far = 220;
-                if (cinematic.applyCamera(perspCamera, isoPerspPos, camTarget, ISO_MATCH_FOV, wanderer.position)) {
-                    activeCamera = perspCamera;
+                const cinPose = cinematic.getHeroCameraPose(
+                    wanderer.position,
+                    sitCamPos,
+                    sitCamLookAt,
+                );
+                if (cinPose) {
+                    const res = blendDollyPose(
+                        isoPerspPos,
+                        baseCamLookAt,
+                        baseFov,
+                        sitCamPos,
+                        sitCamLookAt,
+                        cinPose.fov,
+                        cinPose.blend,
+                        perspCamera.position,
+                        blendedLookAt,
+                    );
+                    setPersp(res.fov, res.dist, blendedLookAt);
+                } else if (pavilionCamBlend > 0 && lastPavilionAnchor) {
+                    perspCamera.position.copy(isoPerspPos);
+                    setPersp(baseFov, baseDist, baseCamLookAt);
                 } else {
                     activeCamera = camera;
                 }
             } else {
-                const orthoDist = halfH / Math.tan(THREE.MathUtils.degToRad(DOLLY_ORTHO_FOV * 0.5));
-                isoPerspPos.copy(camTarget).addScaledVector(isoDir, orthoDist);
-                baseCamLookAt.copy(camTarget);
-                let baseFov = DOLLY_ORTHO_FOV;
-                let baseDist = orthoDist;
-
-                if (pavilionCamBlend > 0 && lastPavilionAnchor) {
-                    const ps = pavilionCamBlend * pavilionCamBlend * (3 - 2 * pavilionCamBlend);
-                    const pavYaw = lastPavilionAnchor.yaw + 0.18 + orbitYawOffset;
-                    const dist = 3.55;
-                    sitCamPos.set(
-                        lastPavilionAnchor.x + Math.sin(pavYaw) * dist,
-                        lastPavilionAnchor.y + 1.52,
-                        lastPavilionAnchor.z + Math.cos(pavYaw) * dist,
-                    );
-                    sitCamLookAt.set(
-                        lastPavilionAnchor.x,
-                        lastPavilionAnchor.y + 0.88,
-                        lastPavilionAnchor.z,
-                    );
-                    const res = blendDollyPose(
-                        isoPerspPos,
-                        camTarget,
-                        DOLLY_ORTHO_FOV,
-                        sitCamPos,
-                        sitCamLookAt,
-                        50,
-                        ps,
-                        blendedLookAt,
-                        baseCamLookAt,
-                    );
-                    isoPerspPos.copy(blendedLookAt);
-                    baseFov = res.fov;
-                    baseDist = res.dist;
-                }
-
-                const setPersp = (fov: number, dist: number, lookAt: THREE.Vector3): void => {
-                    perspCamera.fov = fov;
-                    perspCamera.near = Math.max(0.15, dist - 90);
-                    perspCamera.far = dist + 150;
-                    perspCamera.updateProjectionMatrix();
-                    perspCamera.lookAt(lookAt);
-                    activeCamera = perspCamera;
-                    activePerspDist = dist;
-                };
 
                 if (shrineCamBlend > 0 && shrineCamAnchor) {
                     const s = shrineCamBlend * shrineCamBlend * (3 - 2 * shrineCamBlend);
