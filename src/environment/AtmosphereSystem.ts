@@ -65,10 +65,9 @@ export class AtmosphereSystem {
         sunPos: [...TIME_CONFIGS.morning.sunPos],
     };
 
-    // Weather state (independent random rain showers)
+    // Weather state (deterministic global schedule derived from UTC cycleSeconds)
     private raining = false;
     private rainFactor = 0;
-    private weatherTimer = 50 + Math.random() * 50;
 
     constructor(scene: THREE.Scene, water: WaterSystem) {
         this.scene = scene;
@@ -133,14 +132,20 @@ export class AtmosphereSystem {
         }
     }
 
-    public triggerRainShower(durationSeconds = 65): void {
-        this.raining = true;
-        this.weatherTimer = durationSeconds;
+    private isScheduledRain(cycleSeconds: number): boolean {
+        const slot = Math.floor(cycleSeconds / 90);
+        // Deterministic integer hash so all clients share identical shower windows
+        let h = (slot ^ 0x9e3779b9) >>> 0;
+        h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+        h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+        h = (h ^ (h >>> 16)) >>> 0;
+        return h % 100 < 24;
     }
 
-    public clearRain(): void {
-        this.raining = false;
-        this.weatherTimer = 65 + Math.random() * 75;
+    public syncInstant(cycleSeconds: number): void {
+        this.raining = this.isScheduledRain(cycleSeconds);
+        this.rainFactor = this.raining ? 1 : 0;
+        this.update(10, cycleSeconds);
     }
 
     public getRainFactor(): number {
@@ -230,19 +235,8 @@ export class AtmosphereSystem {
         return out;
     }
 
-    private updateWeather(dt: number): void {
-        this.weatherTimer -= dt;
-        if (this.weatherTimer <= 0) {
-            if (this.raining) {
-                this.raining = false;
-                this.weatherTimer = 65 + Math.random() * 75;
-            } else if (Math.random() < 0.28) {
-                this.raining = true;
-                this.weatherTimer = 45 + Math.random() * 45;
-            } else {
-                this.weatherTimer = 35 + Math.random() * 35;
-            }
-        }
+    private updateWeather(dt: number, cycleSeconds: number): void {
+        this.raining = this.isScheduledRain(cycleSeconds);
         const target = this.raining ? 1 : 0;
         this.rainFactor = THREE.MathUtils.lerp(this.rainFactor, target, Math.min(1, dt * 0.16));
         if (this.rainFactor < 0.002 && !this.raining) this.rainFactor = 0;
@@ -254,7 +248,7 @@ export class AtmosphereSystem {
         fogDensityMult = 1.0,
         fogDensityAdd = 0.0,
     ): TimeConfig {
-        this.updateWeather(dt);
+        this.updateWeather(dt, cycleSeconds);
         const cfg = this.computeCycleConfig(cycleSeconds);
         const lerpRate = Math.min(1, dt * 2.4);
 

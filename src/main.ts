@@ -1,11 +1,6 @@
 import './ui/styles/main.css';
 import * as THREE from 'three';
-import {
-    DIURNAL_PHASES,
-    getNextDiurnalPhase,
-    PHASE_DURATION_SECONDS,
-    type DiurnalPhase,
-} from './assets/palettes/timePalettes';
+import { type DiurnalPhase } from './assets/palettes/timePalettes';
 import {
     DEFAULT_HAIR_ID,
     SHRINE_APPEARANCE_IDS,
@@ -349,8 +344,10 @@ function computeMinZoom(worldSize: number): number {
     return Math.min(1.8, Math.max(0.85, Math.ceil(Math.max(minW, minZ) * 20) / 20));
 }
 
+let serverClockOffsetMs = 0;
+const getSyncedCycleSeconds = (): number => (Date.now() + serverClockOffsetMs) / 1000;
 let timeMode: DiurnalPhase = 'morning';
-let cycleElapsed = 0;
+let cycleElapsed = getSyncedCycleSeconds();
 let hudRainState = false;
 let followCamera = isPortraitViewport();
 let cameraZoom = Math.max(1.0, computeMinZoom(44));
@@ -431,6 +428,9 @@ const tide = new TideSystem();
 const water = new WaterSystem(scene);
 water.update(0, tide.currentY);
 const atmosphere = new AtmosphereSystem(scene, water);
+atmosphere.syncInstant(cycleElapsed);
+timeMode = atmosphere.getCurrentPhase(cycleElapsed);
+hudRainState = atmosphere.getRainFactor() >= 0.25;
 
 const MAX_WARM_LIGHTS = 8;
 const warmLightPool: THREE.PointLight[] = Array.from(
@@ -705,15 +705,6 @@ const syncHudWeather = (): void => {
 };
 
 const hud = new HudController({
-    onCycleTime: () => {
-        audio.init();
-        const curIdx = DIURNAL_PHASES.indexOf(timeMode);
-        timeMode = getNextDiurnalPhase(timeMode);
-        const nextIdx = DIURNAL_PHASES.indexOf(timeMode);
-        const fullCycles = Math.floor(cycleElapsed / FULL_DAY_CYCLE_SECONDS) + (nextIdx <= curIdx ? 1 : 0);
-        cycleElapsed = fullCycles * FULL_DAY_CYCLE_SECONDS + nextIdx * PHASE_DURATION_SECONDS;
-        syncHudWeather();
-    },
     onToggleAudio: () => {
         audio.init();
         audioEnabled = !audioEnabled;
@@ -1431,7 +1422,15 @@ const roomClient = new RoomClient({
             hud.showToast('This island is full (max 6 wanderers)');
         }
     },
-    onWelcome: (_selfId, players) => {
+    onWelcome: (_selfId, players, serverNow) => {
+        if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {
+            serverClockOffsetMs = serverNow - Date.now();
+            cycleElapsed = getSyncedCycleSeconds();
+            atmosphere.syncInstant(cycleElapsed);
+            timeMode = atmosphere.getCurrentPhase(cycleElapsed);
+            hudRainState = atmosphere.getRainFactor() >= 0.25;
+            syncHudWeather();
+        }
         remoteWanderers.setActiveZone(zoneManager.getCurrent()?.id ?? 'terraceMeadow');
         remoteWanderers.syncRoster(players);
         sendCurrentOutfit();
@@ -2663,7 +2662,7 @@ function animate(now: number): void {
     const dt = Math.min(0.05, frameMs / 1000);
     lastTime = now;
     elapsedTime += dt;
-    cycleElapsed += dt;
+    cycleElapsed = getSyncedCycleSeconds();
 
     const zone = zoneManager.getCurrent();
     const tideY = tide.update(dt);

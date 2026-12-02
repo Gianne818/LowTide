@@ -24,7 +24,7 @@ export type RoomConnectionStatus = 'disconnected' | 'connecting' | 'connected' |
 
 export interface RoomClientCallbacks {
     readonly onStatusChange?: (status: RoomConnectionStatus, roomId: string | null) => void;
-    readonly onWelcome?: (selfUserId: string, players: readonly RoomPlayerState[]) => void;
+    readonly onWelcome?: (selfUserId: string, players: readonly RoomPlayerState[], serverNow?: number) => void;
     readonly onPlayerJoin?: (player: RoomPlayerState) => void;
     readonly onPlayerLeave?: (userId: string) => void;
     readonly onPlayerState?: (patch: Partial<RoomPlayerState> & { readonly userId: string }) => void;
@@ -277,8 +277,9 @@ export class RoomClient {
                 this.selfUserId = typeof selfObj?.userId === 'string' ? selfObj.userId : null;
                 this.setStatus('connected');
                 const players = Array.isArray(msg.players) ? (msg.players as RoomPlayerState[]) : [];
+                const serverNow = typeof msg.serverNow === 'number' ? msg.serverNow : undefined;
                 if (this.selfUserId) {
-                    this.callbacks.onWelcome?.(this.selfUserId, players);
+                    this.callbacks.onWelcome?.(this.selfUserId, players, serverNow);
                 }
                 break;
             }

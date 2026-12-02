@@ -26,7 +26,6 @@ const FULLSCREEN_ICONS = {
 };
 
 export interface HudCallbacks {
-    readonly onCycleTime: () => void;
     readonly onToggleAudio: () => void;
     readonly onToggleFullscreen: () => void;
     readonly onToggleCustomize: () => void;
@@ -74,7 +73,6 @@ export class HudController {
     private isDrawerOpen: () => boolean = () => false;
 
     constructor(callbacks: HudCallbacks) {
-        document.getElementById('btn-time')?.addEventListener('click', callbacks.onCycleTime);
         document.getElementById('btn-audio')?.addEventListener('click', callbacks.onToggleAudio);
         this.elFullscreenBtn?.addEventListener('click', callbacks.onToggleFullscreen);
         document.getElementById('btn-customize')?.addEventListener('click', callbacks.onToggleCustomize);

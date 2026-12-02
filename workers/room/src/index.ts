@@ -201,6 +201,7 @@ export class IslandRoom extends DurableObject<Env> {
                 type: 'welcome',
                 roomId,
                 maxPlayers: MAX_PLAYERS,
+                serverNow: Date.now(),
                 self: session,
                 players,
             }),
