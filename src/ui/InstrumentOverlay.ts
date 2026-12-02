@@ -230,6 +230,7 @@ export interface InstrumentOverlayCallbacks {
 
 export class InstrumentOverlay {
     private readonly elRoot = document.getElementById('instrument-overlay');
+    private readonly elTitle = document.getElementById('inst-title');
     private readonly elGrid = document.getElementById('instrument-grid');
     private readonly elResizeHandle = document.getElementById('inst-resize-handle');
     private readonly elKeyLabel = document.getElementById('inst-key-label');
@@ -288,6 +289,11 @@ export class InstrumentOverlay {
 
     public isOpen(): boolean {
         return this.elRoot?.classList.contains('inst-visible') ?? false;
+    }
+
+    public setTitle(title: string): void {
+        if (this.elTitle) this.elTitle.textContent = title;
+        this.elRoot?.setAttribute('aria-label', title);
     }
 
     public setOpen(open: boolean): void {

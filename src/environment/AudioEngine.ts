@@ -1,5 +1,5 @@
 import type { TimeMode } from '../assets/palettes/timePalettes';
-import type { ResourceKind } from '../assets/palettes/cosmetics';
+import type { InstrumentId, ResourceKind } from '../assets/palettes/cosmetics';
 
 export interface SoundscapeMix {
     waves: number;
@@ -77,6 +77,7 @@ export class AudioEngine {
         sfx: GainNode;
         instrument: GainNode;
         instrumentIn: GainNode;
+        ocarinaIn: GainNode;
     } | null = null;
 
     private gains: {
@@ -93,6 +94,7 @@ export class AudioEngine {
 
     private cracklePan: StereoPannerNode | null = null;
     private ukuleleWave: PeriodicWave | null = null;
+    private ocarinaWave: PeriodicWave | null = null;
 
     // Shared pre-allocated noise/impulse buffers (zero per-shot allocation)
     private pinkBuf: AudioBuffer | null = null;
@@ -215,8 +217,16 @@ export class AudioEngine {
             instBodyRes.connect(instRevSend);
             instRevSend.connect(reverbBus);
 
-            this.buses = { ambience, chimes, sfx, instrument, instrumentIn: instBodyRes };
+            const ocarinaIn = ctx.createGain();
+            const ocarinaRevSend = ctx.createGain();
+            ocarinaRevSend.gain.value = 0.28;
+            ocarinaIn.connect(instrument);
+            ocarinaIn.connect(ocarinaRevSend);
+            ocarinaRevSend.connect(reverbBus);
+
+            this.buses = { ambience, chimes, sfx, instrument, instrumentIn: instBodyRes, ocarinaIn };
             this.ukuleleWave = this.buildUkuleleWave(ctx);
+            this.ocarinaWave = this.buildOcarinaWave(ctx);
 
             // Pre-allocate shared noise buffers once
             this.pinkBuf = this.buildPinkNoiseBuffer(ctx, 4.0);
@@ -945,21 +955,21 @@ export class AudioEngine {
         this.trackOneShot(tail + 0.12);
     }
 
-    public playUkuleleNote(midiNote: number, x?: number, z?: number): void {
-        if (!this.started || !this.ctx || !this.buses || !this.enabled) return;
-        const ctx = this.ctx;
-        const now = ctx.currentTime;
-        const budget = AUDIO_QUALITY_BUDGET[this.quality];
+    public playInstrumentNote(id: InstrumentId, midiNote: number, x?: number, z?: number): void {
+        if (id === 'ocarina') {
+            this.playOcarinaNote(midiNote, x, z);
+        } else {
+            this.playUkuleleNote(midiNote, x, z);
+        }
+    }
 
-        // Drop finished voices cleanly before checking polyphony cap
+    private prepareInstrumentVoice(now: number, maxVoices: number): void {
         for (let i = this.ukuleleVoices.length - 1; i >= 0; i--) {
             if (this.ukuleleVoices[i]!.endTime <= now) {
                 this.ukuleleVoices.splice(i, 1);
             }
         }
-
-        // Steal oldest note gracefully when spamming notes
-        while (this.ukuleleVoices.length >= budget.maxVoices) {
+        while (this.ukuleleVoices.length >= maxVoices) {
             const oldest = this.ukuleleVoices.shift()!;
             try {
                 oldest.env.gain.cancelScheduledValues(now);
@@ -969,6 +979,42 @@ export class AudioEngine {
                 // Ignore already-stopped oscillator
             }
         }
+    }
+
+    private connectInstrumentOutput(
+        env: GainNode,
+        targetBus: GainNode,
+        x?: number,
+        z?: number,
+    ): void {
+        if (!this.ctx) return;
+        if (x !== undefined && z !== undefined) {
+            const dx = x - this.listener.x;
+            const dz = z - this.listener.z;
+            const distSq = dx * dx + dz * dz;
+            if (distSq >= 0.25) {
+                const dist = Math.sqrt(distSq);
+                const atten =
+                    dist <= 1.5 ? 1.0 : Math.pow(Math.max(0.06, 1 - (dist - 1.5) / 30), 1.35);
+                const gain = this.ctx.createGain();
+                gain.gain.value = atten;
+                const panner = this.ctx.createStereoPanner();
+                panner.pan.value = this.computePan(x, z);
+                env.connect(gain);
+                gain.connect(panner);
+                panner.connect(targetBus);
+                return;
+            }
+        }
+        env.connect(targetBus);
+    }
+
+    public playUkuleleNote(midiNote: number, x?: number, z?: number): void {
+        if (!this.started || !this.ctx || !this.buses || !this.enabled) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const budget = AUDIO_QUALITY_BUDGET[this.quality];
+        this.prepareInstrumentVoice(now, budget.maxVoices);
 
         const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
         const decay = Math.max(0.72, Math.min(1.35, 1.3 - (midiNote - 55) * 0.014));
@@ -996,30 +1042,7 @@ export class AudioEngine {
 
         osc.connect(pluckFilter);
         pluckFilter.connect(env);
-
-        // Skip spatial pan/gain nodes for local player or near-listener notes
-        let connectedSpatial = false;
-        if (x !== undefined && z !== undefined) {
-            const dx = x - this.listener.x;
-            const dz = z - this.listener.z;
-            const distSq = dx * dx + dz * dz;
-            if (distSq >= 0.25) {
-                const dist = Math.sqrt(distSq);
-                const atten =
-                    dist <= 1.5 ? 1.0 : Math.pow(Math.max(0.06, 1 - (dist - 1.5) / 30), 1.35);
-                const gain = ctx.createGain();
-                gain.gain.value = atten;
-                const panner = ctx.createStereoPanner();
-                panner.pan.value = this.computePan(x, z);
-                env.connect(gain);
-                gain.connect(panner);
-                panner.connect(this.buses.instrumentIn);
-                connectedSpatial = true;
-            }
-        }
-        if (!connectedSpatial) {
-            env.connect(this.buses.instrumentIn);
-        }
+        this.connectInstrumentOutput(env, this.buses.instrumentIn, x, z);
 
         const endTime = now + decay + 0.04;
         osc.start(now);
@@ -1045,6 +1068,59 @@ export class AudioEngine {
         }
     }
 
+    public playOcarinaNote(midiNote: number, x?: number, z?: number): void {
+        if (!this.started || !this.ctx || !this.buses || !this.enabled) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const budget = AUDIO_QUALITY_BUDGET[this.quality];
+        this.prepareInstrumentVoice(now, budget.maxVoices);
+
+        const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
+        const decay = 1.05;
+
+        const osc = ctx.createOscillator();
+        if (this.ocarinaWave) {
+            osc.setPeriodicWave(this.ocarinaWave);
+        } else {
+            osc.type = 'sine';
+        }
+        // Subtle pitch scoop on breath onset for natural ceramic vessel warmth
+        osc.frequency.setValueAtTime(freq * 0.985, now);
+        osc.frequency.exponentialRampToValueAtTime(freq, now + 0.032);
+
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.exponentialRampToValueAtTime(0.21, now + 0.034);
+        env.gain.exponentialRampToValueAtTime(0.14, now + 0.24);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+
+        osc.connect(env);
+        this.connectInstrumentOutput(env, this.buses.ocarinaIn, x, z);
+
+        const endTime = now + decay + 0.04;
+        osc.start(now);
+        osc.stop(endTime);
+        this.ukuleleVoices.push({ osc, env, endTime });
+
+        // Soft airy breath chiff only under light load
+        if (this.whiteBuf && this.ukuleleVoices.length <= budget.pluckNoiseCutoff) {
+            const breath = ctx.createBufferSource();
+            breath.buffer = this.whiteBuf;
+            const bFilter = ctx.createBiquadFilter();
+            bFilter.type = 'bandpass';
+            bFilter.frequency.value = Math.min(3400, Math.max(700, freq * 1.15));
+            bFilter.Q.value = 3.2;
+            const bg = ctx.createGain();
+            bg.gain.setValueAtTime(0.0005, now);
+            bg.gain.exponentialRampToValueAtTime(0.028, now + 0.014);
+            bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+            breath.connect(bFilter);
+            bFilter.connect(bg);
+            bg.connect(env);
+            breath.start(now, Math.random() * 0.5, 0.1);
+        }
+    }
+
     public dispose(): void {
         if (this.ctx) {
             void this.ctx.close();
@@ -1061,6 +1137,7 @@ export class AudioEngine {
             this.gains = null;
             this.cracklePan = null;
             this.ukuleleWave = null;
+            this.ocarinaWave = null;
             this.pinkBuf = null;
             this.whiteBuf = null;
             this.crackleBuf = null;
@@ -1102,6 +1179,15 @@ export class AudioEngine {
         imag[2] += 0.28;
         imag[3] += 0.09;
         imag[4] += 0.04;
+        return ctx.createPeriodicWave(real, imag);
+    }
+
+    private buildOcarinaWave(ctx: AudioContext): PeriodicWave {
+        const real = new Float32Array(4);
+        const imag = new Float32Array(4);
+        imag[1] = 1.0;
+        imag[2] = 0.08;
+        imag[3] = 0.025;
         return ctx.createPeriodicWave(real, imag);
     }
 

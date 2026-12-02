@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { type DiurnalPhase } from './assets/palettes/timePalettes';
 import {
     DEFAULT_HAIR_ID,
+    INSTRUMENTS,
     SHRINE_APPEARANCE_IDS,
     WOODS_FOG_CLEAR_BLESSING_ID,
     WOODS_FOG_CLEAR_DURATION_MS,
@@ -632,6 +633,7 @@ const openInstrument = (id: InstrumentId): void => {
     joystick.reset();
     lastInstrumentTapTime = 0;
     wanderer.setPlayingInstrument(id);
+    instrumentOverlay.setTitle(INSTRUMENTS[id].label);
     instrumentOverlay.setOpen(true);
     customizeDrawer.syncInstruments(unlockedInstruments, id);
     syncInterfaceChrome();
@@ -905,10 +907,11 @@ const customizeDrawer = new CustomizationDrawer({
 
 const instrumentOverlay = new InstrumentOverlay({
     onPlayNote: (midiNote) => {
+        const inst = wanderer.playingInstrument ?? 'ukulele';
         audio.init();
-        audio.playUkuleleNote(midiNote);
+        audio.playInstrumentNote(inst, midiNote);
         wanderer.triggerStrum();
-        roomClient.sendUkulele(midiNote);
+        roomClient.sendUkulele(midiNote, inst);
     },
     onScaleChange: (scale) => {
         customizeDrawer.syncInstrumentScale(scale);
@@ -949,10 +952,13 @@ const shrineModal = new ShrineModal({
             saveData.hairStyle = item.id;
             wanderer.setHairStyle(item.id);
             customizeDrawer.syncHair(item.id);
+        } else if (item.category === 'instruments' && isInstrumentId(item.id)) {
+            unlockedInstruments.add(item.id);
+            customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
         }
         persist();
         audio.init();
-        audio.playResourceChime('sunmotes');
+        audio.playResourceChime(item.costStarlight > 0 ? 'starlight' : 'sunmotes');
         hud.syncResources(resources.sunmotes, resources.starlight);
         shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
         customizeDrawer.syncUnlockedItems(unlockedItems);
@@ -1002,6 +1008,9 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     if (Array.isArray(raw.unlockedInstruments)) {
         unlockedInstruments.clear();
         for (const id of raw.unlockedInstruments) {
+            if (isInstrumentId(id)) unlockedInstruments.add(id);
+        }
+        for (const id of unlockedItems) {
             if (isInstrumentId(id)) unlockedInstruments.add(id);
         }
         customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
@@ -1463,9 +1472,9 @@ const roomClient = new RoomClient({
     onPlayerOutfit: (patch) => {
         remoteWanderers.applyOutfitPatch(patch);
     },
-    onPlayerUkulele: (userId, _zoneId, midiNote) => {
+    onPlayerUkulele: (userId, _zoneId, midiNote, instrument) => {
         const pos = remoteWanderers.triggerUkulele(userId);
-        if (pos) audio.playUkuleleNote(midiNote, pos.x, pos.z);
+        if (pos) audio.playInstrumentNote(instrument ?? 'ukulele', midiNote, pos.x, pos.z);
     },
     onPlayerEmote: (fromUserId, _targetUserId, emoteId) => {
         const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';

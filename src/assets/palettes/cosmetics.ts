@@ -10,7 +10,10 @@ export const WOODS_FOG_CLEAR_BLESSING_ID = 'clearWoodsFog';
 export const WOODS_FOG_CLEAR_DURATION_MS = 15 * 60 * 1000;
 export const WOODS_FOG_CLEAR_COST_STARLIGHT = 2;
 
-export const INSTRUMENT_IDS = ['ukulele'] as const;
+export const OCARINA_ITEM_ID = 'ocarina';
+export const OCARINA_COST_STARLIGHT = 15;
+
+export const INSTRUMENT_IDS = ['ukulele', 'ocarina'] as const;
 
 export type InstrumentId = (typeof INSTRUMENT_IDS)[number];
 
@@ -18,6 +21,7 @@ export interface InstrumentSpec {
     readonly id: InstrumentId;
     readonly label: string;
     readonly description: string;
+    readonly lockedHint: string;
     readonly minRows: number;
     readonly maxRows: number;
     readonly defaultRows: number;
@@ -28,6 +32,16 @@ export const INSTRUMENTS: Record<InstrumentId, InstrumentSpec> = {
         id: 'ukulele',
         label: 'Sun-Star Ukulele',
         description: 'Driftwood ukulele inlaid with a Sunmote ring & Starlight crest',
+        lockedHint: 'Find floating in Coral Isle to unlock',
+        minRows: 2,
+        maxRows: 6,
+        defaultRows: 3,
+    },
+    ocarina: {
+        id: 'ocarina',
+        label: 'Coastal Ocarina',
+        description: 'Glazed turquoise ceramic ocarina humming with sea breeze',
+        lockedHint: 'Obtain at Forest Shrine for 15 Starlight',
         minRows: 2,
         maxRows: 6,
         defaultRows: 3,
@@ -63,6 +77,14 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         description: 'Single spirited crown ahoge sprout on a bare crown',
         costSunmotes: 15,
         costStarlight: 0,
+    },
+    {
+        id: OCARINA_ITEM_ID,
+        category: 'instruments',
+        label: 'Coastal Ocarina',
+        description: 'Glazed ceramic vessel flute humming with coastal breeze',
+        costSunmotes: 0,
+        costStarlight: OCARINA_COST_STARLIGHT,
     },
     {
         id: WOODS_FOG_CLEAR_BLESSING_ID,

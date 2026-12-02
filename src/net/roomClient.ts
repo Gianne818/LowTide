@@ -35,7 +35,12 @@ export interface RoomClientCallbacks {
         readonly hairStyle: HairId;
         readonly wearHat: boolean;
     }) => void;
-    readonly onPlayerUkulele?: (userId: string, zoneId: string, midiNote: number) => void;
+    readonly onPlayerUkulele?: (
+        userId: string,
+        zoneId: string,
+        midiNote: number,
+        instrument?: InstrumentId,
+    ) => void;
     readonly onPlayerEmote?: (fromUserId: string, targetUserId: string | null, emoteId: string) => void;
     readonly onFriendChat?: (fromUserId: string, text: string, ts: number) => void;
     readonly onRoomChat?: (fromUserId: string, text: string, ts: number) => void;
@@ -159,8 +164,8 @@ export class RoomClient {
         this.sendRaw({ type: 'outfit', ...outfit });
     }
 
-    public sendUkulele(midiNote: number): void {
-        this.sendRaw({ type: 'ukulele', midiNote });
+    public sendUkulele(midiNote: number, instrument: InstrumentId = 'ukulele'): void {
+        this.sendRaw({ type: 'ukulele', midiNote, instrument });
     }
 
     public sendEmote(emoteId: string, targetUserId?: string): void {
@@ -321,7 +326,11 @@ export class RoomClient {
                     typeof msg.zoneId === 'string' &&
                     typeof msg.midiNote === 'number'
                 ) {
-                    this.callbacks.onPlayerUkulele?.(msg.userId, msg.zoneId, msg.midiNote);
+                    const inst =
+                        msg.instrument === 'ocarina' || msg.instrument === 'ukulele'
+                            ? msg.instrument
+                            : undefined;
+                    this.callbacks.onPlayerUkulele?.(msg.userId, msg.zoneId, msg.midiNote, inst);
                 }
                 break;
             }

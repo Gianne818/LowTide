@@ -5,6 +5,7 @@ import {
     type HairId,
     type InstrumentId,
 } from '../../assets/palettes/cosmetics';
+import { buildCoastalOcarina, type CoastalOcarinaBuild } from '../../assets/prefabs/CoastalOcarina';
 import { buildSunStarUkulele, type SunStarUkuleleBuild } from '../../assets/prefabs/SunStarUkulele';
 import {
     buildCloakFabricTexture,
@@ -52,6 +53,8 @@ export class WandererRig {
     private readonly scarfTailL = new THREE.Group();
     private readonly scarfTailR = new THREE.Group();
     private heldUkulele: SunStarUkuleleBuild | null = null;
+    private heldOcarina: CoastalOcarinaBuild | null = null;
+    private heldInstrumentId: InstrumentId | null = null;
 
     private readonly fabricTex: THREE.CanvasTexture;
     private readonly faceTex: THREE.CanvasTexture;
@@ -286,6 +289,13 @@ export class WandererRig {
         this.heldUkulele.group.scale.setScalar(0.92);
         this.heldUkulele.group.visible = false;
         this.torsoGroup.add(this.heldUkulele.group);
+
+        this.heldOcarina = buildCoastalOcarina();
+        this.heldOcarina.group.position.set(0.015, 0.91, 0.245);
+        this.heldOcarina.group.rotation.set(0.24, -0.06, -0.08);
+        this.heldOcarina.group.scale.setScalar(0.95);
+        this.heldOcarina.group.visible = false;
+        this.torsoGroup.add(this.heldOcarina.group);
 
         // -----------------------------------------------------------------------
         // 4. Star-Speckled Gold-Trimmed Cape & Soft Draped Cowl Scarf
@@ -756,8 +766,12 @@ export class WandererRig {
     }
 
     public setHeldInstrument(id: InstrumentId | null): void {
+        this.heldInstrumentId = id;
         if (this.heldUkulele) {
             this.heldUkulele.group.visible = id === 'ukulele';
+        }
+        if (this.heldOcarina) {
+            this.heldOcarina.group.visible = id === 'ocarina';
         }
     }
 
@@ -782,6 +796,18 @@ export class WandererRig {
                 rate,
             );
             this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, 0.04, rate);
+        }
+
+        if (this.heldInstrumentId === 'ocarina') {
+            // Both hands cradle ocarina gently up toward the mouth
+            const breathBob = strumKick * 0.16;
+            this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, -1.28 - breathBob, rate);
+            this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, 0.42, rate);
+            this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, -1.28 - breathBob, rate);
+            this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, -0.42, rate);
+            this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, 0.12 + breathBob * 0.4, dt * 6);
+            this.headPivot.rotation.z = THREE.MathUtils.lerp(this.headPivot.rotation.z, sway * 1.1, dt * 4);
+            return;
         }
 
         // Left hand supports ukulele neck; right hand strums over soundhole
@@ -909,6 +935,8 @@ export class WandererRig {
     public dispose(): void {
         this.heldUkulele?.dispose();
         this.heldUkulele = null;
+        this.heldOcarina?.dispose();
+        this.heldOcarina = null;
         this.activeHair?.dispose();
         this.activeHair = null;
         this.fabricTex.dispose();

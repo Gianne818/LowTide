@@ -303,6 +303,10 @@ export class IslandRoom extends DurableObject<Env> {
                         userId: session.userId,
                         zoneId: session.zoneId,
                         midiNote: msg.midiNote,
+                        instrument:
+                            typeof msg.instrument === 'string'
+                                ? msg.instrument.slice(0, 24)
+                                : 'ukulele',
                     },
                     ws,
                     session.zoneId,

@@ -163,7 +163,7 @@ export class CustomizationDrawer {
                     <span>${spec.label}</span>
                 </div>
                 <div class="text-[11px] text-white/55 leading-snug mt-0.5">${
-                    owned ? spec.description : 'Find floating in the world to unlock'
+                    owned ? spec.description : spec.lockedHint
                 }</div>
             `;
             card.appendChild(info);
