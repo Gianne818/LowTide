@@ -219,6 +219,7 @@ export const openShallowsZone: ZoneDefinition = {
             moments: [...terrain.moments],
             resourceSpots: placedProps.resourceSpots,
             terrain,
+            getNearestLitLantern: (px, pz) => placedProps.getNearestLitLantern(px, pz),
             navigation: {
                 worldSize: WORLD_SIZE,
                 getTerrainHeight: terrain.getHeight,
@@ -245,8 +246,8 @@ export const openShallowsZone: ZoneDefinition = {
                     const sample = currentMinnows.sampleCurrent(x, z);
                     if (sample?.entered && currentChimeCooldown <= 0) {
                         currentChimeCooldown = 1.4;
-                        ctx.playWindChime(0.14, 2);
-                        ctx.playWaterPlop(1.35, 0.1);
+                        ctx.playWindChime(0.14, 2, x, z);
+                        ctx.playWaterPlop(1.35, 0.1, x, z);
                         ctx.spawnRipple(x, z, 1.0);
                     }
                     return sample ?? placedProps.sampleCurrent(x, z);
@@ -257,8 +258,7 @@ export const openShallowsZone: ZoneDefinition = {
                         const trigger = j.tryTrigger(x, y, z, facing, tideY);
                         if (trigger) {
                             ctx.spawnRipple(j.x, j.z, 1.2);
-                            ctx.playWaterPlop(1.45, 0.16);
-                            ctx.playWindChime(0.2, 2);
+                            ctx.playJellyfishBounce?.(j.x, j.z);
                             return trigger;
                         }
                     }

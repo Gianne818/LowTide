@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FootstepSurface } from '../environment/AudioEngine';
 import type { ActiveCinematicPose } from '../core/CinematicDirector';
 import { type CloakId, type HairId, type InstrumentId } from '../assets/palettes/cosmetics';
 import type { CircleCollider } from '../assets/prefabs/WeepingWillow';
@@ -49,7 +50,7 @@ export interface ZoneNavigationContext {
 }
 
 export interface WandererCallbacks {
-    readonly onFootstep: (inWater: boolean) => void;
+    readonly onFootstep: (surface: FootstepSurface) => void;
     readonly onRipple: (x: number, z: number, strength: number) => void;
     readonly onPlop?: (pitchMult: number, volume: number) => void;
 }
@@ -489,7 +490,7 @@ export class Wanderer {
                         callbacks.onRipple(this.position.x, this.position.z, 0.95);
                         callbacks.onPlop?.(0.95, 0.14);
                     } else {
-                        callbacks.onFootstep(false);
+                        callbacks.onFootstep(landOnPier ? 'wood' : this.wasElevated ? 'stone' : 'grass');
                     }
                     this.group.position.copy(this.position);
                     this.group.rotation.y = this.facing;
@@ -755,7 +756,23 @@ export class Wanderer {
                 this.stepTimer -= dt;
                 if (this.stepTimer <= 0) {
                     this.stepTimer = this.currentBoost > 0.2 ? 0.24 : 0.34;
-                    callbacks.onFootstep(wading);
+                    let surface: FootstepSurface;
+                    if (wading) {
+                        surface = 'water';
+                    } else if (this.onPier) {
+                        surface = 'wood';
+                    } else if (
+                        nav.isOnSteppingStoneCauseway(this.position.x, this.position.z) ||
+                        nav.getSteppingStoneHeight(this.position.x, this.position.z) !== null ||
+                        this.position.y > terrainH + 0.18
+                    ) {
+                        surface = 'stone';
+                    } else if (terrainH < tideY + 0.36) {
+                        surface = 'sand';
+                    } else {
+                        surface = 'grass';
+                    }
+                    callbacks.onFootstep(surface);
                 }
                 if (wading) {
                     this.rippleTimer -= dt;

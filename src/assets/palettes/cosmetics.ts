@@ -43,7 +43,28 @@ export interface UnlockableItemSpec {
     readonly costStarlight: number;
 }
 
-export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [];
+export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
+    {
+        id: 'skyArrow',
+        category: 'appearance',
+        label: 'Sky Arrow',
+        description: 'Luminous wind-seeker arrow mark across the crown and brow',
+        costSunmotes: 15,
+        costStarlight: 0,
+    },
+    {
+        id: 'loneAhoge',
+        category: 'appearance',
+        label: 'Ahoge',
+        description: 'Single spirited crown ahoge sprout on a bare crown',
+        costSunmotes: 15,
+        costStarlight: 0,
+    },
+];
+
+export const SHRINE_APPEARANCE_IDS: ReadonlySet<string> = new Set(
+    SHRINE_CATALOG.filter((item) => item.category === 'appearance').map((item) => item.id),
+);
 
 export interface CloakPalette {
     readonly id: CloakId;

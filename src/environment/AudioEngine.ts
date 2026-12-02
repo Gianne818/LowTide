@@ -6,6 +6,7 @@ export interface SoundscapeMix {
     breeze: number;
     chimes: number;
     nature: number;
+    sfx: number;
 }
 
 export const DEFAULT_SOUNDSCAPE_MIX: Readonly<SoundscapeMix> = {
@@ -13,17 +14,77 @@ export const DEFAULT_SOUNDSCAPE_MIX: Readonly<SoundscapeMix> = {
     breeze: 0.55,
     chimes: 0.6,
     nature: 0.65,
+    sfx: 0.75,
 };
+
+export type FootstepSurface = 'water' | 'wood' | 'stone' | 'sand' | 'grass';
+
+export interface AudioListenerFrame {
+    readonly x: number;
+    readonly z: number;
+    readonly rightX: number;
+    readonly rightZ: number;
+    readonly nearestLitLantern?: { readonly x: number; readonly z: number; readonly distSq: number } | null;
+}
+
+/** Dynamic world-driven ambience scaling per TimeMode (never mutates user sliders). */
+const AMBIENCE_PROFILES: Record<
+    TimeMode,
+    { waves: number; waveCutoff: number; breeze: number; breezeCutoff: number; chimeRate: number }
+> = {
+    morning: { waves: 0.9, waveCutoff: 355, breeze: 0.72, breezeCutoff: 1050, chimeRate: 0.78 },
+    golden: { waves: 1.0, waveCutoff: 380, breeze: 1.05, breezeCutoff: 960, chimeRate: 1.15 },
+    dusk: { waves: 0.85, waveCutoff: 310, breeze: 0.8, breezeCutoff: 820, chimeRate: 0.95 },
+    night: { waves: 0.72, waveCutoff: 250, breeze: 0.55, breezeCutoff: 700, chimeRate: 0.55 },
+    drizzle: { waves: 1.08, waveCutoff: 410, breeze: 1.12, breezeCutoff: 1120, chimeRate: 0.65 },
+};
+
+/** Perceptual slider curve: squared amplitude with true mute at 0. */
+function sliderGain(value01: number): number {
+    const c = Math.max(0, Math.min(1, value01));
+    return c <= 0.001 ? 0 : c * c;
+}
 
 export class AudioEngine {
     private ctx: AudioContext | null = null;
     private master: GainNode | null = null;
-    private gains: { waves: GainNode; breeze: GainNode; rain: GainNode } | null = null;
+    private limiter: DynamicsCompressorNode | null = null;
+    private reverb: ConvolverNode | null = null;
+    private reverbReturn: GainNode | null = null;
+
+    private buses: {
+        ambience: GainNode;
+        chimes: GainNode;
+        sfx: GainNode;
+        instrument: GainNode;
+    } | null = null;
+
+    private gains: {
+        waves: GainNode;
+        breeze: GainNode;
+        rain: GainNode;
+        lanternCrackle: GainNode;
+    } | null = null;
+
+    private filters: {
+        waves: BiquadFilterNode;
+        breeze: BiquadFilterNode;
+    } | null = null;
+
+    private cracklePan: StereoPannerNode | null = null;
+
+    // Shared pre-allocated noise/impulse buffers (zero per-shot allocation)
+    private pinkBuf: AudioBuffer | null = null;
+    private whiteBuf: AudioBuffer | null = null;
+    private crackleBuf: AudioBuffer | null = null;
+
     private started = false;
     private enabled = true;
     private mix: SoundscapeMix = { ...DEFAULT_SOUNDSCAPE_MIX };
     private chimeTimer = 3.5;
     private cricketTimer = 1.2;
+    private listener: AudioListenerFrame = { x: 0, z: 0, rightX: 1, rightZ: 0 };
+    private activeOneShots = 0;
 
     public get isStarted(): boolean {
         return this.started;
@@ -38,12 +99,13 @@ export class AudioEngine {
 
     public setMix(mix: Partial<SoundscapeMix>): void {
         this.mix = { ...this.mix, ...mix };
+        this.applyBusTargets(0.08);
     }
 
     public init(): void {
         if (this.started) {
             if (this.ctx && this.ctx.state === 'suspended' && this.enabled) {
-                this.ctx.resume().catch(() => { });
+                this.ctx.resume().catch(() => {});
             }
             return;
         }
@@ -54,43 +116,67 @@ export class AudioEngine {
                 (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
             if (!AudioCtx) return;
 
-            this.ctx = new AudioCtx();
-            this.master = this.ctx.createGain();
-            this.master.gain.value = this.enabled ? 0.52 : 0.0;
-            this.master.connect(this.ctx.destination);
+            const ctx = new AudioCtx();
+            this.ctx = ctx;
 
-            const bufferSize = this.ctx.sampleRate * 4;
-            const pinkBuf = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-            const data = pinkBuf.getChannelData(0);
-            let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+            // Master bus -> gentle safety limiter -> destination
+            const master = ctx.createGain();
+            master.gain.value = this.enabled ? 0.62 : 0.0;
 
-            for (let i = 0; i < bufferSize; i++) {
-                const white = Math.random() * 2 - 1;
-                b0 = 0.99886 * b0 + white * 0.0555179;
-                b1 = 0.99332 * b1 + white * 0.0750759;
-                b2 = 0.969 * b2 + white * 0.153852;
-                b3 = 0.8665 * b3 + white * 0.3104856;
-                b4 = 0.55 * b4 + white * 0.5329522;
-                b5 = -0.7616 * b5 - white * 0.016898;
-                data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.06;
-                b6 = white * 0.115926;
-            }
+            const limiter = ctx.createDynamicsCompressor();
+            limiter.threshold.value = -4.0;
+            limiter.knee.value = 6.0;
+            limiter.ratio.value = 8.0;
+            limiter.attack.value = 0.003;
+            limiter.release.value = 0.14;
+
+            master.connect(limiter);
+            limiter.connect(ctx.destination);
+            this.master = master;
+            this.limiter = limiter;
+
+            // Category buses
+            const ambience = ctx.createGain();
+            const chimes = ctx.createGain();
+            const sfx = ctx.createGain();
+            const instrument = ctx.createGain();
+
+            ambience.connect(master);
+            chimes.connect(master);
+            sfx.connect(master);
+            instrument.connect(master);
+            this.buses = { ambience, chimes, sfx, instrument };
+
+            // Shared lightweight coastal reverb send
+            const reverb = ctx.createConvolver();
+            reverb.buffer = this.buildCoastalImpulse(ctx, 1.85);
+            const reverbReturn = ctx.createGain();
+            reverbReturn.gain.value = 0.24;
+            reverb.connect(reverbReturn);
+            reverbReturn.connect(master);
+            this.reverb = reverb;
+            this.reverbReturn = reverbReturn;
+
+            // Pre-allocate shared noise buffers once
+            this.pinkBuf = this.buildPinkNoiseBuffer(ctx, 4.0);
+            this.whiteBuf = this.buildWhiteNoiseBuffer(ctx, 1.5);
+            this.crackleBuf = this.buildEmberCrackleBuffer(ctx, 3.0);
 
             // Channel 1: Ocean Tide Waves
-            const waveSrc = this.ctx.createBufferSource();
-            waveSrc.buffer = pinkBuf;
+            const waveSrc = ctx.createBufferSource();
+            waveSrc.buffer = this.pinkBuf;
             waveSrc.loop = true;
-            const waveFilter = this.ctx.createBiquadFilter();
+            const waveFilter = ctx.createBiquadFilter();
             waveFilter.type = 'lowpass';
             waveFilter.frequency.value = 340;
             waveFilter.Q.value = 0.7;
 
-            const waveGain = this.ctx.createGain();
-            waveGain.gain.value = 0.32 * this.mix.waves;
+            const waveGain = ctx.createGain();
+            waveGain.gain.value = 0.36 * sliderGain(this.mix.waves);
 
-            const waveLfo = this.ctx.createOscillator();
+            const waveLfo = ctx.createOscillator();
             waveLfo.frequency.value = 0.11;
-            const waveLfoAmp = this.ctx.createGain();
+            const waveLfoAmp = ctx.createGain();
             waveLfoAmp.gain.value = 140;
             waveLfo.connect(waveLfoAmp);
             waveLfoAmp.connect(waveFilter.frequency);
@@ -98,24 +184,24 @@ export class AudioEngine {
 
             waveSrc.connect(waveFilter);
             waveFilter.connect(waveGain);
-            waveGain.connect(this.master);
+            waveGain.connect(ambience);
             waveSrc.start();
 
             // Channel 2: Breeze & Willow Leaves
-            const breezeSrc = this.ctx.createBufferSource();
-            breezeSrc.buffer = pinkBuf;
+            const breezeSrc = ctx.createBufferSource();
+            breezeSrc.buffer = this.pinkBuf;
             breezeSrc.loop = true;
-            const breezeFilter = this.ctx.createBiquadFilter();
+            const breezeFilter = ctx.createBiquadFilter();
             breezeFilter.type = 'bandpass';
             breezeFilter.frequency.value = 950;
             breezeFilter.Q.value = 1.1;
 
-            const breezeGain = this.ctx.createGain();
-            breezeGain.gain.value = 0.13 * this.mix.breeze;
+            const breezeGain = ctx.createGain();
+            breezeGain.gain.value = 0.16 * sliderGain(this.mix.breeze);
 
-            const breezeLfo = this.ctx.createOscillator();
+            const breezeLfo = ctx.createOscillator();
             breezeLfo.frequency.value = 0.075;
-            const breezeLfoAmp = this.ctx.createGain();
+            const breezeLfoAmp = ctx.createGain();
             breezeLfoAmp.gain.value = 320;
             breezeLfo.connect(breezeLfoAmp);
             breezeLfoAmp.connect(breezeFilter.frequency);
@@ -123,53 +209,131 @@ export class AudioEngine {
 
             breezeSrc.connect(breezeFilter);
             breezeFilter.connect(breezeGain);
-            breezeGain.connect(this.master);
+            breezeGain.connect(ambience);
             breezeSrc.start();
 
             // Channel 3: Drizzle Rain Layer
-            const rainSrc = this.ctx.createBufferSource();
-            rainSrc.buffer = pinkBuf;
+            const rainSrc = ctx.createBufferSource();
+            rainSrc.buffer = this.pinkBuf;
             rainSrc.loop = true;
-            const rainFilter = this.ctx.createBiquadFilter();
+            const rainFilter = ctx.createBiquadFilter();
             rainFilter.type = 'highpass';
             rainFilter.frequency.value = 1400;
-            const rainGain = this.ctx.createGain();
+            const rainGain = ctx.createGain();
             rainGain.gain.value = 0.0;
 
             rainSrc.connect(rainFilter);
             rainFilter.connect(rainGain);
-            rainGain.connect(this.master);
+            rainGain.connect(ambience);
             rainSrc.start();
 
-            this.gains = { waves: waveGain, breeze: breezeGain, rain: rainGain };
+            // Channel 4: Pooled Nearest-Lantern Proximity Ember Crackle
+            const crackleSrc = ctx.createBufferSource();
+            crackleSrc.buffer = this.crackleBuf;
+            crackleSrc.loop = true;
+
+            const crackleFilter = ctx.createBiquadFilter();
+            crackleFilter.type = 'bandpass';
+            crackleFilter.frequency.value = 1650;
+            crackleFilter.Q.value = 0.85;
+
+            const crackleWarmthSrc = ctx.createBufferSource();
+            crackleWarmthSrc.buffer = this.pinkBuf;
+            crackleWarmthSrc.loop = true;
+            const warmthFilter = ctx.createBiquadFilter();
+            warmthFilter.type = 'lowpass';
+            warmthFilter.frequency.value = 280;
+            const warmthGain = ctx.createGain();
+            warmthGain.gain.value = 0.35;
+
+            const lanternCrackle = ctx.createGain();
+            lanternCrackle.gain.value = 0.0;
+            const cracklePan = ctx.createStereoPanner();
+            cracklePan.pan.value = 0;
+
+            crackleSrc.connect(crackleFilter);
+            crackleFilter.connect(lanternCrackle);
+            crackleWarmthSrc.connect(warmthFilter);
+            warmthFilter.connect(warmthGain);
+            warmthGain.connect(lanternCrackle);
+
+            lanternCrackle.connect(cracklePan);
+            cracklePan.connect(sfx);
+            if (this.reverb) {
+                cracklePan.connect(this.reverb);
+            }
+
+            crackleSrc.start();
+            crackleWarmthSrc.start();
+
+            this.cracklePan = cracklePan;
+            this.filters = { waves: waveFilter, breeze: breezeFilter };
+            this.gains = { waves: waveGain, breeze: breezeGain, rain: rainGain, lanternCrackle };
             this.started = true;
+            this.applyBusTargets(0.02);
         } catch {
             // Stay silent gracefully when AudioContext is blocked
         }
     }
 
-    public update(dt: number, timeMode: TimeMode, highTide: boolean, rainFactor = 0): void {
-        if (!this.started || !this.ctx || !this.master || !this.gains) return;
+    public update(
+        dt: number,
+        timeMode: TimeMode,
+        highTide: boolean,
+        rainFactor = 0,
+        listener?: AudioListenerFrame,
+    ): void {
+        if (listener) {
+            this.listener = listener;
+        }
+        if (!this.started || !this.ctx || !this.master || !this.gains || !this.buses) return;
         const now = this.ctx.currentTime;
 
-        const masterTarget = this.enabled ? 0.52 : 0.0;
-        this.master.gain.setTargetAtTime(masterTarget, now, 0.25);
+        const masterTarget = this.enabled ? 0.62 : 0.0;
+        this.master.gain.setTargetAtTime(masterTarget, now, 0.2);
 
-        const tideBoost = highTide ? 1.28 : 1.0;
-        this.gains.waves.gain.setTargetAtTime(0.32 * this.mix.waves * tideBoost, now, 0.4);
-        this.gains.breeze.gain.setTargetAtTime(0.14 * this.mix.breeze, now, 0.4);
-
+        const profile = AMBIENCE_PROFILES[timeMode];
         const rainMix = Math.max(timeMode === 'drizzle' ? 1 : 0, rainFactor);
-        const rainLevel = rainMix * 0.34 * this.mix.nature;
+        const tideBoost = highTide ? 1.28 : 1.0;
+
+        // Dynamic wave & breeze tone + level shaped by time of day, tide, and passing showers
+        const waveGain = 0.36 * sliderGain(this.mix.waves) * profile.waves * tideBoost * (1 + rainMix * 0.12);
+        const breezeGain = 0.16 * sliderGain(this.mix.breeze) * (profile.breeze + rainMix * 0.22);
+        const waveCutoff = profile.waveCutoff + (highTide ? 45 : 0) + rainMix * 55;
+        const breezeCutoff = profile.breezeCutoff + rainMix * 180;
+
+        this.gains.waves.gain.setTargetAtTime(waveGain, now, 0.8);
+        this.gains.breeze.gain.setTargetAtTime(breezeGain, now, 0.8);
+        this.filters?.waves.frequency.setTargetAtTime(waveCutoff, now, 1.2);
+        this.filters?.breeze.frequency.setTargetAtTime(breezeCutoff, now, 1.2);
+
+        const rainLevel = rainMix * 0.36 * sliderGain(this.mix.nature);
         this.gains.rain.gain.setTargetAtTime(rainLevel, now, 0.6);
+
+        // Nearest lit stone lantern proximity fire crackle (max hearing radius = 6.5m)
+        const nearest = this.listener.nearestLitLantern;
+        if (this.enabled && nearest && nearest.distSq < 42.25) {
+            const dist = Math.sqrt(nearest.distSq);
+            const falloff = Math.pow(Math.max(0, 1 - dist / 6.5), 1.65);
+            const pan = this.computePan(nearest.x, nearest.z);
+            this.gains.lanternCrackle.gain.setTargetAtTime(0.22 * falloff, now, 0.14);
+            this.cracklePan?.pan.setTargetAtTime(pan, now, 0.12);
+        } else {
+            this.gains.lanternCrackle.gain.setTargetAtTime(0.0, now, 0.18);
+        }
 
         if (!this.enabled) return;
 
-        this.chimeTimer -= dt;
+        // Chimes tuck softly under rain and respond to diurnal breeze energy
+        const chimeDensity = Math.max(0.45, profile.chimeRate * (1 - rainMix * 0.35));
+        this.chimeTimer -= dt * chimeDensity;
         if (this.chimeTimer <= 0) {
             this.chimeTimer = 5.5 + Math.random() * 8.5;
             if (this.mix.chimes > 0.05) {
-                this.playWindChime(0.24 * this.mix.chimes, 1);
+                const offsetX = this.listener.x + (Math.random() - 0.5) * 14;
+                const offsetZ = this.listener.z + (Math.random() - 0.5) * 14;
+                const chimeVol = 0.22 * (1 - rainMix * 0.28);
+                this.playWindChime(chimeVol, 1, offsetX, offsetZ);
             }
         }
 
@@ -177,32 +341,228 @@ export class AudioEngine {
         if (this.cricketTimer <= 0) {
             this.cricketTimer = 3.2 + Math.random() * 5.0;
             if (this.mix.nature > 0.05 && rainMix < 0.5) {
+                const offsetX = this.listener.x + (Math.random() - 0.5) * 18;
+                const offsetZ = this.listener.z + (Math.random() - 0.5) * 18;
                 if (timeMode === 'dusk' || timeMode === 'night') {
-                    this.playCricketChirp(0.055 * this.mix.nature);
+                    this.playCricketChirp(0.055 * sliderGain(this.mix.nature), offsetX, offsetZ);
                 } else if (timeMode === 'morning' || timeMode === 'golden') {
-                    this.playDistantBird(0.05 * this.mix.nature);
+                    this.playDistantBird(0.055 * sliderGain(this.mix.nature), offsetX, offsetZ);
                 }
             }
         }
     }
 
-    public playWindChime(volume = 0.22, count = 3): void {
-        if (!this.started || !this.ctx || !this.master || !this.enabled) return;
+    /**
+     * Elastic gelatinous "bwoppp" bounce for Bell Jellyfish jump pads.
+     * Combines a warm sub-bass membrane thump, upward-then-wobbling resonant pitch bend,
+     * and a gentle wet shimmer tail.
+     */
+    public playJellyfishBounce(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const pitchVar = 0.94 + Math.random() * 0.12;
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 22, 0.22);
+
+        // 1. Sub-membrane "bw-" thump & upward elastic scoop -> "-oppp" settle wobble
+        const bodyOsc = ctx.createOscillator();
+        const bodyFilter = ctx.createBiquadFilter();
+        const bodyGain = ctx.createGain();
+
+        bodyOsc.type = 'triangle';
+        const fStart = 92 * pitchVar;
+        const fPeak = 258 * pitchVar;
+        const fSettle = 164 * pitchVar;
+        bodyOsc.frequency.setValueAtTime(fStart, now);
+        bodyOsc.frequency.exponentialRampToValueAtTime(fPeak, now + 0.072);
+        bodyOsc.frequency.exponentialRampToValueAtTime(fSettle, now + 0.24);
+        bodyOsc.frequency.exponentialRampToValueAtTime(118 * pitchVar, now + 0.42);
+
+        // Gelatinous pitch wobble LFO during the "-oppp" tail
+        const wobbleLfo = ctx.createOscillator();
+        const wobbleDepth = ctx.createGain();
+        wobbleLfo.frequency.value = 17.5;
+        wobbleDepth.gain.setValueAtTime(0, now);
+        wobbleDepth.gain.linearRampToValueAtTime(14 * pitchVar, now + 0.09);
+        wobbleDepth.gain.exponentialRampToValueAtTime(0.5, now + 0.4);
+        wobbleLfo.connect(wobbleDepth);
+        wobbleDepth.connect(bodyOsc.frequency);
+
+        bodyFilter.type = 'lowpass';
+        bodyFilter.Q.value = 3.4;
+        bodyFilter.frequency.setValueAtTime(340 * pitchVar, now);
+        bodyFilter.frequency.exponentialRampToValueAtTime(1150 * pitchVar, now + 0.08);
+        bodyFilter.frequency.exponentialRampToValueAtTime(420 * pitchVar, now + 0.4);
+
+        bodyGain.gain.setValueAtTime(0.001, now);
+        bodyGain.gain.exponentialRampToValueAtTime(0.36, now + 0.018);
+        bodyGain.gain.exponentialRampToValueAtTime(0.16, now + 0.16);
+        bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+
+        bodyOsc.connect(bodyFilter);
+        bodyFilter.connect(bodyGain);
+        bodyGain.connect(out);
+
+        bodyOsc.start(now);
+        wobbleLfo.start(now);
+        bodyOsc.stop(now + 0.46);
+        wobbleLfo.stop(now + 0.46);
+
+        // 2. Soft harmonic sine reinforcement ("bwop" roundness)
+        const subOsc = ctx.createOscillator();
+        const subGain = ctx.createGain();
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(76 * pitchVar, now);
+        subOsc.frequency.exponentialRampToValueAtTime(185 * pitchVar, now + 0.065);
+        subOsc.frequency.exponentialRampToValueAtTime(102 * pitchVar, now + 0.34);
+
+        subGain.gain.setValueAtTime(0.001, now);
+        subGain.gain.exponentialRampToValueAtTime(0.28, now + 0.015);
+        subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+
+        subOsc.connect(subGain);
+        subGain.connect(out);
+        subOsc.start(now);
+        subOsc.stop(now + 0.38);
+
+        // 3. Subtle wet jellyfish membrane shimmer
+        if (this.whiteBuf) {
+            const wet = ctx.createBufferSource();
+            wet.buffer = this.whiteBuf;
+            const wetFilter = ctx.createBiquadFilter();
+            wetFilter.type = 'bandpass';
+            wetFilter.frequency.setValueAtTime(950, now);
+            wetFilter.frequency.exponentialRampToValueAtTime(2100, now + 0.14);
+            wetFilter.Q.value = 2.4;
+
+            const wetGain = ctx.createGain();
+            wetGain.gain.setValueAtTime(0.0005, now);
+            wetGain.gain.exponentialRampToValueAtTime(0.055, now + 0.025);
+            wetGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
+
+            wet.connect(wetFilter);
+            wetFilter.connect(wetGain);
+            wetGain.connect(out);
+            wet.start(now, Math.random() * 0.6, 0.22);
+        }
+
+        this.trackOneShot(0.46);
+    }
+
+    /**
+     * Fiery ignition / ember extinguish sound for stone lanterns.
+     */
+    public playLanternTone(lit: boolean, x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 20, 0.18);
+
+        if (lit) {
+            // 1. Soft stone-spark click
+            if (this.whiteBuf) {
+                const spark = ctx.createBufferSource();
+                spark.buffer = this.whiteBuf;
+                const sparkFilter = ctx.createBiquadFilter();
+                sparkFilter.type = 'bandpass';
+                sparkFilter.frequency.value = 3400 + Math.random() * 700;
+                sparkFilter.Q.value = 2.8;
+                const sparkGain = ctx.createGain();
+                sparkGain.gain.setValueAtTime(0.001, now);
+                sparkGain.gain.exponentialRampToValueAtTime(0.14, now + 0.004);
+                sparkGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+                spark.connect(sparkFilter);
+                sparkFilter.connect(sparkGain);
+                sparkGain.connect(out);
+                spark.start(now, Math.random() * 0.5, 0.04);
+            }
+
+            // 2. Warm flame whoosh bloom
+            if (this.pinkBuf) {
+                const flame = ctx.createBufferSource();
+                flame.buffer = this.pinkBuf;
+                const flameFilter = ctx.createBiquadFilter();
+                flameFilter.type = 'bandpass';
+                flameFilter.Q.value = 0.9;
+                flameFilter.frequency.setValueAtTime(220, now + 0.015);
+                flameFilter.frequency.exponentialRampToValueAtTime(860, now + 0.14);
+                flameFilter.frequency.exponentialRampToValueAtTime(340, now + 0.52);
+
+                const flameGain = ctx.createGain();
+                flameGain.gain.setValueAtTime(0.0005, now + 0.01);
+                flameGain.gain.exponentialRampToValueAtTime(0.32, now + 0.09);
+                flameGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+
+                flame.connect(flameFilter);
+                flameFilter.connect(flameGain);
+                flameGain.connect(out);
+                flame.start(now + 0.01, Math.random() * 2.0, 0.58);
+            }
+
+            // 3. Settling ember pops
+            this.spawnEmberPops(out, now + 0.11, 4, 0.095);
+            this.trackOneShot(0.65);
+        } else {
+            // Extinguishing: soft airy puff + brief ember hiss + dying ember tick
+            if (this.pinkBuf) {
+                const puff = ctx.createBufferSource();
+                puff.buffer = this.pinkBuf;
+                const puffFilter = ctx.createBiquadFilter();
+                puffFilter.type = 'lowpass';
+                puffFilter.frequency.setValueAtTime(980, now);
+                puffFilter.frequency.exponentialRampToValueAtTime(190, now + 0.28);
+
+                const puffGain = ctx.createGain();
+                puffGain.gain.setValueAtTime(0.0005, now);
+                puffGain.gain.exponentialRampToValueAtTime(0.24, now + 0.025);
+                puffGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+
+                puff.connect(puffFilter);
+                puffFilter.connect(puffGain);
+                puffGain.connect(out);
+                puff.start(now, Math.random() * 2.0, 0.34);
+            }
+
+            if (this.whiteBuf) {
+                const hiss = ctx.createBufferSource();
+                hiss.buffer = this.whiteBuf;
+                const hissFilter = ctx.createBiquadFilter();
+                hissFilter.type = 'highpass';
+                hissFilter.frequency.value = 2600;
+                const hissGain = ctx.createGain();
+                hissGain.gain.setValueAtTime(0.0005, now + 0.02);
+                hissGain.gain.exponentialRampToValueAtTime(0.06, now + 0.05);
+                hissGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+                hiss.connect(hissFilter);
+                hissFilter.connect(hissGain);
+                hissGain.connect(out);
+                hiss.start(now + 0.02, Math.random() * 0.6, 0.26);
+            }
+
+            this.spawnEmberPops(out, now + 0.08, 2, 0.05);
+            this.trackOneShot(0.36);
+        }
+    }
+
+    public playWindChime(volume = 0.22, count = 3, x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
         const scale = [587.33, 659.25, 783.99, 880.0, 987.77, 1174.66, 1318.51];
-        const now = this.ctx.currentTime;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.35);
 
         for (let i = 0; i < count; i++) {
             const start = now + i * (0.14 + Math.random() * 0.12);
-            const freq = scale[Math.floor(Math.random() * scale.length)]!;
-            const osc = this.ctx.createOscillator();
-            const overtone = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
+            const freq = scale[Math.floor(Math.random() * scale.length)]! * (0.996 + Math.random() * 0.008);
+            const osc = ctx.createOscillator();
+            const overtone = ctx.createOscillator();
+            const gain = ctx.createGain();
             osc.type = 'sine';
             overtone.type = 'triangle';
             osc.frequency.setValueAtTime(freq, start);
             overtone.frequency.setValueAtTime(freq * 2.756, start);
 
-            const overGain = this.ctx.createGain();
+            const overGain = ctx.createGain();
             overGain.gain.value = 0.14;
 
             gain.gain.setValueAtTime(0.0001, start);
@@ -212,82 +572,171 @@ export class AudioEngine {
             osc.connect(gain);
             overtone.connect(overGain);
             overGain.connect(gain);
-            gain.connect(this.master);
+            gain.connect(out);
 
             osc.start(start);
             overtone.start(start);
             osc.stop(start + 2.4);
             overtone.stop(start + 2.4);
         }
+        this.trackOneShot(2.5);
     }
 
-    public playLanternTone(lit: boolean): void {
-        if (!this.started || !this.ctx || !this.master || !this.enabled) return;
-        const now = this.ctx.currentTime;
-        const freqs = lit ? [392.0, 587.33] : [392.0, 293.66];
+    public playWaterPlop(pitchMult = 1.0, vol = 0.15, x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const jitter = 0.93 + Math.random() * 0.14;
+        const p = pitchMult * jitter;
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 22, 0.16);
 
-        freqs.forEach((f, idx) => {
-            const t = now + idx * 0.08;
-            const osc = this.ctx!.createOscillator();
-            const g = this.ctx!.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(f, t);
-            g.gain.setValueAtTime(0.001, t);
-            g.gain.exponentialRampToValueAtTime(0.14, t + 0.02);
-            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
-            osc.connect(g);
-            g.connect(this.master!);
-            osc.start(t);
-            osc.stop(t + 0.95);
-        });
-    }
-
-    public playWaterPlop(pitchMult = 1.0, vol = 0.15): void {
-        if (!this.started || !this.ctx || !this.master || !this.enabled) return;
-        const now = this.ctx.currentTime;
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
+        // Resonant bubble pitch chirp
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(320 * pitchMult, now);
-        osc.frequency.exponentialRampToValueAtTime(640 * pitchMult, now + 0.075);
+        osc.frequency.setValueAtTime(300 * p, now);
+        osc.frequency.exponentialRampToValueAtTime(670 * p, now + 0.075);
         g.gain.setValueAtTime(0.001, now);
         g.gain.exponentialRampToValueAtTime(vol, now + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
         osc.connect(g);
-        g.connect(this.master);
+        g.connect(out);
         osc.start(now);
-        osc.stop(now + 0.18);
+        osc.stop(now + 0.19);
+
+        // Soft water splash noise micro-transient
+        if (this.whiteBuf) {
+            const splash = ctx.createBufferSource();
+            splash.buffer = this.whiteBuf;
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(1250 * p, now);
+            filter.frequency.exponentialRampToValueAtTime(520 * p, now + 0.11);
+            filter.Q.value = 1.4;
+            const sg = ctx.createGain();
+            sg.gain.setValueAtTime(0.0005, now);
+            sg.gain.exponentialRampToValueAtTime(vol * 0.45, now + 0.008);
+            sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+            splash.connect(filter);
+            filter.connect(sg);
+            sg.connect(out);
+            splash.start(now, Math.random() * 0.8, 0.13);
+        }
+
+        this.trackOneShot(0.2);
     }
 
-    public playFootstep(inWater: boolean): void {
-        if (!this.started || !this.ctx || !this.master || !this.enabled) return;
-        if (inWater) {
-            this.playWaterPlop(0.65 + Math.random() * 0.25, 0.065);
+    public playFootstep(surface: FootstepSurface | boolean): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const resolved: FootstepSurface =
+            typeof surface === 'boolean' ? (surface ? 'water' : 'grass') : surface;
+
+        if (resolved === 'water') {
+            this.playWaterPlop(0.68 + Math.random() * 0.24, 0.075);
             return;
         }
-        const now = this.ctx.currentTime;
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(115 + Math.random() * 28, now);
-        osc.frequency.exponentialRampToValueAtTime(55, now + 0.05);
-        g.gain.setValueAtTime(0.032, now);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
-        osc.connect(g);
-        g.connect(this.master);
-        osc.start(now);
-        osc.stop(now + 0.07);
+
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.buses.sfx;
+        const jitter = 0.9 + Math.random() * 0.2;
+
+        // 1. Soft heel/sole body thud (varies by surface weight)
+        const thud = ctx.createOscillator();
+        const thudGain = ctx.createGain();
+
+        if (resolved === 'wood') {
+            // Hollow wooden pier plank knock
+            thud.type = 'triangle';
+            thud.frequency.setValueAtTime(155 * jitter, now);
+            thud.frequency.exponentialRampToValueAtTime(72 * jitter, now + 0.065);
+            thudGain.gain.setValueAtTime(0.075, now);
+            thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+        } else if (resolved === 'stone') {
+            // Crisp dry stone tap
+            thud.type = 'triangle';
+            thud.frequency.setValueAtTime(210 * jitter, now);
+            thud.frequency.exponentialRampToValueAtTime(95 * jitter, now + 0.045);
+            thudGain.gain.setValueAtTime(0.055, now);
+            thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
+        } else if (resolved === 'sand') {
+            // Muted soft sink
+            thud.type = 'sine';
+            thud.frequency.setValueAtTime(92 * jitter, now);
+            thud.frequency.exponentialRampToValueAtTime(48, now + 0.055);
+            thudGain.gain.setValueAtTime(0.028, now);
+            thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+        } else {
+            // Grass / soft earth
+            thud.type = 'sine';
+            thud.frequency.setValueAtTime(108 * jitter, now);
+            thud.frequency.exponentialRampToValueAtTime(52, now + 0.05);
+            thudGain.gain.setValueAtTime(0.032, now);
+            thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+        }
+
+        thud.connect(thudGain);
+        thudGain.connect(out);
+        thud.start(now);
+        thud.stop(now + 0.085);
+
+        // 2. Surface grit / brush texture from pre-allocated noise
+        if (this.pinkBuf) {
+            const grit = ctx.createBufferSource();
+            grit.buffer = this.pinkBuf;
+            const filter = ctx.createBiquadFilter();
+            const g = ctx.createGain();
+
+            if (resolved === 'sand') {
+                filter.type = 'bandpass';
+                filter.frequency.value = 1750 * jitter;
+                filter.Q.value = 0.8;
+                g.gain.setValueAtTime(0.0005, now);
+                g.gain.exponentialRampToValueAtTime(0.058, now + 0.018);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+            } else if (resolved === 'grass') {
+                filter.type = 'bandpass';
+                filter.frequency.value = 2600 * jitter;
+                filter.Q.value = 1.1;
+                g.gain.setValueAtTime(0.0005, now);
+                g.gain.exponentialRampToValueAtTime(0.038, now + 0.012);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.078);
+            } else if (resolved === 'stone') {
+                filter.type = 'highpass';
+                filter.frequency.value = 2100;
+                g.gain.setValueAtTime(0.0005, now);
+                g.gain.exponentialRampToValueAtTime(0.025, now + 0.004);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+            } else {
+                // wood
+                filter.type = 'bandpass';
+                filter.frequency.value = 620 * jitter;
+                filter.Q.value = 1.6;
+                g.gain.setValueAtTime(0.0005, now);
+                g.gain.exponentialRampToValueAtTime(0.028, now + 0.006);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
+            }
+
+            grit.connect(filter);
+            filter.connect(g);
+            g.connect(out);
+            grit.start(now, Math.random() * 2.5, 0.11);
+        }
+
+        this.trackOneShot(0.11);
     }
 
-    public playDistantBird(vol: number): void {
-        if (!this.started || !this.ctx || !this.master || !this.enabled) return;
-        const now = this.ctx.currentTime;
+    public playDistantBird(vol: number, x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
         const base = 1850 + Math.random() * 550;
+        const out = this.createSpatialSend(this.buses.ambience, x, z, 32, 0.35);
 
         [0, 0.16].forEach((offset, i) => {
             const t = now + offset;
-            const osc = this.ctx!.createOscillator();
-            const g = this.ctx!.createGain();
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
             osc.type = 'sine';
             osc.frequency.setValueAtTime(base, t);
             osc.frequency.exponentialRampToValueAtTime(base * (i === 0 ? 1.24 : 0.92), t + 0.11);
@@ -295,95 +744,162 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(vol, t + 0.03);
             g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
             osc.connect(g);
-            g.connect(this.master!);
+            g.connect(out);
             osc.start(t);
             osc.stop(t + 0.16);
         });
+        this.trackOneShot(0.32);
     }
 
-    public playCricketChirp(vol: number): void {
-        if (!this.started || !this.ctx || !this.master || !this.enabled) return;
-        const now = this.ctx.currentTime;
+    public playCricketChirp(vol: number, x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.ambience, x, z, 28, 0.25);
 
         for (let i = 0; i < 3; i++) {
             const t = now + i * 0.075;
-            const osc = this.ctx.createOscillator();
-            const g = this.ctx.createGain();
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
             osc.type = 'sine';
             osc.frequency.setValueAtTime(4150 + Math.random() * 140, t);
             g.gain.setValueAtTime(0.0001, t);
             g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
             g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
             osc.connect(g);
-            g.connect(this.master);
+            g.connect(out);
             osc.start(t);
             osc.stop(t + 0.065);
         }
+        this.trackOneShot(0.25);
     }
 
-    public playMomentChime(): void {
-        if (!this.started || !this.ctx || !this.master || !this.enabled) return;
+    /** Reserved for major progression milestones (Blessing Awakened, finding the Ukulele). */
+    public playMilestoneCue(): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
         const notes = [587.33, 783.99, 987.77, 1174.66];
-        const now = this.ctx.currentTime;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, undefined, undefined, 30, 0.42);
 
         notes.forEach((f, idx) => {
             const t = now + idx * 0.11;
-            const osc = this.ctx!.createOscillator();
-            const g = this.ctx!.createGain();
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
             osc.type = 'sine';
             osc.frequency.setValueAtTime(f, t);
             g.gain.setValueAtTime(0.001, t);
-            g.gain.exponentialRampToValueAtTime(0.12, t + 0.025);
+            g.gain.exponentialRampToValueAtTime(0.11, t + 0.025);
             g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
             osc.connect(g);
-            g.connect(this.master!);
+            g.connect(out);
             osc.start(t);
             osc.stop(t + 1.65);
         });
+        this.trackOneShot(2.0);
     }
 
-    public playResourceChime(kind: ResourceKind): void {
-        if (!this.started || !this.ctx || !this.master || !this.enabled) return;
-        const now = this.ctx.currentTime;
-        const freqs = kind === 'starlight' ? [1046.5, 1567.98] : [783.99, 1174.66];
-        const peak = kind === 'starlight' ? 0.085 : 0.07;
-        const tail = kind === 'starlight' ? 0.95 : 0.55;
+    /** Backwards-compatible alias kept for any external callers; uses milestone cue. */
+    public playMomentChime(): void {
+        this.playMilestoneCue();
+    }
+
+    /** Serene warm harmonic swell + gentle breath when praying at a Forest Shrine. */
+    public playShrinePrayer(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 24, 0.48);
+
+        [293.66, 440.0, 587.33].forEach((freq, idx) => {
+            const t = now + idx * 0.09;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = idx === 0 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            g.gain.setValueAtTime(0.0005, t);
+            g.gain.exponentialRampToValueAtTime(0.085 / (idx * 0.35 + 1), t + 0.14);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 1.75);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(t);
+            osc.stop(t + 1.8);
+        });
+        this.trackOneShot(1.9);
+    }
+
+    /** Hollow descending wind/resonance when the dark torii absorbs the water-walking blessing. */
+    public playToriiAbsorb(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 24, 0.35);
+
+        [392.0, 261.63].forEach((freq, idx) => {
+            const t = now + idx * 0.12;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            osc.frequency.exponentialRampToValueAtTime(freq * 0.86, t + 0.75);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.exponentialRampToValueAtTime(0.11, t + 0.05);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(t);
+            osc.stop(t + 0.9);
+        });
+        this.trackOneShot(1.0);
+    }
+
+    public playResourceChime(kind: ResourceKind, x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const jitter = 0.97 + Math.random() * 0.06;
+        const freqs = kind === 'starlight' ? [1046.5 * jitter, 1567.98 * jitter] : [783.99 * jitter, 1174.66 * jitter];
+        const peak = kind === 'starlight' ? 0.075 : 0.065;
+        const tail = kind === 'starlight' ? 0.9 : 0.55;
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 20, 0.28);
 
         freqs.forEach((f, idx) => {
             const t = now + idx * 0.055;
-            const osc = this.ctx!.createOscillator();
-            const g = this.ctx!.createGain();
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
             osc.type = idx === 0 && kind === 'sunmotes' ? 'triangle' : 'sine';
             osc.frequency.setValueAtTime(f, t);
             g.gain.setValueAtTime(0.001, t);
             g.gain.exponentialRampToValueAtTime(peak, t + 0.015);
             g.gain.exponentialRampToValueAtTime(0.0001, t + tail);
             osc.connect(g);
-            g.connect(this.master!);
+            g.connect(out);
             osc.start(t);
             osc.stop(t + tail + 0.05);
         });
+        this.trackOneShot(tail + 0.12);
     }
 
     public playUkuleleNote(midiNote: number): void {
-        if (!this.started || !this.ctx || !this.master || !this.enabled) return;
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
         const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
-        const decay = Math.max(0.72, Math.min(1.35, 1.32 - (midiNote - 55) * 0.014));
+        const decay = Math.max(0.75, Math.min(1.4, 1.35 - (midiNote - 55) * 0.014));
+        const out = this.createSpatialSend(this.buses.instrument, undefined, undefined, 30, 0.22);
 
         // Plucked string brightness sweep into warm wooden body resonance
         const pluckFilter = ctx.createBiquadFilter();
         pluckFilter.type = 'lowpass';
-        pluckFilter.Q.value = 1.1;
-        pluckFilter.frequency.setValueAtTime(Math.min(7200, freq * 6.5), now);
-        pluckFilter.frequency.exponentialRampToValueAtTime(Math.min(3200, freq * 2.0), now + 0.17);
+        pluckFilter.Q.value = 1.15;
+        pluckFilter.frequency.setValueAtTime(Math.min(7600, freq * 7.0), now);
+        pluckFilter.frequency.exponentialRampToValueAtTime(Math.min(2800, freq * 1.9), now + 0.19);
 
         const bodyRes = ctx.createBiquadFilter();
         bodyRes.type = 'peaking';
-        bodyRes.frequency.value = 460;
+        bodyRes.frequency.value = 450;
         bodyRes.Q.value = 1.6;
-        bodyRes.gain.value = 3.2;
+        bodyRes.gain.value = 3.5;
 
         const env = ctx.createGain();
         env.gain.setValueAtTime(0.0001, now);
@@ -393,12 +909,13 @@ export class AudioEngine {
 
         pluckFilter.connect(bodyRes);
         bodyRes.connect(env);
-        env.connect(this.master);
+        env.connect(out);
 
         const partials: Array<[type: OscillatorType, mult: number, gain: number, dur: number]> = [
             ['triangle', 1, 0.85, decay],
             ['sine', 2, 0.28, decay * 0.72],
-            ['sine', 3, 0.09, 0.07],
+            ['sine', 3, 0.09, 0.08],
+            ['sine', 4, 0.04, 0.04],
         ];
         for (const [type, mult, level, dur] of partials) {
             const osc = ctx.createOscillator();
@@ -412,6 +929,26 @@ export class AudioEngine {
             osc.start(now);
             osc.stop(now + dur + 0.04);
         }
+
+        // Subtle finger/nylon pluck attack transient
+        if (this.whiteBuf) {
+            const pluckNoise = ctx.createBufferSource();
+            pluckNoise.buffer = this.whiteBuf;
+            const pFilter = ctx.createBiquadFilter();
+            pFilter.type = 'bandpass';
+            pFilter.frequency.value = Math.min(4800, freq * 4.5);
+            pFilter.Q.value = 1.4;
+            const pg = ctx.createGain();
+            pg.gain.setValueAtTime(0.001, now);
+            pg.gain.exponentialRampToValueAtTime(0.08, now + 0.002);
+            pg.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+            pluckNoise.connect(pFilter);
+            pFilter.connect(pg);
+            pg.connect(pluckFilter);
+            pluckNoise.start(now, Math.random() * 0.5, 0.025);
+        }
+
+        this.trackOneShot(decay + 0.05);
     }
 
     public dispose(): void {
@@ -419,8 +956,178 @@ export class AudioEngine {
             void this.ctx.close();
             this.ctx = null;
             this.master = null;
+            this.limiter = null;
+            this.reverb = null;
+            this.reverbReturn = null;
+            this.buses = null;
+            this.filters = null;
             this.gains = null;
+            this.cracklePan = null;
+            this.pinkBuf = null;
+            this.whiteBuf = null;
+            this.crackleBuf = null;
             this.started = false;
+            this.activeOneShots = 0;
         }
+    }
+
+    private applyBusTargets(tau: number): void {
+        if (!this.ctx || !this.buses) return;
+        const now = this.ctx.currentTime;
+        this.buses.chimes.gain.setTargetAtTime(sliderGain(this.mix.chimes), now, tau);
+        this.buses.sfx.gain.setTargetAtTime(sliderGain(this.mix.sfx), now, tau);
+        this.buses.instrument.gain.setTargetAtTime(Math.max(0.45, sliderGain(this.mix.sfx)), now, tau);
+    }
+
+    private canPlayOneShot(): boolean {
+        return this.started && this.ctx !== null && this.buses !== null && this.enabled && this.activeOneShots < 24;
+    }
+
+    private trackOneShot(durationSec: number): void {
+        this.activeOneShots++;
+        window.setTimeout(() => {
+            this.activeOneShots = Math.max(0, this.activeOneShots - 1);
+        }, Math.ceil(durationSec * 1000));
+    }
+
+    private computePan(worldX: number, worldZ: number): number {
+        const dx = worldX - this.listener.x;
+        const dz = worldZ - this.listener.z;
+        const dot = dx * this.listener.rightX + dz * this.listener.rightZ;
+        return Math.max(-0.82, Math.min(0.82, dot / 9.0));
+    }
+
+    private createSpatialSend(
+        bus: GainNode,
+        x: number | undefined,
+        z: number | undefined,
+        maxDist: number,
+        reverbSendAmount: number,
+    ): AudioNode {
+        const ctx = this.ctx!;
+        const target = bus;
+
+        if (x === undefined || z === undefined) {
+            if (this.reverb && reverbSendAmount > 0) {
+                const split = ctx.createGain();
+                split.connect(target);
+                const rev = ctx.createGain();
+                rev.gain.value = reverbSendAmount;
+                split.connect(rev);
+                rev.connect(this.reverb);
+                return split;
+            }
+            return target;
+        }
+
+        const dx = x - this.listener.x;
+        const dz = z - this.listener.z;
+        const dist = Math.hypot(dx, dz);
+        const atten = dist <= 1.5 ? 1.0 : Math.pow(Math.max(0.06, 1 - (dist - 1.5) / maxDist), 1.35);
+
+        const gain = ctx.createGain();
+        gain.gain.value = atten;
+
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = this.computePan(x, z);
+
+        gain.connect(panner);
+        panner.connect(target);
+        if (this.reverb && reverbSendAmount > 0) {
+            const rev = ctx.createGain();
+            rev.gain.value = reverbSendAmount;
+            panner.connect(rev);
+            rev.connect(this.reverb);
+        }
+        return gain;
+    }
+
+    private spawnEmberPops(out: AudioNode, startTime: number, count: number, peakGain: number): void {
+        if (!this.ctx || !this.whiteBuf) return;
+        const ctx = this.ctx;
+        for (let i = 0; i < count; i++) {
+            const t = startTime + i * (0.06 + Math.random() * 0.08);
+            const pop = ctx.createBufferSource();
+            pop.buffer = this.whiteBuf;
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.value = 1800 + Math.random() * 2600;
+            filter.Q.value = 4.5;
+
+            const g = ctx.createGain();
+            const level = peakGain * (0.55 + Math.random() * 0.55);
+            g.gain.setValueAtTime(0.0005, t);
+            g.gain.exponentialRampToValueAtTime(level, t + 0.003);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
+
+            pop.connect(filter);
+            filter.connect(g);
+            g.connect(out);
+            pop.start(t, Math.random() * 0.7, 0.028);
+        }
+    }
+
+    private buildPinkNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
+        const len = Math.floor(ctx.sampleRate * seconds);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+        for (let i = 0; i < len; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.99886 * b0 + white * 0.0555179;
+            b1 = 0.99332 * b1 + white * 0.0750759;
+            b2 = 0.969 * b2 + white * 0.153852;
+            b3 = 0.8665 * b3 + white * 0.3104856;
+            b4 = 0.55 * b4 + white * 0.5329522;
+            b5 = -0.7616 * b5 - white * 0.016898;
+            data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.06;
+            b6 = white * 0.115926;
+        }
+        return buf;
+    }
+
+    private buildWhiteNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
+        const len = Math.floor(ctx.sampleRate * seconds);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+            data[i] = Math.random() * 2 - 1;
+        }
+        return buf;
+    }
+
+    private buildEmberCrackleBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
+        const len = Math.floor(ctx.sampleRate * seconds);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        let env = 0;
+        for (let i = 0; i < len; i++) {
+            // Sparse random micro-pops over very faint whisper
+            if (Math.random() < 0.0022) {
+                env = 0.45 + Math.random() * 0.55;
+            } else {
+                env *= 0.975;
+            }
+            const noise = Math.random() * 2 - 1;
+            data[i] = noise * (0.04 + env * 0.72);
+        }
+        return buf;
+    }
+
+    private buildCoastalImpulse(ctx: AudioContext, seconds: number): AudioBuffer {
+        const len = Math.floor(ctx.sampleRate * seconds);
+        const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+            const data = buf.getChannelData(ch);
+            let lp = 0;
+            for (let i = 0; i < len; i++) {
+                const t = i / len;
+                const decay = Math.pow(1 - t, 2.8);
+                // Gentle low-passed early air reflection
+                lp = lp * 0.68 + (Math.random() * 2 - 1) * 0.32;
+                data[i] = lp * decay * 0.42;
+            }
+        }
+        return buf;
     }
 }

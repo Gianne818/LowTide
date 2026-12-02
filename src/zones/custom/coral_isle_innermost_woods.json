@@ -8475,5 +8475,17 @@
       "z": 9.95,
       "facing": 0
     }
-  }
+  },
+  "moments": [
+    {
+      "id": "innermost_woods_ridge",
+      "zoneId": "coral_isle_innermost_woods",
+      "title": "High Island Ridge",
+      "poem": "High above the surf, the innermost meadow rests in quiet sunlight at the crest of the isle.",
+      "hint": "Climb toward the high northern ridge of the innermost woods.",
+      "x": 2,
+      "z": -4,
+      "radius": 3
+    }
+  ]
 }

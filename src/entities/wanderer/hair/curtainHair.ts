@@ -1,5 +1,34 @@
 import * as THREE from 'three';
-import type { HairStyleBuildResult, HairStyleDefinition } from './HairStyle';
+import {
+    addAhogeStrands,
+    type AhogeSpec,
+    type HairStyleBuildResult,
+    type HairStyleDefinition,
+} from './HairStyle';
+
+const CURTAIN_AHOGES: readonly AhogeSpec[] = [
+    {
+        points: [
+            [-0.006, 0.200, 0.022],
+            [-0.010, 0.232, 0.028],
+            [0.018, 0.284, 0.018],
+            [0.064, 0.296, -0.006],
+            [0.098, 0.272, -0.024],
+        ],
+        width: 0.026,
+        thickness: 0.014,
+    },
+    {
+        points: [
+            [-0.018, 0.198, 0.018],
+            [-0.032, 0.228, 0.024],
+            [-0.062, 0.256, 0.020],
+            [-0.084, 0.244, 0.010],
+        ],
+        width: 0.017,
+        thickness: 0.010,
+    },
+];
 
 function smoothstep(e0: number, e1: number, x: number): number {
     const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
@@ -324,6 +353,8 @@ export function buildLowPartedCurtainHair(material: THREE.Material): HairStyleBu
     fadeMesh.receiveShadow = true;
     group.add(fadeMesh);
 
+    const ahogeGeos = addAhogeStrands(group, material, CURTAIN_AHOGES);
+
     return {
         group,
         dispose() {
@@ -331,6 +362,7 @@ export function buildLowPartedCurtainHair(material: THREE.Material): HairStyleBu
             fadeGeo.dispose();
             fadeMaterial.dispose();
             fadeAlphaTex.dispose();
+            for (const g of ahogeGeos) g.dispose();
         },
     };
 }
@@ -338,7 +370,7 @@ export function buildLowPartedCurtainHair(material: THREE.Material): HairStyleBu
 export const hairStyle: HairStyleDefinition = {
     id: 'lowPartedCurtain',
     label: 'Parted Curtain',
-    description: 'Low-falling parted hair with clean tapered fade',
+    description: 'Low-falling parted hair with clean tapered fade and ahoge',
     order: 2,
     build: buildLowPartedCurtainHair,
 };

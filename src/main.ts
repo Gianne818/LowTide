@@ -8,6 +8,7 @@ import {
 } from './assets/palettes/timePalettes';
 import {
     DEFAULT_HAIR_ID,
+    SHRINE_APPEARANCE_IDS,
     isCloakId,
     isInstrumentId,
     type CloakId,
@@ -16,17 +17,22 @@ import {
 } from './assets/palettes/cosmetics';
 import { isHairId } from './entities/wanderer/hair/HairStyle';
 import { AtmosphereSystem } from './environment/AtmosphereSystem';
-import { AudioEngine, DEFAULT_SOUNDSCAPE_MIX, type SoundscapeMix } from './environment/AudioEngine';
+import {
+    AudioEngine,
+    DEFAULT_SOUNDSCAPE_MIX,
+    type FootstepSurface,
+    type SoundscapeMix,
+} from './environment/AudioEngine';
 import { FULL_DAY_CYCLE_SECONDS, ResourceSystem } from './environment/ResourceSystem';
 import { TideSystem } from './environment/TideSystem';
 import { WaterSystem } from './environment/WaterSystem';
 import { WeatherParticles } from './environment/WeatherParticles';
 import { InteractableManager } from './entities/InteractableManager';
 import { CinematicDirector } from './core/CinematicDirector';
-import { ProjectileSystem } from './entities/Projectiles';
-import { Wanderer } from './entities/Wanderer';
+import { findWaterSkipTarget, ProjectileSystem } from './entities/Projectiles';
+import { Wanderer, type ZoneNavigationContext } from './entities/Wanderer';
 import { ZoneManager } from './zones/ZoneManager';
-import type { ZoneId } from './zones/ZoneTypes';
+import type { ZoneId, ZoneInstance } from './zones/ZoneTypes';
 import { terraceMeadowZone } from './zones/terraceMeadow';
 import { openShallowsZone } from './zones/openShallows';
 import { buildCustomZoneDefinition, loadCustomZoneDefinitions } from './zones/customZone';
@@ -72,6 +78,7 @@ interface LowtideSave {
     hairStyle: HairId;
     waterWalkUnlocked: boolean;
     moments: string[];
+    completedMomentZones?: string[];
     litLanterns: Record<string, string[]>;
     resources?: { sunmotes: number; starlight: number };
     collectedCaches?: Record<string, string[]>;
@@ -101,6 +108,7 @@ function loadSave(): LowtideSave {
         hairStyle: DEFAULT_HAIR_ID,
         waterWalkUnlocked: false,
         moments: [],
+        completedMomentZones: [],
         litLanterns: getDefaultLitLanterns(),
         resources: { sunmotes: 0, starlight: 0 },
         collectedSpots: {},
@@ -152,6 +160,9 @@ function loadSave(): LowtideSave {
                     ? parsed.waterWalkUnlocked
                     : fallback.waterWalkUnlocked,
             moments: Array.isArray(parsed.moments) ? parsed.moments.filter((x) => typeof x === 'string') : [],
+            completedMomentZones: Array.isArray(parsed.completedMomentZones)
+                ? parsed.completedMomentZones.filter((x): x is string => typeof x === 'string')
+                : [],
             litLanterns:
                 parsed.litLanterns && typeof parsed.litLanterns === 'object'
                     ? { ...fallback.litLanterns, ...parsed.litLanterns }
@@ -234,6 +245,7 @@ let fixedCamTarget = camTarget.clone();
 // Runtime state
 const saveData = loadSave();
 const unlockedMoments = new Set<string>(saveData.moments);
+const completedMomentZones = new Set<string>(saveData.completedMomentZones ?? []);
 const litLanternMap = new Map<string, Set<string>>();
 for (const [zoneKey, ids] of Object.entries(saveData.litLanterns)) {
     litLanternMap.set(zoneKey, new Set(ids));
@@ -249,6 +261,9 @@ const resources = {
     starlight: saveData.resources?.starlight ?? 0,
 };
 const unlockedItems = new Set<string>(saveData.unlockedItems ?? []);
+if (SHRINE_APPEARANCE_IDS.has(saveData.hairStyle) && !unlockedItems.has(saveData.hairStyle)) {
+    saveData.hairStyle = DEFAULT_HAIR_ID;
+}
 const unlockedInstruments = new Set<InstrumentId>(saveData.unlockedInstruments ?? []);
 
 const isPortraitViewport = (): boolean =>
@@ -302,6 +317,7 @@ function persist(): void {
         hairStyle: saveData.hairStyle,
         waterWalkUnlocked: saveData.waterWalkUnlocked,
         moments: Array.from(unlockedMoments),
+        completedMomentZones: Array.from(completedMomentZones),
         litLanterns: litObj,
         resources: { ...resources },
         collectedSpots: spotsObj,
@@ -345,6 +361,7 @@ function applyGraphicsQuality(quality: GraphicsQuality): void {
 applyGraphicsQuality(graphicsQuality);
 const weather = new WeatherParticles(scene);
 const audio = new AudioEngine();
+const audioRightVec = new THREE.Vector3(1, 0, 0);
 const projectiles = new ProjectileSystem(scene);
 const interactables = new InteractableManager();
 const cinematic = new CinematicDirector();
@@ -371,13 +388,15 @@ const resourceSystem = new ResourceSystem(scene, {
 
 const projectileCallbacks = {
     onRipple: (x: number, z: number, strength: number) => water.spawnRipple(x, z, strength),
-    onPlop: (pitchMult: number, vol: number) => audio.playWaterPlop(pitchMult, vol),
+    onPlop: (pitchMult: number, vol: number) =>
+        audio.playWaterPlop(pitchMult, vol, wanderer.position.x, wanderer.position.z),
 };
 
 const wandererCallbacks = {
-    onFootstep: (inWater: boolean) => audio.playFootstep(inWater),
+    onFootstep: (surface: FootstepSurface) => audio.playFootstep(surface),
     onRipple: (x: number, z: number, strength: number) => water.spawnRipple(x, z, strength),
-    onPlop: (pitchMult: number, vol: number) => audio.playWaterPlop(pitchMult, vol),
+    onPlop: (pitchMult: number, vol: number) =>
+        audio.playWaterPlop(pitchMult, vol, wanderer.position.x, wanderer.position.z),
 };
 
 // UI Controllers
@@ -390,10 +409,15 @@ const hasBlockingModalOpen = (): boolean =>
 const hasOpenInterface = (): boolean => hasBlockingModalOpen() || instrumentOverlay.isOpen();
 
 const syncInterfaceChrome = (): void => {
-    hud.setInterfaceOpen(hasOpenInterface(), hasBlockingModalOpen());
+    hud.setInterfaceOpen(hasOpenInterface(), hasOpenInterface());
 };
 
+let lastInstrumentTapTime = 0;
+let lastInstrumentTapX = 0;
+let lastInstrumentTapY = 0;
+
 const closeInstrument = (): void => {
+    lastInstrumentTapTime = 0;
     instrumentOverlay.setOpen(false);
     wanderer.setPlayingInstrument(null);
     customizeDrawer.syncInstruments(unlockedInstruments, null);
@@ -402,6 +426,9 @@ const closeInstrument = (): void => {
 
 const openInstrument = (id: InstrumentId): void => {
     closeAllDrawers();
+    wanderer.clearPath();
+    joystick.reset();
+    lastInstrumentTapTime = 0;
     wanderer.setPlayingInstrument(id);
     instrumentOverlay.setOpen(true);
     customizeDrawer.syncInstruments(unlockedInstruments, id);
@@ -410,6 +437,7 @@ const openInstrument = (id: InstrumentId): void => {
 };
 
 const closeAllDrawers = () => {
+    lastInstrumentTapTime = 0;
     settingsDrawer.setOpen(false);
     customizeDrawer.setOpen(false);
     fieldJournal.setOpen(false);
@@ -555,6 +583,7 @@ const settingsDrawer = new SettingsDrawer({
         saveData.waterWalkUnlocked = false;
         wanderer.setWaterWalk(false);
         unlockedMoments.clear();
+        completedMomentZones.clear();
         litLanternMap.clear();
         for (const [zoneKey, ids] of Object.entries(getDefaultLitLanterns())) {
             litLanternMap.set(zoneKey, new Set(ids));
@@ -564,6 +593,11 @@ const settingsDrawer = new SettingsDrawer({
         collectedSpotMap.clear();
         unlockedItems.clear();
         unlockedInstruments.clear();
+        if (SHRINE_APPEARANCE_IDS.has(saveData.hairStyle)) {
+            saveData.hairStyle = DEFAULT_HAIR_ID;
+            wanderer.setHairStyle(DEFAULT_HAIR_ID);
+            customizeDrawer.syncHair(DEFAULT_HAIR_ID);
+        }
         tide.setHighTide(true);
         tide.currentY = tide.targetY;
         water.update(elapsedTime, tide.currentY);
@@ -571,7 +605,8 @@ const settingsDrawer = new SettingsDrawer({
         closeAllDrawers();
         syncHudWeather();
         hud.syncResources(resources.sunmotes, resources.starlight);
-        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+        shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+        customizeDrawer.syncUnlockedItems(unlockedItems);
         customizeDrawer.syncInstruments(unlockedInstruments, null);
         zoneManager.loadZone('terraceMeadow');
         hud.showToast('Journey progress reset — High Tide returns');
@@ -586,6 +621,7 @@ const customizeDrawer = new CustomizationDrawer({
         persist();
     },
     onSelectHair: (hair) => {
+        if (SHRINE_APPEARANCE_IDS.has(hair) && !unlockedItems.has(hair)) return;
         saveData.hairStyle = hair;
         wanderer.setHairStyle(hair);
         persist();
@@ -624,21 +660,32 @@ const instrumentOverlay = new InstrumentOverlay({
 });
 
 const fieldJournal = new FieldJournal({
-    onApplyPreset: (preset, nextMix) => {
-        audio.init();
-        Object.assign(mix, nextMix);
-        audio.setMix(mix);
-        settingsDrawer.syncMix(mix);
-        if (preset === 'rain') {
-            atmosphere.triggerRainShower(65);
-        } else if (preset === 'calm' && atmosphere.isRaining()) {
-            atmosphere.clearRain();
-        }
-    },
     onClose: closeAllDrawers,
 });
 
 const shrineModal = new ShrineModal({
+    onPurchase: (item) => {
+        if (unlockedItems.has(item.id)) return false;
+        if (resources.sunmotes < item.costSunmotes || resources.starlight < item.costStarlight) {
+            return false;
+        }
+        resources.sunmotes -= item.costSunmotes;
+        resources.starlight -= item.costStarlight;
+        unlockedItems.add(item.id);
+        if (item.category === 'appearance' && isHairId(item.id)) {
+            saveData.hairStyle = item.id;
+            wanderer.setHairStyle(item.id);
+            customizeDrawer.syncHair(item.id);
+        }
+        persist();
+        audio.init();
+        audio.playResourceChime('sunmotes');
+        hud.syncResources(resources.sunmotes, resources.starlight);
+        shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+        customizeDrawer.syncUnlockedItems(unlockedItems);
+        hud.showToast(`Unlocked ${item.label}`);
+        return true;
+    },
     onClose: closeAllDrawers,
 });
 
@@ -648,7 +695,49 @@ const editorParam = import.meta.env.DEV
 let isEditorMode = editorParam === '1' || editorParam === 'true';
 
 // Zone Manager
-const zoneManager = new ZoneManager({
+const sampleWaterObstacleHeight = (
+    nav: ZoneNavigationContext,
+    x: number,
+    z: number,
+    tideY: number,
+): number => {
+    let h = nav.getSurfaceHeight(x, z, false);
+    for (const c of nav.colliders) {
+        if (Math.hypot(x - c.x, z - c.z) <= c.r + 0.15) {
+            if (c.bottomY === undefined || c.bottomY <= tideY + 0.3) {
+                h = Math.max(h, c.topY ?? tideY + 1.0);
+            }
+        }
+    }
+    const piers = nav.extraPiers
+        ? nav.pier
+            ? [nav.pier, ...nav.extraPiers]
+            : nav.extraPiers
+        : nav.pier
+          ? [nav.pier]
+          : [];
+    for (const p of piers) {
+        const loc = p.getLocal(x, z);
+        if (
+            loc.u >= 0 &&
+            loc.u <= p.config.length &&
+            Math.abs(loc.v) <= p.config.halfWidth + 0.2
+        ) {
+            h = Math.max(h, p.getDeckY(loc.u));
+        }
+    }
+    return h;
+};
+
+function tryAwardZoneCompletion(zone: ZoneInstance): boolean {
+    if (zone.moments.length === 0 || completedMomentZones.has(zone.id)) return false;
+    if (!zone.moments.every((m) => unlockedMoments.has(m.id))) return false;
+    completedMomentZones.add(zone.id);
+    resources.starlight += 1;
+    return true;
+}
+
+const zoneManager: ZoneManager = new ZoneManager({
     water,
     atmosphere,
     weather,
@@ -688,7 +777,7 @@ const zoneManager = new ZoneManager({
             wanderer.setWaterWalk(true);
             saveData.waterWalkUnlocked = true;
             persist();
-            audio.playMomentChime();
+            audio.playMilestoneCue();
             hud.showToast('Blessing Awakened — You can now walk across water');
         },
         revokeWaterWalk: () => {
@@ -696,7 +785,7 @@ const zoneManager = new ZoneManager({
             wanderer.setWaterWalk(false);
             saveData.waterWalkUnlocked = false;
             persist();
-            audio.playLanternTone(false);
+            audio.playToriiAbsorb();
             hud.showToast('The dark torii absorbs your water-walking blessing');
         },
         showToast: (message: string) => hud.showToast(message),
@@ -721,13 +810,38 @@ const zoneManager = new ZoneManager({
         unlockMoment: (momentId: string) => {
             if (unlockedMoments.has(momentId)) return false;
             unlockedMoments.add(momentId);
-            persist();
+            resources.sunmotes += 1;
             const currentZone = zoneManager.getCurrent();
+            const zoneCompleted = currentZone ? tryAwardZoneCompletion(currentZone) : false;
+            persist();
+            audio.init();
+            if (zoneCompleted) {
+                audio.playMilestoneCue();
+            } else {
+                audio.playResourceChime('sunmotes');
+            }
+            hud.syncResources(
+                resources.sunmotes,
+                resources.starlight,
+                zoneCompleted ? 'starlight' : 'sunmotes',
+            );
+            shrineModal.syncBalances(resources.sunmotes, resources.starlight);
             if (currentZone) {
                 fieldJournal.render(currentZone.moments, unlockedMoments);
                 const found = currentZone.moments.find((m) => m.id === momentId);
-                audio.playMomentChime();
-                if (found) hud.showToast(`Moment Recorded: ${found.title}`);
+                if (zoneCompleted) {
+                    hud.showToast(
+                        found
+                            ? `Moment Recorded: ${found.title} — Zone Complete! (+1 Sunmote, +1 Starlight)`
+                            : 'All zone moments complete! (+1 Sunmote, +1 Starlight)',
+                    );
+                } else {
+                    hud.showToast(
+                        found
+                            ? `Moment Recorded: ${found.title} (+1 Sunmote)`
+                            : 'Moment Recorded (+1 Sunmote)',
+                    );
+                }
             }
             return true;
         },
@@ -735,12 +849,38 @@ const zoneManager = new ZoneManager({
         isPlayerSitting: () => wanderer.sitting,
         batchStaticFoliage: () => !isEditorMode,
         spawnRipple: (x, z, strength = 1.0) => water.spawnRipple(x, z, strength),
-        launchSkippedStone: (ox, oz) =>
-            projectiles.launchSkippedStone(ox, oz, tide.currentY, projectileCallbacks),
-        playLanternTone: (lit) => audio.playLanternTone(lit),
-        playWindChime: (vol, count) => audio.playWindChime(vol, count),
-        playWaterPlop: (pitch, vol) => audio.playWaterPlop(pitch, vol),
-        playDistantBird: (vol) => audio.playDistantBird(vol),
+        canSkipStoneAt: (ox, oz) => {
+            const currentZone = zoneManager.getCurrent();
+            if (!currentZone) return false;
+            return (
+                findWaterSkipTarget({
+                    originX: ox,
+                    originZ: oz,
+                    tideY: tide.currentY,
+                    getHeight: (x, z) =>
+                        sampleWaterObstacleHeight(currentZone.navigation, x, z, tide.currentY),
+                }) !== null
+            );
+        },
+        launchSkippedStone: (ox, oz) => {
+            const currentZone = zoneManager.getCurrent();
+            return projectiles.launchSkippedStone(
+                ox,
+                oz,
+                tide.currentY,
+                projectileCallbacks,
+                currentZone
+                    ? (x, z) =>
+                          sampleWaterObstacleHeight(currentZone.navigation, x, z, tide.currentY)
+                    : undefined,
+            );
+        },
+        playLanternTone: (lit, x, z) => audio.playLanternTone(lit, x, z),
+        playWindChime: (vol, count, x, z) => audio.playWindChime(vol, count, x, z),
+        playWaterPlop: (pitch, vol, x, z) => audio.playWaterPlop(pitch, vol, x, z),
+        playDistantBird: (vol, x, z) => audio.playDistantBird(vol, x, z),
+        playJellyfishBounce: (x, z) => audio.playJellyfishBounce(x, z),
+        playShrinePrayer: (x, z) => audio.playShrinePrayer(x, z),
         openShrineModal: (shrinePos) => {
             closeAllDrawers();
             if (shrinePos) {
@@ -748,7 +888,7 @@ const zoneManager = new ZoneManager({
                 shrineCamAnchor ??= new THREE.Vector3();
                 shrineCamAnchor.set(shrinePos.x, shrinePos.y, shrinePos.z);
             }
-            shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+            shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
             shrineModal.setOpen(true);
             syncInterfaceChrome();
             hud.revealMobileHud();
@@ -759,7 +899,7 @@ const zoneManager = new ZoneManager({
             unlockedInstruments.add(id);
             persist();
             audio.init();
-            audio.playMomentChime();
+            audio.playMilestoneCue();
             customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
             hud.showToast('Found Sun-Star Ukulele — open Customize to play');
         },
@@ -774,6 +914,12 @@ const zoneManager = new ZoneManager({
         camTarget.copy(fixedCamTarget);
         syncZoomLimits(zone.worldSize);
         fieldJournal.render(zone.moments, unlockedMoments);
+        if (tryAwardZoneCompletion(zone)) {
+            persist();
+            hud.syncResources(resources.sunmotes, resources.starlight, 'starlight');
+            shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+            hud.showToast(`All ${zone.moments.length} moments complete! (+1 Starlight)`);
+        }
         hud.syncLanternProgress(zone.getLanternProgress?.() ?? null);
         resourceSystem.loadForZone(
             zone,
@@ -939,11 +1085,12 @@ document.addEventListener('webkitfullscreenchange', syncFsIcon);
 // Sync initial UI
 syncHudWeather();
 hud.syncResources(resources.sunmotes, resources.starlight);
-shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
 settingsDrawer.syncFollow(followCamera);
 syncZoomLimits();
 customizeDrawer.syncCloak(saveData.cloakColor);
 customizeDrawer.syncHair(saveData.hairStyle);
+customizeDrawer.syncUnlockedItems(unlockedItems);
 customizeDrawer.syncHat(saveData.wearHat);
 customizeDrawer.syncInstruments(unlockedInstruments, null);
 customizeDrawer.syncInstrumentScale(instrumentOverlay.getScale());
@@ -969,7 +1116,7 @@ window.addEventListener('keydown', (e) => {
         return;
     }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-        if (instrumentOverlay.isOpen() && !k.startsWith('arrow')) return;
+        if (instrumentOverlay.isOpen()) return;
         audio.init();
         keys[k] = true;
         wanderer.clearPath();
@@ -977,6 +1124,7 @@ window.addEventListener('keydown', (e) => {
         if (wanderer.praying) closeAllDrawers();
         hud.markPlayerMoved();
     } else if (e.code === 'Space' || k === 'e') {
+        if (instrumentOverlay.isOpen()) return;
         e.preventDefault();
         audio.init();
         triggerActiveInteraction();
@@ -1054,9 +1202,23 @@ function handleGroundTap(clientX: number, clientY: number): void {
         cinematic.skip();
         return;
     }
+    audio.init();
+    if (instrumentOverlay.isOpen()) {
+        const now = performance.now();
+        const withinTime = now - lastInstrumentTapTime <= 380;
+        const withinDist =
+            Math.hypot(clientX - lastInstrumentTapX, clientY - lastInstrumentTapY) <= 44;
+        if (withinTime && withinDist) {
+            closeInstrument();
+        } else {
+            lastInstrumentTapTime = now;
+            lastInstrumentTapX = clientX;
+            lastInstrumentTapY = clientY;
+        }
+        return;
+    }
     const zone = zoneManager.getCurrent();
     if (!zone) return;
-    audio.init();
     if (wanderer.praying || hasBlockingModalOpen()) {
         closeAllDrawers();
         return;
@@ -1079,6 +1241,7 @@ function handleGroundTap(clientX: number, clientY: number): void {
 
 renderer.domElement.addEventListener('click', (e) => {
     if (e.button !== 0) return;
+    if (performance.now() - lastTouchTapTime < 500) return;
     if (suppressNextClick) {
         suppressNextClick = false;
         return;
@@ -1093,6 +1256,7 @@ let touchMoved = false;
 let pinchStartDist = 0;
 let pinchStartZoom = 1.0;
 let wasPinching = false;
+let lastTouchTapTime = 0;
 
 function touchPairDist(touches: TouchList): number {
     const a = touches[0]!;
@@ -1163,6 +1327,7 @@ renderer.domElement.addEventListener(
             if (touchStartPos && !touchMoved && e.changedTouches.length === 1) {
                 const t = e.changedTouches[0]!;
                 if (Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y) < 18) {
+                    lastTouchTapTime = performance.now();
                     hud.revealMobileHud();
                     handleGroundTap(t.clientX, t.clientY);
                 }
@@ -1258,13 +1423,11 @@ function animate(now: number): void {
         camForward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
         camRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
         manualDir.set(0, 0, 0);
-        if (!cinematic.isPlaying) {
-            if (!instrumentOverlay.isOpen()) {
-                if (keys['w']) manualDir.add(camForward);
-                if (keys['s']) manualDir.sub(camForward);
-                if (keys['d']) manualDir.add(camRight);
-                if (keys['a']) manualDir.sub(camRight);
-            }
+        if (!cinematic.isPlaying && !instrumentOverlay.isOpen()) {
+            if (keys['w']) manualDir.add(camForward);
+            if (keys['s']) manualDir.sub(camForward);
+            if (keys['d']) manualDir.add(camRight);
+            if (keys['a']) manualDir.sub(camRight);
             if (keys['arrowup']) manualDir.add(camForward);
             if (keys['arrowdown']) manualDir.sub(camForward);
             if (keys['arrowright']) manualDir.add(camRight);
@@ -1286,7 +1449,9 @@ function animate(now: number): void {
             collectedSpotMap.get(zone.id),
         );
         zone.update(dt, elapsedTime, tideY, timeCfg, wanderer.position);
-        projectiles.update(dt, tideY, projectileCallbacks);
+        projectiles.update(dt, tideY, projectileCallbacks, (x, z) =>
+            sampleWaterObstacleHeight(zone.navigation, x, z, tideY),
+        );
 
         if (cinematic.isPlaying || instrumentOverlay.isOpen()) {
             hud.setActionPrompt(null);
@@ -1435,7 +1600,15 @@ function animate(now: number): void {
     }
 
     sceneEditor?.syncCamera(activeCamera);
-    audio.update(dt, timeMode, tide.highTide, atmosphere.getRainFactor());
+    audioRightVec.set(1, 0, 0).applyQuaternion(activeCamera.quaternion);
+    audio.update(dt, timeMode, tide.highTide, atmosphere.getRainFactor(), {
+        x: wanderer.position.x,
+        z: wanderer.position.z,
+        rightX: audioRightVec.x,
+        rightZ: audioRightVec.z,
+        nearestLitLantern:
+            zone?.getNearestLitLantern?.(wanderer.position.x, wanderer.position.z) ?? null,
+    });
     renderer.render(scene, activeCamera);
 
     if (!initialRenderDone) {

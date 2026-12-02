@@ -268,6 +268,14 @@ input[type="range"].cozy-slider::-moz-range-thumb {
     transform: translate(-50%, 0);
 }
 
+#action-prompt.prompt-visible:active {
+    transform: translate(-50%, 0) scale(0.97);
+}
+
+#action-prompt.prompt-hidden:active {
+    transform: translate(-50%, 10px);
+}
+
 .toast-hidden {
     opacity: 0;
     transform: translate(-50%, -14px);

@@ -1,6 +1,11 @@
-import { SHRINE_CATALOG, type ShrineCategory } from '../assets/palettes/cosmetics';
+import {
+    SHRINE_CATALOG,
+    type ShrineCategory,
+    type UnlockableItemSpec,
+} from '../assets/palettes/cosmetics';
 
 export interface ShrineModalCallbacks {
+    readonly onPurchase: (item: UnlockableItemSpec) => boolean;
     readonly onClose: () => void;
 }
 
@@ -23,9 +28,14 @@ export class ShrineModal {
     private readonly tabBtns = Array.from(
         document.querySelectorAll<HTMLButtonElement>('#shrine-tabs button[data-shrine-tab]'),
     );
+    private readonly callbacks: ShrineModalCallbacks;
     private activeTab: ShrineCategory = 'appearance';
+    private sunmotes = 0;
+    private starlight = 0;
+    private unlockedItems: ReadonlySet<string> = new Set();
 
     constructor(callbacks: ShrineModalCallbacks) {
+        this.callbacks = callbacks;
         document.getElementById('btn-close-shrine')?.addEventListener('click', callbacks.onClose);
 
         for (const btn of this.tabBtns) {
@@ -55,9 +65,17 @@ export class ShrineModal {
         if (open) this.render();
     }
 
-    public syncBalances(sunmotes: number, starlight: number): void {
+    public syncBalances(
+        sunmotes: number,
+        starlight: number,
+        unlockedItems?: ReadonlySet<string>,
+    ): void {
+        this.sunmotes = sunmotes;
+        this.starlight = starlight;
+        if (unlockedItems) this.unlockedItems = unlockedItems;
         if (this.elSunmotes) this.elSunmotes.textContent = String(sunmotes);
         if (this.elStarlight) this.elStarlight.textContent = String(starlight);
+        if (this.isOpen()) this.render();
     }
 
     private render(): void {
@@ -74,18 +92,49 @@ export class ShrineModal {
             `;
             return;
         }
-        this.elList.innerHTML = items
-            .map(
-                (item) => `
-                <div class="rounded-xl p-3 border border-white/10 bg-white/5 flex items-center justify-between gap-2">
-                    <div>
-                        <div class="text-xs font-medium text-[#f8f5ee]">${item.label}</div>
-                        <div class="text-[11px] text-white/60">${item.description}</div>
-                    </div>
-                    <div class="text-[11px] text-[#e9c983] tabular-nums shrink-0">${item.costSunmotes} / ${item.costStarlight}</div>
-                </div>
-            `,
-            )
-            .join('');
+        this.elList.innerHTML = '';
+        for (const item of items) {
+            const owned = this.unlockedItems.has(item.id);
+            const canAfford =
+                this.sunmotes >= item.costSunmotes && this.starlight >= item.costStarlight;
+            const costParts: string[] = [];
+            if (item.costSunmotes > 0) costParts.push(`${item.costSunmotes} Sunmotes`);
+            if (item.costStarlight > 0) costParts.push(`${item.costStarlight} Starlight`);
+
+            const card = document.createElement('div');
+            card.className =
+                'rounded-xl p-3 border border-white/10 bg-white/5 flex items-center justify-between gap-2.5';
+
+            const info = document.createElement('div');
+            info.className = 'min-w-0';
+            info.innerHTML = `
+                <div class="text-xs font-medium text-[#f8f5ee]">${item.label}</div>
+                <div class="text-[11px] text-white/60 leading-snug mt-0.5">${item.description}</div>
+            `;
+            card.appendChild(info);
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            if (owned) {
+                btn.className = 'hair-btn opacity-55 cursor-default shrink-0';
+                btn.disabled = true;
+                btn.textContent = 'Owned';
+            } else if (canAfford) {
+                btn.className = 'hair-btn selected shrink-0';
+                btn.textContent = costParts.join(' · ');
+                btn.addEventListener('click', () => {
+                    if (this.callbacks.onPurchase(item)) {
+                        this.render();
+                    }
+                });
+            } else {
+                btn.className = 'hair-btn opacity-45 cursor-not-allowed shrink-0';
+                btn.disabled = true;
+                btn.textContent = costParts.join(' · ');
+            }
+            card.appendChild(btn);
+
+            this.elList.appendChild(card);
+        }
     }
 }

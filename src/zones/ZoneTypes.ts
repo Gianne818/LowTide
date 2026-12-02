@@ -69,11 +69,14 @@ export interface ZoneBuildContext {
     isPlayerSitting(): boolean;
     batchStaticFoliage?: () => boolean;
     spawnRipple(x: number, z: number, strength?: number): void;
-    launchSkippedStone(originX: number, originZ: number): void;
-    playLanternTone(lit: boolean): void;
-    playWindChime(volume?: number, count?: number): void;
-    playWaterPlop(pitchMult?: number, volume?: number): void;
-    playDistantBird(volume: number): void;
+    canSkipStoneAt?: (originX: number, originZ: number) => boolean;
+    launchSkippedStone(originX: number, originZ: number): boolean;
+    playLanternTone(lit: boolean, x?: number, z?: number): void;
+    playWindChime(volume?: number, count?: number, x?: number, z?: number): void;
+    playWaterPlop(pitchMult?: number, volume?: number, x?: number, z?: number): void;
+    playDistantBird(volume: number, x?: number, z?: number): void;
+    playJellyfishBounce?(x?: number, z?: number): void;
+    playShrinePrayer?(x?: number, z?: number): void;
     openShrineModal?: (shrinePos?: { x: number; y: number; z: number }) => void;
     hasInstrument?: (id: InstrumentId) => boolean;
     collectInstrument?: (id: InstrumentId) => void;
@@ -124,6 +127,10 @@ export interface ZoneInstance {
     readonly atmosphereOverride?: TimePaletteOverride;
     readonly terrain?: ZoneTerrainHooks;
     getLanternProgress?: () => LanternProgress;
+    getNearestLitLantern?: (
+        x: number,
+        z: number,
+    ) => { readonly x: number; readonly z: number; readonly distSq: number } | null;
     getFoamMask(x: number, z: number): number;
     update(
         dt: number,

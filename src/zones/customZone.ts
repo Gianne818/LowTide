@@ -95,6 +95,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                 moments: [...terrain.moments],
                 resourceSpots: placedProps.resourceSpots,
                 terrain,
+                getNearestLitLantern: (px, pz) => placedProps.getNearestLitLantern(px, pz),
                 navigation: {
                     worldSize,
                     getTerrainHeight: terrain.getHeight,

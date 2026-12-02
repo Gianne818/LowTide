@@ -209,11 +209,12 @@ export const terraceMeadowZone: ZoneDefinition = {
                 x: l.x,
                 z: l.z,
                 radius: 2.05,
+                cooldown: 0.8,
                 getLabel: () =>
                     ctx.isLanternLit('terraceMeadow', l.id) ? 'Dim stone lantern' : 'Light stone lantern',
                 action: () => {
                     const isNowLit = ctx.toggleLantern('terraceMeadow', l.id);
-                    ctx.playLanternTone(isNowLit);
+                    ctx.playLanternTone(isNowLit, l.x, l.z);
                     onLanternChanged(isNowLit);
                 },
             });
@@ -224,6 +225,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             x: pavilion.bellWorldPos.x,
             z: pavilion.bellWorldPos.z,
             radius: 2.15,
+            cooldown: 3.0,
             getLabel: () => {
                 if (ctx.areAllLanternsLit('terraceMeadow', lanternIds) && !ctx.hasWaterWalk()) {
                     return 'Ring bell to walk on water';
@@ -232,7 +234,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             },
             action: () => {
                 pavilion.ringBell(4.2);
-                ctx.playWindChime(0.32, 3);
+                ctx.playWindChime(0.32, 3, pavilion.bellWorldPos.x, pavilion.bellWorldPos.z);
                 ctx.unlockMoment('pavilion');
 
                 if (ctx.areAllLanternsLit('terraceMeadow', lanternIds) && !ctx.hasWaterWalk()) {
@@ -255,7 +257,7 @@ export const terraceMeadowZone: ZoneDefinition = {
                             pavilion.ringBell(5.6);
                         },
                         onPeak: () => {
-                            ctx.playWindChime(0.4, 5);
+                            ctx.playWindChime(0.4, 5, pavilion.bellWorldPos.x, pavilion.bellWorldPos.z);
                             ctx.unlockWaterWalk();
                         },
                     });
@@ -275,6 +277,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             x: PAVILION_POS.x - 0.55,
             z: PAVILION_POS.z - 0.25,
             radius: 1.75,
+            cooldown: 0.6,
             getLabel: () => (ctx.isPlayerSitting() ? 'Stand up' : 'Sit in tea pavilion'),
             action: () => {
                 ctx.toggleSit({
@@ -294,6 +297,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             z: pier.benchPos.z,
             radius: 1.65,
             requirePier: true,
+            cooldown: 0.6,
             getLabel: () => (ctx.isPlayerSitting() ? 'Stand up' : 'Sit on pier bench'),
             action: () => {
                 const seatWorld = PIER_MATH.localToWorld(PIER_CONFIG.length - 0.52, 0);
@@ -314,6 +318,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             z: koiInteractPos.z,
             radius: 1.95,
             requirePier: true,
+            cooldown: 3.5,
             getLabel: () => 'Feed drifting koi',
             action: () => {
                 koiSchool.excite(3.2);
@@ -337,10 +342,13 @@ export const terraceMeadowZone: ZoneDefinition = {
             x: SKIP_SPOT.x,
             z: SKIP_SPOT.z,
             radius: 1.95,
+            cooldown: 2.2,
+            isAvailable: () => ctx.canSkipStoneAt?.(SKIP_SPOT.x, SKIP_SPOT.z) ?? true,
             getLabel: () => 'Skip flat stone',
             action: () => {
-                ctx.launchSkippedStone(SKIP_SPOT.x, SKIP_SPOT.z);
-                ctx.unlockMoment('water');
+                if (ctx.launchSkippedStone(SKIP_SPOT.x, SKIP_SPOT.z)) {
+                    ctx.unlockMoment('water');
+                }
             },
         });
 
@@ -349,6 +357,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             x: CRANE_HOME.x,
             z: CRANE_HOME.z,
             radius: 2.35,
+            cooldown: 3.0,
             getLabel: () => 'Greet white crane',
             action: () => {
                 crane.greet(2.6);
@@ -373,6 +382,19 @@ export const terraceMeadowZone: ZoneDefinition = {
             resourceSpots: placedProps.resourceSpots,
             terrain,
             getLanternProgress,
+            getNearestLitLantern(px: number, pz: number) {
+                let best = placedProps.getNearestLitLantern(px, pz);
+                for (const l of lanterns) {
+                    if (!ctx.isLanternLit('terraceMeadow', l.id)) continue;
+                    const dx = l.x - px;
+                    const dz = l.z - pz;
+                    const distSq = dx * dx + dz * dz;
+                    if (!best || distSq < best.distSq) {
+                        best = { x: l.x, z: l.z, distSq };
+                    }
+                }
+                return best;
+            },
             navigation: {
                 worldSize: WORLD_SIZE,
                 getTerrainHeight: terrain.getHeight,

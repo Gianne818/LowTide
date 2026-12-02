@@ -8474,5 +8474,17 @@
       "z": 9.37,
       "facing": 0
     }
-  }
+  },
+  "moments": [
+    {
+      "id": "inner_woods_clearing",
+      "zoneId": "coral_isle_inner_woods",
+      "title": "Hushed Glade",
+      "poem": "Beyond the cedar trails, soft grass opens into an untouched glade where only the wind passes.",
+      "hint": "Wander north into the quiet clearing.",
+      "x": 2,
+      "z": -4,
+      "radius": 3
+    }
+  ]
 }

@@ -79,6 +79,7 @@ export class SettingsDrawer {
         this.bindMixSlider('breeze', 'mix-breeze', 'mix-breeze-v', callbacks.onChangeMix);
         this.bindMixSlider('chimes', 'mix-chimes', 'mix-chimes-v', callbacks.onChangeMix);
         this.bindMixSlider('nature', 'mix-nature', 'mix-nature-v', callbacks.onChangeMix);
+        this.bindMixSlider('sfx', 'mix-sfx', 'mix-sfx-v', callbacks.onChangeMix);
 
         document.getElementById('btn-reset-progress')?.addEventListener('click', () => {
             callbacks.onResetProgress();

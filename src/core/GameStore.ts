@@ -9,6 +9,7 @@ export interface SoundMix {
     breeze: number;
     chimes: number;
     nature: number;
+    sfx: number;
 }
 
 export class GameStore {
@@ -27,7 +28,7 @@ export class GameStore {
     wearHat: boolean;
 
     audioEnabled = true;
-    mix: SoundMix = { waves: 0.7, breeze: 0.55, chimes: 0.6, nature: 0.65 };
+    mix: SoundMix = { waves: 0.7, breeze: 0.55, chimes: 0.6, nature: 0.65, sfx: 0.75 };
 
     litLanterns: Record<string, boolean>;
     moments: Record<string, boolean>;

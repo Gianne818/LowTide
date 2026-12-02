@@ -1,6 +1,7 @@
 import {
     INSTRUMENT_IDS,
     INSTRUMENTS,
+    SHRINE_APPEARANCE_IDS,
     isCloakId,
     type CloakId,
     type HairId,
@@ -58,6 +59,7 @@ export class CustomizationDrawer {
                 btn.type = 'button';
                 btn.className = 'hair-btn';
                 btn.dataset.hair = meta.id;
+                btn.dataset.baseDescription = meta.description;
                 btn.textContent = meta.label;
                 btn.title = meta.description;
                 btn.addEventListener('click', () => {
@@ -70,6 +72,7 @@ export class CustomizationDrawer {
                 this.hairBtns.push(btn);
             }
         }
+        this.syncUnlockedItems(new Set());
 
         this.elToggleHat?.addEventListener('click', () => {
             const wearing = callbacks.onToggleHat();
@@ -109,6 +112,18 @@ export class CustomizationDrawer {
         }
         if (this.elHairActiveLabel) {
             this.elHairActiveLabel.textContent = resolved.label;
+        }
+    }
+
+    public syncUnlockedItems(unlocked: ReadonlySet<string>): void {
+        for (const b of this.hairBtns) {
+            const id = b.dataset.hair ?? '';
+            const locked = SHRINE_APPEARANCE_IDS.has(id) && !unlocked.has(id);
+            b.disabled = locked;
+            b.classList.toggle('opacity-45', locked);
+            b.classList.toggle('cursor-not-allowed', locked);
+            const base = b.dataset.baseDescription ?? '';
+            b.title = locked ? `${base} (Unlock at Forest Shrine for 15 Sunmotes)` : base;
         }
     }
 

@@ -378,6 +378,7 @@ export interface PlacedPropInstance {
     readonly object: THREE.Object3D;
     readonly yOffset: number;
     readonly lanternId?: string;
+    readonly isLanternLit?: () => boolean;
     readonly resourceSpot?: PlacedResourceSpot;
     readonly pierMath?: PierMath;
     readonly colliders?: readonly WalkableCollider[];
@@ -1467,6 +1468,7 @@ export function createPlacedProp(
                 x,
                 z,
                 radius: 1.65,
+                cooldown: 0.6,
                 getLabel: () => (ctx.isPlayerSitting() ? 'Stand up' : 'Sit on bench'),
                 action: () => {
                     ctx.toggleSit({
@@ -1492,10 +1494,11 @@ export function createPlacedProp(
                 x,
                 z,
                 radius: 2.05 * Math.max(0.85, s),
+                cooldown: 0.8,
                 getLabel: () => (ctrl.isLit() ? 'Dim stone lantern' : 'Light stone lantern'),
                 action: () => {
                     const isNowLit = ctrl.toggle();
-                    ctx.playLanternTone(isNowLit);
+                    ctx.playLanternTone(isNowLit, object.position.x, object.position.z);
                     options?.onLanternToggled?.(ctrl.id, isNowLit);
                 },
             });
@@ -1529,6 +1532,8 @@ export function createPlacedProp(
             x,
             z,
             radius: 1.95,
+            cooldown: 2.2,
+            isAvailable: () => ctx.canSkipStoneAt?.(x, z) ?? true,
             getLabel: () => 'Skip flat stone',
             action: () => ctx.launchSkippedStone(x, z),
         });
@@ -1604,11 +1609,12 @@ export function createPlacedProp(
                 x: front.x,
                 z: front.z,
                 radius: 2.0 * Math.max(0.85, s),
+                cooldown: 2.0,
                 getLabel: () => 'Pray at Forest Shrine',
                 action: () => {
                     shrine.pray();
-                    ctx.playWindChime(0.26, 3);
-                    ctx.playLanternTone(true);
+                    ctx.playWindChime(0.24, 2, x, z);
+                    ctx.playShrinePrayer?.(x, z);
                     if (ctx.openShrineModal) {
                         ctx.openShrineModal({ x, y: finalY, z });
                     } else {
@@ -1637,11 +1643,12 @@ export function createPlacedProp(
                 x: bellPos.x,
                 z: bellPos.z,
                 radius: 2.15 * Math.max(0.85, s),
+                cooldown: 3.0,
                 getLabel: () =>
                     ctx.isHighTide() ? 'Ring wind bell (Lower tide)' : 'Ring wind bell (Raise tide)',
                 action: () => {
                     pav.ringBell(4.2);
-                    ctx.playWindChime(0.32, 3);
+                    ctx.playWindChime(0.32, 3, bellPos.x, bellPos.z);
                     const nowHigh = ctx.toggleTide();
                     ctx.showToast(
                         nowHigh
@@ -1657,6 +1664,7 @@ export function createPlacedProp(
                 x: sitInteract.x,
                 z: sitInteract.z,
                 radius: 1.75 * Math.max(0.85, s),
+                cooldown: 0.6,
                 getLabel: () => (ctx.isPlayerSitting() ? 'Stand up' : 'Sit in tea pavilion'),
                 action: () => {
                     ctx.toggleSit({
@@ -1678,6 +1686,7 @@ export function createPlacedProp(
             x,
             z,
             radius: 2.35,
+            cooldown: 3.0,
             getLabel: () => 'Greet white crane',
             action: () => {
                 crane.greet(2.6);
@@ -1693,6 +1702,7 @@ export function createPlacedProp(
             x,
             z,
             radius: 2.15,
+            cooldown: 3.5,
             getLabel: () => 'Feed drifting koi',
             action: () => {
                 koi.excite(3.2);
@@ -1761,6 +1771,7 @@ export function createPlacedProp(
                 z: benchPos.z,
                 radius: 1.65,
                 requirePier: true,
+                cooldown: 0.6,
                 getLabel: () => (ctx.isPlayerSitting() ? 'Stand up' : 'Sit on pier bench'),
                 action: () => {
                     ctx.toggleSit({
@@ -1797,6 +1808,7 @@ export function createPlacedProp(
         object,
         yOffset: finalY - groundY,
         lanternId: lanternCtrl?.id,
+        isLanternLit: lanternCtrl?.isLit,
         resourceSpot: resourceSpotMeta
             ? {
                   id: resourceSpotMeta.id,
@@ -1911,6 +1923,7 @@ export function mountPlacedProps(
     const lanternIds: string[] = items
         .map((item) => item.lanternId)
         .filter((id): id is string => id !== undefined);
+    const lanternItems = items.filter((item) => item.isLanternLit !== undefined);
     const resourceSpots: PlacedResourceSpot[] = items
         .map((item) => item.resourceSpot)
         .filter((s): s is PlacedResourceSpot => s !== undefined);
@@ -1936,6 +1949,21 @@ export function mountPlacedProps(
         colliders,
         piers,
         raycastTargets,
+        getNearestLitLantern(px: number, pz: number) {
+            let best: { x: number; z: number; distSq: number } | null = null;
+            for (const item of lanternItems) {
+                if (!item.isLanternLit!()) continue;
+                const lx = item.object.position.x;
+                const lz = item.object.position.z;
+                const dx = lx - px;
+                const dz = lz - pz;
+                const distSq = dx * dx + dz * dz;
+                if (!best || distSq < best.distSq) {
+                    best = { x: lx, z: lz, distSq };
+                }
+            }
+            return best;
+        },
         getPierSurfaceHeight(x: number, z: number): number | null {
             for (const p of piers) {
                 const loc = p.getLocal(x, z);
@@ -1984,8 +2012,7 @@ export function mountPlacedProps(
                 const trigger = item.checkJumpPad!(x, y, z, facing, tideY);
                 if (trigger) {
                     ctx?.spawnRipple(item.object.position.x, item.object.position.z, 1.2);
-                    ctx?.playWaterPlop(1.45, 0.16);
-                    ctx?.playWindChime(0.2, 2);
+                    ctx?.playJellyfishBounce?.(item.object.position.x, item.object.position.z);
                     return trigger;
                 }
             }

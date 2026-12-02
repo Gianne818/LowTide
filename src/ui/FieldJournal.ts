@@ -1,16 +1,6 @@
-import type { SoundscapeMix } from '../environment/AudioEngine';
 import type { MomentEntry } from '../zones/ZoneTypes';
 
-export type AmbientPresetId = 'calm' | 'chimes' | 'rain';
-
-export const AMBIENT_PRESETS: Record<AmbientPresetId, SoundscapeMix> = {
-    calm: { waves: 0.85, breeze: 0.35, chimes: 0.25, nature: 0.3 },
-    chimes: { waves: 0.5, breeze: 0.7, chimes: 0.9, nature: 0.55 },
-    rain: { waves: 0.45, breeze: 0.5, chimes: 0.35, nature: 0.95 },
-};
-
 export interface FieldJournalCallbacks {
-    readonly onApplyPreset: (preset: AmbientPresetId, mix: SoundscapeMix) => void;
     readonly onClose: () => void;
 }
 
@@ -22,15 +12,6 @@ export class FieldJournal {
 
     constructor(callbacks: FieldJournalCallbacks) {
         document.getElementById('btn-close-journal')?.addEventListener('click', callbacks.onClose);
-
-        document.querySelectorAll<HTMLButtonElement>('.preset-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const key = btn.dataset.preset as AmbientPresetId | undefined;
-                if (key && AMBIENT_PRESETS[key]) {
-                    callbacks.onApplyPreset(key, AMBIENT_PRESETS[key]);
-                }
-            });
-        });
     }
 
     public isOpen(): boolean {

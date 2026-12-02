@@ -27721,5 +27721,47 @@
       "z": -2.37,
       "facing": 0
     }
-  }
+  },
+  "moments": [
+    {
+      "id": "woods_torii",
+      "zoneId": "coral_isle_woods",
+      "title": "Vermilion Threshold",
+      "poem": "Lanterns frame the painted gate where ocean glare softens into cedar and maple shade.",
+      "hint": "Step through the vermilion torii gate in the central clearing.",
+      "x": -0.61,
+      "z": -0.31,
+      "radius": 1.9
+    },
+    {
+      "id": "woods_shrine",
+      "zoneId": "coral_isle_woods",
+      "title": "Cedar Shrine",
+      "poem": "Across four mossy stepping stones, weathered timber keeps a quiet vigil over the lotus pond.",
+      "hint": "Cross the stepping stones to the timber shrine.",
+      "x": 0.4,
+      "z": -6.5,
+      "radius": 1.8
+    },
+    {
+      "id": "woods_koi_bank",
+      "zoneId": "coral_isle_woods",
+      "title": "Willow Koi Bank",
+      "poem": "Two quiet koi circle the lily pads beneath a weeping willow on the eastern shore.",
+      "hint": "Walk along the eastern willow bank of the shrine pond.",
+      "x": 5.2,
+      "z": -9,
+      "radius": 2.1
+    },
+    {
+      "id": "woods_trail_lantern",
+      "zoneId": "coral_isle_woods",
+      "title": "Mossy Trailhead",
+      "poem": "An unlit stone lantern waits among cool wildflowers where the path bends deeper into the pines.",
+      "hint": "Follow the western forest trail past the unlit stone lantern.",
+      "x": -8.54,
+      "z": -6.57,
+      "radius": 2
+    }
+  ]
 }

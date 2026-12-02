@@ -12731,5 +12731,37 @@
       "z": -1.5,
       "facing": 0
     }
-  }
+  },
+  "moments": [
+    {
+      "id": "shallows_perch",
+      "zoneId": "openShallows",
+      "title": "Horizon Perch",
+      "poem": "Above swaying kelp and salt spray, a weathered bench keeps watch over the open sea.",
+      "hint": "Bounce on a bell jellyfish to reach the central sea perch.",
+      "x": 0.6,
+      "z": -0.8,
+      "radius": 1.75
+    },
+    {
+      "id": "shallows_lookout",
+      "zoneId": "openShallows",
+      "title": "Starlight Sea Stack",
+      "poem": "Sea spray crowns the northern stack where fallen starlight gathers above the swell.",
+      "hint": "Ride the northern bell jellyfish onto the starlight sea stack.",
+      "x": -1.8,
+      "z": -6.8,
+      "radius": 1.5
+    },
+    {
+      "id": "shallows_current",
+      "zoneId": "openShallows",
+      "title": "Ribbon of Minnows",
+      "poem": "Silver minnows braid a swift current between the sea stacks, carrying footsteps across the tide.",
+      "hint": "Step into the southern minnow stream across the open water.",
+      "x": 1.6,
+      "z": 8.2,
+      "radius": 2.3
+    }
+  ]
 }
