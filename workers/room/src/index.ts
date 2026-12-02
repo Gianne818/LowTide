@@ -10,6 +10,8 @@ export interface Env {
 
 const MAX_PLAYERS = 6;
 const ROOM_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const HEARTBEAT_TIMEOUT_MS = 35_000;
+const ALARM_INTERVAL_MS = 20_000;
 
 interface PlayerSession {
     userId: string;
@@ -29,6 +31,7 @@ interface PlayerSession {
     cloakColor: string;
     hairStyle: string;
     wearHat: boolean;
+    lastSeenAt: number;
 }
 
 interface VerifiedUser {
@@ -179,10 +182,12 @@ export class IslandRoom extends DurableObject<Env> {
             cloakColor: 'terracotta',
             hairStyle: 'twoBlockCurtain',
             wearHat: true,
+            lastSeenAt: Date.now(),
         };
 
         this.ctx.acceptWebSocket(server);
         server.serializeAttachment(session);
+        await this.ensureAlarm();
 
         const players: PlayerSession[] = [];
         for (const ws of this.ctx.getWebSockets()) {
@@ -215,6 +220,12 @@ export class IslandRoom extends DurableObject<Env> {
         try {
             msg = JSON.parse(raw) as Record<string, unknown>;
         } catch {
+            return;
+        }
+
+        session.lastSeenAt = Date.now();
+        if (msg.type === 'ping') {
+            ws.serializeAttachment(session);
             return;
         }
 
@@ -369,6 +380,35 @@ export class IslandRoom extends DurableObject<Env> {
         }
     }
 
+    async alarm(): Promise<void> {
+        const now = Date.now();
+        let remaining = 0;
+        for (const ws of this.ctx.getWebSockets()) {
+            const att = this.readAttachment(ws);
+            if (!att) continue;
+            if (now - (att.lastSeenAt ?? 0) > HEARTBEAT_TIMEOUT_MS) {
+                try {
+                    ws.close(4001, 'Idle timeout');
+                } catch {
+                    // Ignore dead socket
+                }
+                this.broadcast({ type: 'player_leave', userId: att.userId }, ws);
+            } else {
+                remaining++;
+            }
+        }
+        if (remaining > 0) {
+            await this.ctx.storage.setAlarm(now + ALARM_INTERVAL_MS);
+        }
+    }
+
+    private async ensureAlarm(): Promise<void> {
+        const existing = await this.ctx.storage.getAlarm();
+        if (existing === null) {
+            await this.ctx.storage.setAlarm(Date.now() + ALARM_INTERVAL_MS);
+        }
+    }
+
     private readAttachment(ws: WebSocket): PlayerSession | null {
         try {
             return (ws.deserializeAttachment() as PlayerSession | null) ?? null;
@@ -393,17 +433,24 @@ export class IslandRoom extends DurableObject<Env> {
 
     private broadcast(payload: unknown, exclude?: WebSocket, onlyZoneId?: string): void {
         const encoded = JSON.stringify(payload);
+        const dead: Array<{ ws: WebSocket; userId: string }> = [];
         for (const ws of this.ctx.getWebSockets()) {
             if (ws === exclude) continue;
-            if (onlyZoneId) {
-                const att = this.readAttachment(ws);
-                if (!att || att.zoneId !== onlyZoneId) continue;
-            }
+            const att = this.readAttachment(ws);
+            if (onlyZoneId && (!att || att.zoneId !== onlyZoneId)) continue;
             try {
                 ws.send(encoded);
             } catch {
-                // Ignore dead socket
+                if (att) dead.push({ ws, userId: att.userId });
             }
+        }
+        for (const d of dead) {
+            try {
+                d.ws.close(1011, 'Dead socket');
+            } catch {
+                // Ignore
+            }
+            this.broadcast({ type: 'player_leave', userId: d.userId }, d.ws);
         }
     }
 }

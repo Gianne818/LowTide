@@ -356,6 +356,7 @@ let wasCloseCam = false;
 let audioEnabled = true;
 const mix: SoundscapeMix = { ...DEFAULT_SOUNDSCAPE_MIX };
 let graphicsQuality: GraphicsQuality = saveData.graphicsQuality ?? (isTouchDevice() ? 'medium' : 'high');
+let activeQuality: GraphicsQuality = graphicsQuality;
 let fpsCap: FpsCap = saveData.fpsCap ?? 60;
 let minFrameMs = 1000 / fpsCap;
 
@@ -422,23 +423,36 @@ const water = new WaterSystem(scene);
 water.update(0, tide.currentY);
 const atmosphere = new AtmosphereSystem(scene, water);
 
-const warmLightPool: THREE.PointLight[] = [
-    new THREE.PointLight(0xffbb66, 0, 7.5, 1.8),
-    new THREE.PointLight(0xffbb66, 0, 7.5, 1.8),
-    new THREE.PointLight(0xffbb66, 0, 7.5, 1.8),
-];
+const MAX_WARM_LIGHTS = 8;
+const warmLightPool: THREE.PointLight[] = Array.from(
+    { length: MAX_WARM_LIGHTS },
+    () => new THREE.PointLight(0xffbb66, 0, 7.5, 1.8),
+);
 for (const l of warmLightPool) scene.add(l);
 
-function applyGraphicsQuality(quality: GraphicsQuality): void {
-    graphicsQuality = quality;
+function getWarmLightSlots(quality: GraphicsQuality): number {
+    if (quality === 'low') return 2;
+    if (quality === 'medium') return 5;
+    return MAX_WARM_LIGHTS;
+}
+
+function applyGraphicsQuality(quality: GraphicsQuality, saveChoice = true): void {
+    if (saveChoice) graphicsQuality = quality;
+    activeQuality = quality;
     const preset = GRAPHICS_PRESETS[quality];
     maxPixelRatio = preset.maxDpr;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
     renderer.setSize(window.innerWidth, window.innerHeight);
 
-    const thirdLightVisible = quality !== 'low';
-    const lightCountChanged = warmLightPool[2]!.visible !== thirdLightVisible;
-    warmLightPool[2]!.visible = thirdLightVisible;
+    const activeSlots = getWarmLightSlots(quality);
+    let lightCountChanged = false;
+    for (let i = 0; i < warmLightPool.length; i++) {
+        const shouldBeVisible = i < activeSlots;
+        if (warmLightPool[i]!.visible !== shouldBeVisible) {
+            warmLightPool[i]!.visible = shouldBeVisible;
+            lightCountChanged = true;
+        }
+    }
 
     const shaderFlagsChanged =
         lightCountChanged ||
@@ -458,7 +472,12 @@ function applyGraphicsQuality(quality: GraphicsQuality): void {
     }
 }
 
-applyGraphicsQuality(graphicsQuality);
+const initWithEditorParam = import.meta.env.DEV
+    ? new URLSearchParams(window.location.search).get('editor')
+    : null;
+const startWithPortal = initWithEditorParam !== '1' && initWithEditorParam !== 'true';
+applyGraphicsQuality(startWithPortal ? 'low' : graphicsQuality, false);
+if (startWithPortal) minFrameMs = 1000 / 30;
 const weather = new WeatherParticles(scene);
 const audio = new AudioEngine();
 const audioRightVec = new THREE.Vector3(1, 0, 0);
@@ -1116,8 +1135,15 @@ const entryPortal = new EntryPortal({
         syncInterfaceChrome();
         hud.revealMobileHud();
     },
-    onVisibilityChange: () => {
+    onVisibilityChange: (open) => {
         syncInterfaceChrome();
+        if (open) {
+            applyGraphicsQuality('low', false);
+            minFrameMs = 1000 / 30;
+        } else {
+            applyGraphicsQuality(graphicsQuality, false);
+            minFrameMs = 1000 / fpsCap;
+        }
     },
 });
 
@@ -1957,8 +1983,8 @@ let lastTime = performance.now();
 let rafId = 0;
 let initialRenderDone = false;
 
-const topWarmIdx = [-1, -1, -1];
-const topWarmDistSq = [Infinity, Infinity, Infinity];
+const topWarmIdx = new Array<number>(MAX_WARM_LIGHTS).fill(-1);
+const topWarmDistSq = new Array<number>(MAX_WARM_LIGHTS).fill(Infinity);
 
 function updateWarmLightPool(
     sources: readonly import('./zones/ZoneTypes').WarmLightSource[] | undefined,
@@ -1966,9 +1992,9 @@ function updateWarmLightPool(
     pz: number,
     fogThickness = 0,
 ): void {
-    const activeSlots = graphicsQuality === 'low' ? 2 : 3;
-    topWarmIdx[0] = topWarmIdx[1] = topWarmIdx[2] = -1;
-    topWarmDistSq[0] = topWarmDistSq[1] = topWarmDistSq[2] = Infinity;
+    const activeSlots = getWarmLightSlots(activeQuality);
+    topWarmIdx.fill(-1, 0, activeSlots);
+    topWarmDistSq.fill(Infinity, 0, activeSlots);
 
     if (sources && sources.length > 0) {
         for (let i = 0; i < sources.length; i++) {
@@ -2410,6 +2436,14 @@ function animate(now: number): void {
         });
     }
 }
+
+window.addEventListener('pagehide', () => {
+    roomClient.disconnect();
+});
+
+window.addEventListener('beforeunload', () => {
+    roomClient.disconnect();
+});
 
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {

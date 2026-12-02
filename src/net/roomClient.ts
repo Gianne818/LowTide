@@ -57,6 +57,7 @@ export class RoomClient {
     private accessToken: string | null = null;
     private selfUserId: string | null = null;
     private reconnectTimer: number | null = null;
+    private heartbeatTimer: number | null = null;
     private reconnectAttempt = 0;
     private manualClose = false;
     private lastStateSentAt = 0;
@@ -96,6 +97,10 @@ export class RoomClient {
         if (this.reconnectTimer !== null) {
             window.clearTimeout(this.reconnectTimer);
             this.reconnectTimer = null;
+        }
+        if (this.heartbeatTimer !== null) {
+            window.clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = null;
         }
         if (this.ws) {
             try {
@@ -186,6 +191,12 @@ export class RoomClient {
             if (this.ws !== ws) return;
             this.reconnectAttempt = 0;
             this.lastStateSignature = '';
+            if (this.heartbeatTimer !== null) window.clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = window.setInterval(() => {
+                if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send('{"type":"ping"}');
+                }
+            }, 15_000);
         });
 
         ws.addEventListener('message', (ev) => {
@@ -196,6 +207,10 @@ export class RoomClient {
         ws.addEventListener('close', (ev) => {
             if (this.ws !== ws) return;
             this.ws = null;
+            if (this.heartbeatTimer !== null) {
+                window.clearInterval(this.heartbeatTimer);
+                this.heartbeatTimer = null;
+            }
             if (this.manualClose) {
                 this.setStatus('disconnected');
                 return;
