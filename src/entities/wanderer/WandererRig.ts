@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { CLOAK_PALETTES, type CloakId, type HairId } from '../../assets/palettes/cosmetics';
+import {
+    CLOAK_PALETTES,
+    type CloakId,
+    type HairId,
+    type InstrumentId,
+} from '../../assets/palettes/cosmetics';
+import { buildSunStarUkulele, type SunStarUkuleleBuild } from '../../assets/prefabs/SunStarUkulele';
 import {
     buildCloakFabricTexture,
     buildSpiritFaceTexture,
@@ -45,6 +51,7 @@ export class WandererRig {
     private currentHairId: HairId | null = null;
     private readonly scarfTailL = new THREE.Group();
     private readonly scarfTailR = new THREE.Group();
+    private heldUkulele: SunStarUkuleleBuild | null = null;
 
     private readonly fabricTex: THREE.CanvasTexture;
     private readonly faceTex: THREE.CanvasTexture;
@@ -272,6 +279,13 @@ export class WandererRig {
 
         buildArm(-1, this.leftArmPivot);
         buildArm(1, this.rightArmPivot);
+
+        this.heldUkulele = buildSunStarUkulele();
+        this.heldUkulele.group.position.set(0.02, 0.58, 0.245);
+        this.heldUkulele.group.rotation.set(-0.18, 0.08, -1.16);
+        this.heldUkulele.group.scale.setScalar(0.92);
+        this.heldUkulele.group.visible = false;
+        this.torsoGroup.add(this.heldUkulele.group);
 
         // -----------------------------------------------------------------------
         // 4. Star-Speckled Gold-Trimmed Cape & Soft Draped Cowl Scarf
@@ -673,6 +687,7 @@ export class WandererRig {
         this.cloakPivot.scale.y = THREE.MathUtils.lerp(this.cloakPivot.scale.y, 1.0, dt * 8);
         this.headPivot.rotation.y = THREE.MathUtils.lerp(this.headPivot.rotation.y, 0, dt * 6);
         this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, 0, dt * 6);
+        this.headPivot.rotation.z = THREE.MathUtils.lerp(this.headPivot.rotation.z, 0, dt * 6);
     }
 
     public updateWalkPose(
@@ -740,6 +755,51 @@ export class WandererRig {
         this.updateBlinkAndScarf(dt, elapsedTime, 0.35 + lift * 1.15);
     }
 
+    public setHeldInstrument(id: InstrumentId | null): void {
+        if (this.heldUkulele) {
+            this.heldUkulele.group.visible = id === 'ukulele';
+        }
+    }
+
+    public updateInstrumentPose(
+        dt: number,
+        elapsedTime: number,
+        strumImpulse: number,
+        seated: boolean,
+    ): void {
+        const rate = Math.min(1, dt * 10);
+        const sway = Math.sin(elapsedTime * 2.2) * 0.025;
+        const strumKick = Math.sin(strumImpulse * Math.PI) * 0.22;
+
+        if (!seated) {
+            this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, 0, rate);
+            this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(this.rightHipPivot.rotation.x, 0, rate);
+            this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(this.leftKneePivot.rotation.x, 0, rate);
+            this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(this.rightKneePivot.rotation.x, 0, rate);
+            this.bodyGroup.position.y = THREE.MathUtils.lerp(
+                this.bodyGroup.position.y,
+                Math.sin(elapsedTime * 2.0) * 0.012,
+                rate,
+            );
+            this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, 0.04, rate);
+        }
+
+        // Left hand supports ukulele neck; right hand strums over soundhole
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, -0.78, rate);
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, 0.24, rate);
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(
+            this.rightArmPivot.rotation.x,
+            -0.88 - strumKick * 0.65,
+            Math.min(1, dt * 16),
+        );
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(
+            this.rightArmPivot.rotation.z,
+            -0.36 - strumKick + sway,
+            Math.min(1, dt * 16),
+        );
+        this.headPivot.rotation.z = THREE.MathUtils.lerp(this.headPivot.rotation.z, sway * 1.4, dt * 4);
+    }
+
     public updateIdlePose(dt: number, elapsedTime: number): void {
         this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, 0, dt * 10);
         this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(this.rightHipPivot.rotation.x, 0, dt * 10);
@@ -764,6 +824,8 @@ export class WandererRig {
     }
 
     public dispose(): void {
+        this.heldUkulele?.dispose();
+        this.heldUkulele = null;
         this.activeHair?.dispose();
         this.activeHair = null;
         this.fabricTex.dispose();

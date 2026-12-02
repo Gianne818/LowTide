@@ -9,8 +9,10 @@ import {
 import {
     DEFAULT_HAIR_ID,
     isCloakId,
+    isInstrumentId,
     type CloakId,
     type HairId,
+    type InstrumentId,
 } from './assets/palettes/cosmetics';
 import { isHairId } from './entities/wanderer/hair/HairStyle';
 import { AtmosphereSystem } from './environment/AtmosphereSystem';
@@ -32,6 +34,8 @@ import { LANTERN_PLACEMENTS } from './zones/terraceMeadow/layout';
 import terracePlacedProps from './zones/terraceMeadow/placedProps.json';
 import type { PlacedPropSpec } from './zones/placedProps';
 import { HudController } from './ui/HudController';
+import { CustomizationDrawer } from './ui/CustomizationDrawer';
+import { InstrumentOverlay } from './ui/InstrumentOverlay';
 import { SettingsDrawer, type FpsCap, type GraphicsQuality } from './ui/SettingsDrawer';
 import { FieldJournal } from './ui/FieldJournal';
 import { ShrineModal } from './ui/ShrineModal';
@@ -73,6 +77,7 @@ interface LowtideSave {
     collectedCaches?: Record<string, string[]>;
     collectedSpots?: Record<string, Record<string, number>>;
     unlockedItems?: string[];
+    unlockedInstruments?: InstrumentId[];
     graphicsQuality?: GraphicsQuality;
     fpsCap?: FpsCap;
 }
@@ -100,6 +105,7 @@ function loadSave(): LowtideSave {
         resources: { sunmotes: 0, starlight: 0 },
         collectedSpots: {},
         unlockedItems: [],
+        unlockedInstruments: [],
         graphicsQuality: isTouchDevice() ? 'medium' : 'high',
         fpsCap: 60,
     };
@@ -154,6 +160,9 @@ function loadSave(): LowtideSave {
             collectedSpots,
             unlockedItems: Array.isArray(parsed.unlockedItems)
                 ? parsed.unlockedItems.filter((x): x is string => typeof x === 'string')
+                : [],
+            unlockedInstruments: Array.isArray(parsed.unlockedInstruments)
+                ? parsed.unlockedInstruments.filter(isInstrumentId)
                 : [],
             graphicsQuality: isGraphicsQuality(parsed.graphicsQuality)
                 ? parsed.graphicsQuality
@@ -240,6 +249,7 @@ const resources = {
     starlight: saveData.resources?.starlight ?? 0,
 };
 const unlockedItems = new Set<string>(saveData.unlockedItems ?? []);
+const unlockedInstruments = new Set<InstrumentId>(saveData.unlockedInstruments ?? []);
 
 const isPortraitViewport = (): boolean =>
     window.innerWidth / Math.max(1, window.innerHeight) < 0.85;
@@ -266,7 +276,7 @@ let sitOrbitYaw = 0.0;
 let targetSitOrbitYaw = 0.0;
 let sitOrbitPitch = DEFAULT_SIT_PITCH;
 let targetSitOrbitPitch = DEFAULT_SIT_PITCH;
-let wasSitting = false;
+let wasCloseCam = false;
 let audioEnabled = true;
 const mix: SoundscapeMix = { ...DEFAULT_SOUNDSCAPE_MIX };
 let graphicsQuality: GraphicsQuality = saveData.graphicsQuality ?? (isTouchDevice() ? 'medium' : 'high');
@@ -296,6 +306,7 @@ function persist(): void {
         resources: { ...resources },
         collectedSpots: spotsObj,
         unlockedItems: Array.from(unlockedItems),
+        unlockedInstruments: Array.from(unlockedInstruments),
         graphicsQuality,
         fpsCap,
     });
@@ -370,11 +381,44 @@ const wandererCallbacks = {
 };
 
 // UI Controllers
+const hasBlockingModalOpen = (): boolean =>
+    settingsDrawer.isOpen() ||
+    customizeDrawer.isOpen() ||
+    fieldJournal.isOpen() ||
+    shrineModal.isOpen();
+
+const hasOpenInterface = (): boolean => hasBlockingModalOpen() || instrumentOverlay.isOpen();
+
+const syncInterfaceChrome = (): void => {
+    hud.setInterfaceOpen(hasOpenInterface(), hasBlockingModalOpen());
+};
+
+const closeInstrument = (): void => {
+    instrumentOverlay.setOpen(false);
+    wanderer.setPlayingInstrument(null);
+    customizeDrawer.syncInstruments(unlockedInstruments, null);
+    syncInterfaceChrome();
+};
+
+const openInstrument = (id: InstrumentId): void => {
+    closeAllDrawers();
+    wanderer.setPlayingInstrument(id);
+    instrumentOverlay.setOpen(true);
+    customizeDrawer.syncInstruments(unlockedInstruments, id);
+    syncInterfaceChrome();
+    hud.revealMobileHud();
+};
+
 const closeAllDrawers = () => {
     settingsDrawer.setOpen(false);
+    customizeDrawer.setOpen(false);
     fieldJournal.setOpen(false);
     shrineModal.setOpen(false);
+    instrumentOverlay.setOpen(false);
+    wanderer.setPlayingInstrument(null);
+    customizeDrawer.syncInstruments(unlockedInstruments, null);
     wanderer.stopPraying();
+    syncInterfaceChrome();
 };
 
 const setZoom = (val: number): number => {
@@ -448,17 +492,26 @@ const hud = new HudController({
         audio.init();
         toggleFullscreen();
     },
+    onToggleCustomize: () => {
+        audio.init();
+        const open = !customizeDrawer.isOpen();
+        closeAllDrawers();
+        customizeDrawer.setOpen(open);
+        syncInterfaceChrome();
+    },
     onToggleSettings: () => {
         audio.init();
         const open = !settingsDrawer.isOpen();
         closeAllDrawers();
         settingsDrawer.setOpen(open);
+        syncInterfaceChrome();
     },
     onToggleJournal: () => {
         audio.init();
         const open = !fieldJournal.isOpen();
         closeAllDrawers();
         fieldJournal.setOpen(open);
+        syncInterfaceChrome();
     },
     onTriggerAction: () => {
         audio.init();
@@ -489,22 +542,6 @@ const settingsDrawer = new SettingsDrawer({
         minFrameMs = 1000 / fpsCap;
         persist();
     },
-    onSelectCloak: (cloak) => {
-        saveData.cloakColor = cloak;
-        wanderer.setCloak(cloak);
-        persist();
-    },
-    onSelectHair: (hair) => {
-        saveData.hairStyle = hair;
-        wanderer.setHairStyle(hair);
-        persist();
-    },
-    onToggleHat: () => {
-        saveData.wearHat = !saveData.wearHat;
-        wanderer.setWearHat(saveData.wearHat);
-        persist();
-        return saveData.wearHat;
-    },
     onChangeMix: (channel, val) => {
         audio.init();
         mix[channel] = val;
@@ -526,6 +563,7 @@ const settingsDrawer = new SettingsDrawer({
         resources.starlight = 0;
         collectedSpotMap.clear();
         unlockedItems.clear();
+        unlockedInstruments.clear();
         tide.setHighTide(true);
         tide.currentY = tide.targetY;
         water.update(elapsedTime, tide.currentY);
@@ -534,10 +572,55 @@ const settingsDrawer = new SettingsDrawer({
         syncHudWeather();
         hud.syncResources(resources.sunmotes, resources.starlight);
         shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+        customizeDrawer.syncInstruments(unlockedInstruments, null);
         zoneManager.loadZone('terraceMeadow');
         hud.showToast('Journey progress reset — High Tide returns');
     },
     onClose: closeAllDrawers,
+});
+
+const customizeDrawer = new CustomizationDrawer({
+    onSelectCloak: (cloak) => {
+        saveData.cloakColor = cloak;
+        wanderer.setCloak(cloak);
+        persist();
+    },
+    onSelectHair: (hair) => {
+        saveData.hairStyle = hair;
+        wanderer.setHairStyle(hair);
+        persist();
+    },
+    onToggleHat: () => {
+        saveData.wearHat = !saveData.wearHat;
+        wanderer.setWearHat(saveData.wearHat);
+        persist();
+        return saveData.wearHat;
+    },
+    onTogglePlayInstrument: (id) => {
+        audio.init();
+        if (!unlockedInstruments.has(id)) return;
+        if (instrumentOverlay.isOpen() && wanderer.playingInstrument === id) {
+            closeInstrument();
+        } else {
+            openInstrument(id);
+        }
+    },
+    onChangeInstrumentScale: (scale) => {
+        instrumentOverlay.setScale(scale, false);
+    },
+    onClose: closeAllDrawers,
+});
+
+const instrumentOverlay = new InstrumentOverlay({
+    onPlayNote: (midiNote) => {
+        audio.init();
+        audio.playUkuleleNote(midiNote);
+        wanderer.triggerStrum();
+    },
+    onScaleChange: (scale) => {
+        customizeDrawer.syncInstrumentScale(scale);
+    },
+    onClose: closeInstrument,
 });
 
 const fieldJournal = new FieldJournal({
@@ -667,8 +750,20 @@ const zoneManager = new ZoneManager({
             }
             shrineModal.syncBalances(resources.sunmotes, resources.starlight);
             shrineModal.setOpen(true);
+            syncInterfaceChrome();
             hud.revealMobileHud();
         },
+        hasInstrument: (id) => unlockedInstruments.has(id),
+        collectInstrument: (id) => {
+            if (unlockedInstruments.has(id)) return;
+            unlockedInstruments.add(id);
+            persist();
+            audio.init();
+            audio.playMomentChime();
+            customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
+            hud.showToast('Found Sun-Star Ukulele — open Customize to play');
+        },
+        isEditorActive: () => Boolean(sceneEditor?.isActive),
     },
     onZoneLoaded: (zone) => {
         cinematic.cancel();
@@ -847,9 +942,11 @@ hud.syncResources(resources.sunmotes, resources.starlight);
 shrineModal.syncBalances(resources.sunmotes, resources.starlight);
 settingsDrawer.syncFollow(followCamera);
 syncZoomLimits();
-settingsDrawer.syncCloak(saveData.cloakColor);
-settingsDrawer.syncHair(saveData.hairStyle);
-settingsDrawer.syncHat(saveData.wearHat);
+customizeDrawer.syncCloak(saveData.cloakColor);
+customizeDrawer.syncHair(saveData.hairStyle);
+customizeDrawer.syncHat(saveData.wearHat);
+customizeDrawer.syncInstruments(unlockedInstruments, null);
+customizeDrawer.syncInstrumentScale(instrumentOverlay.getScale());
 settingsDrawer.syncMix(mix);
 settingsDrawer.syncGraphics(graphicsQuality, fpsCap);
 
@@ -859,6 +956,10 @@ settingsDrawer.syncGraphics(graphicsQuality, fpsCap);
 const keys: Record<string, boolean> = {};
 window.addEventListener('keydown', (e) => {
     if (sceneEditor?.isActive) return;
+    if (instrumentOverlay.handleKeyDown(e)) {
+        audio.init();
+        return;
+    }
     const k = e.key.toLowerCase();
     if (cinematic.isPlaying) {
         if (e.code === 'Space' || k === 'escape') {
@@ -868,6 +969,7 @@ window.addEventListener('keydown', (e) => {
         return;
     }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        if (instrumentOverlay.isOpen() && !k.startsWith('arrow')) return;
         audio.init();
         keys[k] = true;
         wanderer.clearPath();
@@ -878,13 +980,14 @@ window.addEventListener('keydown', (e) => {
         e.preventDefault();
         audio.init();
         triggerActiveInteraction();
-    } else if (k === 'escape' && wanderer.praying) {
+    } else if (k === 'escape' && hasBlockingModalOpen()) {
         closeAllDrawers();
     }
 });
 
 window.addEventListener('keyup', (e) => {
     keys[e.key.toLowerCase()] = false;
+    instrumentOverlay.handleKeyUp(e);
 });
 
 const raycaster = new THREE.Raycaster();
@@ -902,8 +1005,9 @@ renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 renderer.domElement.addEventListener('mousedown', (e) => {
     if (sceneEditor?.isActive || cinematic.isPlaying) return;
     audio.init();
-    if (e.button === 2 || (wanderer.sitting && e.button === 0)) {
-        dragMode = wanderer.sitting ? 'sit' : 'iso';
+    const closeCamActive = wanderer.sitting || wanderer.playingInstrument !== null;
+    if (e.button === 2 || (closeCamActive && e.button === 0)) {
+        dragMode = closeCamActive ? 'sit' : 'iso';
         dragStartX = e.clientX;
         dragStartY = e.clientY;
         dragStartYaw = dragMode === 'sit' ? targetSitOrbitYaw : targetOrbitYaw;
@@ -953,7 +1057,7 @@ function handleGroundTap(clientX: number, clientY: number): void {
     const zone = zoneManager.getCurrent();
     if (!zone) return;
     audio.init();
-    if (wanderer.praying) {
+    if (wanderer.praying || hasBlockingModalOpen()) {
         closeAllDrawers();
         return;
     }
@@ -1030,7 +1134,8 @@ renderer.domElement.addEventListener(
             }
             return;
         }
-        if (!touchStartPos || e.touches.length !== 1 || !wanderer.sitting) return;
+        const closeCamActive = wanderer.sitting || wanderer.playingInstrument !== null;
+        if (!touchStartPos || e.touches.length !== 1 || !closeCamActive) return;
         const t = e.touches[0]!;
         const dx = t.clientX - touchStartPos.x;
         const dy = t.clientY - touchStartPos.y;
@@ -1154,10 +1259,16 @@ function animate(now: number): void {
         camRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
         manualDir.set(0, 0, 0);
         if (!cinematic.isPlaying) {
-            if (keys['w'] || keys['arrowup']) manualDir.add(camForward);
-            if (keys['s'] || keys['arrowdown']) manualDir.sub(camForward);
-            if (keys['d'] || keys['arrowright']) manualDir.add(camRight);
-            if (keys['a'] || keys['arrowleft']) manualDir.sub(camRight);
+            if (!instrumentOverlay.isOpen()) {
+                if (keys['w']) manualDir.add(camForward);
+                if (keys['s']) manualDir.sub(camForward);
+                if (keys['d']) manualDir.add(camRight);
+                if (keys['a']) manualDir.sub(camRight);
+            }
+            if (keys['arrowup']) manualDir.add(camForward);
+            if (keys['arrowdown']) manualDir.sub(camForward);
+            if (keys['arrowright']) manualDir.add(camRight);
+            if (keys['arrowleft']) manualDir.sub(camRight);
             if (joystick.isActive) {
                 manualDir.addScaledVector(camRight, joystick.vector.x);
                 manualDir.addScaledVector(camForward, -joystick.vector.y);
@@ -1177,7 +1288,7 @@ function animate(now: number): void {
         zone.update(dt, elapsedTime, tideY, timeCfg, wanderer.position);
         projectiles.update(dt, tideY, projectileCallbacks);
 
-        if (cinematic.isPlaying) {
+        if (cinematic.isPlaying || instrumentOverlay.isOpen()) {
             hud.setActionPrompt(null);
         } else if (wanderer.sitting) {
             hud.setActionPrompt('Stand up');
@@ -1225,18 +1336,19 @@ function animate(now: number): void {
         );
         camera.lookAt(camTarget);
 
-        if (wanderer.sitting && !wasSitting) {
+        const closeCamActive = wanderer.sitting || wanderer.playingInstrument !== null;
+        if (closeCamActive && !wasCloseCam) {
             sitOrbitYaw = 0;
             targetSitOrbitYaw = 0;
             sitOrbitPitch = DEFAULT_SIT_PITCH;
             targetSitOrbitPitch = DEFAULT_SIT_PITCH;
         }
-        wasSitting = wanderer.sitting;
+        wasCloseCam = closeCamActive;
 
-        const sitTargetBlend = wanderer.sitting ? 1.0 : 0.0;
+        const sitTargetBlend = closeCamActive ? 1.0 : 0.0;
         sitCamBlend = THREE.MathUtils.lerp(sitCamBlend, sitTargetBlend, Math.min(1, dt * 3.8));
-        if (!wanderer.sitting && sitCamBlend < 0.004) sitCamBlend = 0;
-        if (wanderer.sitting && sitCamBlend > 0.996) sitCamBlend = 1;
+        if (!closeCamActive && sitCamBlend < 0.004) sitCamBlend = 0;
+        if (closeCamActive && sitCamBlend > 0.996) sitCamBlend = 1;
 
         sitOrbitYaw = THREE.MathUtils.lerp(sitOrbitYaw, targetSitOrbitYaw, Math.min(1, dt * 8.0));
         sitOrbitPitch = THREE.MathUtils.lerp(sitOrbitPitch, targetSitOrbitPitch, Math.min(1, dt * 8.0));
@@ -1279,7 +1391,9 @@ function animate(now: number): void {
                 activeCamera = perspCamera;
             } else if (sitCamBlend > 0.002) {
                 const s = sitCamBlend * sitCamBlend * (3 - 2 * sitCamBlend);
-                const sitYaw = wanderer.facing + sitOrbitYaw;
+                const isPlayingInst = wanderer.playingInstrument !== null;
+                const yawOffset = isPlayingInst ? (wanderer.sitting ? -0.45 : Math.PI - 0.55) : 0;
+                const sitYaw = wanderer.facing + yawOffset + sitOrbitYaw;
                 const cosP = Math.cos(sitOrbitPitch);
                 const sinP = Math.sin(sitOrbitPitch);
                 const fwdX = Math.sin(sitYaw);
@@ -1292,11 +1406,19 @@ function animate(now: number): void {
                     pivotY + sinP * sitDist + 0.16,
                     wanderer.position.z - fwdZ * cosP * sitDist,
                 );
-                sitCamLookAt.set(
-                    wanderer.position.x + fwdX * cosP * 2.8,
-                    pivotY - sinP * 1.15 + 0.15,
-                    wanderer.position.z + fwdZ * cosP * 2.8,
-                );
+                if (isPlayingInst) {
+                    sitCamLookAt.set(
+                        wanderer.position.x,
+                        pivotY - (wanderer.sitting ? 0.28 : 0.22) - sinP * 0.25,
+                        wanderer.position.z,
+                    );
+                } else {
+                    sitCamLookAt.set(
+                        wanderer.position.x + fwdX * cosP * 2.8,
+                        pivotY - sinP * 1.15 + 0.15,
+                        wanderer.position.z + fwdZ * cosP * 2.8,
+                    );
+                }
 
                 perspCamera.fov = THREE.MathUtils.lerp(ISO_MATCH_FOV, 48, s);
                 perspCamera.updateProjectionMatrix();
@@ -1321,12 +1443,7 @@ function animate(now: number): void {
         requestAnimationFrame(() => {
             hud.dismissLoadingScreen();
             if (isTouchDevice()) {
-                hud.enableMobileAutoHide(() => {
-                    const settingsOpen = !document.getElementById('settings-drawer')?.classList.contains('panel-hidden');
-                    const journalOpen = !document.getElementById('journal-modal')?.classList.contains('panel-hidden');
-                    const shrineOpen = !document.getElementById('shrine-modal')?.classList.contains('panel-hidden');
-                    return settingsOpen || journalOpen || shrineOpen;
-                });
+                hud.enableMobileAutoHide(hasOpenInterface);
             }
         });
     }

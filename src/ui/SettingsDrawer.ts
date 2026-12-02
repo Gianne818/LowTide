@@ -1,9 +1,3 @@
-import { isCloakId, type CloakId, type HairId } from '../assets/palettes/cosmetics';
-import {
-    getAvailableHairStyles,
-    getHairStyleDefinition,
-    isHairId,
-} from '../entities/wanderer/hair/HairStyle';
 import type { SoundscapeMix } from '../environment/AudioEngine';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
@@ -15,9 +9,6 @@ export interface SettingsDrawerCallbacks {
     readonly onResetView: () => void;
     readonly onSelectQuality: (quality: GraphicsQuality) => void;
     readonly onSelectFps: (fps: FpsCap) => void;
-    readonly onSelectCloak: (cloak: CloakId) => void;
-    readonly onSelectHair: (hair: HairId) => void;
-    readonly onToggleHat: () => boolean;
     readonly onChangeMix: (channel: keyof SoundscapeMix, value: number) => void;
     readonly onResetProgress: () => void;
     readonly onClose: () => void;
@@ -28,13 +19,6 @@ export class SettingsDrawer {
     private readonly elToggleFollow = document.getElementById('toggle-follow');
     private readonly elSliderZoom = document.getElementById('slider-zoom') as HTMLInputElement | null;
     private readonly elZoomVal = document.getElementById('zoom-val');
-    private readonly elToggleHat = document.getElementById('toggle-hat');
-    private readonly elHairOptions = document.getElementById('hair-options');
-    private readonly elHairActiveLabel = document.getElementById('hair-active-label');
-    private readonly hairBtns: HTMLButtonElement[] = [];
-    private readonly swatchBtns = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('#cloak-swatches .swatch-btn'),
-    );
     private readonly qualityBtns = Array.from(
         document.querySelectorAll<HTMLButtonElement>('#quality-options button[data-quality]'),
     );
@@ -91,40 +75,6 @@ export class SettingsDrawer {
             });
         }
 
-        for (const btn of this.swatchBtns) {
-            btn.addEventListener('click', () => {
-                const key = btn.dataset.cloak;
-                if (isCloakId(key)) {
-                    callbacks.onSelectCloak(key);
-                    this.syncCloak(key);
-                }
-            });
-        }
-
-        if (this.elHairOptions) {
-            for (const meta of getAvailableHairStyles()) {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'hair-btn';
-                btn.dataset.hair = meta.id;
-                btn.textContent = meta.label;
-                btn.title = meta.description;
-                btn.addEventListener('click', () => {
-                    if (isHairId(btn.dataset.hair)) {
-                        callbacks.onSelectHair(btn.dataset.hair);
-                        this.syncHair(btn.dataset.hair);
-                    }
-                });
-                this.elHairOptions.appendChild(btn);
-                this.hairBtns.push(btn);
-            }
-        }
-
-        this.elToggleHat?.addEventListener('click', () => {
-            const wearing = callbacks.onToggleHat();
-            this.syncHat(wearing);
-        });
-
         this.bindMixSlider('waves', 'mix-waves', 'mix-waves-v', callbacks.onChangeMix);
         this.bindMixSlider('breeze', 'mix-breeze', 'mix-breeze-v', callbacks.onChangeMix);
         this.bindMixSlider('chimes', 'mix-chimes', 'mix-chimes-v', callbacks.onChangeMix);
@@ -174,27 +124,6 @@ export class SettingsDrawer {
         if (!this.elSliderZoom) return;
         this.elSliderZoom.min = min.toFixed(2);
         this.elSliderZoom.max = max.toFixed(2);
-    }
-
-    public syncCloak(cloak: CloakId): void {
-        for (const b of this.swatchBtns) {
-            b.classList.toggle('selected', b.dataset.cloak === cloak);
-        }
-    }
-
-    public syncHair(hair: HairId): void {
-        const resolved = getHairStyleDefinition(hair);
-        for (const b of this.hairBtns) {
-            b.classList.toggle('selected', b.dataset.hair === resolved.id);
-        }
-        if (this.elHairActiveLabel) {
-            this.elHairActiveLabel.textContent = resolved.label;
-        }
-    }
-
-    public syncHat(wearHat: boolean): void {
-        this.elToggleHat?.classList.toggle('active', wearHat);
-        this.elToggleHat?.setAttribute('aria-checked', String(wearHat));
     }
 
     public syncMix(mix: SoundscapeMix): void {

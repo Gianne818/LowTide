@@ -10,6 +10,7 @@ import { LayeredCedar, type LayeredCedarVariant } from '../assets/prefabs/Layere
 import { StorybookOak, type StorybookOakVariant } from '../assets/prefabs/StorybookOak';
 import { createSteppingStoneCluster, isPointOnSteppingStone, type SteppingStoneSpec, type SteppingStoneType } from '../assets/prefabs/SteppingStone';
 import { StoneLantern } from '../assets/prefabs/StoneLantern';
+import { buildSunStarUkulele } from '../assets/prefabs/SunStarUkulele';
 import { PAVILION_RADIUS, TeaPavilion } from '../assets/prefabs/TeaPavilion';
 import { WeepingWillowGrove } from '../assets/prefabs/WeepingWillow';
 import { createPierGeometryMath, WoodenPier, type PierMath } from '../assets/prefabs/WoodenPier';
@@ -58,7 +59,8 @@ export type PrefabKind =
     | 'koi'
     | 'jellyfish'
     | 'minnows'
-    | 'resourceSpot';
+    | 'resourceSpot'
+    | 'ukulele';
 
 export interface PrefabDef {
     readonly label: string;
@@ -97,6 +99,7 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
     jellyfish: { label: 'Jellyfish', variants: ['Teal', 'Lavender', 'Coral'] },
     minnows: { label: 'Minnows' },
     resourceSpot: { label: 'Resource Spot', variants: ['Sunmote', 'Starlight'] },
+    ukulele: { label: 'Ukulele', variants: ['Sun-Star'] },
 };
 
 export interface PlacedPropSpec {
@@ -521,6 +524,7 @@ export function createPlacedProp(
     let jellyCtrl: BellJellyfish | undefined;
     let minnowCtrl: CurrentMinnows | undefined;
     let resourceSpotMeta: { id: string; kind: 'sunmotes' | 'starlight' } | undefined;
+    let instrumentMeta: 'ukulele' | undefined;
 
     switch (type) {
         case 'bench': {
@@ -1110,8 +1114,18 @@ export function createPlacedProp(
                     Math.hypot(object.position.x - playerPos.x, object.position.z - playerPos.z) <
                     1.15 * object.scale.x;
                 if (under && !wasUnder) {
-                    if (weathered && ctx?.hasWaterWalk()) {
-                        ctx.revokeWaterWalk();
+                    const drainedWalk = weathered && Boolean(ctx?.hasWaterWalk());
+                    const raisedTide = weathered && Boolean(ctx && !ctx.isHighTide());
+                    if ((drainedWalk || raisedTide) && ctx) {
+                        if (drainedWalk) ctx.revokeWaterWalk();
+                        if (raisedTide) {
+                            ctx.toggleTide();
+                            ctx.showToast(
+                                drainedWalk
+                                    ? 'The dark torii absorbs your blessing and summons high tide'
+                                    : 'The dark torii summons the high tide',
+                            );
+                        }
                         ctx.playWindChime(0.28, 3);
                         chimeCooldown = 3.0;
                         absorbTimer = 0;
@@ -1361,6 +1375,69 @@ export function createPlacedProp(
             });
             object = built.group;
             dispose = built.dispose;
+            break;
+        }
+        case 'ukulele': {
+            instrumentMeta = 'ukulele';
+            const uke = buildSunStarUkulele();
+            const g = new THREE.Group();
+            const spinPivot = new THREE.Group();
+            spinPivot.position.y = 0.72;
+            uke.group.rotation.set(0.18, 0, -0.32);
+            uke.group.scale.setScalar(1.32);
+            spinPivot.add(uke.group);
+            g.add(spinPivot);
+
+            const ringGeo = new THREE.TorusGeometry(0.42, 0.018, 8, 28);
+            ringGeo.rotateX(Math.PI / 2);
+            const ringMat = new THREE.MeshBasicMaterial({
+                color: 0xffd83b,
+                transparent: true,
+                opacity: 0.52,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.position.y = 0.08;
+            g.add(ring);
+
+            const moteGeo = new THREE.OctahedronGeometry(0.042, 0);
+            const sunMoteMat = new THREE.MeshBasicMaterial({ color: 0xffd83b });
+            const starMoteMat = new THREE.MeshBasicMaterial({ color: 0x5a8eff });
+            const motes: THREE.Mesh[] = [];
+            for (let m = 0; m < 4; m++) {
+                const mote = new THREE.Mesh(moteGeo, m % 2 === 0 ? sunMoteMat : starMoteMat);
+                g.add(mote);
+                motes.push(mote);
+            }
+
+            object = g;
+            update = (_dt, t) => {
+                const collected = Boolean(ctx?.hasInstrument?.('ukulele'));
+                g.visible = !collected || Boolean(ctx?.isEditorActive?.());
+                if (!g.visible) return;
+                spinPivot.position.y = 0.72 + Math.sin(t * 2.1 + idSeed) * 0.08;
+                spinPivot.rotation.y = t * 0.85 + idSeed;
+                ring.scale.setScalar(0.95 + Math.sin(t * 2.8) * 0.08);
+                for (let m = 0; m < motes.length; m++) {
+                    const a = t * 1.9 + (m * Math.PI) / 2;
+                    const r = 0.44;
+                    motes[m]!.position.set(
+                        Math.cos(a) * r,
+                        0.68 + Math.sin(t * 2.6 + m * 1.4) * 0.16,
+                        Math.sin(a) * r,
+                    );
+                    motes[m]!.rotation.y = a * 2;
+                }
+            };
+            dispose = () => {
+                uke.dispose();
+                ringGeo.dispose();
+                ringMat.dispose();
+                moteGeo.dispose();
+                sunMoteMat.dispose();
+                starMoteMat.dispose();
+            };
             break;
         }
     }
@@ -1696,6 +1773,22 @@ export function createPlacedProp(
                 },
             });
         }
+    }
+
+    if (instrumentMeta && ctx) {
+        const instId = instrumentMeta;
+        interactables.push({
+            id: `placed_${instId}_${idSeed}`,
+            x,
+            z,
+            radius: 1.85,
+            isAvailable: () => !(ctx.hasInstrument?.(instId) ?? false),
+            getLabel: () => 'Gather Sun-Star Ukulele',
+            action: () => {
+                ctx.collectInstrument?.(instId);
+                object.visible = Boolean(ctx.isEditorActive?.());
+            },
+        });
     }
 
     const instance: PlacedPropInstance = {

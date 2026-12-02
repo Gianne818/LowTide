@@ -6,6 +6,34 @@ export type ResourceKind = 'sunmotes' | 'starlight';
 
 export type ShrineCategory = 'appearance' | 'instruments';
 
+export const INSTRUMENT_IDS = ['ukulele'] as const;
+
+export type InstrumentId = (typeof INSTRUMENT_IDS)[number];
+
+export interface InstrumentSpec {
+    readonly id: InstrumentId;
+    readonly label: string;
+    readonly description: string;
+    readonly minRows: number;
+    readonly maxRows: number;
+    readonly defaultRows: number;
+}
+
+export const INSTRUMENTS: Record<InstrumentId, InstrumentSpec> = {
+    ukulele: {
+        id: 'ukulele',
+        label: 'Sun-Star Ukulele',
+        description: 'Driftwood ukulele inlaid with a Sunmote ring & Starlight crest',
+        minRows: 2,
+        maxRows: 6,
+        defaultRows: 3,
+    },
+};
+
+export function isInstrumentId(value: unknown): value is InstrumentId {
+    return typeof value === 'string' && (INSTRUMENT_IDS as readonly string[]).includes(value);
+}
+
 export interface UnlockableItemSpec {
     readonly id: string;
     readonly category: ShrineCategory;

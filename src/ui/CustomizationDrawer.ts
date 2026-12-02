@@ -1,0 +1,176 @@
+import {
+    INSTRUMENT_IDS,
+    INSTRUMENTS,
+    isCloakId,
+    type CloakId,
+    type HairId,
+    type InstrumentId,
+} from '../assets/palettes/cosmetics';
+import {
+    getAvailableHairStyles,
+    getHairStyleDefinition,
+    isHairId,
+} from '../entities/wanderer/hair/HairStyle';
+
+export interface CustomizationDrawerCallbacks {
+    readonly onSelectCloak: (cloak: CloakId) => void;
+    readonly onSelectHair: (hair: HairId) => void;
+    readonly onToggleHat: () => boolean;
+    readonly onTogglePlayInstrument: (id: InstrumentId) => void;
+    readonly onChangeInstrumentScale: (scale: number) => void;
+    readonly onClose: () => void;
+}
+
+export class CustomizationDrawer {
+    private readonly elDrawer = document.getElementById('customize-drawer');
+    private readonly elToggleHat = document.getElementById('toggle-hat');
+    private readonly elHairOptions = document.getElementById('hair-options');
+    private readonly elHairActiveLabel = document.getElementById('hair-active-label');
+    private readonly elInstrumentList = document.getElementById('instrument-list');
+    private readonly elInstScaleSlider = document.getElementById('slider-inst-scale') as HTMLInputElement | null;
+    private readonly elInstScaleVal = document.getElementById('inst-scale-val');
+    private readonly hairBtns: HTMLButtonElement[] = [];
+    private readonly swatchBtns = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('#cloak-swatches .swatch-btn'),
+    );
+    private readonly callbacks: CustomizationDrawerCallbacks;
+
+    private unlocked = new Set<InstrumentId>();
+    private activePlaying: InstrumentId | null = null;
+
+    constructor(callbacks: CustomizationDrawerCallbacks) {
+        this.callbacks = callbacks;
+        document.getElementById('btn-close-customize')?.addEventListener('click', callbacks.onClose);
+
+        for (const btn of this.swatchBtns) {
+            btn.addEventListener('click', () => {
+                const key = btn.dataset.cloak;
+                if (isCloakId(key)) {
+                    callbacks.onSelectCloak(key);
+                    this.syncCloak(key);
+                }
+            });
+        }
+
+        if (this.elHairOptions) {
+            for (const meta of getAvailableHairStyles()) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'hair-btn';
+                btn.dataset.hair = meta.id;
+                btn.textContent = meta.label;
+                btn.title = meta.description;
+                btn.addEventListener('click', () => {
+                    if (isHairId(btn.dataset.hair)) {
+                        callbacks.onSelectHair(btn.dataset.hair);
+                        this.syncHair(btn.dataset.hair);
+                    }
+                });
+                this.elHairOptions.appendChild(btn);
+                this.hairBtns.push(btn);
+            }
+        }
+
+        this.elToggleHat?.addEventListener('click', () => {
+            const wearing = callbacks.onToggleHat();
+            this.syncHat(wearing);
+        });
+
+        this.elInstScaleSlider?.addEventListener('input', (e) => {
+            const next = parseFloat((e.target as HTMLInputElement).value);
+            callbacks.onChangeInstrumentScale(next);
+            this.syncInstrumentScale(next);
+        });
+
+        this.renderInstruments();
+    }
+
+    public isOpen(): boolean {
+        return this.elDrawer?.classList.contains('panel-visible') ?? false;
+    }
+
+    public setOpen(open: boolean): void {
+        if (!this.elDrawer) return;
+        this.elDrawer.classList.toggle('panel-visible', open);
+        this.elDrawer.classList.toggle('panel-hidden', !open);
+        if (open) this.renderInstruments();
+    }
+
+    public syncCloak(cloak: CloakId): void {
+        for (const b of this.swatchBtns) {
+            b.classList.toggle('selected', b.dataset.cloak === cloak);
+        }
+    }
+
+    public syncHair(hair: HairId): void {
+        const resolved = getHairStyleDefinition(hair);
+        for (const b of this.hairBtns) {
+            b.classList.toggle('selected', b.dataset.hair === resolved.id);
+        }
+        if (this.elHairActiveLabel) {
+            this.elHairActiveLabel.textContent = resolved.label;
+        }
+    }
+
+    public syncHat(wearHat: boolean): void {
+        this.elToggleHat?.classList.toggle('active', wearHat);
+        this.elToggleHat?.setAttribute('aria-checked', String(wearHat));
+    }
+
+    public syncInstruments(unlocked: ReadonlySet<InstrumentId>, playing: InstrumentId | null): void {
+        this.unlocked = new Set(unlocked);
+        this.activePlaying = playing;
+        this.renderInstruments();
+    }
+
+    public syncInstrumentScale(scale: number): void {
+        if (this.elInstScaleSlider) this.elInstScaleSlider.value = scale.toFixed(2);
+        if (this.elInstScaleVal) this.elInstScaleVal.textContent = `${scale.toFixed(2)}x`;
+    }
+
+    private renderInstruments(): void {
+        if (!this.elInstrumentList) return;
+        this.elInstrumentList.innerHTML = '';
+
+        for (const id of INSTRUMENT_IDS) {
+            const spec = INSTRUMENTS[id];
+            const owned = this.unlocked.has(id);
+            const isPlaying = this.activePlaying === id;
+
+            const card = document.createElement('div');
+            card.className =
+                'rounded-xl p-2.5 border border-white/12 bg-white/6 flex items-center justify-between gap-2.5';
+
+            const info = document.createElement('div');
+            info.className = 'min-w-0';
+            info.innerHTML = `
+                <div class="text-xs font-medium text-[#f8f5ee] flex items-center gap-1.5">
+                    <span>${spec.label}</span>
+                </div>
+                <div class="text-[11px] text-white/55 leading-snug mt-0.5">${
+                    owned ? spec.description : 'Find floating in the world to unlock'
+                }</div>
+            `;
+            card.appendChild(info);
+
+            const actionBtn = document.createElement('button');
+            actionBtn.type = 'button';
+            if (owned) {
+                actionBtn.className = isPlaying
+                    ? 'hair-btn selected shrink-0'
+                    : 'hair-btn shrink-0';
+                actionBtn.textContent = isPlaying ? 'Stop' : 'Play';
+                actionBtn.addEventListener('click', () => {
+                    this.callbacks.onTogglePlayInstrument(id);
+                });
+            } else {
+                actionBtn.className = 'hair-btn opacity-45 cursor-not-allowed shrink-0';
+                actionBtn.disabled = true;
+                actionBtn.textContent = 'Locked';
+            }
+            card.appendChild(actionBtn);
+
+            this.elInstrumentList.appendChild(card);
+        }
+    }
+}

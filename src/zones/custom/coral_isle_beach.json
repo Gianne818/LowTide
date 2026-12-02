@@ -994,6 +994,13 @@
       "x": 16.48,
       "y": 0.81,
       "z": -0.59
+    },
+    {
+      "type": "ukulele",
+      "variant": "Sun-Star",
+      "x": 12.71,
+      "y": 3.68,
+      "z": 2.85
     }
   ],
   "terrainDelta": [

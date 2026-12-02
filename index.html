@@ -145,9 +145,20 @@
             <span id="fullscreen-icon"></span>
         </button>
 
+        <button id="btn-customize" type="button"
+            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
+            title="Wanderer Wardrobe & Instruments" aria-label="Open Customization">
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 18V5l12-2v13" />
+                <circle cx="6" cy="18" r="3" />
+                <circle cx="18" cy="16" r="3" />
+            </svg>
+        </button>
+
         <button id="btn-settings" type="button"
             class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
-            title="Camera, Keepsakes & Sound Settings" aria-label="Open Settings">
+            title="Camera, Graphics & Sound Settings" aria-label="Open Settings">
             <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="3"></circle>
@@ -180,16 +191,22 @@
 
     <div id="mobile-stick" class="mobile-stick" aria-hidden="true">
         <div id="mobile-stick-ring" class="mobile-stick-ring">
+            <div id="mobile-stick-arrow" class="mobile-stick-arrow">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M7 14l5-6 5 6" />
+                </svg>
+            </div>
             <div id="mobile-stick-knob" class="mobile-stick-knob"></div>
         </div>
     </div>
 
     <aside id="settings-drawer"
-        class="fixed top-16 sm:top-20 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[330px] max-h-[calc(100vh-6rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[330px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
         <div class="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
             <div>
                 <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Settings</h2>
-                <p class="text-[11px] text-white/60 mt-0.5">Diorama view, keepsakes &amp; ambience</p>
+                <p class="text-[11px] text-white/60 mt-0.5">Diorama view, graphics &amp; ambience</p>
             </div>
             <button id="btn-close-settings" type="button"
                 class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
@@ -253,8 +270,73 @@
             </div>
         </section>
 
+        <section class="space-y-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Soundscape Mixer</h3>
+                <span id="audio-status-tag"
+                    class="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/70">Gentle</span>
+            </div>
+            <div class="space-y-2.5 text-xs">
+                <div>
+                    <div class="flex justify-between text-white/80 mb-1"><span>Tide Waves</span><span id="mix-waves-v"
+                            class="tabular-nums text-white/55">70%</span></div>
+                    <input id="mix-waves" type="range" min="0" max="1" step="0.05" value="0.7" class="cozy-slider" />
+                </div>
+                <div>
+                    <div class="flex justify-between text-white/80 mb-1"><span>Breeze &amp; Willow Leaves</span><span
+                            id="mix-breeze-v" class="tabular-nums text-white/55">55%</span></div>
+                    <input id="mix-breeze" type="range" min="0" max="1" step="0.05" value="0.55" class="cozy-slider" />
+                </div>
+                <div>
+                    <div class="flex justify-between text-white/80 mb-1"><span>Wind Chimes</span><span id="mix-chimes-v"
+                            class="tabular-nums text-white/55">60%</span></div>
+                    <input id="mix-chimes" type="range" min="0" max="1" step="0.05" value="0.6" class="cozy-slider" />
+                </div>
+                <div>
+                    <div class="flex justify-between text-white/80 mb-1"><span>Wildlife / Rain</span><span
+                            id="mix-nature-v" class="tabular-nums text-white/55">65%</span></div>
+                    <input id="mix-nature" type="range" min="0" max="1" step="0.05" value="0.65" class="cozy-slider" />
+                </div>
+            </div>
+        </section>
+
+        <section class="pt-4 mt-4 border-t border-white/12 space-y-2.5">
+            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Controls &amp; Instrument Guide</h3>
+            <div class="space-y-1.5 text-[11px] leading-snug text-white/78">
+                <div class="flex justify-between gap-2"><span class="text-white/55">Move</span><span class="text-right">WASD, Arrows, Click, Stick</span></div>
+                <div class="flex justify-between gap-2"><span class="text-white/55">Interact / Sit</span><span class="text-right">Space, E, Tap Prompt</span></div>
+                <div class="flex justify-between gap-2"><span class="text-white/55">Orbit / Zoom</span><span class="text-right">Right-Drag, Scroll / Pinch</span></div>
+                <div class="flex justify-between gap-2"><span class="text-white/55">Ukulele (Scale)</span><span class="text-right">6–0, 1–5, Q–T, A–G, Z–B, Y–P</span></div>
+                <div class="flex justify-between gap-2"><span class="text-white/55">Ukulele (12-Tone)</span><span class="text-right">Q–U + 2 3 5 6 7 / Z–M + S D G H J</span></div>
+                <div class="flex justify-between gap-2"><span class="text-white/55">Octave Shift</span><span class="text-right">Shift (+1 Oct), [ / ] Range, Esc Close</span></div>
+            </div>
+        </section>
+
+        <section class="pt-4 mt-4 border-t border-white/12">
+            <button id="btn-reset-progress" type="button"
+                class="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 text-xs text-[#f6f3eb]/90 font-medium transition cursor-pointer">
+                Reset Journey Progress
+            </button>
+        </section>
+    </aside>
+
+    <aside id="customize-drawer"
+        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[330px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
+            <div>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Customize</h2>
+                <p class="text-[11px] text-white/60 mt-0.5">Keepsakes, wardrobe &amp; instruments</p>
+            </div>
+            <button id="btn-close-customize" type="button"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
         <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
-            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Wanderer Keepsakes</h3>
+            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Appearance</h3>
             <div class="flex items-center justify-between">
                 <span class="text-xs font-medium text-[#f8f5ee]">Cloak Dye</span>
                 <div class="flex items-center gap-2" id="cloak-swatches">
@@ -288,46 +370,68 @@
             </div>
         </section>
 
-        <section class="space-y-3">
-            <div class="flex items-center justify-between">
-                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Soundscape Mixer</h3>
-                <span id="audio-status-tag"
-                    class="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/70">Gentle</span>
+        <section class="space-y-2.5">
+            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Instruments</h3>
+            <div id="instrument-list" class="space-y-2"></div>
+            <div class="space-y-1.5 pt-1">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="font-medium text-[#f8f5ee]">Instrument Pad Size</span>
+                    <span id="inst-scale-val" class="text-white/75 tabular-nums font-medium">1.00x</span>
+                </div>
+                <input id="slider-inst-scale" type="range" min="0.72" max="1.45" step="0.01" value="1.00"
+                    class="cozy-slider" />
             </div>
-            <div class="space-y-2.5 text-xs">
-                <div>
-                    <div class="flex justify-between text-white/80 mb-1"><span>Tide Waves</span><span id="mix-waves-v"
-                            class="tabular-nums text-white/55">70%</span></div>
-                    <input id="mix-waves" type="range" min="0" max="1" step="0.05" value="0.7" class="cozy-slider" />
-                </div>
-                <div>
-                    <div class="flex justify-between text-white/80 mb-1"><span>Breeze &amp; Willow Leaves</span><span
-                            id="mix-breeze-v" class="tabular-nums text-white/55">55%</span></div>
-                    <input id="mix-breeze" type="range" min="0" max="1" step="0.05" value="0.55" class="cozy-slider" />
-                </div>
-                <div>
-                    <div class="flex justify-between text-white/80 mb-1"><span>Wind Chimes</span><span id="mix-chimes-v"
-                            class="tabular-nums text-white/55">60%</span></div>
-                    <input id="mix-chimes" type="range" min="0" max="1" step="0.05" value="0.6" class="cozy-slider" />
-                </div>
-                <div>
-                    <div class="flex justify-between text-white/80 mb-1"><span>Wildlife / Rain</span><span
-                            id="mix-nature-v" class="tabular-nums text-white/55">65%</span></div>
-                    <input id="mix-nature" type="range" min="0" max="1" step="0.05" value="0.65" class="cozy-slider" />
-                </div>
-            </div>
-        </section>
-
-        <section class="pt-4 mt-4 border-t border-white/12">
-            <button id="btn-reset-progress" type="button"
-                class="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 text-xs text-[#f6f3eb]/90 font-medium transition cursor-pointer">
-                Reset Journey Progress
-            </button>
         </section>
     </aside>
 
+    <section id="instrument-overlay"
+        class="fixed bottom-4 sm:bottom-8 left-1/2 z-30 inst-shell rounded-2xl p-3 sm:p-4 inst-hidden"
+        data-inst-mode="scale" aria-label="Sun-Star Ukulele">
+        <button id="inst-resize-handle" type="button" class="inst-resize-handle"
+            title="Drag to resize (double-tap to reset)" aria-label="Drag to resize instrument pad">
+            <svg class="w-3 h-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                <path d="M5 11L11 5M9.5 11L11 9.5" />
+            </svg>
+        </button>
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-white/12">
+            <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-2 h-2 rounded-full bg-[#ffd83b] shadow-[0_0_8px_rgba(255,216,59,0.85)] shrink-0"></span>
+                <span class="serif-title text-xs sm:text-sm tracking-[0.14em] text-[#fbf8f1] uppercase truncate">Ukulele</span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                <div class="inst-ctrl-pill" role="group" aria-label="Layout Mode">
+                    <button type="button" class="inst-mode-btn selected" data-inst-mode="scale">Scale</button>
+                    <button type="button" class="inst-mode-btn" data-inst-mode="chromatic">12-Tone</button>
+                </div>
+
+                <div class="inst-ctrl-pill" title="Key Signature (Do)">
+                    <button id="inst-key-prev" type="button" class="inst-step-btn" aria-label="Previous Key">&lsaquo;</button>
+                    <span id="inst-key-label" class="text-[11px] font-semibold text-[#ffe89e] min-w-[1.5rem] text-center tabular-nums">C</span>
+                    <button id="inst-key-next" type="button" class="inst-step-btn" aria-label="Next Key">&rsaquo;</button>
+                </div>
+
+                <div class="inst-ctrl-pill" title="Adjust Rows / Octaves">
+                    <button id="inst-row-minus" type="button" class="inst-step-btn" aria-label="Decrease">&minus;</button>
+                    <span id="inst-rows-label" class="text-[10.5px] font-medium text-white/85 min-w-[3.1rem] text-center tabular-nums">3&times;5 &middot; 15</span>
+                    <button id="inst-row-plus" type="button" class="inst-step-btn" aria-label="Increase">+</button>
+                </div>
+
+                <button id="btn-close-instrument" type="button"
+                    class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition"
+                    aria-label="Put away instrument">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M18 6L6 18M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <div id="instrument-grid" class="inst-grid" data-rows="3"></div>
+    </section>
+
     <aside id="journal-modal"
-        class="fixed top-24 sm:top-28 left-4 sm:left-6 z-30 w-[calc(100vw-2rem)] max-w-[350px] max-h-[calc(100vh-8rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        class="fixed top-4 sm:top-6 left-4 sm:left-6 z-30 w-[calc(100vw-2rem)] max-w-[350px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
         <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
             <div>
                 <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Field Journal
@@ -362,7 +466,7 @@
     </aside>
 
     <aside id="shrine-modal"
-        class="fixed top-20 sm:top-24 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[340px] max-h-[calc(100vh-7rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[340px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
         <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
             <div>
                 <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Forest Shrine</h2>

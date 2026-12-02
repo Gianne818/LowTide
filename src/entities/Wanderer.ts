@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ActiveCinematicPose } from '../core/CinematicDirector';
-import { type CloakId, type HairId } from '../assets/palettes/cosmetics';
+import { type CloakId, type HairId, type InstrumentId } from '../assets/palettes/cosmetics';
 import type { CircleCollider } from '../assets/prefabs/WeepingWillow';
 import type { PierMath } from '../assets/prefabs/WoodenPier';
 import { STEPPING_STONE_MAX_TIDE_Y } from '../environment/TideSystem';
@@ -105,6 +105,7 @@ export class Wanderer {
     public sitting = false;
     public sitSpot: SitSpot | null = null;
     public praying = false;
+    public playingInstrument: InstrumentId | null = null;
     public onPier = false;
     public waterWalkUnlocked = false;
 
@@ -122,6 +123,7 @@ export class Wanderer {
     private jumpArc: JumpArcState | null = null;
     private wasElevated = false;
     private cinematicPose: ActiveCinematicPose | null = null;
+    private instrumentStrum = 0;
 
     private readonly desiredDir = new THREE.Vector3();
 
@@ -221,6 +223,18 @@ export class Wanderer {
 
     public stopPraying(): void {
         this.praying = false;
+    }
+
+    public setPlayingInstrument(id: InstrumentId | null): void {
+        this.playingInstrument = id;
+        this.rig.setHeldInstrument(id);
+        if (!id) this.instrumentStrum = 0;
+    }
+
+    public triggerStrum(): void {
+        if (this.playingInstrument) {
+            this.instrumentStrum = 1.0;
+        }
     }
 
     public toggleSit(spot: SitSpot): void {
@@ -500,8 +514,15 @@ export class Wanderer {
         }
 
         // 2. Sitting state
+        if (this.instrumentStrum > 0) {
+            this.instrumentStrum = Math.max(0, this.instrumentStrum - dt * 5.0);
+        }
+
         if (this.sitting) {
             this.rig.updateSitPose(dt, elapsedTime);
+            if (this.playingInstrument) {
+                this.rig.updateInstrumentPose(dt, elapsedTime, this.instrumentStrum, true);
+            }
             this.effects.updateWaterHalo(dt, elapsedTime, false, 0);
             this.effects.updateTrailMotes(
                 dt,
@@ -719,6 +740,9 @@ export class Wanderer {
                 const cadence = 9.5 + this.currentBoost * 4.0 - this.currentResistance * 2.5;
                 this.walkPhase += dt * cadence;
                 this.rig.updateWalkPose(dt, this.walkPhase, this.currentBoost, this.currentResistance);
+                if (this.playingInstrument) {
+                    this.rig.updateInstrumentPose(dt, elapsedTime, this.instrumentStrum, true);
+                }
 
                 const terrainH = nav.getTerrainHeight(this.position.x, this.position.z);
                 const onDeepWater =
@@ -747,7 +771,11 @@ export class Wanderer {
             }
         } else {
             this.handleElevationChange(dt, tideY, nav, callbacks, 12.0);
-            this.rig.updateIdlePose(dt, elapsedTime);
+            if (this.playingInstrument) {
+                this.rig.updateInstrumentPose(dt, elapsedTime, this.instrumentStrum, false);
+            } else {
+                this.rig.updateIdlePose(dt, elapsedTime);
+            }
         }
 
         this.rig.updateBlinkAndScarf(dt, elapsedTime, windIntensity);

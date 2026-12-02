@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { InstrumentId } from '../assets/palettes/cosmetics';
 import type { CinematicSequenceSpec } from '../core/CinematicDirector';
 import type { TimeConfig, TimePaletteOverride } from '../assets/palettes/timePalettes';
 import type { Interactable } from '../entities/InteractableManager';
@@ -74,6 +75,9 @@ export interface ZoneBuildContext {
     playWaterPlop(pitchMult?: number, volume?: number): void;
     playDistantBird(volume: number): void;
     openShrineModal?: (shrinePos?: { x: number; y: number; z: number }) => void;
+    hasInstrument?: (id: InstrumentId) => boolean;
+    collectInstrument?: (id: InstrumentId) => void;
+    isEditorActive?: () => boolean;
 }
 
 export interface TransitionGridData {

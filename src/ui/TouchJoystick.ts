@@ -4,13 +4,17 @@ export interface TouchJoystickCallbacks {
 
 /**
  * Floating virtual thumbstick rendered inside #mobile-stick on touch devices.
+ * Expanding touchstart anywhere inside the lower-left zone anchors the ring there
+ * and rotates a directional arrow while swiping.
  */
 export class TouchJoystick {
     public readonly vector = { x: 0, y: 0 };
 
     private readonly elBase = document.getElementById('mobile-stick');
+    private readonly elRing = document.getElementById('mobile-stick-ring');
+    private readonly elArrow = document.getElementById('mobile-stick-arrow');
     private readonly elKnob = document.getElementById('mobile-stick-knob');
-    private readonly maxRadius = 34;
+    private readonly maxRadius = 44;
     private readonly deadzone = 0.12;
     private activeTouchId: number | null = null;
     private centerX = 0;
@@ -30,6 +34,7 @@ export class TouchJoystick {
                 this.activeTouchId = t.identifier;
                 this.centerX = t.clientX;
                 this.centerY = t.clientY;
+                this.anchorRingAt(t.clientX, t.clientY);
                 callbacks.onMoveStart?.();
                 this.updateFromPoint(t.clientX, t.clientY);
             },
@@ -70,9 +75,31 @@ export class TouchJoystick {
         this.activeTouchId = null;
         this.vector.x = 0;
         this.vector.y = 0;
+        if (this.elRing) {
+            this.elRing.style.left = '';
+            this.elRing.style.top = '';
+            this.elRing.style.bottom = '';
+            this.elRing.classList.remove('is-swiping');
+        }
+        if (this.elArrow) {
+            this.elArrow.style.opacity = '0';
+        }
         if (this.elKnob) {
             this.elKnob.style.transform = 'translate3d(0px, 0px, 0)';
         }
+    }
+
+    private anchorRingAt(clientX: number, clientY: number): void {
+        if (!this.elBase || !this.elRing) return;
+        const rect = this.elBase.getBoundingClientRect();
+        const half = this.elRing.offsetWidth * 0.5 || 56;
+        const localX = Math.max(8, Math.min(rect.width - half * 2 - 8, clientX - rect.left - half));
+        const localY = Math.max(8, Math.min(rect.height - half * 2 - 8, clientY - rect.top - half));
+        this.elRing.style.left = `${localX.toFixed(1)}px`;
+        this.elRing.style.top = `${localY.toFixed(1)}px`;
+        this.elRing.style.bottom = 'auto';
+        this.centerX = rect.left + localX + half;
+        this.centerY = rect.top + localY + half;
     }
 
     private findTouch(list: TouchList, id: number): Touch | null {
@@ -98,6 +125,18 @@ export class TouchJoystick {
         }
 
         const norm = clamped / this.maxRadius;
+        if (this.elArrow && this.elRing) {
+            if (norm >= this.deadzone) {
+                const deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+                this.elArrow.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+                this.elArrow.style.opacity = String(Math.min(1, norm * 1.25));
+                this.elRing.classList.add('is-swiping');
+            } else {
+                this.elArrow.style.opacity = '0';
+                this.elRing.classList.remove('is-swiping');
+            }
+        }
+
         if (norm < this.deadzone) {
             this.vector.x = 0;
             this.vector.y = 0;

@@ -365,6 +365,55 @@ export class AudioEngine {
         });
     }
 
+    public playUkuleleNote(midiNote: number): void {
+        if (!this.started || !this.ctx || !this.master || !this.enabled) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
+        const decay = Math.max(0.72, Math.min(1.35, 1.32 - (midiNote - 55) * 0.014));
+
+        // Plucked string brightness sweep into warm wooden body resonance
+        const pluckFilter = ctx.createBiquadFilter();
+        pluckFilter.type = 'lowpass';
+        pluckFilter.Q.value = 1.1;
+        pluckFilter.frequency.setValueAtTime(Math.min(7200, freq * 6.5), now);
+        pluckFilter.frequency.exponentialRampToValueAtTime(Math.min(3200, freq * 2.0), now + 0.17);
+
+        const bodyRes = ctx.createBiquadFilter();
+        bodyRes.type = 'peaking';
+        bodyRes.frequency.value = 460;
+        bodyRes.Q.value = 1.6;
+        bodyRes.gain.value = 3.2;
+
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.exponentialRampToValueAtTime(0.24, now + 0.004);
+        env.gain.exponentialRampToValueAtTime(0.095, now + 0.085);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+
+        pluckFilter.connect(bodyRes);
+        bodyRes.connect(env);
+        env.connect(this.master);
+
+        const partials: Array<[type: OscillatorType, mult: number, gain: number, dur: number]> = [
+            ['triangle', 1, 0.85, decay],
+            ['sine', 2, 0.28, decay * 0.72],
+            ['sine', 3, 0.09, 0.07],
+        ];
+        for (const [type, mult, level, dur] of partials) {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq * mult, now);
+            g.gain.setValueAtTime(level, now);
+            if (dur < decay) g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+            osc.connect(g);
+            g.connect(pluckFilter);
+            osc.start(now);
+            osc.stop(now + dur + 0.04);
+        }
+    }
+
     public dispose(): void {
         if (this.ctx) {
             void this.ctx.close();

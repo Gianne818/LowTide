@@ -4,6 +4,7 @@ export interface Interactable {
     readonly z: number;
     readonly radius: number;
     readonly requirePier?: boolean;
+    isAvailable?: () => boolean;
     getLabel(): string;
     action(): void;
 }
@@ -36,6 +37,7 @@ export class InteractableManager {
 
         for (let i = 0; i < this.items.length; i++) {
             const it = this.items[i]!;
+            if (it.isAvailable && !it.isAvailable()) continue;
             if (it.requirePier && !onPier) continue;
             const d = Math.hypot(playerX - it.x, playerZ - it.z);
             if (d <= it.radius && d < bestDist) {

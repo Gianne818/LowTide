@@ -29,6 +29,7 @@ export interface HudCallbacks {
     readonly onCycleTime: () => void;
     readonly onToggleAudio: () => void;
     readonly onToggleFullscreen: () => void;
+    readonly onToggleCustomize: () => void;
     readonly onToggleSettings: () => void;
     readonly onToggleJournal: () => void;
     readonly onTriggerAction: () => void;
@@ -70,6 +71,7 @@ export class HudController {
         document.getElementById('btn-time')?.addEventListener('click', callbacks.onCycleTime);
         document.getElementById('btn-audio')?.addEventListener('click', callbacks.onToggleAudio);
         this.elFullscreenBtn?.addEventListener('click', callbacks.onToggleFullscreen);
+        document.getElementById('btn-customize')?.addEventListener('click', callbacks.onToggleCustomize);
         document.getElementById('btn-settings')?.addEventListener('click', callbacks.onToggleSettings);
         document.getElementById('btn-journal')?.addEventListener('click', callbacks.onToggleJournal);
         this.elPrompt?.addEventListener('click', callbacks.onTriggerAction);
@@ -190,6 +192,14 @@ export class HudController {
         this.elMoveHint?.classList.toggle('hud-cinematic-hidden', active);
         this.elMobileStick?.classList.toggle('hud-cinematic-hidden', active);
         if (active) this.setActionPrompt(null);
+    }
+
+    public setInterfaceOpen(open: boolean, hideJoystick = true): void {
+        this.elHeader?.classList.toggle('hud-interface-hidden', open);
+        this.elNav?.classList.toggle('hud-interface-hidden', open);
+        this.elMoveHint?.classList.toggle('hud-interface-hidden', open);
+        this.elMobileStick?.classList.toggle('hud-interface-hidden', open && hideJoystick);
+        if (open) this.setActionPrompt(null);
     }
 
     public setZoneFade(faded: boolean): void {
