@@ -240,6 +240,10 @@ export class RemoteWandererManager {
         return this.entries.get(userId);
     }
 
+    public getAllPlayerIds(): string[] {
+        return Array.from(this.entries.keys());
+    }
+
     public getInteractableRoots(): THREE.Object3D[] {
         const out: THREE.Object3D[] = [];
         for (const entry of this.entries.values()) {

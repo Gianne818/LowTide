@@ -187,6 +187,18 @@
         <span id="toast-text" class="tracking-wide font-medium">Moment Recorded</span>
     </div>
 
+    <button id="btn-bench-friends" type="button"
+        class="fixed bottom-20 sm:bottom-22 left-1/2 -translate-x-1/2 z-20 glass-pill rounded-full px-4 py-2 hidden items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f9f6ee] cursor-pointer whitespace-nowrap"
+        title="Open Friends List">
+        <svg class="w-4 h-4 text-[#e9c983]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+        <span>Friends</span>
+    </button>
+
     <button id="action-prompt" type="button"
         class="fixed bottom-6 sm:bottom-8 left-1/2 z-20 glass-pill rounded-full pl-2.5 pr-4 py-2 flex items-center gap-3 text-xs sm:text-[13.5px] text-[#f9f6ee] cursor-pointer transition-all duration-300 prompt-hidden whitespace-nowrap">
         <span id="prompt-badge"
@@ -550,6 +562,92 @@
             </button>
         </div>
         <div id="teleport-list" class="space-y-2"></div>
+    </aside>
+
+    <!-- Friendship Tree Modal (Long-press / tap another Wanderer) -->
+    <aside id="friendship-modal"
+        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+            <div class="min-w-0">
+                <h2 id="friend-modal-name" class="serif-title text-lg tracking-[0.14em] text-[#fbf8f1] uppercase leading-tight truncate">Wanderer</h2>
+                <p id="friend-modal-level" class="text-[11px] text-[#e9c983]/85 mt-0.5">Not Friends Yet</p>
+            </div>
+            <button id="btn-close-friendship" type="button" aria-label="Close Friendship Tree"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white/8 border border-white/10 mb-3.5 text-xs text-[#f8f5ee]">
+            <span class="flex items-center gap-1.5 tabular-nums font-medium">
+                <span>Sunmotes</span>
+                <span id="friend-sunmotes" class="text-[#ffe14d]">0</span>
+            </span>
+            <span class="flex items-center gap-1.5 tabular-nums font-medium">
+                <span>Starlight</span>
+                <span id="friend-starlight" class="text-[#89b8ff]">0</span>
+            </span>
+        </div>
+
+        <div id="friendship-tree-list" class="space-y-2"></div>
+
+        <div id="friendship-actions" class="hidden pt-3.5 mt-3.5 border-t border-white/12 space-y-3">
+            <div id="friendship-emote-row" class="flex flex-wrap gap-2"></div>
+
+            <div id="friendship-voice-row" class="hidden flex items-center gap-2">
+                <button id="btn-friend-voice" type="button" class="hair-btn flex-1 cursor-pointer">
+                    Start Voice Chat
+                </button>
+                <button id="btn-friend-mute" type="button" class="hair-btn hidden cursor-pointer">
+                    Mute
+                </button>
+            </div>
+
+            <div id="friendship-chat-box" class="hidden space-y-2">
+                <div id="friendship-chat-log"
+                    class="max-h-[140px] overflow-y-auto cozy-scroll rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-1.5 text-xs"></div>
+                <form id="friendship-chat-form" class="flex items-center gap-2">
+                    <input id="friendship-chat-input" type="text" maxlength="240"
+                        placeholder="Say hello..." class="entry-input text-xs py-2 min-h-[38px]" />
+                    <button type="submit" class="hair-btn selected shrink-0 min-h-[38px] cursor-pointer">Send</button>
+                </form>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Pavilion Bench Friends Drawer -->
+    <aside id="friends-modal"
+        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[350px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+            <div>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Friends</h2>
+                <p id="friends-room-label" class="text-[11px] text-white/60 mt-0.5">Island Room: valley</p>
+            </div>
+            <button id="btn-close-friends" type="button" aria-label="Close Friends List"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <div class="rounded-xl p-3 border border-white/10 bg-white/5 space-y-2 mb-3.5">
+            <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] text-white/70">Invite Friends</span>
+                <button id="btn-copy-room-link" type="button" class="hair-btn shrink-0 cursor-pointer">
+                    Copy Invite Link
+                </button>
+            </div>
+            <form id="friends-join-room-form" class="flex items-center gap-2">
+                <input id="friends-room-input" type="text" maxlength="32"
+                    placeholder="Enter room code..." class="entry-input text-xs py-1.5 min-h-[36px]" />
+                <button type="submit" class="hair-btn selected shrink-0 min-h-[36px] cursor-pointer">Join</button>
+            </form>
+        </div>
+
+        <div id="friends-list" class="space-y-2"></div>
     </aside>
 
     <div id="zone-fade" class="zone-fade-overlay"></div>

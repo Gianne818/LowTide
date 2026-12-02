@@ -17,6 +17,13 @@ export interface CloudSaveRecord {
     readonly updatedAt: string;
 }
 
+export interface FriendSummary {
+    readonly userId: string;
+    readonly displayName: string;
+    readonly friendCode: string;
+    readonly unlockedNodes: string[];
+}
+
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
 const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
 
@@ -223,5 +230,111 @@ export async function upsertPlayerSave(
         }
     } catch (err) {
         console.warn('Cloud save upsert error:', err);
+    }
+}
+
+function canonicalPair(a: string, b: string): readonly [string, string] {
+    return a < b ? [a, b] : [b, a];
+}
+
+export async function fetchFriendshipUnlocks(
+    selfUserId: string,
+    targetUserId: string,
+): Promise<string[]> {
+    const sb = getSupabase();
+    if (!sb || selfUserId === targetUserId) return [];
+    const [userA, userB] = canonicalPair(selfUserId, targetUserId);
+    try {
+        const { data, error } = await sb
+            .from('friendship_unlocks')
+            .select('node_id')
+            .eq('user_a', userA)
+            .eq('user_b', userB);
+        if (error || !data) return [];
+        return data.map((r) => r.node_id).filter((id): id is string => typeof id === 'string');
+    } catch {
+        return [];
+    }
+}
+
+export async function fetchFriendsList(selfUserId: string): Promise<FriendSummary[]> {
+    const sb = getSupabase();
+    if (!sb) return [];
+    try {
+        const { data: pairs, error: pairErr } = await sb
+            .from('friendships')
+            .select('user_a, user_b')
+            .or(`user_a.eq.${selfUserId},user_b.eq.${selfUserId}`);
+        if (pairErr || !pairs || pairs.length === 0) return [];
+
+        const friendIds = pairs.map((p) => (p.user_a === selfUserId ? p.user_b : p.user_a));
+        const [{ data: profs }, { data: unlocks }] = await Promise.all([
+            sb.from('profiles').select('id, display_name, friend_code').in('id', friendIds),
+            sb
+                .from('friendship_unlocks')
+                .select('user_a, user_b, node_id')
+                .or(`user_a.eq.${selfUserId},user_b.eq.${selfUserId}`),
+        ]);
+
+        const profMap = new Map<string, { displayName: string; friendCode: string }>();
+        for (const p of profs ?? []) {
+            profMap.set(p.id, {
+                displayName: p.display_name ?? 'Wanderer',
+                friendCode: p.friend_code ?? '',
+            });
+        }
+
+        const unlockMap = new Map<string, string[]>();
+        for (const u of unlocks ?? []) {
+            const otherId = u.user_a === selfUserId ? u.user_b : u.user_a;
+            const list = unlockMap.get(otherId) ?? [];
+            if (typeof u.node_id === 'string') list.push(u.node_id);
+            unlockMap.set(otherId, list);
+        }
+
+        return friendIds.map((fid) => {
+            const info = profMap.get(fid);
+            return {
+                userId: fid,
+                displayName: info?.displayName ?? 'Wanderer',
+                friendCode: info?.friendCode ?? '',
+                unlockedNodes: unlockMap.get(fid) ?? [],
+            };
+        });
+    } catch {
+        return [];
+    }
+}
+
+export async function unlockFriendshipNode(
+    targetUserId: string,
+    nodeId: string,
+): Promise<{
+    sunmotes?: number;
+    starlight?: number;
+    unlockedNodes?: string[];
+    error: string | null;
+}> {
+    const sb = getSupabase();
+    if (!sb) return { error: 'Sign in online to unlock friendships.' };
+    try {
+        const { data, error } = await sb.rpc('unlock_friendship_node', {
+            p_target_user_id: targetUserId,
+            p_node_id: nodeId,
+        });
+        if (error) return { error: error.message };
+        const res = data as {
+            sunmotes?: number;
+            starlight?: number;
+            unlocked_nodes?: string[];
+        } | null;
+        return {
+            sunmotes: res?.sunmotes,
+            starlight: res?.starlight,
+            unlockedNodes: Array.isArray(res?.unlocked_nodes) ? res.unlocked_nodes : [],
+            error: null,
+        };
+    } catch (err) {
+        return { error: err instanceof Error ? err.message : 'Unlock failed' };
     }
 }

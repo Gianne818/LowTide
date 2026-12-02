@@ -55,16 +55,23 @@ import { SettingsDrawer, type FpsCap, type GraphicsQuality } from './ui/Settings
 import { FieldJournal } from './ui/FieldJournal';
 import { ShrineModal } from './ui/ShrineModal';
 import { EntryPortal } from './ui/EntryPortal';
+import { FriendshipModal } from './ui/FriendshipModal';
+import { FriendsDrawer } from './ui/FriendsDrawer';
 import { TouchJoystick } from './ui/TouchJoystick';
+import { FRIENDSHIP_NODES_BY_ID } from './assets/palettes/friendships';
 import {
+    fetchFriendsList,
+    fetchFriendshipUnlocks,
     fetchOrCreateProfile,
     fetchPlayerSave,
     getCurrentSession,
     signOutAccount,
+    unlockFriendshipNode,
     upsertPlayerSave,
     type PlayerProfile,
 } from './net/supabaseClient';
 import { isRoomConfigured, RoomClient } from './net/roomClient';
+import { VoiceChatManager } from './net/voiceChat';
 
 const isTouchDevice = (): boolean =>
     window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -591,6 +598,8 @@ const hasBlockingModalOpen = (): boolean =>
     customizeDrawer.isOpen() ||
     fieldJournal.isOpen() ||
     shrineModal.isOpen() ||
+    friendshipModal.isOpen() ||
+    friendsDrawer.isOpen() ||
     isTeleportOpen();
 
 const hasOpenInterface = (): boolean => hasBlockingModalOpen() || instrumentOverlay.isOpen();
@@ -630,6 +639,8 @@ const closeAllDrawers = () => {
     customizeDrawer.setOpen(false);
     fieldJournal.setOpen(false);
     shrineModal.setOpen(false);
+    friendshipModal.setOpen(false);
+    friendsDrawer.setOpen(false);
     setTeleportOpen(false);
     instrumentOverlay.setOpen(false);
     wanderer.setPlayingInstrument(null);
@@ -784,6 +795,9 @@ const settingsDrawer = new SettingsDrawer({
             void signOutAccount().then(() => {
                 activeUserId = null;
                 activeProfile = null;
+                activeAccessToken = null;
+                friendUnlocksMap.clear();
+                voiceChat.endAll();
                 roomClient.disconnect();
                 remoteWanderers.disposeAll();
                 settingsDrawer.syncAccount(null);
@@ -1022,8 +1036,158 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     writeSave(buildSavePayload());
 }
 
-const activeRoomId =
+let activeRoomId =
     new URLSearchParams(window.location.search).get('room')?.trim() || 'valley';
+let activeAccessToken: string | null = null;
+const friendUnlocksMap = new Map<string, Set<string>>();
+
+const voiceChat = new VoiceChatManager({
+    onSendSignal: (toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal),
+    onPeerStateChange: (peerUserId, connected) => {
+        friendshipModal.syncVoiceState(peerUserId, connected, voiceChat.isMuted());
+    },
+    onError: (msg) => hud.showToast(msg),
+});
+
+const friendshipModal = new FriendshipModal({
+    onUnlockNode: async (targetUserId, node) => {
+        if (!activeUserId) {
+            hud.showToast('Sign in to unlock friendships');
+            return false;
+        }
+        const payload = buildSavePayload();
+        await upsertPlayerSave(
+            activeUserId,
+            resources.sunmotes,
+            resources.starlight,
+            payload as unknown as Record<string, unknown>,
+        );
+        const res = await unlockFriendshipNode(targetUserId, node.id);
+        if (res.error) {
+            hud.showToast(res.error);
+            return false;
+        }
+        if (typeof res.sunmotes === 'number') resources.sunmotes = res.sunmotes;
+        if (typeof res.starlight === 'number') resources.starlight = res.starlight;
+        const unlocked = res.unlockedNodes ?? [];
+        friendUnlocksMap.set(targetUserId, new Set(unlocked));
+
+        writeSave(buildSavePayload());
+        hud.syncResources(resources.sunmotes, resources.starlight);
+        shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+        friendshipModal.syncBalances(resources.sunmotes, resources.starlight);
+        friendshipModal.syncUnlocksFor(targetUserId, unlocked);
+        roomClient.sendFriendshipUnlocked(targetUserId, node.id);
+        audio.init();
+        audio.playResourceChime('starlight');
+        hud.showToast(`Unlocked ${node.label}`);
+        return true;
+    },
+    onSendEmote: (targetUserId, emoteId) => {
+        roomClient.sendEmote(emoteId, targetUserId);
+        audio.init();
+        audio.playLanternTone(true);
+        const label = FRIENDSHIP_NODES_BY_ID[emoteId]?.label ?? emoteId;
+        hud.showToast(`Sent ${label}!`);
+    },
+    onSendChat: (targetUserId, text) => {
+        roomClient.sendChat(targetUserId, text);
+        friendshipModal.appendChat(targetUserId, {
+            fromSelf: true,
+            senderName: activeProfile?.displayName ?? 'You',
+            text,
+        });
+    },
+    onToggleVoice: async (targetUserId) => {
+        if (voiceChat.isPeerConnected(targetUserId)) {
+            voiceChat.endCall(targetUserId);
+            roomClient.sendRtcSignal(targetUserId, { kind: 'hangup' });
+            hud.showToast('Left voice chat');
+        } else {
+            const ok = await voiceChat.startCall(targetUserId);
+            if (ok) hud.showToast('Voice chat connected');
+        }
+    },
+    onToggleMute: () => voiceChat.setMuted(!voiceChat.isMuted()),
+    onClose: closeAllDrawers,
+});
+
+const openFriendshipFor = (targetUserId: string, fallbackName?: string): void => {
+    closeAllDrawers();
+    const displayName =
+        remoteWanderers.getPlayer(targetUserId)?.displayName ?? fallbackName ?? 'Wanderer';
+    const cached = Array.from(friendUnlocksMap.get(targetUserId) ?? []);
+    friendshipModal.openForPlayer(
+        targetUserId,
+        displayName,
+        cached,
+        resources.sunmotes,
+        resources.starlight,
+        voiceChat.isPeerConnected(targetUserId),
+        voiceChat.isMuted(),
+    );
+    syncInterfaceChrome();
+    hud.revealMobileHud();
+
+    if (activeUserId) {
+        void fetchFriendshipUnlocks(activeUserId, targetUserId).then((nodes) => {
+            friendUnlocksMap.set(targetUserId, new Set(nodes));
+            friendshipModal.syncUnlocksFor(targetUserId, nodes);
+        });
+    }
+};
+
+const friendsDrawer = new FriendsDrawer({
+    onSelectFriend: (friend) => {
+        friendUnlocksMap.set(friend.userId, new Set(friend.unlockedNodes));
+        openFriendshipFor(friend.userId, friend.displayName);
+    },
+    onCopyInvite: () => {
+        const u = new URL(window.location.href);
+        u.searchParams.set('room', activeRoomId);
+        void navigator.clipboard?.writeText(u.toString());
+        hud.showToast(`Copied invite link for room "${activeRoomId}"`);
+    },
+    onJoinRoom: (roomId) => {
+        const clean = roomId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'valley';
+        activeRoomId = clean;
+        const u = new URL(window.location.href);
+        u.searchParams.set('room', clean);
+        window.history.replaceState({}, '', u.toString());
+        if (activeAccessToken && isRoomConfigured()) {
+            voiceChat.endAll();
+            remoteWanderers.disposeAll();
+            roomClient.connect(clean, activeAccessToken);
+            hud.showToast(`Joined island room "${clean}"`);
+        }
+        closeAllDrawers();
+    },
+    onClose: closeAllDrawers,
+});
+
+const btnBenchFriends = document.getElementById('btn-bench-friends') as HTMLButtonElement | null;
+let benchFriendsVisible = false;
+const openFriendsList = async (): Promise<void> => {
+    closeAllDrawers();
+    const onlineIds = new Set(remoteWanderers.getAllPlayerIds());
+    friendsDrawer.render(activeRoomId, [], onlineIds, Boolean(activeUserId));
+    friendsDrawer.setOpen(true);
+    syncInterfaceChrome();
+    hud.revealMobileHud();
+    if (activeUserId) {
+        const list = await fetchFriendsList(activeUserId);
+        for (const f of list) {
+            friendUnlocksMap.set(f.userId, new Set(f.unlockedNodes));
+        }
+        if (friendsDrawer.isOpen()) {
+            friendsDrawer.render(activeRoomId, list, onlineIds, true);
+        }
+    }
+};
+btnBenchFriends?.addEventListener('click', () => {
+    audio.init();
+    void openFriendsList();
+});
 
 const pushLocalRoomState = (force = false, moving = false): void => {
     const zoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
@@ -1064,6 +1228,7 @@ const roomClient = new RoomClient({
     },
     onPlayerLeave: (userId) => {
         const name = remoteWanderers.getPlayer(userId)?.displayName;
+        voiceChat.endCall(userId);
         remoteWanderers.removePlayer(userId);
         if (name) hud.showToast(`${name} left the island`);
     },
@@ -1077,11 +1242,50 @@ const roomClient = new RoomClient({
         const pos = remoteWanderers.triggerUkulele(userId);
         if (pos) audio.playUkuleleNote(midiNote, pos.x, pos.z);
     },
+    onPlayerEmote: (fromUserId, _targetUserId, emoteId) => {
+        const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
+        const label = FRIENDSHIP_NODES_BY_ID[emoteId]?.label ?? emoteId;
+        audio.init();
+        audio.playResourceChime('sunmotes');
+        hud.showToast(`${sender} shared a ${label}!`);
+    },
+    onFriendChat: (fromUserId, text) => {
+        const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
+        friendshipModal.appendChat(fromUserId, { fromSelf: false, senderName: sender, text });
+        if (!friendshipModal.isOpen() || friendshipModal.getTargetUserId() !== fromUserId) {
+            hud.showToast(`${sender}: ${text}`);
+        }
+    },
+    onRtcSignal: (fromUserId, signal) => {
+        void (async () => {
+            let allowed = friendUnlocksMap.get(fromUserId)?.has('friend_voice') ?? false;
+            if (!allowed && activeUserId) {
+                const nodes = await fetchFriendshipUnlocks(activeUserId, fromUserId);
+                friendUnlocksMap.set(fromUserId, new Set(nodes));
+                allowed = nodes.includes('friend_voice');
+            }
+            await voiceChat.handleSignal(fromUserId, signal, allowed);
+        })();
+    },
+    onFriendshipUnlocked: (fromUserId, nodeId) => {
+        const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Wanderer';
+        const label = FRIENDSHIP_NODES_BY_ID[nodeId]?.label ?? nodeId;
+        if (activeUserId) {
+            void fetchFriendshipUnlocks(activeUserId, fromUserId).then((nodes) => {
+                friendUnlocksMap.set(fromUserId, new Set(nodes));
+                friendshipModal.syncUnlocksFor(fromUserId, nodes);
+            });
+        }
+        audio.init();
+        audio.playResourceChime('starlight');
+        hud.showToast(`${sender} unlocked ${label} with you!`);
+    },
 });
 
 const entryPortal = new EntryPortal({
     onEnterWithSession: async (session) => {
         activeUserId = session.user.id;
+        activeAccessToken = session.access_token;
         const metaName =
             typeof session.user.user_metadata?.display_name === 'string' &&
             session.user.user_metadata.display_name.trim()
@@ -1129,6 +1333,9 @@ const entryPortal = new EntryPortal({
     onEnterOffline: () => {
         activeUserId = null;
         activeProfile = null;
+        activeAccessToken = null;
+        friendUnlocksMap.clear();
+        voiceChat.endAll();
         roomClient.disconnect();
         remoteWanderers.disposeAll();
         settingsDrawer.syncAccount(null);
@@ -1646,6 +1853,16 @@ window.addEventListener('keydown', (e) => {
     if (sceneEditor?.isActive) return;
     if (entryPortal.handleKeyDown(e)) return;
     if (entryPortal.isOpen()) return;
+    if (
+        document.activeElement instanceof HTMLInputElement ||
+        document.activeElement instanceof HTMLTextAreaElement
+    ) {
+        if (e.key.toLowerCase() === 'escape' && hasBlockingModalOpen()) {
+            (document.activeElement as HTMLElement).blur();
+            closeAllDrawers();
+        }
+        return;
+    }
     if (instrumentOverlay.handleKeyDown(e)) {
         audio.init();
         return;
@@ -1691,11 +1908,52 @@ let dragStartPitch = DEFAULT_SIT_PITCH;
 let dragMoved = false;
 let suppressNextClick = false;
 
+let longPressTimer: number | null = null;
+let longPressConsumed = false;
+
+const clearLongPress = (): void => {
+    if (longPressTimer !== null) {
+        window.clearTimeout(longPressTimer);
+        longPressTimer = null;
+    }
+};
+
+function hitRemotePlayerAt(clientX: number, clientY: number): string | null {
+    const roots = remoteWanderers.getInteractableRoots();
+    if (roots.length === 0) return null;
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointerNDC, activeCamera);
+    const hits = raycaster.intersectObjects(roots, true);
+    if (hits.length === 0) return null;
+    let obj: THREE.Object3D | null = hits[0]!.object;
+    while (obj) {
+        if (typeof obj.userData.remoteUserId === 'string') {
+            return obj.userData.remoteUserId;
+        }
+        obj = obj.parent;
+    }
+    return null;
+}
+
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
 renderer.domElement.addEventListener('mousedown', (e) => {
     if (sceneEditor?.isActive || cinematic.isPlaying) return;
     audio.init();
+    longPressConsumed = false;
+    clearLongPress();
+    if (e.button === 0 && !hasOpenInterface() && !entryPortal.isOpen()) {
+        const remoteId = hitRemotePlayerAt(e.clientX, e.clientY);
+        if (remoteId) {
+            longPressTimer = window.setTimeout(() => {
+                longPressTimer = null;
+                longPressConsumed = true;
+                openFriendshipFor(remoteId);
+            }, 420);
+        }
+    }
     const closeCamActive = wanderer.sitting || wanderer.playingInstrument !== null;
     if (e.button === 2 || (closeCamActive && e.button === 0)) {
         dragMode = closeCamActive ? 'sit' : 'iso';
@@ -1708,6 +1966,9 @@ renderer.domElement.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
+    if (longPressTimer !== null && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 10) {
+        clearLongPress();
+    }
     if (dragMode === 'none') return;
     const dx = e.clientX - dragStartX;
     const dy = e.clientY - dragStartY;
@@ -1723,6 +1984,11 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('mouseup', (e) => {
+    clearLongPress();
+    if (longPressConsumed && e.button === 0) {
+        longPressConsumed = false;
+        suppressNextClick = true;
+    }
     if (dragMode === 'sit' && dragMoved && e.button === 0) {
         suppressNextClick = true;
     }
@@ -1766,6 +2032,12 @@ function handleGroundTap(clientX: number, clientY: number): void {
     if (!zone) return;
     if (wanderer.praying || hasBlockingModalOpen()) {
         closeAllDrawers();
+        return;
+    }
+
+    const remoteId = hitRemotePlayerAt(clientX, clientY);
+    if (remoteId) {
+        openFriendshipFor(remoteId);
         return;
     }
 
@@ -1822,10 +2094,23 @@ renderer.domElement.addEventListener(
             return;
         }
         if (e.targetTouches.length === 1 && !wasPinching) {
-            touchStartPos = { x: e.targetTouches[0]!.clientX, y: e.targetTouches[0]!.clientY };
+            const t = e.targetTouches[0]!;
+            touchStartPos = { x: t.clientX, y: t.clientY };
             touchStartYaw = targetSitOrbitYaw;
             touchStartPitch = targetSitOrbitPitch;
             touchMoved = false;
+            longPressConsumed = false;
+            clearLongPress();
+            if (!hasOpenInterface() && !entryPortal.isOpen()) {
+                const remoteId = hitRemotePlayerAt(t.clientX, t.clientY);
+                if (remoteId) {
+                    longPressTimer = window.setTimeout(() => {
+                        longPressTimer = null;
+                        longPressConsumed = true;
+                        openFriendshipFor(remoteId);
+                    }, 420);
+                }
+            }
         }
     },
     { passive: true },
@@ -1836,12 +2121,19 @@ renderer.domElement.addEventListener(
     (e) => {
         if (sceneEditor?.isActive) return;
         if (e.targetTouches.length === 2) {
+            clearLongPress();
             e.preventDefault();
             const curDist = touchPairDist(e.targetTouches);
             if (pinchStartDist > 10) {
                 setZoom(pinchStartZoom * (curDist / pinchStartDist));
             }
             return;
+        }
+        if (touchStartPos && e.targetTouches.length === 1 && longPressTimer !== null) {
+            const tp = e.targetTouches[0]!;
+            if (Math.hypot(tp.clientX - touchStartPos.x, tp.clientY - touchStartPos.y) > 12) {
+                clearLongPress();
+            }
         }
         const closeCamActive = wanderer.sitting || wanderer.playingInstrument !== null;
         if (!touchStartPos || e.targetTouches.length !== 1 || !closeCamActive) return;
@@ -1862,7 +2154,14 @@ renderer.domElement.addEventListener(
 renderer.domElement.addEventListener(
     'touchend',
     (e) => {
+        clearLongPress();
         if (e.targetTouches.length === 0) {
+            if (longPressConsumed) {
+                longPressConsumed = false;
+                touchStartPos = null;
+                touchMoved = false;
+                return;
+            }
             if (wasPinching) {
                 wasPinching = false;
                 touchStartPos = null;
@@ -1887,6 +2186,8 @@ renderer.domElement.addEventListener(
 renderer.domElement.addEventListener(
     'touchcancel',
     () => {
+        clearLongPress();
+        longPressConsumed = false;
         touchStartPos = null;
         touchMoved = false;
         wasPinching = false;
@@ -2158,6 +2459,17 @@ function animate(now: number): void {
         } else {
             const active = interactables.update(wanderer.position.x, wanderer.position.z, wanderer.onPier);
             hud.setActionPrompt(active ? active.getLabel() : null);
+        }
+
+        const showBenchFriends =
+            wanderer.sitting &&
+            !cinematic.isPlaying &&
+            !hasOpenInterface() &&
+            Boolean(zone.getPavilionAnchor?.(wanderer.position.x, wanderer.position.z));
+        if (showBenchFriends !== benchFriendsVisible && btnBenchFriends) {
+            benchFriendsVisible = showBenchFriends;
+            btnBenchFriends.classList.toggle('hidden', !showBenchFriends);
+            btnBenchFriends.classList.toggle('flex', showBenchFriends);
         }
     }
 
