@@ -319,7 +319,7 @@ nav {
 }
 
 @media (max-width: 639px) {
-    .glass-drawer {
+    .glass-drawer:not(#friends-chat-popover):not(#coop-banner) {
         top: max(1rem, env(safe-area-inset-top));
     }
 }

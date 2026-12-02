@@ -1304,6 +1304,7 @@ const friendshipModal = new FriendshipModal({
         outgoingCoopOffer?.interactionId === emoteId,
     onSendChat: (targetUserId, text) => {
         roomClient.sendChat(targetUserId, text);
+        wanderer.showChatBubble(text);
         friendshipModal.appendChat(targetUserId, {
             fromSelf: true,
             senderName: activeProfile?.displayName ?? 'You',
@@ -1474,6 +1475,7 @@ const roomClient = new RoomClient({
     },
     onFriendChat: (fromUserId, text) => {
         const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
+        remoteWanderers.showChatBubble(fromUserId, text);
         friendshipModal.appendChat(fromUserId, { fromSelf: false, senderName: sender, text });
         if (!friendshipModal.isOpen() || friendshipModal.getTargetUserId() !== fromUserId) {
             hud.showToast(`${sender}: ${text}`);
