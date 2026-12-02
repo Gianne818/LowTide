@@ -51,13 +51,22 @@ export interface PlacedResourceSpot {
     readonly z: number;
 }
 
+export interface WarmLightSource {
+    readonly getX: () => number;
+    readonly getY: () => number;
+    readonly getZ: () => number;
+    readonly color: number;
+    readonly distance: number;
+    readonly getIntensity: () => number;
+}
+
 export interface ZoneBuildContext {
     readonly scene: THREE.Scene;
     isLanternLit(zoneId: ZoneId, lanternId: string): boolean;
     toggleLantern(zoneId: ZoneId, lanternId: string): boolean;
     areAllLanternsLit(zoneId: ZoneId, lanternIds: readonly string[]): boolean;
     isHighTide(): boolean;
-    toggleTide(): boolean;
+    toggleTide(onCameraReady?: () => void): boolean;
     hasWaterWalk(): boolean;
     unlockWaterWalk(): void;
     revokeWaterWalk(): void;
@@ -68,6 +77,7 @@ export interface ZoneBuildContext {
     toggleSit(spot: SitSpot): void;
     isPlayerSitting(): boolean;
     batchStaticFoliage?: () => boolean;
+    isLowQuality?: () => boolean;
     spawnRipple(x: number, z: number, strength?: number): void;
     canSkipStoneAt?: (originX: number, originZ: number) => boolean;
     launchSkippedStone(originX: number, originZ: number): boolean;
@@ -78,6 +88,10 @@ export interface ZoneBuildContext {
     playJellyfishBounce?(x?: number, z?: number): void;
     playShrinePrayer?(x?: number, z?: number): void;
     openShrineModal?: (shrinePos?: { x: number; y: number; z: number }) => void;
+    hasCoralTeleport?: () => boolean;
+    openTeleportMap?: () => void;
+    getCoralLanternProgress?: () => LanternProgress;
+    onCoralLanternToggled?: (zoneId: ZoneId, lanternId: string, isNowLit: boolean) => void;
     hasInstrument?: (id: InstrumentId) => boolean;
     collectInstrument?: (id: InstrumentId) => void;
     isEditorActive?: () => boolean;
@@ -93,6 +107,8 @@ export interface ZoneTerrainHooks {
     readonly delta: Float32Array;
     readonly surfacePaint: Float32Array;
     readonly grassMask: Float32Array;
+    readonly fogMask: Float32Array;
+    fogThickness: number;
     readonly transitionCells: Uint8Array;
     readonly transitionTargets: ZoneId[];
     readonly blockedCells: Uint8Array;
@@ -103,9 +119,13 @@ export interface ZoneTerrainHooks {
     syncVertices(): void;
     repaint?(): void;
     syncGrass(): void;
+    syncFog(): void;
+    setFogThickness(thickness: number): void;
     exportDelta(): number[] | undefined;
     exportSurfacePaint(): number[] | undefined;
     exportGrassMask(): number[] | undefined;
+    exportFogMask(): number[] | undefined;
+    exportFogThickness(): number | undefined;
     exportTransitions(): TransitionGridData | undefined;
     exportBlocked(): number[] | undefined;
     exportResources(): number[] | undefined;
@@ -127,10 +147,15 @@ export interface ZoneInstance {
     readonly atmosphereOverride?: TimePaletteOverride;
     readonly terrain?: ZoneTerrainHooks;
     getLanternProgress?: () => LanternProgress;
+    getPavilionAnchor?: (
+        px: number,
+        pz: number,
+    ) => { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number } | null;
     getNearestLitLantern?: (
         x: number,
         z: number,
     ) => { readonly x: number; readonly z: number; readonly distSq: number } | null;
+    readonly warmLights?: readonly WarmLightSource[];
     getFoamMask(x: number, z: number): number;
     update(
         dt: number,

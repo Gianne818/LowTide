@@ -51,6 +51,8 @@ export class AtmosphereSystem {
     private readonly scene: THREE.Scene;
     private readonly water: WaterSystem;
     private zoneOverride?: TimePaletteOverride;
+    private baseFogDensity: number = TIME_CONFIGS.morning.fogDensity;
+    private cameraFogAdd = 0;
 
     // Scratch objects to avoid per-frame garbage collection
     private readonly tmpColor = new THREE.Color();
@@ -231,7 +233,12 @@ export class AtmosphereSystem {
         if (this.rainFactor < 0.002 && !this.raining) this.rainFactor = 0;
     }
 
-    public update(dt: number, cycleSeconds: number): TimeConfig {
+    public update(
+        dt: number,
+        cycleSeconds: number,
+        fogDensityMult = 1.0,
+        fogDensityAdd = 0.0,
+    ): TimeConfig {
         this.updateWeather(dt);
         const cfg = this.computeCycleConfig(cycleSeconds);
         const lerpRate = Math.min(1, dt * 2.4);
@@ -245,9 +252,16 @@ export class AtmosphereSystem {
         if (this.scene.fog instanceof THREE.FogExp2) {
             this.tmpColor.setHex(cfg.fogColor);
             this.scene.fog.color.lerp(this.tmpColor, lerpRate);
-            this.scene.fog.density = THREE.MathUtils.lerp(this.scene.fog.density, cfg.fogDensity, lerpRate);
+            this.baseFogDensity = THREE.MathUtils.lerp(
+                this.baseFogDensity,
+                cfg.fogDensity * fogDensityMult,
+                lerpRate,
+            );
+            this.cameraFogAdd = fogDensityAdd;
+            const totalDensity = this.baseFogDensity + this.cameraFogAdd;
+            this.scene.fog.density = totalDensity;
             this.water.uniforms.uFogColor.value.copy(this.scene.fog.color);
-            this.water.uniforms.uFogDensity.value = this.scene.fog.density;
+            this.water.uniforms.uFogDensity.value = totalDensity;
         }
 
         // Water shader palette
@@ -285,6 +299,14 @@ export class AtmosphereSystem {
         );
 
         return cfg;
+    }
+
+    public setFogDepthScale(scale: number): void {
+        if (this.scene.fog instanceof THREE.FogExp2) {
+            const scaled = (this.baseFogDensity + this.cameraFogAdd) * scale;
+            this.scene.fog.density = scaled;
+            this.water.uniforms.uFogDensity.value = scaled;
+        }
     }
 
     public dispose(): void {

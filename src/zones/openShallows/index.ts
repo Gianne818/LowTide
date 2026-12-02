@@ -151,6 +151,7 @@ export const openShallowsZone: ZoneDefinition = {
             ENTRY_SPAWN,
             zoneData,
             paintSeabed,
+            { lowQuality: Boolean(ctx.isLowQuality?.()) },
         );
         terrain.syncVertices();
         paintSeabed();
@@ -219,6 +220,7 @@ export const openShallowsZone: ZoneDefinition = {
             moments: [...terrain.moments],
             resourceSpots: placedProps.resourceSpots,
             terrain,
+            warmLights: placedProps.warmLights,
             getNearestLitLantern: (px, pz) => placedProps.getNearestLitLantern(px, pz),
             navigation: {
                 worldSize: WORLD_SIZE,

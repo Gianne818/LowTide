@@ -103,6 +103,8 @@ export const terraceMeadowZone: ZoneDefinition = {
             terrainMat.map = nextTex;
             terrainMat.needsUpdate = true;
         };
+        const lowQuality = Boolean(ctx.isLowQuality?.());
+        const useOwnLight = !ctx.batchStaticFoliage?.();
         const terrain = createTerrainHooks(
             root,
             terrainMesh,
@@ -111,6 +113,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             SPAWN_POINT,
             zoneData,
             paintTerrain,
+            { lowQuality },
         );
         terrain.syncVertices();
         paintTerrain();
@@ -144,6 +147,7 @@ export const terraceMeadowZone: ZoneDefinition = {
                 z: lp.z,
                 groundY: terrain.getHeight(lp.x, lp.z),
                 initialLit: ctx.isLanternLit('terraceMeadow', lp.id),
+                useOwnLight,
             });
             root.add(lantern.group);
             return lantern;
@@ -156,7 +160,11 @@ export const terraceMeadowZone: ZoneDefinition = {
         }
         root.add(willowGrove.group);
 
-        const grassField = new GrassField({ samples: sampleMeadowGrass(), flowerCount: 135 });
+        const grassField = new GrassField({
+            samples: sampleMeadowGrass(),
+            flowerCount: lowQuality ? 65 : 135,
+            lowQuality,
+        });
         root.add(grassField.group);
 
         // 5. Wildlife
@@ -233,11 +241,11 @@ export const terraceMeadowZone: ZoneDefinition = {
                 return ctx.isHighTide() ? 'Ring wind bell (Lower tide)' : 'Ring wind bell (Raise tide)';
             },
             action: () => {
-                pavilion.ringBell(4.2);
-                ctx.playWindChime(0.32, 3, pavilion.bellWorldPos.x, pavilion.bellWorldPos.z);
                 ctx.unlockMoment('pavilion');
 
                 if (ctx.areAllLanternsLit('terraceMeadow', lanternIds) && !ctx.hasWaterWalk()) {
+                    pavilion.ringBell(4.2, true);
+                    ctx.playWindChime(0.32, 3, pavilion.bellWorldPos.x, pavilion.bellWorldPos.z);
                     ctx.playCinematic({
                         duration: 4.2,
                         peakTime: 0.52,
@@ -262,7 +270,11 @@ export const terraceMeadowZone: ZoneDefinition = {
                         },
                     });
                 } else {
-                    const nowHigh = ctx.toggleTide();
+                    pavilion.ringBell(3.2, false);
+                    const nowHigh = ctx.toggleTide(() => {
+                        pavilion.ringBell(4.6, true);
+                        ctx.playWindChime(0.32, 3, pavilion.bellWorldPos.x, pavilion.bellWorldPos.z);
+                    });
                     ctx.showToast(
                         nowHigh
                             ? 'The tide rises across the valley'
@@ -276,7 +288,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             id: 'sit_pavilion',
             x: PAVILION_POS.x - 0.55,
             z: PAVILION_POS.z - 0.25,
-            radius: 1.75,
+            radius: 1.55,
             cooldown: 0.6,
             getLabel: () => (ctx.isPlayerSitting() ? 'Stand up' : 'Sit in tea pavilion'),
             action: () => {
@@ -288,6 +300,27 @@ export const terraceMeadowZone: ZoneDefinition = {
                     onPier: false,
                 });
                 ctx.unlockMoment('pavilion');
+            },
+        });
+
+        interactables.push({
+            id: 'pavilion_map',
+            x: PAVILION_POS.x + 0.72,
+            z: PAVILION_POS.z - 0.22,
+            radius: 1.55,
+            cooldown: 0.6,
+            getLabel: () =>
+                ctx.hasCoralTeleport?.() ? 'Open Wayfinder Map' : 'Inspect Wayfinder Map',
+            action: () => {
+                if (ctx.hasCoralTeleport?.()) {
+                    ctx.openTeleportMap?.();
+                } else {
+                    const prog = ctx.getCoralLanternProgress?.();
+                    const hint = prog ? ` (${prog.lit}/${prog.total})` : '';
+                    ctx.showToast(
+                        `Light all Coral Isle lanterns${hint} to awaken the Wayfinder Map`,
+                    );
+                }
             },
         });
 
@@ -366,6 +399,18 @@ export const terraceMeadowZone: ZoneDefinition = {
             },
         });
 
+        const warmLights = [
+            ...lanterns.map((l) => ({
+                getX: () => l.group.position.x,
+                getY: () => l.group.position.y + 1.05,
+                getZ: () => l.group.position.z,
+                color: 0xffbb66,
+                distance: 7.5,
+                getIntensity: () => l.getLightIntensity(),
+            })),
+            ...placedProps.warmLights,
+        ];
+
         return {
             id: 'terraceMeadow',
             root,
@@ -381,7 +426,14 @@ export const terraceMeadowZone: ZoneDefinition = {
             moments: [...TERRACE_MOMENTS, ...terrain.moments],
             resourceSpots: placedProps.resourceSpots,
             terrain,
+            warmLights,
             getLanternProgress,
+            getPavilionAnchor(px: number, pz: number) {
+                if (Math.hypot(px - PAVILION_POS.x, pz - PAVILION_POS.z) <= 2.65) {
+                    return { x: PAVILION_POS.x, y: PAVILION_BASE_Y, z: PAVILION_POS.z, yaw: 0 };
+                }
+                return placedProps.getPavilionAnchor(px, pz);
+            },
             getNearestLitLantern(px: number, pz: number) {
                 let best = placedProps.getNearestLitLantern(px, pz);
                 for (const l of lanterns) {
@@ -443,7 +495,7 @@ export const terraceMeadowZone: ZoneDefinition = {
                 for (const l of lanterns) {
                     l.update(dt, elapsedTime, ctx.isLanternLit('terraceMeadow', l.id), timeCfg.lanternBoost);
                 }
-                pavilion.update(dt, elapsedTime);
+                pavilion.update(dt, elapsedTime, Boolean(ctx.hasCoralTeleport?.()));
                 willowGrove.update(elapsedTime);
                 grassField.update(elapsedTime, playerPos);
                 crane.update(dt, elapsedTime);

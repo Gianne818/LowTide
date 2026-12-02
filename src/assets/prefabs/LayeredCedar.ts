@@ -2,28 +2,65 @@ import * as THREE from 'three';
 import { getSharedWillowTextures } from '../textures/foliageTextures';
 import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
 
-let sharedCedarMats: {
-    readonly trunkMat: THREE.MeshStandardMaterial;
-    readonly foliageMat: THREE.MeshStandardMaterial;
-} | null = null;
+const cedarWindUniform = { uTime: { value: 0 } };
 
-function getSharedCedarMats() {
-    if (sharedCedarMats) return sharedCedarMats;
+export function updateCedarWind(elapsedTime: number): void {
+    cedarWindUniform.uTime.value = elapsedTime;
+}
+
+interface CedarMatSet {
+    readonly trunkMat: THREE.Material;
+    readonly foliageMat: THREE.Material;
+}
+
+let sharedCedarMatsStd: CedarMatSet | null = null;
+let sharedCedarMatsLow: CedarMatSet | null = null;
+
+function applyCedarWindShader(mat: THREE.Material): void {
+    mat.customProgramCacheKey = () => 'lowtide_cedar_wind_v1';
+    mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = cedarWindUniform.uTime;
+        shader.vertexShader =
+            `uniform float uTime;\n` +
+            shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                vec4 cedarWp = modelMatrix * vec4(transformed, 1.0);
+                float cedarH = max(0.0, cedarWp.y - 1.1) * 0.015;
+                float cedarPhase = cedarWp.x * 0.48 + cedarWp.z * 0.37;
+                transformed.x += sin(uTime * 1.4 + cedarPhase) * cedarH;
+                transformed.z += cos(uTime * 1.1 + cedarPhase * 1.2) * cedarH * 0.7;`,
+            );
+    };
+}
+
+export function getSharedCedarMats(lowQuality = false): CedarMatSet {
+    if (lowQuality && sharedCedarMatsLow) return sharedCedarMatsLow;
+    if (!lowQuality && sharedCedarMatsStd) return sharedCedarMatsStd;
+
     const barkTex = getSharedWillowTextures().bark;
-    const trunkMat = new THREE.MeshStandardMaterial({
-        map: barkTex,
-        color: 0xb89c82,
-        roughness: 0.9,
-        metalness: 0.02,
-    });
-    const foliageMat = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.84,
-        metalness: 0.0,
-        side: THREE.DoubleSide,
-    });
-    sharedCedarMats = { trunkMat, foliageMat };
-    return sharedCedarMats;
+    const trunkMat = lowQuality
+        ? new THREE.MeshLambertMaterial({ map: barkTex, color: 0xb89c82 })
+        : new THREE.MeshStandardMaterial({
+              map: barkTex,
+              color: 0xb89c82,
+              roughness: 0.9,
+              metalness: 0.02,
+          });
+    const foliageMat = lowQuality
+        ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.FrontSide })
+        : new THREE.MeshStandardMaterial({
+              vertexColors: true,
+              roughness: 0.84,
+              metalness: 0.0,
+              side: THREE.DoubleSide,
+          });
+    applyCedarWindShader(foliageMat);
+
+    const set: CedarMatSet = { trunkMat, foliageMat };
+    if (lowQuality) sharedCedarMatsLow = set;
+    else sharedCedarMatsStd = set;
+    return set;
 }
 
 export type LayeredCedarVariant = 'Tall' | 'Medium' | 'Young';
@@ -31,6 +68,7 @@ export type LayeredCedarVariant = 'Tall' | 'Medium' | 'Young';
 export interface LayeredCedarOptions {
     readonly variant?: LayeredCedarVariant;
     readonly seed?: number;
+    readonly lowQuality?: boolean;
 }
 
 function buildCedarTierGeometry(
@@ -107,20 +145,19 @@ function buildCedarTierGeometry(
 
 export class LayeredCedar {
     public readonly group = new THREE.Group();
-    private readonly crownPivot = new THREE.Group();
-    private readonly phase: number;
+    public readonly trunkGeo: THREE.BufferGeometry;
+    public readonly crownGeo: THREE.BufferGeometry;
     private readonly geos: THREE.BufferGeometry[] = [];
 
     constructor(options: LayeredCedarOptions = {}) {
         const variant = options.variant ?? 'Tall';
         const seed = options.seed ?? 1.0;
-        this.phase = seed * 1.3;
 
         const tierCount = variant === 'Tall' ? 5 : variant === 'Young' ? 3 : 4;
         const totalHeight = variant === 'Tall' ? 5.2 : variant === 'Young' ? 3.05 : 4.15;
         const baseRadius = variant === 'Tall' ? 1.48 : variant === 'Young' ? 1.02 : 1.28;
 
-        const { trunkMat, foliageMat } = getSharedCedarMats();
+        const { trunkMat, foliageMat } = getSharedCedarMats(Boolean(options.lowQuality));
 
         // 1. Merge straight slender cedar trunk with flared ground roots into one draw call
         const trunkH = totalHeight * 0.74;
@@ -144,6 +181,7 @@ export class LayeredCedar {
         }
         const mergedBark = mergeGeometryParts(barkParts);
         rootGeo.dispose();
+        this.trunkGeo = mergedBark;
         this.geos.push(mergedBark);
         const trunk = new THREE.Mesh(mergedBark, trunkMat);
         trunk.castShadow = true;
@@ -153,8 +191,6 @@ export class LayeredCedar {
         // 2. Merge stacked scalloped conical foliage skirts into one swaying crown mesh
         const startY = totalHeight * 0.22;
         const spanY = totalHeight - startY;
-        this.crownPivot.position.set(0, startY, 0);
-        this.group.add(this.crownPivot);
 
         const tierParts: MergePartSpec[] = [];
         for (let i = 0; i < tierCount; i++) {
@@ -167,7 +203,7 @@ export class LayeredCedar {
             tierParts.push({
                 geo: buildCedarTierGeometry(r, h, lobes, frac, seed + i * 2.3),
                 matrix: new THREE.Matrix4().compose(
-                    new THREE.Vector3(0, y - startY, 0),
+                    new THREE.Vector3(0, y, 0),
                     new THREE.Quaternion().setFromAxisAngle(
                         new THREE.Vector3(0, 1, 0),
                         seed + i * 1.15,
@@ -177,16 +213,16 @@ export class LayeredCedar {
             });
         }
         const mergedCrown = mergeGeometryParts(tierParts);
+        this.crownGeo = mergedCrown;
         this.geos.push(mergedCrown);
         const crownMesh = new THREE.Mesh(mergedCrown, foliageMat);
         crownMesh.castShadow = true;
         crownMesh.receiveShadow = true;
-        this.crownPivot.add(crownMesh);
+        this.group.add(crownMesh);
     }
 
     public update(elapsedTime: number): void {
-        this.crownPivot.rotation.z = Math.sin(elapsedTime * 1.4 + this.phase) * 0.022;
-        this.crownPivot.rotation.x = Math.cos(elapsedTime * 1.1 + this.phase) * 0.015;
+        cedarWindUniform.uTime.value = elapsedTime;
     }
 
     public dispose(): void {

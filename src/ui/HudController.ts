@@ -33,6 +33,7 @@ export interface HudCallbacks {
     readonly onToggleSettings: () => void;
     readonly onToggleJournal: () => void;
     readonly onTriggerAction: () => void;
+    readonly onToggleSprint: () => boolean;
 }
 
 export class HudController {
@@ -44,6 +45,7 @@ export class HudController {
     private readonly elPrompt = document.getElementById('action-prompt');
     private readonly elPromptText = document.getElementById('prompt-text');
     private readonly elMoveHint = document.getElementById('move-hint');
+    private readonly elSprintBtn = document.getElementById('btn-sprint');
     private readonly elToast = document.getElementById('moment-toast');
     private readonly elToastText = document.getElementById('toast-text');
     private readonly elZoneFade = document.getElementById('zone-fade');
@@ -75,6 +77,9 @@ export class HudController {
         document.getElementById('btn-settings')?.addEventListener('click', callbacks.onToggleSettings);
         document.getElementById('btn-journal')?.addEventListener('click', callbacks.onToggleJournal);
         this.elPrompt?.addEventListener('click', callbacks.onTriggerAction);
+        this.elSprintBtn?.addEventListener('click', () => {
+            this.syncSprint(callbacks.onToggleSprint());
+        });
 
         const bumpHud = (): void => this.revealMobileHud();
         this.elHeader?.addEventListener('click', bumpHud);
@@ -152,9 +157,15 @@ export class HudController {
             this.elLanternsLabel.textContent = `Lanterns ${progress.lit}/${progress.total}`;
         }
         if (this.elLanternsDots) {
-            this.elLanternsDots.innerHTML = Array.from({ length: progress.total }, (_, i) =>
-                `<span class="moment-dot ${i < progress.lit ? 'found' : ''}"></span>`,
-            ).join('');
+            const dotCount = Math.min(4, progress.total);
+            const perDot = progress.total / dotCount;
+            this.elLanternsDots.innerHTML = Array.from({ length: dotCount }, (_, i) => {
+                const fill = Math.max(0, Math.min(1, (progress.lit - i * perDot) / perDot));
+                if (fill >= 1) return '<span class="moment-dot found"></span>';
+                if (fill <= 0) return '<span class="moment-dot"></span>';
+                const deg = Math.round(fill * 360);
+                return `<span class="moment-dot" style="background:conic-gradient(var(--warm-gold) 0deg ${deg}deg,rgba(255,255,255,0.28) ${deg}deg);box-shadow:0 0 6px rgba(233,201,131,0.45)"></span>`;
+            }).join('');
         }
     }
 
@@ -186,11 +197,18 @@ export class HudController {
         }
     }
 
+    public syncSprint(active: boolean): void {
+        if (!this.elSprintBtn) return;
+        this.elSprintBtn.classList.toggle('is-sprinting', active);
+        this.elSprintBtn.setAttribute('aria-pressed', String(active));
+    }
+
     public setCinematicMode(active: boolean): void {
         this.elHeader?.classList.toggle('hud-cinematic-hidden', active);
         this.elNav?.classList.toggle('hud-cinematic-hidden', active);
         this.elMoveHint?.classList.toggle('hud-cinematic-hidden', active);
         this.elMobileStick?.classList.toggle('hud-cinematic-hidden', active);
+        this.elSprintBtn?.classList.toggle('hud-cinematic-hidden', active);
         if (active) this.setActionPrompt(null);
     }
 
@@ -199,6 +217,7 @@ export class HudController {
         this.elNav?.classList.toggle('hud-interface-hidden', open);
         this.elMoveHint?.classList.toggle('hud-interface-hidden', open);
         this.elMobileStick?.classList.toggle('hud-interface-hidden', open && hideJoystick);
+        this.elSprintBtn?.classList.toggle('hud-interface-hidden', open);
         if (open) this.setActionPrompt(null);
     }
 

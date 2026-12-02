@@ -119,6 +119,8 @@ export class SceneEditor {
     private readonly propDeleteBtn: HTMLButtonElement;
 
     private readonly terrainEraseInput: HTMLInputElement;
+    private readonly fogThicknessInput: HTMLInputElement;
+    private readonly fogThicknessVal: HTMLSpanElement;
     private readonly worldEraseInput: HTMLInputElement;
     private readonly waterWalkInput: HTMLInputElement;
     private readonly highTideInput: HTMLInputElement;
@@ -257,24 +259,50 @@ export class SceneEditor {
         sculptSec.appendChild(sculptGrid);
 
         const paintSec = this.section('Surface & Foliage');
-        const paintGrid = this.el('div', 'lt-grid-3');
+        const paintGrid = this.el('div', 'lt-grid-2');
         for (const [mode, label] of [
             ['grassTex', 'Grass'],
             ['sandTex', 'Sand'],
             ['grass3d', '3D Grass'],
+            ['fog', 'Fog'],
         ] as const) {
             const b = this.btn(label, 'lt-btn', () => this.setTool(mode));
             this.toolButtons.set(mode, b);
             paintGrid.appendChild(b);
         }
-        const tErase = this.checkbox('Erase 3D Grass', false);
+        const tErase = this.checkbox('Erase Brush (Grass / Fog)', false);
         this.terrainEraseInput = tErase.input;
         this.terrainEraseInput.addEventListener('change', () => {
-            if (this.terrainEraseInput.checked && this.tool !== 'grass3d') {
+            if (this.terrainEraseInput.checked && this.tool !== 'grass3d' && this.tool !== 'fog') {
                 this.setTool('grass3d');
             }
         });
         paintSec.append(paintGrid, tErase.label);
+
+        const fogRow = this.el('div', 'lt-slider-row');
+        const fogTop = this.el('div', 'lt-slider-top');
+        this.fogThicknessVal = this.textEl('span', '', '0%');
+        fogTop.append(this.textEl('span', '', 'Fog Thickness'), this.fogThicknessVal);
+        this.fogThicknessInput = document.createElement('input');
+        this.fogThicknessInput.type = 'range';
+        this.fogThicknessInput.min = '0';
+        this.fogThicknessInput.max = '1';
+        this.fogThicknessInput.step = '0.05';
+        this.fogThicknessInput.value = '0';
+        this.fogThicknessInput.className = 'lt-range';
+        this.fogThicknessInput.addEventListener('input', () => {
+            const v = Number(this.fogThicknessInput.value);
+            this.fogThicknessVal.textContent = `${Math.round(v * 100)}%`;
+            const terrain = this.deps.getZone()?.terrain;
+            if (terrain) {
+                terrain.setFogThickness(v);
+                this.setDirty(true);
+            }
+        });
+        fogRow.append(fogTop, this.fogThicknessInput);
+        const clearFogBtn = this.btn('Clear All Fog', 'lt-btn', () => this.clearZoneFog());
+        clearFogBtn.style.marginTop = '6px';
+        paintSec.append(fogRow, clearFogBtn);
 
         const brushCard = this.el('div', 'lt-card');
         brushCard.append(
@@ -616,6 +644,38 @@ export class SceneEditor {
             }
         }
         this.zoneSelect.value = curId;
+        this.syncFogThicknessUi(this.deps.getZone()?.terrain?.fogThickness ?? 0);
+    }
+
+    private syncFogThicknessUi(v: number): void {
+        this.fogThicknessInput.value = v.toFixed(2);
+        this.fogThicknessVal.textContent = `${Math.round(v * 100)}%`;
+    }
+
+    private clearZoneFog(): void {
+        const zone = this.deps.getZone();
+        const terrain = zone?.terrain;
+        if (!zone || !terrain) return;
+        const hadThickness = terrain.fogThickness > 0;
+        const changes: GridCellChange[] = [];
+        for (let i = 0; i < terrain.fogMask.length; i++) {
+            const before = terrain.fogMask[i]!;
+            if (before > 0) {
+                changes.push({ idx: i, before, after: 0 });
+                terrain.fogMask[i] = 0;
+            }
+        }
+        if (changes.length > 0) {
+            this.history.push({ type: 'grid', layer: 'fogMask', buffer: terrain.fogMask, changes });
+            this.syncHistoryButtons();
+        }
+        terrain.setFogThickness(0);
+        this.syncFogThicknessUi(0);
+        terrain.syncFog();
+        this.viewport.syncGridOverlay(zone, this.active, this.tool);
+        if (changes.length > 0 || hadThickness) {
+            this.setDirty(true);
+        }
     }
 
     private syncVariantOptions(): void {
@@ -785,6 +845,7 @@ export class SceneEditor {
     private getActiveLayer(): GridLayer {
         if (this.tool === 'grassTex' || this.tool === 'sandTex') return 'surfacePaint';
         if (this.tool === 'grass3d') return 'grassMask';
+        if (this.tool === 'fog') return 'fogMask';
         if (this.tool === 'exit') return 'transition';
         if (this.tool === 'block') return 'blocked';
         if (this.tool === 'resource') return 'resource';
@@ -796,6 +857,7 @@ export class SceneEditor {
         if (!terrain) return null;
         if (layer === 'surfacePaint') return terrain.surfacePaint;
         if (layer === 'grassMask') return terrain.grassMask;
+        if (layer === 'fogMask') return terrain.fogMask;
         if (layer === 'transition') return terrain.transitionCells;
         if (layer === 'blocked') return terrain.blockedCells;
         if (layer === 'resource') return terrain.resourceCells;
@@ -810,6 +872,7 @@ export class SceneEditor {
             terrain.syncVertices();
             terrain.repaint?.();
             terrain.syncGrass();
+            terrain.syncFog();
             this.viewport.syncSpawnMarkers(zone, this.active && this.showSpawns);
             this.viewport.syncMomentMarkers(zone, this.active && this.activeTab === 'moments');
             this.viewport.syncGridOverlay(zone, this.active, this.tool);
@@ -818,6 +881,9 @@ export class SceneEditor {
             terrain.repaint?.();
         } else if (layer === 'grassMask') {
             terrain.syncGrass();
+        } else if (layer === 'fogMask') {
+            terrain.syncFog();
+            this.viewport.syncGridOverlay(zone, this.active, this.tool);
         } else {
             this.viewport.syncGridOverlay(zone, this.active, this.tool);
         }
@@ -830,7 +896,9 @@ export class SceneEditor {
         point: THREE.Vector3,
     ): void {
         const erase =
-            this.tool === 'grass3d' ? this.terrainEraseInput.checked : this.worldEraseInput.checked;
+            this.tool === 'grass3d' || this.tool === 'fog'
+                ? this.terrainEraseInput.checked
+                : this.worldEraseInput.checked;
         this.viewport.applyBrush({
             zone,
             tool: this.tool,
@@ -936,6 +1004,16 @@ export class SceneEditor {
                     this.history.push({ type: 'grid', layer, buffer, changes });
                     this.setDirty(true);
                     this.syncHistoryButtons();
+                }
+                if (layer === 'fogMask' && this.terrainEraseInput.checked) {
+                    const terrain = this.deps.getZone()?.terrain;
+                    if (terrain && !terrain.fogMask.some((v) => v >= 0.08)) {
+                        terrain.fogMask.fill(0);
+                        if (terrain.fogThickness > 0) {
+                            terrain.setFogThickness(0);
+                            this.syncFogThicknessUi(0);
+                        }
+                    }
                 }
                 this.commitLayerVisuals(layer);
             }
@@ -1232,6 +1310,8 @@ export class SceneEditor {
                 terrainDelta: terrain?.exportDelta(),
                 surfacePaint: terrain?.exportSurfacePaint(),
                 grassMask: terrain?.exportGrassMask(),
+                fogMask: terrain?.exportFogMask(),
+                fogThickness: terrain?.exportFogThickness(),
                 transitions: terrain?.exportTransitions(),
                 blockedCells: terrain?.exportBlocked(),
                 resourceCells: terrain?.exportResources(),

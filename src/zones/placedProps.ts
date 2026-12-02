@@ -5,9 +5,26 @@ import { CoastalPine, type CoastalPineVariant } from '../assets/prefabs/CoastalP
 import { CoconutTree, type CoconutTreeVariant } from '../assets/prefabs/CoconutTree';
 import { ForestShrine, type ForestShrineVariant } from '../assets/prefabs/ForestShrine';
 import { GrassField, type FlowerSample, type GrassSample } from '../assets/prefabs/GrassField';
-import { JapaneseMaple, type JapaneseMapleVariant } from '../assets/prefabs/JapaneseMaple';
-import { LayeredCedar, type LayeredCedarVariant } from '../assets/prefabs/LayeredCedar';
-import { StorybookOak, type StorybookOakVariant } from '../assets/prefabs/StorybookOak';
+import { MistField, type MistSample } from '../assets/prefabs/MistField';
+import {
+    getSharedMapleMats,
+    JapaneseMaple,
+    updateMapleWind,
+    type JapaneseMapleVariant,
+} from '../assets/prefabs/JapaneseMaple';
+import {
+    getSharedCedarMats,
+    LayeredCedar,
+    updateCedarWind,
+    type LayeredCedarVariant,
+} from '../assets/prefabs/LayeredCedar';
+import { mergeGeometryParts, type MergePartSpec } from '../assets/prefabs/mergeParts';
+import {
+    getSharedOakAssets,
+    StorybookOak,
+    updateOakWind,
+    type StorybookOakVariant,
+} from '../assets/prefabs/StorybookOak';
 import { createSteppingStoneCluster, isPointOnSteppingStone, type SteppingStoneSpec, type SteppingStoneType } from '../assets/prefabs/SteppingStone';
 import { StoneLantern } from '../assets/prefabs/StoneLantern';
 import { buildSunStarUkulele } from '../assets/prefabs/SunStarUkulele';
@@ -26,6 +43,7 @@ import type {
     PlacedResourceSpot,
     SpawnPoint,
     TransitionGridData,
+    WarmLightSource,
     ZoneBuildContext,
     ZoneId,
     ZoneTerrainHooks,
@@ -130,6 +148,8 @@ export interface PlacedZoneFile {
     readonly terrainDelta?: readonly number[];
     readonly surfacePaint?: readonly number[];
     readonly grassMask?: readonly number[];
+    readonly fogMask?: readonly number[];
+    readonly fogThickness?: number;
     readonly transitions?: TransitionGridData;
     readonly blockedCells?: readonly number[];
     readonly resourceCells?: readonly number[];
@@ -182,6 +202,7 @@ export function createTerrainHooks(
     defaultSpawn: SpawnPoint,
     data: PlacedZoneJson,
     repaint?: () => void,
+    terrainOptions?: { readonly lowQuality?: boolean },
 ): ZoneTerrainHooks & {
     getHeight(x: number, z: number): number;
     sampleSurfacePaint(x: number, z: number): number;
@@ -194,6 +215,11 @@ export function createTerrainHooks(
     const delta = new Float32Array(total);
     const surfacePaint = new Float32Array(total);
     const grassMask = new Float32Array(total);
+    const fogMask = new Float32Array(total);
+    const initialFogThickness =
+        typeof file?.fogThickness === 'number' && Number.isFinite(file.fogThickness)
+            ? Math.max(0, Math.min(1, file.fogThickness))
+            : 0;
     const transitionCells = new Uint8Array(total);
     const transitionTargets: ZoneId[] = file?.transitions ? [...file.transitions.targets] : [];
     const blockedCells = new Uint8Array(total);
@@ -209,6 +235,7 @@ export function createTerrainHooks(
     if (file?.terrainDelta?.length === total) delta.set(file.terrainDelta);
     if (file?.surfacePaint?.length === total) surfacePaint.set(file.surfacePaint);
     if (file?.grassMask?.length === total) grassMask.set(file.grassMask);
+    if (file?.fogMask?.length === total) fogMask.set(file.fogMask);
     if (file?.transitions?.cells.length === total) transitionCells.set(file.transitions.cells);
     if (file?.blockedCells?.length === total) blockedCells.set(file.blockedCells);
     if (file?.resourceCells?.length === total) resourceCells.set(file.resourceCells);
@@ -229,6 +256,7 @@ export function createTerrainHooks(
         geo.computeVertexNormals();
     };
 
+    const lowQuality = Boolean(terrainOptions?.lowQuality);
     let paintedGrass: GrassField | null = null;
     const syncGrass = (): void => {
         if (paintedGrass) {
@@ -239,12 +267,13 @@ export function createTerrainHooks(
         const samples: { x: number; y: number; z: number }[] = [];
         const n = TERRAIN_GRID_N;
         const step = worldSize / (n - 1);
+        const densityScale = lowQuality ? 2.2 : 5;
         for (let iz = 0; iz < n; iz++) {
             const baseZ = (iz / (n - 1) - 0.5) * worldSize;
             for (let ix = 0; ix < n; ix++) {
                 const density = grassMask[iz * n + ix]!;
                 if (density < 0.15) continue;
-                const count = Math.max(1, Math.round(density * 5));
+                const count = Math.max(1, Math.round(density * densityScale));
                 for (let k = 0; k < count; k++) {
                     const h1 = Math.sin(ix * 12.9898 + iz * 78.233 + k * 37.719) * 43758.5453;
                     const h2 = Math.sin(ix * 39.346 + iz * 11.135 + k * 83.155) * 24634.6345;
@@ -257,8 +286,38 @@ export function createTerrainHooks(
             }
         }
         if (samples.length === 0) return;
-        paintedGrass = new GrassField({ samples, flowerCount: Math.min(80, Math.floor(samples.length / 18)) });
+        const flowerDivisor = lowQuality ? 22 : 18;
+        const flowerCap = lowQuality ? 40 : 80;
+        paintedGrass = new GrassField({
+            samples,
+            flowerCount: Math.min(flowerCap, Math.floor(samples.length / flowerDivisor)),
+            lowQuality,
+        });
         root.add(paintedGrass.group);
+    };
+
+    let paintedFog: MistField | null = null;
+    const syncFog = (): void => {
+        if (paintedFog) {
+            root.remove(paintedFog.group);
+            paintedFog.dispose();
+            paintedFog = null;
+        }
+        const samples: MistSample[] = [];
+        const n = TERRAIN_GRID_N;
+        const stride = lowQuality ? 4 : 3;
+        for (let iz = 0; iz < n; iz += stride) {
+            const wz = (iz / (n - 1) - 0.5) * worldSize;
+            for (let ix = 0; ix < n; ix += stride) {
+                const density = fogMask[iz * n + ix]!;
+                if (density < 0.08) continue;
+                const wx = (ix / (n - 1) - 0.5) * worldSize;
+                samples.push({ x: wx, y: getHeight(wx, wz), z: wz, density });
+            }
+        }
+        if (samples.length === 0) return;
+        paintedFog = new MistField(samples, hooks.fogThickness);
+        root.add(paintedFog.group);
     };
 
     let activeZoneTarget: ZoneId | null = null;
@@ -319,6 +378,8 @@ export function createTerrainHooks(
         delta,
         surfacePaint,
         grassMask,
+        fogMask,
+        fogThickness: initialFogThickness,
         transitionCells,
         transitionTargets,
         blockedCells,
@@ -332,9 +393,18 @@ export function createTerrainHooks(
         syncVertices,
         repaint,
         syncGrass,
+        syncFog,
+        setFogThickness(thickness: number): void {
+            const clamped = Math.max(0, Math.min(1, thickness));
+            hooks.fogThickness = clamped;
+            paintedFog?.setThickness(clamped);
+        },
         exportDelta: () => exportFloatGrid(delta),
         exportSurfacePaint: () => exportFloatGrid(surfacePaint, 100),
         exportGrassMask: () => exportFloatGrid(grassMask, 100),
+        exportFogMask: () => exportFloatGrid(fogMask, 100),
+        exportFogThickness: () =>
+            hooks.fogThickness > 0.001 ? Math.round(hooks.fogThickness * 100) / 100 : undefined,
         exportTransitions,
         exportBlocked: () => exportByteGrid(blockedCells),
         exportResources: () => exportByteGrid(resourceCells),
@@ -342,6 +412,10 @@ export function createTerrainHooks(
         exportMoments: () => (moments.length > 0 ? moments : undefined),
         update(elapsedTime: number, playerPos: THREE.Vector3, ctx: ZoneBuildContext): void {
             paintedGrass?.update(elapsedTime, playerPos);
+            if (paintedFog) {
+                const fogColor = ctx.scene.fog instanceof THREE.FogExp2 ? ctx.scene.fog.color : undefined;
+                paintedFog.update(elapsedTime, playerPos, fogColor);
+            }
             for (const m of moments) {
                 if (Math.hypot(playerPos.x - m.x, playerPos.z - m.z) <= m.radius) {
                     ctx.unlockMoment(m.id);
@@ -359,9 +433,12 @@ export function createTerrainHooks(
         dispose(): void {
             paintedGrass?.dispose();
             paintedGrass = null;
+            paintedFog?.dispose();
+            paintedFog = null;
         },
     };
     syncGrass();
+    syncFog();
     return hooks;
 }
 
@@ -379,6 +456,21 @@ export interface PlacedPropInstance {
     readonly yOffset: number;
     readonly lanternId?: string;
     readonly isLanternLit?: () => boolean;
+    readonly warmLight?: WarmLightSource;
+    readonly pavilionAnchor?: {
+        readonly x: number;
+        readonly y: number;
+        readonly z: number;
+        readonly yaw: number;
+        readonly radius: number;
+    };
+    readonly batchedTree?: {
+        readonly kind: 'cedar' | 'maple' | 'oak';
+        readonly barkGeo: THREE.BufferGeometry;
+        readonly crownGeo: THREE.BufferGeometry;
+        readonly oakLeaves?: THREE.InstancedMesh;
+        readonly oakScale?: number;
+    };
     readonly resourceSpot?: PlacedResourceSpot;
     readonly pierMath?: PierMath;
     readonly colliders?: readonly WalkableCollider[];
@@ -509,6 +601,9 @@ export function createPlacedProp(
 
     let benchMeta = false;
     let lanternCtrl: { id: string; isLit: () => boolean; toggle: () => boolean } | undefined;
+    let warmLight: WarmLightSource | undefined;
+    let pavilionAnchor: PlacedPropInstance['pavilionAnchor'];
+    let batchedTree: PlacedPropInstance['batchedTree'];
     let boulderMeta: { r: number; sy: number } | undefined;
     let pebblesMeta = false;
     let steppingMeta: SteppingStoneType | undefined;
@@ -567,6 +662,7 @@ export function createPlacedProp(
             let lit = lanternZoneId && ctx
                 ? ctx.isLanternLit(lanternZoneId, lanternId)
                 : variant !== 'Unlit';
+            const useOwnLight = !ctx?.batchStaticFoliage?.();
             const lantern = new StoneLantern({
                 id: lanternId,
                 name: `Lantern ${idSeed}`,
@@ -574,6 +670,7 @@ export function createPlacedProp(
                 z,
                 groundY,
                 initialLit: lit,
+                useOwnLight,
             });
             lanternCtrl = {
                 id: lanternId,
@@ -589,6 +686,14 @@ export function createPlacedProp(
             };
             object = lantern.group;
             defaultY = groundY - 0.05;
+            warmLight = {
+                getX: () => object.position.x,
+                getY: () => object.position.y + 1.05,
+                getZ: () => object.position.z,
+                color: 0xffbb66,
+                distance: 7.5,
+                getIntensity: () => lantern.getLightIntensity(),
+            };
             update = (dt, t, _tide, cfg) =>
                 lantern.update(dt, t, lanternCtrl!.isLit(), cfg.lanternBoost);
             dispose = () => lantern.dispose();
@@ -815,8 +920,19 @@ export function createPlacedProp(
             const oakVariant = (variant as StorybookOakVariant) || 'Medium';
             const scaleMult = oakVariant === 'Grand' ? 1.18 : oakVariant === 'Sapling' ? 0.7 : 0.95;
             treeTrunkMeta = { r: 0.62 * scaleMult, topY: 3.9 * scaleMult };
-            const oak = new StorybookOak({ variant: oakVariant, seed: idSeed * 1.7 });
+            const oak = new StorybookOak({
+                variant: oakVariant,
+                seed: idSeed * 1.7,
+                lowQuality: Boolean(ctx?.isLowQuality?.()),
+            });
             object = oak.group;
+            batchedTree = {
+                kind: 'oak',
+                barkGeo: oak.barkGeo,
+                crownGeo: oak.coreGeo,
+                oakLeaves: oak.instancedLeaves,
+                oakScale: oak.treeScale,
+            };
             update = (_dt, t) => oak.update(t);
             dispose = () => oak.dispose();
             break;
@@ -825,8 +941,13 @@ export function createPlacedProp(
             const cedarVariant = (variant as LayeredCedarVariant) || 'Tall';
             const height = cedarVariant === 'Tall' ? 5.2 : cedarVariant === 'Young' ? 3.1 : 4.2;
             treeTrunkMeta = { r: 0.42, topY: height };
-            const cedar = new LayeredCedar({ variant: cedarVariant, seed: idSeed * 1.7 });
+            const cedar = new LayeredCedar({
+                variant: cedarVariant,
+                seed: idSeed * 1.7,
+                lowQuality: Boolean(ctx?.isLowQuality?.()),
+            });
             object = cedar.group;
+            batchedTree = { kind: 'cedar', barkGeo: cedar.trunkGeo, crownGeo: cedar.crownGeo };
             update = (_dt, t) => cedar.update(t);
             dispose = () => cedar.dispose();
             break;
@@ -834,8 +955,13 @@ export function createPlacedProp(
         case 'japaneseMaple': {
             const mapleVariant = (variant as JapaneseMapleVariant) || 'Autumn';
             treeTrunkMeta = { r: 0.4, topY: 3.2 };
-            const maple = new JapaneseMaple({ variant: mapleVariant, seed: idSeed * 1.7 });
+            const maple = new JapaneseMaple({
+                variant: mapleVariant,
+                seed: idSeed * 1.7,
+                lowQuality: Boolean(ctx?.isLowQuality?.()),
+            });
             object = maple.group;
+            batchedTree = { kind: 'maple', barkGeo: maple.barkGeo, crownGeo: maple.foliageGeo };
             update = (_dt, t) => maple.update(t);
             dispose = () => maple.dispose();
             break;
@@ -843,15 +969,19 @@ export function createPlacedProp(
         case 'grass':
         case 'flowerPatch': {
             const isFlower = type === 'flowerPatch';
-            const samples = Array.from({ length: isFlower ? 42 : 36 }, (_, i) => {
+            const lowQ = Boolean(ctx?.isLowQuality?.());
+            const bCount = isFlower ? (lowQ ? 18 : 42) : (lowQ ? 16 : 36);
+            const fCount = isFlower ? (lowQ ? 10 : 24) : (lowQ ? 2 : 4);
+            const samples = Array.from({ length: bCount }, (_, i) => {
                 const a = i * 2.39996;
-                const rad = Math.sqrt(i / (isFlower ? 42 : 36)) * 1.4;
+                const rad = Math.sqrt(i / bCount) * 1.4;
                 return { x: Math.cos(a) * rad, y: 0, z: Math.sin(a) * rad };
             });
             const grass = new GrassField({
                 samples,
-                flowerCount: isFlower ? 24 : 4,
+                flowerCount: fCount,
                 flowerColors: isFlower ? FLOWER_PALETTES[variant ?? 'Meadow'] : undefined,
+                lowQuality: lowQ,
             });
             object = grass.group;
             update = (_dt, t, _tide, _cfg, playerPos) => grass.update(t, playerPos);
@@ -1256,9 +1386,18 @@ export function createPlacedProp(
         }
         case 'shrine': {
             const shrineVariant = (variant as ForestShrineVariant) || 'Timber';
-            const shrine = new ForestShrine({ variant: shrineVariant, seed: idSeed * 1.7 });
+            const useOwnLight = !ctx?.batchStaticFoliage?.();
+            const shrine = new ForestShrine({ variant: shrineVariant, seed: idSeed * 1.7, useOwnLight });
             shrineCtrl = shrine;
             object = shrine.group;
+            warmLight = {
+                getX: () => object.position.x,
+                getY: () => object.position.y + 0.85,
+                getZ: () => object.position.z + 0.32,
+                color: 0xffbe66,
+                distance: 7.0,
+                getIntensity: () => shrine.getLightIntensity(),
+            };
             update = (dt, t, _tide, cfg) => shrine.update(dt, t, cfg.lanternBoost);
             dispose = () => shrine.dispose();
             break;
@@ -1267,7 +1406,7 @@ export function createPlacedProp(
             const pavilion = new TeaPavilion({ x: 0, z: 0, baseY: 0 });
             pavilionCtrl = pavilion;
             object = pavilion.group;
-            update = (dt, t) => pavilion.update(dt, t);
+            update = (dt, t) => pavilion.update(dt, t, Boolean(ctx?.hasCoralTeleport?.()));
             dispose = () => pavilion.dispose();
             break;
         }
@@ -1634,6 +1773,9 @@ export function createPlacedProp(
         }
         const innerBenchPos = localToWorldXZ(x, z, yaw, s, -0.75, -0.55);
         colliders.push({ x: innerBenchPos.x, z: innerBenchPos.z, r: 0.52 * s });
+        const mapPedPos = localToWorldXZ(x, z, yaw, s, 0.88, -0.52);
+        colliders.push({ x: mapPedPos.x, z: mapPedPos.z, r: 0.44 * s });
+        pavilionAnchor = { x, y: finalY, z, yaw, radius: PAVILION_RADIUS * s };
         getClimbSurfaceHeight = (px, pz) =>
             Math.hypot(px - x, pz - z) <= PAVILION_RADIUS * s ? finalY + 0.03 * s : null;
         if (ctx) {
@@ -1642,14 +1784,16 @@ export function createPlacedProp(
                 id: `placed_pavilion_bell_${idSeed}`,
                 x: bellPos.x,
                 z: bellPos.z,
-                radius: 2.15 * Math.max(0.85, s),
+                radius: 1.75 * Math.max(0.85, s),
                 cooldown: 3.0,
                 getLabel: () =>
                     ctx.isHighTide() ? 'Ring wind bell (Lower tide)' : 'Ring wind bell (Raise tide)',
                 action: () => {
-                    pav.ringBell(4.2);
-                    ctx.playWindChime(0.32, 3, bellPos.x, bellPos.z);
-                    const nowHigh = ctx.toggleTide();
+                    pav.ringBell(3.2, false);
+                    const nowHigh = ctx.toggleTide(() => {
+                        pav.ringBell(4.6, true);
+                        ctx.playWindChime(0.32, 3, bellPos.x, bellPos.z);
+                    });
                     ctx.showToast(
                         nowHigh
                             ? 'The tide rises across the shore'
@@ -1663,7 +1807,7 @@ export function createPlacedProp(
                 id: `placed_pavilion_sit_${idSeed}`,
                 x: sitInteract.x,
                 z: sitInteract.z,
-                radius: 1.75 * Math.max(0.85, s),
+                radius: 1.55 * Math.max(0.85, s),
                 cooldown: 0.6,
                 getLabel: () => (ctx.isPlayerSitting() ? 'Stand up' : 'Sit in tea pavilion'),
                 action: () => {
@@ -1674,6 +1818,27 @@ export function createPlacedProp(
                         facing: yaw + 0.65,
                         onPier: false,
                     });
+                },
+            });
+            const mapInteract = localToWorldXZ(x, z, yaw, s, 0.72, -0.22);
+            interactables.push({
+                id: `placed_pavilion_map_${idSeed}`,
+                x: mapInteract.x,
+                z: mapInteract.z,
+                radius: 1.55 * Math.max(0.85, s),
+                cooldown: 0.6,
+                getLabel: () =>
+                    ctx.hasCoralTeleport?.() ? 'Open Wayfinder Map' : 'Inspect Wayfinder Map',
+                action: () => {
+                    if (ctx.hasCoralTeleport?.()) {
+                        ctx.openTeleportMap?.();
+                    } else {
+                        const prog = ctx.getCoralLanternProgress?.();
+                        const hint = prog ? ` (${prog.lit}/${prog.total})` : '';
+                        ctx.showToast(
+                            `Light all Coral Isle lanterns${hint} to awaken the Wayfinder Map`,
+                        );
+                    }
                 },
             });
         }
@@ -1809,6 +1974,9 @@ export function createPlacedProp(
         yOffset: finalY - groundY,
         lanternId: lanternCtrl?.id,
         isLanternLit: lanternCtrl?.isLit,
+        warmLight,
+        pavilionAnchor,
+        batchedTree,
         resourceSpot: resourceSpotMeta
             ? {
                   id: resourceSpotMeta.id,
@@ -1857,18 +2025,29 @@ export function mountPlacedProps(
     }
 
     const batchFoliage = Boolean(ctx?.batchStaticFoliage?.());
+    const lowQuality = Boolean(ctx?.isLowQuality?.());
     const batchedGrassSamples: GrassSample[] = [];
     const batchedFlowerSamples: FlowerSample[] = [];
     const foliageDummy = new THREE.Object3D();
     const tmpSampleVec = new THREE.Vector3();
+
+    const cedarBarkParts: MergePartSpec[] = [];
+    const cedarCrownParts: MergePartSpec[] = [];
+    const mapleBarkParts: MergePartSpec[] = [];
+    const mapleLeafParts: MergePartSpec[] = [];
+    const oakBarkParts: MergePartSpec[] = [];
+    const oakCoreParts: MergePartSpec[] = [];
+    const oakLeafEntries: { leaves: THREE.InstancedMesh; worldMat: THREE.Matrix4 }[] = [];
+    const batchedTreeDisposables: (() => void)[] = [];
+    const batchedColliders: WalkableCollider[] = [];
 
     const items: PlacedPropInstance[] = [];
     for (let i = 0; i < props.length; i++) {
         const spec = props[i]!;
         if (batchFoliage && (spec.type === 'grass' || spec.type === 'flowerPatch')) {
             const isFlower = spec.type === 'flowerPatch';
-            const bladeCount = isFlower ? 42 : 36;
-            const flCount = isFlower ? 24 : 4;
+            const bladeCount = isFlower ? (lowQuality ? 18 : 42) : (lowQuality ? 16 : 36);
+            const flCount = isFlower ? (lowQuality ? 10 : 24) : (lowQuality ? 2 : 4);
             const flColors = isFlower
                 ? (FLOWER_PALETTES[spec.variant ?? 'Meadow'] ?? FLOWER_PALETTES.Meadow!)
                 : [0xf7f2e4, 0xf2c6cc, 0xc7d9ee, 0xf4e095];
@@ -1906,15 +2085,98 @@ export function mountPlacedProps(
             continue;
         }
         const inst = createPlacedProp(spec, getTerrainHeight, i + 1, ctx, options);
+        if (batchFoliage && inst.batchedTree) {
+            if (inst.colliders) batchedColliders.push(...inst.colliders);
+            inst.object.updateMatrix();
+            const bt = inst.batchedTree;
+            if (bt.kind === 'cedar') {
+                const m = inst.object.matrix.clone();
+                cedarBarkParts.push({ geo: bt.barkGeo, matrix: m, disposeSource: false });
+                cedarCrownParts.push({ geo: bt.crownGeo, matrix: m, disposeSource: false });
+            } else if (bt.kind === 'maple') {
+                const m = inst.object.matrix.clone();
+                mapleBarkParts.push({ geo: bt.barkGeo, matrix: m, disposeSource: false });
+                mapleLeafParts.push({ geo: bt.crownGeo, matrix: m, disposeSource: false });
+            } else if (bt.kind === 'oak') {
+                const s = bt.oakScale ?? 1;
+                const oakMat = inst.object.matrix.clone().multiply(new THREE.Matrix4().makeScale(s, s, s));
+                oakBarkParts.push({ geo: bt.barkGeo, matrix: oakMat, disposeSource: false });
+                oakCoreParts.push({ geo: bt.crownGeo, matrix: oakMat, disposeSource: false });
+                if (bt.oakLeaves) {
+                    oakLeafEntries.push({ leaves: bt.oakLeaves, worldMat: oakMat });
+                }
+            }
+            batchedTreeDisposables.push(inst.dispose);
+            continue;
+        }
         root.add(inst.object);
         items.push(inst);
     }
+
+    const batchedStaticGeos: THREE.BufferGeometry[] = [];
+    let batchedOakLeaves: THREE.InstancedMesh | null = null;
+
+    const addBatchedMesh = (parts: MergePartSpec[], mat: THREE.Material, castShadow = true) => {
+        if (parts.length === 0) return;
+        const geo = mergeGeometryParts(parts);
+        batchedStaticGeos.push(geo);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = true;
+        root.add(mesh);
+    };
+
+    if (cedarBarkParts.length > 0) {
+        const cedarMats = getSharedCedarMats(lowQuality);
+        addBatchedMesh(cedarBarkParts, cedarMats.trunkMat);
+        addBatchedMesh(cedarCrownParts, cedarMats.foliageMat);
+    }
+    if (mapleBarkParts.length > 0) {
+        const mapleMats = getSharedMapleMats(lowQuality);
+        addBatchedMesh(mapleBarkParts, mapleMats.barkMat);
+        addBatchedMesh(mapleLeafParts, mapleMats.leafMat);
+    }
+    if (oakBarkParts.length > 0) {
+        const oakAssets = getSharedOakAssets(lowQuality);
+        addBatchedMesh(oakBarkParts, oakAssets.barkMat);
+        addBatchedMesh(oakCoreParts, oakAssets.coreMat);
+        const totalLeafCards = oakLeafEntries.reduce((sum, e) => sum + e.leaves.count, 0);
+        if (totalLeafCards > 0) {
+            batchedOakLeaves = new THREE.InstancedMesh(oakAssets.cardGeo, oakAssets.leafMat, totalLeafCards);
+            batchedOakLeaves.castShadow = false;
+            batchedOakLeaves.receiveShadow = true;
+            const tmpLeafMat = new THREE.Matrix4();
+            const tmpLeafCol = new THREE.Color();
+            let cursor = 0;
+            for (const entry of oakLeafEntries) {
+                for (let k = 0; k < entry.leaves.count; k++) {
+                    entry.leaves.getMatrixAt(k, tmpLeafMat);
+                    tmpLeafMat.premultiply(entry.worldMat);
+                    batchedOakLeaves.setMatrixAt(cursor, tmpLeafMat);
+                    if (entry.leaves.instanceColor) {
+                        entry.leaves.getColorAt(k, tmpLeafCol);
+                        batchedOakLeaves.setColorAt(cursor, tmpLeafCol);
+                    }
+                    cursor++;
+                }
+            }
+            batchedOakLeaves.instanceMatrix.needsUpdate = true;
+            if (batchedOakLeaves.instanceColor) batchedOakLeaves.instanceColor.needsUpdate = true;
+            root.add(batchedOakLeaves);
+        }
+    }
+    for (const fn of batchedTreeDisposables) fn();
+
+    const hasBatchedCedars = cedarBarkParts.length > 0;
+    const hasBatchedMaples = mapleBarkParts.length > 0;
+    const hasBatchedOaks = oakBarkParts.length > 0;
 
     const batchedFoliage =
         batchedGrassSamples.length > 0
             ? new GrassField({
                   samples: batchedGrassSamples,
                   flowerSamples: batchedFlowerSamples,
+                  lowQuality,
               })
             : null;
     if (batchedFoliage) {
@@ -1924,11 +2186,20 @@ export function mountPlacedProps(
         .map((item) => item.lanternId)
         .filter((id): id is string => id !== undefined);
     const lanternItems = items.filter((item) => item.isLanternLit !== undefined);
+    const warmLights: WarmLightSource[] = items
+        .map((item) => item.warmLight)
+        .filter((w): w is WarmLightSource => w !== undefined);
+    const pavilionAnchors = items
+        .map((item) => item.pavilionAnchor)
+        .filter((p): p is NonNullable<PlacedPropInstance['pavilionAnchor']> => p !== undefined);
     const resourceSpots: PlacedResourceSpot[] = items
         .map((item) => item.resourceSpot)
         .filter((s): s is PlacedResourceSpot => s !== undefined);
     const interactables: Interactable[] = items.flatMap((item) => item.interactables ?? []);
-    const colliders: WalkableCollider[] = items.flatMap((item) => item.colliders ?? []);
+    const colliders: WalkableCollider[] = [
+        ...batchedColliders,
+        ...items.flatMap((item) => item.colliders ?? []),
+    ];
     const piers: PierMath[] = items
         .map((item) => item.pierMath)
         .filter((item): item is PierMath => item !== undefined);
@@ -1944,11 +2215,20 @@ export function mountPlacedProps(
 
     return {
         lanternIds,
+        warmLights,
         resourceSpots,
         interactables,
         colliders,
         piers,
         raycastTargets,
+        getPavilionAnchor(px: number, pz: number) {
+            for (const pav of pavilionAnchors) {
+                if (Math.hypot(px - pav.x, pz - pav.z) <= pav.radius) {
+                    return { x: pav.x, y: pav.y, z: pav.z, yaw: pav.yaw };
+                }
+            }
+            return null;
+        },
         getNearestLitLantern(px: number, pz: number) {
             let best: { x: number; z: number; distSq: number } | null = null;
             for (const item of lanternItems) {
@@ -2033,12 +2313,17 @@ export function mountPlacedProps(
             playerPos: THREE.Vector3,
         ): void {
             batchedFoliage?.update(elapsedTime, playerPos);
+            if (hasBatchedCedars) updateCedarWind(elapsedTime);
+            if (hasBatchedMaples) updateMapleWind(elapsedTime);
+            if (hasBatchedOaks) updateOakWind(elapsedTime);
             for (const item of items) {
                 item.update?.(dt, elapsedTime, tideY, timeCfg, playerPos);
             }
         },
         dispose(): void {
             batchedFoliage?.dispose();
+            batchedOakLeaves?.dispose();
+            for (const g of batchedStaticGeos) g.dispose();
             for (const item of items) item.dispose();
         },
     };

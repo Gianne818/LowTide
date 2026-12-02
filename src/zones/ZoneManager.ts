@@ -76,8 +76,8 @@ export class ZoneManager {
         this.deps.interactables.setInteractables([...instance.interactables]);
 
         const spawn =
-            (prevZoneId ? instance.terrain?.entrySpawns[prevZoneId] : undefined) ??
             spawnOverride ??
+            (prevZoneId && prevZoneId !== id ? instance.terrain?.entrySpawns[prevZoneId] : undefined) ??
             instance.spawnPoint;
         const onPier = Boolean(spawn.onPier);
         let spawnY = instance.navigation.getSurfaceHeight(spawn.x, spawn.z, onPier);

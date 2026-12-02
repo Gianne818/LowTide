@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyFogLightClearing } from './MistField';
 
 export interface GrassSample {
     readonly x: number;
@@ -19,39 +20,49 @@ export interface GrassFieldOptions {
     readonly grassPalette?: readonly number[];
     readonly flowerColors?: readonly number[];
     readonly flowerSamples?: readonly FlowerSample[];
+    readonly lowQuality?: boolean;
 }
 
 interface SharedGrassAssets {
     readonly bladeGeo: THREE.BufferGeometry;
-    readonly grassMat: THREE.MeshStandardMaterial;
+    readonly grassMat: THREE.Material;
     readonly flowerGeo: THREE.BufferGeometry;
-    readonly flowerMat: THREE.MeshStandardMaterial;
+    readonly flowerMat: THREE.Material;
     readonly uTime: { value: number };
     readonly uPlayerPos: { value: THREE.Vector3 };
 }
 
-let sharedGrassAssets: SharedGrassAssets | null = null;
+const grassWindTime = { value: 0 };
+const grassPlayerPos = { value: new THREE.Vector3(0, 0, 0) };
+let sharedGrassGeos: { bladeGeo: THREE.BufferGeometry; flowerGeo: THREE.BufferGeometry } | null = null;
+let sharedGrassAssetsStd: SharedGrassAssets | null = null;
+let sharedGrassAssetsLow: SharedGrassAssets | null = null;
 
-function getSharedGrassAssets(): SharedGrassAssets {
-    if (sharedGrassAssets) return sharedGrassAssets;
+function getSharedGrassAssets(lowQuality = false): SharedGrassAssets {
+    if (lowQuality && sharedGrassAssetsLow) return sharedGrassAssetsLow;
+    if (!lowQuality && sharedGrassAssetsStd) return sharedGrassAssetsStd;
 
-    const uTime = { value: 0 };
-    const uPlayerPos = { value: new THREE.Vector3(0, 0, 0) };
+    if (!sharedGrassGeos) {
+        const bladeGeo = new THREE.BufferGeometry();
+        const bVerts = new Float32Array([-0.042, 0.0, 0.0, 0.042, 0.0, 0.0, 0.0, 0.38, 0.0]);
+        bladeGeo.setAttribute('position', new THREE.BufferAttribute(bVerts, 3));
+        bladeGeo.computeVertexNormals();
+        const flowerGeo = new THREE.OctahedronGeometry(0.055, 0);
+        sharedGrassGeos = { bladeGeo, flowerGeo };
+    }
 
-    const bladeGeo = new THREE.BufferGeometry();
-    const bVerts = new Float32Array([-0.042, 0.0, 0.0, 0.042, 0.0, 0.0, 0.0, 0.38, 0.0]);
-    bladeGeo.setAttribute('position', new THREE.BufferAttribute(bVerts, 3));
-    bladeGeo.computeVertexNormals();
-
-    const grassMat = new THREE.MeshStandardMaterial({
-        color: 0x89b15c,
-        roughness: 0.86,
-        side: THREE.DoubleSide,
-    });
+    const { bladeGeo, flowerGeo } = sharedGrassGeos;
+    const grassMat = lowQuality
+        ? new THREE.MeshLambertMaterial({ color: 0x89b15c, side: THREE.DoubleSide })
+        : new THREE.MeshStandardMaterial({
+              color: 0x89b15c,
+              roughness: 0.86,
+              side: THREE.DoubleSide,
+          });
     grassMat.customProgramCacheKey = () => 'lowtide_grass_v1';
     grassMat.onBeforeCompile = (shader) => {
-        shader.uniforms.uTime = uTime;
-        shader.uniforms.uPlayerPos = uPlayerPos;
+        shader.uniforms.uTime = grassWindTime;
+        shader.uniforms.uPlayerPos = grassPlayerPos;
         shader.vertexShader =
             `
         uniform float uTime;
@@ -80,21 +91,34 @@ function getSharedGrassAssets(): SharedGrassAssets {
         );
     };
 
-    const flowerGeo = new THREE.OctahedronGeometry(0.055, 0);
-    const flowerMat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
+    const flowerMat = lowQuality
+        ? new THREE.MeshLambertMaterial()
+        : new THREE.MeshStandardMaterial({ roughness: 0.75 });
+    applyFogLightClearing(grassMat, 0.42);
+    applyFogLightClearing(flowerMat, 0.42);
 
-    sharedGrassAssets = { bladeGeo, grassMat, flowerGeo, flowerMat, uTime, uPlayerPos };
-    return sharedGrassAssets;
+    const assets: SharedGrassAssets = {
+        bladeGeo,
+        grassMat,
+        flowerGeo,
+        flowerMat,
+        uTime: grassWindTime,
+        uPlayerPos: grassPlayerPos,
+    };
+    if (lowQuality) sharedGrassAssetsLow = assets;
+    else sharedGrassAssetsStd = assets;
+    return assets;
 }
 
 export class GrassField {
     public readonly group = new THREE.Group();
 
-    private readonly assets = getSharedGrassAssets();
+    private readonly assets: SharedGrassAssets;
     private readonly grassInst: THREE.InstancedMesh;
     private readonly flowerInst: THREE.InstancedMesh | null = null;
 
     constructor(options: GrassFieldOptions) {
+        this.assets = getSharedGrassAssets(Boolean(options.lowQuality));
         const {
             samples,
             flowerCount = 135,

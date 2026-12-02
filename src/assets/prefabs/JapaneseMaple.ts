@@ -1,26 +1,62 @@
 import * as THREE from 'three';
 import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
 
-let sharedMapleMats: {
-    readonly barkMat: THREE.MeshStandardMaterial;
-    readonly leafMat: THREE.MeshStandardMaterial;
-} | null = null;
+const mapleWindUniform = { uTime: { value: 0 } };
 
-function getSharedMapleMats() {
-    if (sharedMapleMats) return sharedMapleMats;
-    sharedMapleMats = {
-        barkMat: new THREE.MeshStandardMaterial({
-            color: 0x4f4542,
-            roughness: 0.88,
-            metalness: 0.02,
-        }),
-        leafMat: new THREE.MeshStandardMaterial({
-            vertexColors: true,
-            roughness: 0.8,
-            metalness: 0.0,
-        }),
+export function updateMapleWind(elapsedTime: number): void {
+    mapleWindUniform.uTime.value = elapsedTime;
+}
+
+interface MapleMatSet {
+    readonly barkMat: THREE.Material;
+    readonly leafMat: THREE.Material;
+}
+
+let sharedMapleMatsStd: MapleMatSet | null = null;
+let sharedMapleMatsLow: MapleMatSet | null = null;
+
+function applyMapleWindShader(mat: THREE.Material): void {
+    mat.customProgramCacheKey = () => 'lowtide_maple_wind_v1';
+    mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = mapleWindUniform.uTime;
+        shader.vertexShader =
+            `uniform float uTime;\n` +
+            shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                vec4 mapleWp = modelMatrix * vec4(transformed, 1.0);
+                float mapleH = max(0.0, mapleWp.y - 1.4) * 0.02;
+                float maplePhase = mapleWp.x * 0.52 + mapleWp.z * 0.41;
+                transformed.x += sin(uTime * 1.6 + maplePhase) * mapleH;
+                transformed.z += cos(uTime * 1.3 + maplePhase * 1.1) * mapleH * 0.72;`,
+            );
     };
-    return sharedMapleMats;
+}
+
+export function getSharedMapleMats(lowQuality = false): MapleMatSet {
+    if (lowQuality && sharedMapleMatsLow) return sharedMapleMatsLow;
+    if (!lowQuality && sharedMapleMatsStd) return sharedMapleMatsStd;
+
+    const barkMat = lowQuality
+        ? new THREE.MeshLambertMaterial({ color: 0x4f4542 })
+        : new THREE.MeshStandardMaterial({
+              color: 0x4f4542,
+              roughness: 0.88,
+              metalness: 0.02,
+          });
+    const leafMat = lowQuality
+        ? new THREE.MeshLambertMaterial({ vertexColors: true })
+        : new THREE.MeshStandardMaterial({
+              vertexColors: true,
+              roughness: 0.8,
+              metalness: 0.0,
+          });
+    applyMapleWindShader(leafMat);
+
+    const set: MapleMatSet = { barkMat, leafMat };
+    if (lowQuality) sharedMapleMatsLow = set;
+    else sharedMapleMatsStd = set;
+    return set;
 }
 
 export type JapaneseMapleVariant = 'Autumn' | 'Coral' | 'Golden';
@@ -28,6 +64,7 @@ export type JapaneseMapleVariant = 'Autumn' | 'Coral' | 'Golden';
 export interface JapaneseMapleOptions {
     readonly variant?: JapaneseMapleVariant;
     readonly seed?: number;
+    readonly lowQuality?: boolean;
 }
 
 const MAPLE_PALETTES: Record<
@@ -72,8 +109,9 @@ function buildMapleLeafCloud(
     rz: number,
     palette: { readonly sun: number; readonly mid: number; readonly shadow: number },
     seed: number,
+    detail = 2,
 ): THREE.BufferGeometry {
-    const geo = new THREE.IcosahedronGeometry(1, 2);
+    const geo = new THREE.IcosahedronGeometry(1, detail);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
 
@@ -116,22 +154,19 @@ function buildMapleLeafCloud(
 
 export class JapaneseMaple {
     public readonly group = new THREE.Group();
-    private readonly crownPivot = new THREE.Group();
-    private readonly phase: number;
+    public readonly barkGeo: THREE.BufferGeometry;
+    public readonly foliageGeo: THREE.BufferGeometry;
     private readonly geos: THREE.BufferGeometry[] = [];
 
     constructor(options: JapaneseMapleOptions = {}) {
         const variant = options.variant ?? 'Autumn';
         const seed = options.seed ?? 1.0;
-        this.phase = seed * 1.6;
+        const lowQuality = Boolean(options.lowQuality);
+        const leafDetail = lowQuality ? 1 : 2;
         const palette = MAPLE_PALETTES[variant] ?? MAPLE_PALETTES.Autumn;
-        const { barkMat, leafMat } = getSharedMapleMats();
+        const { barkMat, leafMat } = getSharedMapleMats(lowQuality);
 
         // 1-2. Merge static trunk and five limbs into one bark mesh, and all canopy clouds into one crown mesh
-        const crownOriginY = 2.0;
-        this.crownPivot.position.set(0, crownOriginY, 0);
-        this.group.add(this.crownPivot);
-
         const leanX = Math.sin(seed * 2.1) * 0.22;
         const leanZ = Math.cos(seed * 1.7) * 0.2;
         const trunkPts = [
@@ -170,7 +205,7 @@ export class JapaneseMaple {
             const baseRotX = Math.sin(ang) * 0.06;
             const baseRotZ = -Math.cos(ang) * 0.06;
             const limbMat = new THREE.Matrix4().compose(
-                new THREE.Vector3(tipX, tipY + 0.08 - crownOriginY, tipZ),
+                new THREE.Vector3(tipX, tipY + 0.08, tipZ),
                 new THREE.Quaternion().setFromEuler(new THREE.Euler(baseRotX, ang, baseRotZ)),
                 unitScale,
             );
@@ -180,15 +215,23 @@ export class JapaneseMaple {
             );
 
             foliageParts.push(
-                { geo: buildMapleLeafCloud(rx, ry, rx * 0.86, palette, seed + i * 2.3), matrix: limbMat },
+                { geo: buildMapleLeafCloud(rx, ry, rx * 0.86, palette, seed + i * 2.3, leafDetail), matrix: limbMat },
                 {
-                    geo: buildMapleLeafCloud(rx * 0.66, ry * 0.72, rx * 0.62, palette, seed + i * 3.7 + 1.1),
+                    geo: buildMapleLeafCloud(
+                        rx * 0.66,
+                        ry * 0.72,
+                        rx * 0.62,
+                        palette,
+                        seed + i * 3.7 + 1.1,
+                        leafDetail,
+                    ),
                     matrix: subMat,
                 },
             );
         });
 
         const mergedBark = mergeGeometryParts(barkParts);
+        this.barkGeo = mergedBark;
         this.geos.push(mergedBark);
         const barkMesh = new THREE.Mesh(mergedBark, barkMat);
         barkMesh.castShadow = true;
@@ -197,20 +240,20 @@ export class JapaneseMaple {
 
         // 3. Soft crown crest merged with limb clouds into one foliage draw call
         foliageParts.push({
-            geo: buildMapleLeafCloud(1.06, 0.42, 0.98, palette, seed + 12.5),
-            matrix: new THREE.Matrix4().makeTranslation(leanX, 2.86 - crownOriginY, leanZ),
+            geo: buildMapleLeafCloud(1.06, 0.42, 0.98, palette, seed + 12.5, leafDetail),
+            matrix: new THREE.Matrix4().makeTranslation(leanX, 2.86, leanZ),
         });
         const mergedFoliage = mergeGeometryParts(foliageParts);
+        this.foliageGeo = mergedFoliage;
         this.geos.push(mergedFoliage);
         const foliageMesh = new THREE.Mesh(mergedFoliage, leafMat);
         foliageMesh.castShadow = true;
         foliageMesh.receiveShadow = true;
-        this.crownPivot.add(foliageMesh);
+        this.group.add(foliageMesh);
     }
 
     public update(elapsedTime: number): void {
-        this.crownPivot.rotation.z = Math.sin(elapsedTime * 1.6 + this.phase) * 0.028;
-        this.crownPivot.rotation.x = Math.cos(elapsedTime * 1.3 + this.phase) * 0.02;
+        mapleWindUniform.uTime.value = elapsedTime;
     }
 
     public dispose(): void {

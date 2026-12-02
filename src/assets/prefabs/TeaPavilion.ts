@@ -16,8 +16,13 @@ export class TeaPavilion {
     public readonly bellWorldPos: { readonly x: number; readonly z: number };
 
     private readonly windBellPivot: THREE.Group;
+    private readonly bellWaveMesh: THREE.Mesh;
+    private readonly bellWaveMat: THREE.MeshBasicMaterial;
+    private readonly mapPinMat: THREE.MeshStandardMaterial;
+    private readonly bellStartY = 2.42 - 0.56;
     private windBellSwing = 0;
     private windBellVel = 0;
+    private bellWaveAge = -1;
 
     private readonly geos: THREE.BufferGeometry[] = [];
     private readonly mats: THREE.Material[] = [];
@@ -213,6 +218,70 @@ export class TeaPavilion {
         pavBenchGroup.add(teapot);
         this.group.add(pavBenchGroup);
 
+        // Wayfinder Map Pedestal on the opposite interior quadrant (for island fast travel)
+        const mapTableGroup = new THREE.Group();
+        mapTableGroup.position.set(0.88, 0, -0.52);
+        mapTableGroup.rotation.y = -0.52;
+
+        const pedBaseGeo = new THREE.CylinderGeometry(0.24, 0.3, 0.1, 8);
+        const pedBase = new THREE.Mesh(pedBaseGeo, stoneTrimMat);
+        pedBase.position.y = 0.05;
+        pedBase.castShadow = true;
+        mapTableGroup.add(pedBase);
+
+        const pedStemGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.56, 8);
+        const pedStem = new THREE.Mesh(pedStemGeo, darkWoodMat);
+        pedStem.position.y = 0.36;
+        pedStem.castShadow = true;
+        mapTableGroup.add(pedStem);
+
+        const mapFrameGeo = new THREE.BoxGeometry(0.76, 0.07, 0.58);
+        const mapFrame = new THREE.Mesh(mapFrameGeo, darkWoodMat);
+        mapFrame.position.y = 0.67;
+        mapFrame.rotation.x = 0.18;
+        mapFrame.castShadow = true;
+        mapFrame.receiveShadow = true;
+        mapTableGroup.add(mapFrame);
+
+        const mapChartMat = new THREE.MeshStandardMaterial({ color: 0xe6dcc4, roughness: 0.82 });
+        const mapSeaMat = new THREE.MeshStandardMaterial({ color: 0x678f8c, roughness: 0.68 });
+        const mapIsleMat = new THREE.MeshStandardMaterial({ color: 0x7ca269, roughness: 0.85 });
+        this.mapPinMat = new THREE.MeshStandardMaterial({
+            color: 0xffdf7a,
+            emissive: 0xffb84d,
+            emissiveIntensity: 0.35,
+            roughness: 0.3,
+            metalness: 0.5,
+        });
+        this.mats.push(mapChartMat, mapSeaMat, mapIsleMat, this.mapPinMat);
+
+        const chartGeo = new THREE.BoxGeometry(0.66, 0.02, 0.48);
+        const chart = new THREE.Mesh(chartGeo, mapChartMat);
+        chart.position.set(0, 0.04, 0);
+        mapFrame.add(chart);
+
+        const seaGeo = new THREE.BoxGeometry(0.58, 0.015, 0.4);
+        const sea = new THREE.Mesh(seaGeo, mapSeaMat);
+        sea.position.set(0, 0.052, 0);
+        mapFrame.add(sea);
+
+        const isleGeo = new THREE.CylinderGeometry(0.08, 0.12, 0.03, 7);
+        const isleA = new THREE.Mesh(isleGeo, mapIsleMat);
+        isleA.position.set(-0.12, 0.065, 0.04);
+        mapFrame.add(isleA);
+        const isleB = new THREE.Mesh(isleGeo, mapIsleMat);
+        isleB.scale.set(1.25, 1.35, 1.15);
+        isleB.position.set(0.11, 0.07, -0.04);
+        mapFrame.add(isleB);
+
+        const pinGeo = new THREE.OctahedronGeometry(0.055, 0);
+        const pin = new THREE.Mesh(pinGeo, this.mapPinMat);
+        pin.position.set(0.11, 0.15, -0.04);
+        mapFrame.add(pin);
+
+        this.group.add(mapTableGroup);
+        this.geos.push(pedBaseGeo, pedStemGeo, mapFrameGeo, chartGeo, seaGeo, isleGeo, pinGeo);
+
         // Hanging Brass Wind Bell (Fūrin) on front-right eave
         this.windBellPivot = new THREE.Group();
         this.windBellPivot.position.set(1.85, colHeight - 0.08, 1.65);
@@ -234,19 +303,65 @@ export class TeaPavilion {
         bellTag.position.y = -0.78;
         this.windBellPivot.add(bellTag);
 
-        this.geos.push(benchSeatGeo, benchLegGeo, teapotGeo, bellCordGeo, bellCupGeo, bellTagGeo);
+        const bellWaveGeo = new THREE.RingGeometry(0.988, 1.0, 96);
+        bellWaveGeo.rotateX(-Math.PI / 2);
+        this.bellWaveMat = new THREE.MeshBasicMaterial({
+            color: 0xf2f8f4,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+        });
+        this.bellWaveMesh = new THREE.Mesh(bellWaveGeo, this.bellWaveMat);
+        this.bellWaveMesh.position.set(1.85, colHeight - 0.56, 1.65);
+        this.bellWaveMesh.visible = false;
+        this.group.add(this.bellWaveMesh);
+        this.mats.push(this.bellWaveMat);
+
+        this.geos.push(benchSeatGeo, benchLegGeo, teapotGeo, bellCordGeo, bellCupGeo, bellTagGeo, bellWaveGeo);
     }
 
-    public ringBell(impulse = 4.2): void {
+    public ringBell(impulse = 4.2, emitWave = false): void {
         this.windBellVel = impulse;
+        if (emitWave) {
+            this.bellWaveAge = 0;
+            this.bellWaveMesh.visible = true;
+            this.bellWaveMesh.position.y = this.bellStartY;
+            this.bellWaveMesh.scale.setScalar(0.25);
+            this.bellWaveMat.opacity = 0;
+        }
     }
 
-    public update(dt: number, elapsedTime: number): void {
+    public update(dt: number, elapsedTime: number, mapAwakened = false): void {
         const bellRest = Math.sin(elapsedTime * 1.3) * 0.04;
         this.windBellVel += (-12.0 * (this.windBellSwing - bellRest) - 2.2 * this.windBellVel) * dt;
         this.windBellSwing += this.windBellVel * dt;
         this.windBellPivot.rotation.z = this.windBellSwing;
         this.windBellPivot.rotation.x = this.windBellSwing * 0.45;
+
+        if (this.bellWaveAge >= 0) {
+            this.bellWaveAge += dt;
+            const duration = 1.85;
+            const t = this.bellWaveAge / duration;
+            if (t >= 1) {
+                this.bellWaveAge = -1;
+                this.bellWaveMesh.visible = false;
+                this.bellWaveMat.opacity = 0;
+            } else {
+                const ease = 1 - Math.pow(1 - t, 2.4);
+                this.bellWaveMesh.scale.setScalar(0.25 + ease * 24.0);
+                this.bellWaveMesh.position.y = THREE.MathUtils.lerp(this.bellStartY, 0.55, ease);
+                this.bellWaveMat.opacity = Math.sin(t * Math.PI) * 0.34 * (1 - t * 0.35);
+            }
+        }
+
+        const targetGlow = mapAwakened ? 1.15 + Math.sin(elapsedTime * 2.4) * 0.25 : 0.22;
+        this.mapPinMat.emissiveIntensity = THREE.MathUtils.lerp(
+            this.mapPinMat.emissiveIntensity,
+            targetGlow,
+            Math.min(1, dt * 4),
+        );
     }
 
     public dispose(): void {

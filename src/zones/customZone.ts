@@ -1,7 +1,21 @@
 import * as THREE from 'three';
+import { applyFogClearingToObject } from '../assets/prefabs/MistField';
 import { buildTerrainTexture } from '../assets/textures/terrainPainter';
 import { createTerrainHooks, mountPlacedProps, type PlacedZoneFile } from './placedProps';
-import type { TerrainTheme, ZoneBuildContext, ZoneDefinition, ZoneInstance } from './ZoneTypes';
+import type { TimePaletteOverride } from '../assets/palettes/timePalettes';
+import type { TerrainTheme, ZoneBuildContext, ZoneDefinition, ZoneId, ZoneInstance } from './ZoneTypes';
+
+export const CORAL_WOODS_ZONES: readonly ZoneId[] = [
+    'coral_isle_woods',
+    'coral_isle_inner_woods',
+    'coral_isle_innermost_woods',
+];
+
+const WOODS_ATMOSPHERE_OVERRIDES: Partial<Record<ZoneId, TimePaletteOverride>> = {
+    coral_isle_inner_woods: { fireflies: 0, fogDensity: 0.011 },
+    coral_isle_woods: { fireflies: 0, fogDensity: 0.014 },
+    coral_isle_innermost_woods: { fireflies: 0, fogDensity: 0.0175 },
+};
 
 export interface CustomZoneData extends PlacedZoneFile {
     readonly id: string;
@@ -78,11 +92,18 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                 { x: 0, z: 2.0, facing: 0 },
                 data,
                 paintTerrain,
+                { lowQuality: Boolean(ctx.isLowQuality?.()) },
             );
             terrain.syncVertices();
             paintTerrain();
 
-            const placedProps = mountPlacedProps(root, data, terrain.getHeight, ctx);
+            const isCoralWoods = CORAL_WOODS_ZONES.includes(data.id);
+            const placedProps = mountPlacedProps(root, data, terrain.getHeight, ctx, {
+                lanternZoneId: data.id,
+                onLanternToggled: (lanternId, isNowLit) =>
+                    ctx.onCoralLanternToggled?.(data.id, lanternId, isNowLit),
+            });
+            applyFogClearingToObject(root, 0.42);
 
             return {
                 id: data.id,
@@ -95,6 +116,12 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                 moments: [...terrain.moments],
                 resourceSpots: placedProps.resourceSpots,
                 terrain,
+                warmLights: placedProps.warmLights,
+                atmosphereOverride: WOODS_ATMOSPHERE_OVERRIDES[data.id],
+                getLanternProgress: isCoralWoods
+                    ? () => ctx.getCoralLanternProgress?.() ?? { lit: 0, total: 0 }
+                    : undefined,
+                getPavilionAnchor: placedProps.getPavilionAnchor,
                 getNearestLitLantern: (px, pz) => placedProps.getNearestLitLantern(px, pz),
                 navigation: {
                     worldSize,
@@ -139,10 +166,14 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
     };
 }
 
-export function loadCustomZoneDefinitions(): ZoneDefinition[] {
+export function loadCustomZoneData(): CustomZoneData[] {
     const modules = import.meta.glob<CustomZoneData>('./custom/*.json', {
         eager: true,
         import: 'default',
     });
-    return Object.values(modules).map(buildCustomZoneDefinition);
+    return Object.values(modules);
+}
+
+export function loadCustomZoneDefinitions(): ZoneDefinition[] {
+    return loadCustomZoneData().map(buildCustomZoneDefinition);
 }

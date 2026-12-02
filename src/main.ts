@@ -16,6 +16,7 @@ import {
     type InstrumentId,
 } from './assets/palettes/cosmetics';
 import { isHairId } from './entities/wanderer/hair/HairStyle';
+import { applyFogClearingToObject, updateFogClearLights } from './assets/prefabs/MistField';
 import { AtmosphereSystem } from './environment/AtmosphereSystem';
 import {
     AudioEngine,
@@ -35,7 +36,12 @@ import { ZoneManager } from './zones/ZoneManager';
 import type { ZoneId, ZoneInstance } from './zones/ZoneTypes';
 import { terraceMeadowZone } from './zones/terraceMeadow';
 import { openShallowsZone } from './zones/openShallows';
-import { buildCustomZoneDefinition, loadCustomZoneDefinitions } from './zones/customZone';
+import {
+    buildCustomZoneDefinition,
+    CORAL_WOODS_ZONES,
+    loadCustomZoneData,
+    loadCustomZoneDefinitions,
+} from './zones/customZone';
 import { LANTERN_PLACEMENTS } from './zones/terraceMeadow/layout';
 import terracePlacedProps from './zones/terraceMeadow/placedProps.json';
 import type { PlacedPropSpec } from './zones/placedProps';
@@ -77,6 +83,7 @@ interface LowtideSave {
     wearHat: boolean;
     hairStyle: HairId;
     waterWalkUnlocked: boolean;
+    coralTeleportUnlocked?: boolean;
     moments: string[];
     completedMomentZones?: string[];
     litLanterns: Record<string, string[]>;
@@ -89,6 +96,15 @@ interface LowtideSave {
     fpsCap?: FpsCap;
 }
 
+const customZoneDataList = loadCustomZoneData();
+const CORAL_WOODS_LANTERN_IDS: Record<string, string[]> = {};
+for (const zd of customZoneDataList) {
+    if (!CORAL_WOODS_ZONES.includes(zd.id)) continue;
+    CORAL_WOODS_LANTERN_IDS[zd.id] = (zd.props ?? [])
+        .map((p, i) => (p.type === 'lantern' ? `placed_lantern_${i + 1}` : null))
+        .filter((id): id is string => id !== null);
+}
+
 function getDefaultLitLanterns(): Record<string, string[]> {
     const props = Array.isArray(terracePlacedProps)
         ? (terracePlacedProps as readonly PlacedPropSpec[])
@@ -96,9 +112,16 @@ function getDefaultLitLanterns(): Record<string, string[]> {
     const placedDefaults = props
         .map((p, i) => (p.type === 'lantern' && p.variant !== 'Unlit' ? `placed_lantern_${i + 1}` : null))
         .filter((id): id is string => id !== null);
-    return {
+    const out: Record<string, string[]> = {
         terraceMeadow: [...LANTERN_PLACEMENTS.filter((l) => l.defaultLit).map((l) => l.id), ...placedDefaults],
     };
+    for (const zd of customZoneDataList) {
+        const defaults = (zd.props ?? [])
+            .map((p, i) => (p.type === 'lantern' && p.variant !== 'Unlit' ? `placed_lantern_${i + 1}` : null))
+            .filter((id): id is string => id !== null);
+        if (defaults.length > 0) out[zd.id] = defaults;
+    }
+    return out;
 }
 
 function loadSave(): LowtideSave {
@@ -107,6 +130,7 @@ function loadSave(): LowtideSave {
         wearHat: true,
         hairStyle: DEFAULT_HAIR_ID,
         waterWalkUnlocked: false,
+        coralTeleportUnlocked: false,
         moments: [],
         completedMomentZones: [],
         litLanterns: getDefaultLitLanterns(),
@@ -159,6 +183,10 @@ function loadSave(): LowtideSave {
                 typeof parsed.waterWalkUnlocked === 'boolean'
                     ? parsed.waterWalkUnlocked
                     : fallback.waterWalkUnlocked,
+            coralTeleportUnlocked:
+                typeof parsed.coralTeleportUnlocked === 'boolean'
+                    ? parsed.coralTeleportUnlocked
+                    : fallback.coralTeleportUnlocked,
             moments: Array.isArray(parsed.moments) ? parsed.moments.filter((x) => typeof x === 'string') : [],
             completedMomentZones: Array.isArray(parsed.completedMomentZones)
                 ? parsed.completedMomentZones.filter((x): x is string => typeof x === 'string')
@@ -233,11 +261,19 @@ let activeCamera: THREE.Camera = camera;
 let sitCamBlend = 0;
 let shrineCamBlend = 0;
 let shrineCamAnchor: THREE.Vector3 | null = null;
+let pavilionCamBlend = 0;
+let lastPavilionAnchor: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number } | null = null;
+let tideOverviewTimer = 0;
+let pendingTideReveal: (() => void) | null = null;
+let pendingTideTarget: boolean | null = null;
 
 const BASE_CAM_YAW = 0.24;
 const CAM_DIST = 34;
 const CAM_HEIGHT = 25.5;
+const CAM_ORTHO_DIST = Math.hypot(CAM_DIST, CAM_HEIGHT);
 const ISO_MATCH_FOV = 18;
+const DOLLY_ORTHO_FOV = 2.0;
+const CAM_BLEND_DURATION = 0.55;
 const DEFAULT_SIT_PITCH = 0.14;
 const camTarget = new THREE.Vector3(-1.35, 0.55, 1.55);
 let fixedCamTarget = camTarget.clone();
@@ -316,6 +352,7 @@ function persist(): void {
         wearHat: saveData.wearHat,
         hairStyle: saveData.hairStyle,
         waterWalkUnlocked: saveData.waterWalkUnlocked,
+        coralTeleportUnlocked: saveData.coralTeleportUnlocked,
         moments: Array.from(unlockedMoments),
         completedMomentZones: Array.from(completedMomentZones),
         litLanterns: litObj,
@@ -334,6 +371,13 @@ const water = new WaterSystem(scene);
 water.update(0, tide.currentY);
 const atmosphere = new AtmosphereSystem(scene, water);
 
+const warmLightPool: THREE.PointLight[] = [
+    new THREE.PointLight(0xffbb66, 0, 7.5, 1.8),
+    new THREE.PointLight(0xffbb66, 0, 7.5, 1.8),
+    new THREE.PointLight(0xffbb66, 0, 7.5, 1.8),
+];
+for (const l of warmLightPool) scene.add(l);
+
 function applyGraphicsQuality(quality: GraphicsQuality): void {
     graphicsQuality = quality;
     const preset = GRAPHICS_PRESETS[quality];
@@ -341,7 +385,12 @@ function applyGraphicsQuality(quality: GraphicsQuality): void {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
     renderer.setSize(window.innerWidth, window.innerHeight);
 
+    const thirdLightVisible = quality !== 'low';
+    const lightCountChanged = warmLightPool[2]!.visible !== thirdLightVisible;
+    warmLightPool[2]!.visible = thirdLightVisible;
+
     const shaderFlagsChanged =
+        lightCountChanged ||
         renderer.shadowMap.enabled !== preset.shadows ||
         renderer.shadowMap.type !== preset.shadowType;
     renderer.shadowMap.enabled = preset.shadows;
@@ -366,6 +415,7 @@ const projectiles = new ProjectileSystem(scene);
 const interactables = new InteractableManager();
 const cinematic = new CinematicDirector();
 const wanderer = new Wanderer(scene, saveData.cloakColor, saveData.wearHat, saveData.hairStyle);
+applyFogClearingToObject(wanderer.group, 0.42);
 wanderer.setWaterWalk(saveData.waterWalkUnlocked);
 const resourceSystem = new ResourceSystem(scene, {
     onCollect: (kind, zoneId, spotId) => {
@@ -400,11 +450,76 @@ const wandererCallbacks = {
 };
 
 // UI Controllers
+const elTeleportModal = document.getElementById('teleport-modal');
+const elTeleportList = document.getElementById('teleport-list');
+const TELEPORT_DESTINATIONS: readonly {
+    readonly id: ZoneId;
+    readonly label: string;
+    readonly subtitle: string;
+    readonly spawn: { readonly x: number; readonly z: number; readonly facing: number };
+}[] = [
+    {
+        id: 'terraceMeadow',
+        label: 'Terrace Meadow Pavilion',
+        subtitle: 'Home valley tea pavilion',
+        spawn: { x: -0.65, z: -3.95, facing: 3.0 },
+    },
+    {
+        id: 'coral_isle_innermost_woods',
+        label: 'Innermost Woods Pavilion',
+        subtitle: 'Coral Isle summit tea pavilion',
+        spawn: { x: 0.25, z: -5.25, facing: 3.0 },
+    },
+];
+const isTeleportOpen = (): boolean => elTeleportModal?.classList.contains('panel-visible') ?? false;
+const setTeleportOpen = (open: boolean): void => {
+    if (!elTeleportModal) return;
+    elTeleportModal.classList.toggle('panel-visible', open);
+    elTeleportModal.classList.toggle('panel-hidden', !open);
+};
+document.getElementById('btn-close-teleport')?.addEventListener('click', () => closeAllDrawers());
+
+const renderTeleportList = (): void => {
+    if (!elTeleportList) return;
+    const currentId = zoneManager.getCurrent()?.id;
+    elTeleportList.innerHTML = '';
+    for (const dest of TELEPORT_DESTINATIONS) {
+        const isHere = dest.id === currentId;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.disabled = isHere;
+        btn.className = `w-full text-left rounded-xl p-3 border transition flex items-center justify-between gap-2 ${
+            isHere
+                ? 'bg-white/10 border-[#e9c983]/45 text-white/75 cursor-default'
+                : 'bg-white/6 hover:bg-white/15 border-white/12 text-[#f8f5ee] cursor-pointer'
+        }`;
+        btn.innerHTML = `
+            <div>
+                <div class="text-xs font-medium">${dest.label}</div>
+                <div class="text-[10.5px] text-white/55 mt-0.5">${dest.subtitle}</div>
+            </div>
+            <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                isHere ? 'bg-[#e9c983]/20 text-[#f5dfaa]' : 'bg-white/10 text-white/75'
+            }">${isHere ? 'Here' : 'Travel'}</span>
+        `;
+        if (!isHere) {
+            btn.addEventListener('click', () => {
+                audio.init();
+                audio.playWindChime(0.26, 2);
+                closeAllDrawers();
+                zoneManager.transitionTo(dest.id, dest.spawn, (faded) => hud.setZoneFade(faded));
+            });
+        }
+        elTeleportList.appendChild(btn);
+    }
+};
+
 const hasBlockingModalOpen = (): boolean =>
     settingsDrawer.isOpen() ||
     customizeDrawer.isOpen() ||
     fieldJournal.isOpen() ||
-    shrineModal.isOpen();
+    shrineModal.isOpen() ||
+    isTeleportOpen();
 
 const hasOpenInterface = (): boolean => hasBlockingModalOpen() || instrumentOverlay.isOpen();
 
@@ -442,6 +557,7 @@ const closeAllDrawers = () => {
     customizeDrawer.setOpen(false);
     fieldJournal.setOpen(false);
     shrineModal.setOpen(false);
+    setTeleportOpen(false);
     instrumentOverlay.setOpen(false);
     wanderer.setPlayingInstrument(null);
     customizeDrawer.syncInstruments(unlockedInstruments, null);
@@ -545,6 +661,10 @@ const hud = new HudController({
         audio.init();
         triggerActiveInteraction();
     },
+    onToggleSprint: () => {
+        audio.init();
+        return wanderer.toggleSprint();
+    },
 });
 
 const settingsDrawer = new SettingsDrawer({
@@ -562,8 +682,18 @@ const settingsDrawer = new SettingsDrawer({
         settingsDrawer.syncFollow(followCamera);
     },
     onSelectQuality: (quality) => {
+        const wasLow = graphicsQuality === 'low';
         applyGraphicsQuality(quality);
         persist();
+        const cur = zoneManager.getCurrent();
+        if (cur && wasLow !== (quality === 'low')) {
+            zoneManager.loadZone(cur.id, {
+                x: wanderer.position.x,
+                z: wanderer.position.z,
+                facing: wanderer.facing,
+                onPier: wanderer.onPier,
+            });
+        }
     },
     onSelectFps: (fps) => {
         fpsCap = fps;
@@ -581,6 +711,7 @@ const settingsDrawer = new SettingsDrawer({
         wanderer.setCinematicPose(null);
         hud.setCinematicMode(false);
         saveData.waterWalkUnlocked = false;
+        saveData.coralTeleportUnlocked = false;
         wanderer.setWaterWalk(false);
         unlockedMoments.clear();
         completedMomentZones.clear();
@@ -729,6 +860,20 @@ const sampleWaterObstacleHeight = (
     return h;
 };
 
+function getCoralLanternProgress(): { lit: number; total: number } {
+    let lit = 0;
+    let total = 0;
+    for (const zId of CORAL_WOODS_ZONES) {
+        const ids = CORAL_WOODS_LANTERN_IDS[zId] ?? [];
+        const litSet = litLanternMap.get(zId);
+        total += ids.length;
+        for (const id of ids) {
+            if (litSet?.has(id)) lit++;
+        }
+    }
+    return { lit, total };
+}
+
 function tryAwardZoneCompletion(zone: ZoneInstance): boolean {
     if (zone.moments.length === 0 || completedMomentZones.has(zone.id)) return false;
     if (!zone.moments.every((m) => unlockedMoments.has(m.id))) return false;
@@ -766,10 +911,16 @@ const zoneManager: ZoneManager = new ZoneManager({
             return Boolean(set && lanternIds.every((id) => set.has(id)));
         },
         isHighTide: () => tide.highTide,
-        toggleTide: () => {
-            const nowHigh = tide.toggle();
-            syncHudWeather();
-            return nowHigh;
+        toggleTide: (onCameraReady?: () => void) => {
+            const nextHigh = !(pendingTideTarget ?? tide.highTide);
+            pendingTideTarget = nextHigh;
+            tideOverviewTimer = 3.2;
+            pendingTideReveal = () => {
+                tide.setHighTide(nextHigh);
+                syncHudWeather();
+                onCameraReady?.();
+            };
+            return nextHigh;
         },
         hasWaterWalk: () => wanderer.waterWalkUnlocked,
         unlockWaterWalk: () => {
@@ -848,6 +999,7 @@ const zoneManager: ZoneManager = new ZoneManager({
         toggleSit: (spot) => wanderer.toggleSit(spot),
         isPlayerSitting: () => wanderer.sitting,
         batchStaticFoliage: () => !isEditorMode,
+        isLowQuality: () => graphicsQuality === 'low',
         spawnRipple: (x, z, strength = 1.0) => water.spawnRipple(x, z, strength),
         canSkipStoneAt: (ox, oz) => {
             const currentZone = zoneManager.getCurrent();
@@ -893,6 +1045,32 @@ const zoneManager: ZoneManager = new ZoneManager({
             syncInterfaceChrome();
             hud.revealMobileHud();
         },
+        hasCoralTeleport: () => Boolean(saveData.coralTeleportUnlocked),
+        openTeleportMap: () => {
+            closeAllDrawers();
+            renderTeleportList();
+            setTeleportOpen(true);
+            syncInterfaceChrome();
+            hud.revealMobileHud();
+        },
+        getCoralLanternProgress,
+        onCoralLanternToggled: (zoneId, _lanternId, isNowLit) => {
+            if (!CORAL_WOODS_ZONES.includes(zoneId)) return;
+            const prog = getCoralLanternProgress();
+            hud.syncLanternProgress(prog);
+            if (isNowLit && prog.total > 0 && prog.lit >= prog.total && !saveData.coralTeleportUnlocked) {
+                saveData.coralTeleportUnlocked = true;
+                persist();
+                audio.playMilestoneCue();
+                hud.showToast('All Coral Isle lanterns lit — Pavilion Wayfinder Map unlocked!');
+            } else {
+                hud.showToast(
+                    isNowLit
+                        ? `Coral Isle lantern lit (${prog.lit}/${prog.total})`
+                        : `Coral Isle lantern dimmed (${prog.lit}/${prog.total})`,
+                );
+            }
+        },
         hasInstrument: (id) => unlockedInstruments.has(id),
         collectInstrument: (id) => {
             if (unlockedInstruments.has(id)) return;
@@ -909,6 +1087,12 @@ const zoneManager: ZoneManager = new ZoneManager({
         cinematic.cancel();
         wanderer.setCinematicPose(null);
         wanderer.stopPraying();
+        updateFogClearLights(undefined, 0, 0);
+        pavilionCamBlend = 0;
+        lastPavilionAnchor = null;
+        tideOverviewTimer = 0;
+        pendingTideReveal = null;
+        pendingTideTarget = null;
         hud.setCinematicMode(false);
         fixedCamTarget = zone.fixedCameraTarget.clone();
         camTarget.copy(fixedCamTarget);
@@ -1379,12 +1563,113 @@ const isoDir = new THREE.Vector3();
 const isoPerspPos = new THREE.Vector3();
 const sitCamPos = new THREE.Vector3();
 const sitCamLookAt = new THREE.Vector3();
+const baseCamLookAt = new THREE.Vector3();
 const blendedLookAt = new THREE.Vector3();
+const dollyDirA = new THREE.Vector3();
+const dollyDirB = new THREE.Vector3();
+const dollyOutDir = new THREE.Vector3();
+
+function moveBlendToward(current: number, target: number, step: number): number {
+    if (current < target) return Math.min(target, current + step);
+    if (current > target) return Math.max(target, current - step);
+    return current;
+}
+
+function blendDollyPose(
+    posA: THREE.Vector3,
+    lookA: THREE.Vector3,
+    fovA: number,
+    posB: THREE.Vector3,
+    lookB: THREE.Vector3,
+    fovB: number,
+    t: number,
+    outPos: THREE.Vector3,
+    outLook: THREE.Vector3,
+): { fov: number; dist: number } {
+    dollyDirA.subVectors(posA, lookA);
+    const distA = Math.max(0.001, dollyDirA.length());
+    dollyDirA.divideScalar(distA);
+
+    dollyDirB.subVectors(posB, lookB);
+    const distB = Math.max(0.001, dollyDirB.length());
+    dollyDirB.divideScalar(distB);
+
+    const halfHA = distA * Math.tan(THREE.MathUtils.degToRad(fovA * 0.5));
+    const halfHB = distB * Math.tan(THREE.MathUtils.degToRad(fovB * 0.5));
+
+    const yawA = Math.atan2(dollyDirA.x, dollyDirA.z);
+    const yawB = Math.atan2(dollyDirB.x, dollyDirB.z);
+    const dYaw = ((yawB - yawA + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    const yaw = yawA + dYaw * t;
+
+    const pitchA = Math.atan2(dollyDirA.y, Math.hypot(dollyDirA.x, dollyDirA.z));
+    const pitchB = Math.atan2(dollyDirB.y, Math.hypot(dollyDirB.x, dollyDirB.z));
+    const pitch = THREE.MathUtils.lerp(pitchA, pitchB, t);
+    const cosP = Math.cos(pitch);
+    dollyOutDir.set(Math.sin(yaw) * cosP, Math.sin(pitch), Math.cos(yaw) * cosP);
+
+    const fov = THREE.MathUtils.lerp(fovA, fovB, t);
+    const halfH = THREE.MathUtils.lerp(halfHA, halfHB, t);
+    const dist = halfH / Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
+
+    outLook.lerpVectors(lookA, lookB, t);
+    outPos.copy(outLook).addScaledVector(dollyOutDir, dist);
+    return { fov, dist };
+}
 
 let elapsedTime = 0;
 let lastTime = performance.now();
 let rafId = 0;
 let initialRenderDone = false;
+
+const topWarmIdx = [-1, -1, -1];
+const topWarmDistSq = [Infinity, Infinity, Infinity];
+
+function updateWarmLightPool(
+    sources: readonly import('./zones/ZoneTypes').WarmLightSource[] | undefined,
+    px: number,
+    pz: number,
+    fogThickness = 0,
+): void {
+    const activeSlots = graphicsQuality === 'low' ? 2 : 3;
+    topWarmIdx[0] = topWarmIdx[1] = topWarmIdx[2] = -1;
+    topWarmDistSq[0] = topWarmDistSq[1] = topWarmDistSq[2] = Infinity;
+
+    if (sources && sources.length > 0) {
+        for (let i = 0; i < sources.length; i++) {
+            const s = sources[i]!;
+            if (s.getIntensity() <= 0.01) continue;
+            const dx = s.getX() - px;
+            const dz = s.getZ() - pz;
+            const d2 = dx * dx + dz * dz;
+            for (let slot = 0; slot < activeSlots; slot++) {
+                if (d2 < topWarmDistSq[slot]!) {
+                    for (let shift = activeSlots - 1; shift > slot; shift--) {
+                        topWarmDistSq[shift] = topWarmDistSq[shift - 1]!;
+                        topWarmIdx[shift] = topWarmIdx[shift - 1]!;
+                    }
+                    topWarmDistSq[slot] = d2;
+                    topWarmIdx[slot] = i;
+                    break;
+                }
+            }
+        }
+    }
+
+    for (let slot = 0; slot < warmLightPool.length; slot++) {
+        const light = warmLightPool[slot]!;
+        const srcIdx = slot < activeSlots ? topWarmIdx[slot]! : -1;
+        if (srcIdx >= 0 && sources) {
+            const src = sources[srcIdx]!;
+            light.position.set(src.getX(), src.getY(), src.getZ());
+            light.color.setHex(src.color);
+            light.distance = src.distance * (1 + fogThickness * 0.35);
+            light.intensity = src.getIntensity() * (1 + fogThickness * 0.45);
+        } else {
+            light.intensity = 0;
+        }
+    }
+}
 
 function animate(now: number): void {
     if (document.hidden) {
@@ -1401,9 +1686,19 @@ function animate(now: number): void {
     elapsedTime += dt;
     cycleElapsed += dt;
 
+    const zone = zoneManager.getCurrent();
     const tideY = tide.update(dt);
     water.update(elapsedTime, tideY);
-    const timeCfg = atmosphere.update(dt, cycleElapsed);
+    const zoneFogThickness = zone?.terrain?.fogThickness ?? 0;
+    const perspFogBlend = Math.max(sitCamBlend, pavilionCamBlend, shrineCamBlend);
+    const perspFogCurve = Math.pow(perspFogBlend, 2.2);
+    const fogMult = 1.0 + zoneFogThickness * 1.15;
+    const horizonBoost =
+        sitCamBlend > 0.01
+            ? THREE.MathUtils.lerp(1.0, 1.25, THREE.MathUtils.clamp(1 - Math.abs(sitOrbitPitch) / 0.45, 0, 1))
+            : 1.0;
+    const fogAdd = perspFogCurve * zoneFogThickness * 0.14 * horizonBoost;
+    const timeCfg = atmosphere.update(dt, cycleElapsed, fogMult, fogAdd);
     const nextPhase = atmosphere.getCurrentPhase(cycleElapsed);
     const nextRainHud = atmosphere.getRainFactor() >= 0.25;
     if (nextPhase !== timeMode || nextRainHud !== hudRainState) {
@@ -1413,7 +1708,6 @@ function animate(now: number): void {
     }
     weather.update(dt, elapsedTime, timeCfg, tideY, (x, z, s) => water.spawnRipple(x, z, s));
 
-    const zone = zoneManager.getCurrent();
     if (zone && !zoneManager.isTransitioning) {
         cinematic.update(dt);
         wanderer.setCinematicPose(cinematic.activePose);
@@ -1449,6 +1743,20 @@ function animate(now: number): void {
             collectedSpotMap.get(zone.id),
         );
         zone.update(dt, elapsedTime, tideY, timeCfg, wanderer.position);
+        if (!isEditorMode) {
+            updateWarmLightPool(
+                zone.warmLights,
+                wanderer.position.x,
+                wanderer.position.z,
+                zoneFogThickness,
+            );
+        }
+        updateFogClearLights(
+            zone.warmLights,
+            wanderer.position.x,
+            wanderer.position.z,
+            resourceSystem.getFogClearPoints(),
+        );
         projectiles.update(dt, tideY, projectileCallbacks, (x, z) =>
             sampleWaterObstacleHeight(zone.navigation, x, z, tideY),
         );
@@ -1484,11 +1792,16 @@ function animate(now: number): void {
                 THREE.MathUtils.clamp(wanderer.position.z, -maxPanZ, maxPanZ),
             );
         }
-        const desiredCam = followCamera ? followTarget : fixedCamTarget;
+        if (tideOverviewTimer > 0) {
+            tideOverviewTimer = Math.max(0, tideOverviewTimer - dt);
+        }
+        const desiredCam = followCamera && tideOverviewTimer <= 0 ? followTarget : fixedCamTarget;
+        const desiredZoom =
+            tideOverviewTimer > 0 ? computeMinZoom(zone?.worldSize ?? 44) : targetZoom;
 
         camTarget.lerp(desiredCam, Math.min(1, dt * 4.0));
         orbitYawOffset = THREE.MathUtils.lerp(orbitYawOffset, targetOrbitYaw, Math.min(1, dt * 6.0));
-        cameraZoom = THREE.MathUtils.lerp(cameraZoom, targetZoom, Math.min(1, dt * 5.0));
+        cameraZoom = THREE.MathUtils.lerp(cameraZoom, desiredZoom, Math.min(1, dt * 5.0));
 
         camera.zoom = cameraZoom;
         camera.updateProjectionMatrix();
@@ -1510,93 +1823,187 @@ function animate(now: number): void {
         }
         wasCloseCam = closeCamActive;
 
-        const sitTargetBlend = closeCamActive ? 1.0 : 0.0;
-        sitCamBlend = THREE.MathUtils.lerp(sitCamBlend, sitTargetBlend, Math.min(1, dt * 3.8));
-        if (!closeCamActive && sitCamBlend < 0.004) sitCamBlend = 0;
-        if (closeCamActive && sitCamBlend > 0.996) sitCamBlend = 1;
+        const blendStep = dt / CAM_BLEND_DURATION;
+        sitCamBlend = moveBlendToward(sitCamBlend, closeCamActive ? 1.0 : 0.0, blendStep);
 
         sitOrbitYaw = THREE.MathUtils.lerp(sitOrbitYaw, targetSitOrbitYaw, Math.min(1, dt * 8.0));
         sitOrbitPitch = THREE.MathUtils.lerp(sitOrbitPitch, targetSitOrbitPitch, Math.min(1, dt * 8.0));
 
         const shrineTargetBlend = wanderer.praying && shrineCamAnchor ? 1.0 : 0.0;
-        shrineCamBlend = THREE.MathUtils.lerp(shrineCamBlend, shrineTargetBlend, Math.min(1, dt * 3.8));
-        if (!wanderer.praying && shrineCamBlend < 0.004) shrineCamBlend = 0;
-        if (wanderer.praying && shrineCamBlend > 0.996) shrineCamBlend = 1;
+        shrineCamBlend = moveBlendToward(shrineCamBlend, shrineTargetBlend, blendStep);
 
-        if (cinematic.isPlaying || sitCamBlend > 0.002 || shrineCamBlend > 0.002) {
+        const activePavilion =
+            !wanderer.praying && !cinematic.isPlaying && tideOverviewTimer <= 0
+                ? (zone?.getPavilionAnchor?.(wanderer.position.x, wanderer.position.z) ?? null)
+                : null;
+        if (activePavilion) {
+            lastPavilionAnchor = activePavilion;
+        }
+        pavilionCamBlend = moveBlendToward(pavilionCamBlend, activePavilion ? 1.0 : 0.0, blendStep);
+
+        if (
+            pendingTideReveal &&
+            pavilionCamBlend <= 0 &&
+            sitCamBlend <= 0 &&
+            shrineCamBlend <= 0 &&
+            ((camTarget.distanceToSquared(desiredCam) < 0.08 &&
+                Math.abs(cameraZoom - desiredZoom) < 0.05) ||
+                tideOverviewTimer < 2.25)
+        ) {
+            const reveal = pendingTideReveal;
+            pendingTideReveal = null;
+            pendingTideTarget = null;
+            reveal();
+        }
+
+        let activePerspDist = CAM_ORTHO_DIST;
+        if (cinematic.isPlaying || sitCamBlend > 0 || shrineCamBlend > 0 || pavilionCamBlend > 0) {
             const halfH = frustumSize / (2 * Math.max(0.5, cameraZoom));
-            const isoPerspDist = halfH / Math.tan(THREE.MathUtils.degToRad(ISO_MATCH_FOV * 0.5));
             isoDir.set(Math.sin(yaw) * CAM_DIST, CAM_HEIGHT, Math.cos(yaw) * CAM_DIST).normalize();
-            isoPerspPos.copy(camTarget).addScaledVector(isoDir, isoPerspDist);
 
-            if (
-                cinematic.isPlaying &&
-                cinematic.applyCamera(perspCamera, isoPerspPos, camTarget, ISO_MATCH_FOV, wanderer.position)
-            ) {
-                activeCamera = perspCamera;
-            } else if (shrineCamBlend > 0.002 && shrineCamAnchor) {
-                const s = shrineCamBlend * shrineCamBlend * (3 - 2 * shrineCamBlend);
-                const camYaw = wanderer.facing + Math.PI - 0.62;
-                const dist = 3.8;
-                sitCamPos.set(
-                    wanderer.position.x + Math.sin(camYaw) * dist,
-                    wanderer.position.y + 1.48,
-                    wanderer.position.z + Math.cos(camYaw) * dist,
-                );
-                sitCamLookAt.set(
-                    THREE.MathUtils.lerp(wanderer.position.x, shrineCamAnchor.x, 0.36),
-                    wanderer.position.y + 0.94,
-                    THREE.MathUtils.lerp(wanderer.position.z, shrineCamAnchor.z, 0.36),
-                );
-                perspCamera.fov = THREE.MathUtils.lerp(ISO_MATCH_FOV, 42, s);
-                perspCamera.updateProjectionMatrix();
-                perspCamera.position.lerpVectors(isoPerspPos, sitCamPos, s);
-                blendedLookAt.lerpVectors(camTarget, sitCamLookAt, s);
-                perspCamera.lookAt(blendedLookAt);
-                activeCamera = perspCamera;
-            } else if (sitCamBlend > 0.002) {
-                const s = sitCamBlend * sitCamBlend * (3 - 2 * sitCamBlend);
-                const isPlayingInst = wanderer.playingInstrument !== null;
-                const yawOffset = isPlayingInst ? (wanderer.sitting ? -0.45 : Math.PI - 0.55) : 0;
-                const sitYaw = wanderer.facing + yawOffset + sitOrbitYaw;
-                const cosP = Math.cos(sitOrbitPitch);
-                const sinP = Math.sin(sitOrbitPitch);
-                const fwdX = Math.sin(sitYaw);
-                const fwdZ = Math.cos(sitYaw);
-                const sitDist = 2.95 / Math.max(0.65, cameraZoom * 0.9);
-                const pivotY = wanderer.position.y + 0.95;
-
-                sitCamPos.set(
-                    wanderer.position.x - fwdX * cosP * sitDist,
-                    pivotY + sinP * sitDist + 0.16,
-                    wanderer.position.z - fwdZ * cosP * sitDist,
-                );
-                if (isPlayingInst) {
-                    sitCamLookAt.set(
-                        wanderer.position.x,
-                        pivotY - (wanderer.sitting ? 0.28 : 0.22) - sinP * 0.25,
-                        wanderer.position.z,
-                    );
+            if (cinematic.isPlaying) {
+                const cinDist = halfH / Math.tan(THREE.MathUtils.degToRad(ISO_MATCH_FOV * 0.5));
+                isoPerspPos.copy(camTarget).addScaledVector(isoDir, cinDist);
+                perspCamera.near = 0.15;
+                perspCamera.far = 220;
+                if (cinematic.applyCamera(perspCamera, isoPerspPos, camTarget, ISO_MATCH_FOV, wanderer.position)) {
+                    activeCamera = perspCamera;
                 } else {
-                    sitCamLookAt.set(
-                        wanderer.position.x + fwdX * cosP * 2.8,
-                        pivotY - sinP * 1.15 + 0.15,
-                        wanderer.position.z + fwdZ * cosP * 2.8,
+                    activeCamera = camera;
+                }
+            } else {
+                const orthoDist = halfH / Math.tan(THREE.MathUtils.degToRad(DOLLY_ORTHO_FOV * 0.5));
+                isoPerspPos.copy(camTarget).addScaledVector(isoDir, orthoDist);
+                baseCamLookAt.copy(camTarget);
+                let baseFov = DOLLY_ORTHO_FOV;
+                let baseDist = orthoDist;
+
+                if (pavilionCamBlend > 0 && lastPavilionAnchor) {
+                    const ps = pavilionCamBlend * pavilionCamBlend * (3 - 2 * pavilionCamBlend);
+                    const pavYaw = lastPavilionAnchor.yaw + 0.18 + orbitYawOffset;
+                    const dist = 3.55;
+                    sitCamPos.set(
+                        lastPavilionAnchor.x + Math.sin(pavYaw) * dist,
+                        lastPavilionAnchor.y + 1.52,
+                        lastPavilionAnchor.z + Math.cos(pavYaw) * dist,
                     );
+                    sitCamLookAt.set(
+                        lastPavilionAnchor.x,
+                        lastPavilionAnchor.y + 0.88,
+                        lastPavilionAnchor.z,
+                    );
+                    const res = blendDollyPose(
+                        isoPerspPos,
+                        camTarget,
+                        DOLLY_ORTHO_FOV,
+                        sitCamPos,
+                        sitCamLookAt,
+                        50,
+                        ps,
+                        blendedLookAt,
+                        baseCamLookAt,
+                    );
+                    isoPerspPos.copy(blendedLookAt);
+                    baseFov = res.fov;
+                    baseDist = res.dist;
                 }
 
-                perspCamera.fov = THREE.MathUtils.lerp(ISO_MATCH_FOV, 48, s);
-                perspCamera.updateProjectionMatrix();
-                perspCamera.position.lerpVectors(isoPerspPos, sitCamPos, s);
-                blendedLookAt.lerpVectors(camTarget, sitCamLookAt, s);
-                perspCamera.lookAt(blendedLookAt);
-                activeCamera = perspCamera;
-            } else {
-                activeCamera = camera;
+                const setPersp = (fov: number, dist: number, lookAt: THREE.Vector3): void => {
+                    perspCamera.fov = fov;
+                    perspCamera.near = Math.max(0.15, dist - 90);
+                    perspCamera.far = dist + 150;
+                    perspCamera.updateProjectionMatrix();
+                    perspCamera.lookAt(lookAt);
+                    activeCamera = perspCamera;
+                    activePerspDist = dist;
+                };
+
+                if (shrineCamBlend > 0 && shrineCamAnchor) {
+                    const s = shrineCamBlend * shrineCamBlend * (3 - 2 * shrineCamBlend);
+                    const camYaw = wanderer.facing + Math.PI - 0.62;
+                    const dist = 3.8;
+                    sitCamPos.set(
+                        wanderer.position.x + Math.sin(camYaw) * dist,
+                        wanderer.position.y + 1.48,
+                        wanderer.position.z + Math.cos(camYaw) * dist,
+                    );
+                    sitCamLookAt.set(
+                        THREE.MathUtils.lerp(wanderer.position.x, shrineCamAnchor.x, 0.36),
+                        wanderer.position.y + 0.94,
+                        THREE.MathUtils.lerp(wanderer.position.z, shrineCamAnchor.z, 0.36),
+                    );
+                    const res = blendDollyPose(
+                        isoPerspPos,
+                        baseCamLookAt,
+                        baseFov,
+                        sitCamPos,
+                        sitCamLookAt,
+                        42,
+                        s,
+                        perspCamera.position,
+                        blendedLookAt,
+                    );
+                    setPersp(res.fov, res.dist, blendedLookAt);
+                } else if (sitCamBlend > 0) {
+                    const s = sitCamBlend * sitCamBlend * (3 - 2 * sitCamBlend);
+                    const isPlayingInst = wanderer.playingInstrument !== null;
+                    const yawOffset = isPlayingInst ? (wanderer.sitting ? -0.45 : Math.PI - 0.55) : 0;
+                    const sitYaw = wanderer.facing + yawOffset + sitOrbitYaw;
+                    const cosP = Math.cos(sitOrbitPitch);
+                    const sinP = Math.sin(sitOrbitPitch);
+                    const fwdX = Math.sin(sitYaw);
+                    const fwdZ = Math.cos(sitYaw);
+                    const sitDist = 2.95 / Math.max(0.65, cameraZoom * 0.9);
+                    const pivotY = wanderer.position.y + 0.95;
+
+                    sitCamPos.set(
+                        wanderer.position.x - fwdX * cosP * sitDist,
+                        pivotY + sinP * sitDist + 0.16,
+                        wanderer.position.z - fwdZ * cosP * sitDist,
+                    );
+                    if (isPlayingInst) {
+                        sitCamLookAt.set(
+                            wanderer.position.x,
+                            pivotY - (wanderer.sitting ? 0.28 : 0.22) - sinP * 0.25,
+                            wanderer.position.z,
+                        );
+                    } else {
+                        sitCamLookAt.set(
+                            wanderer.position.x + fwdX * cosP * 2.8,
+                            pivotY - sinP * 1.15 + 0.15,
+                            wanderer.position.z + fwdZ * cosP * 2.8,
+                        );
+                    }
+
+                    const res = blendDollyPose(
+                        isoPerspPos,
+                        baseCamLookAt,
+                        baseFov,
+                        sitCamPos,
+                        sitCamLookAt,
+                        48,
+                        s,
+                        perspCamera.position,
+                        blendedLookAt,
+                    );
+                    setPersp(res.fov, res.dist, blendedLookAt);
+                } else if (pavilionCamBlend > 0 && lastPavilionAnchor) {
+                    perspCamera.position.copy(isoPerspPos);
+                    setPersp(baseFov, baseDist, baseCamLookAt);
+                } else {
+                    activeCamera = camera;
+                }
             }
         } else {
             activeCamera = camera;
         }
+        const fogDepthScale =
+            activeCamera === perspCamera
+                ? Math.min(1, CAM_ORTHO_DIST / Math.max(CAM_ORTHO_DIST, activePerspDist))
+                : 1;
+        atmosphere.setFogDepthScale(fogDepthScale);
+    } else {
+        atmosphere.setFogDepthScale(1);
     }
 
     sceneEditor?.syncCamera(activeCamera);

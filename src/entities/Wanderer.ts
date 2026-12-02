@@ -109,6 +109,7 @@ export class Wanderer {
     public playingInstrument: InstrumentId | null = null;
     public onPier = false;
     public waterWalkUnlocked = false;
+    public sprinting = false;
 
     private readonly scene: THREE.Scene;
     private readonly rig: WandererRig;
@@ -121,6 +122,7 @@ export class Wanderer {
 
     private currentBoost = 0;
     private currentResistance = 0;
+    private sprintBlend = 0;
     private jumpArc: JumpArcState | null = null;
     private wasElevated = false;
     private cinematicPose: ActiveCinematicPose | null = null;
@@ -143,6 +145,11 @@ export class Wanderer {
 
     public setWaterWalk(unlocked: boolean): void {
         this.waterWalkUnlocked = unlocked;
+    }
+
+    public toggleSprint(): boolean {
+        this.sprinting = !this.sprinting;
+        return this.sprinting;
     }
 
     public setCinematicPose(pose: ActiveCinematicPose | null): void {
@@ -626,6 +633,12 @@ export class Wanderer {
             Math.min(1, dt * (current ? 6.0 : 4.0)),
         );
 
+        this.sprintBlend = THREE.MathUtils.lerp(
+            this.sprintBlend,
+            this.sprinting && isMoving ? 1 : 0,
+            Math.min(1, dt * 8.0),
+        );
+
         const driftX = current ? current.tangentX * 0.85 * current.strength : 0;
         const driftZ = current ? current.tangentZ * 0.85 * current.strength : 0;
 
@@ -633,7 +646,7 @@ export class Wanderer {
 
         const speedMult = Math.max(
             0.45,
-            1.0 + this.currentBoost * 0.75 - this.currentResistance * 0.42,
+            1.0 + this.currentBoost * 0.75 + this.sprintBlend * 0.62 - this.currentResistance * 0.42,
         );
         const effectiveSpeed = this.speed * speedMult;
         const hasMotion = isMoving || Math.hypot(driftX, driftZ) > 0.05;
@@ -737,10 +750,12 @@ export class Wanderer {
             }
 
             if (movedDist > 0.002) {
-                windIntensity = 0.45 + this.currentBoost * 0.75;
-                const cadence = 9.5 + this.currentBoost * 4.0 - this.currentResistance * 2.5;
+                const strideBoost = Math.max(this.currentBoost, this.sprintBlend * 0.75);
+                const fastMove = this.currentBoost > 0.2 || this.sprintBlend > 0.4;
+                windIntensity = 0.45 + this.currentBoost * 0.75 + this.sprintBlend * 0.5;
+                const cadence = 9.5 + (this.currentBoost + this.sprintBlend * 0.8) * 4.0 - this.currentResistance * 2.5;
                 this.walkPhase += dt * cadence;
-                this.rig.updateWalkPose(dt, this.walkPhase, this.currentBoost, this.currentResistance);
+                this.rig.updateWalkPose(dt, this.walkPhase, strideBoost, this.currentResistance);
                 if (this.playingInstrument) {
                     this.rig.updateInstrumentPose(dt, elapsedTime, this.instrumentStrum, true);
                 }
@@ -755,7 +770,7 @@ export class Wanderer {
 
                 this.stepTimer -= dt;
                 if (this.stepTimer <= 0) {
-                    this.stepTimer = this.currentBoost > 0.2 ? 0.24 : 0.34;
+                    this.stepTimer = fastMove ? 0.23 : 0.34;
                     let surface: FootstepSurface;
                     if (wading) {
                         surface = 'water';
@@ -777,11 +792,11 @@ export class Wanderer {
                 if (wading) {
                     this.rippleTimer -= dt;
                     if (this.rippleTimer <= 0) {
-                        this.rippleTimer = this.currentBoost > 0.2 ? 0.14 : 0.28;
+                        this.rippleTimer = fastMove ? 0.14 : 0.28;
                         callbacks.onRipple(
                             this.position.x,
                             this.position.z,
-                            this.currentBoost > 0.2 ? 0.92 : onDeepWater ? 0.62 : 0.72,
+                            fastMove ? 0.92 : onDeepWater ? 0.62 : 0.72,
                         );
                     }
                 }

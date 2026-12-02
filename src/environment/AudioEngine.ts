@@ -85,6 +85,7 @@ export class AudioEngine {
     private cricketTimer = 1.2;
     private listener: AudioListenerFrame = { x: 0, z: 0, rightX: 1, rightZ: 0 };
     private activeOneShots = 0;
+    private paramSyncCooldown = 0;
 
     public get isStarted(): boolean {
         return this.started;
@@ -289,37 +290,41 @@ export class AudioEngine {
         if (!this.started || !this.ctx || !this.master || !this.gains || !this.buses) return;
         const now = this.ctx.currentTime;
 
-        const masterTarget = this.enabled ? 0.62 : 0.0;
-        this.master.gain.setTargetAtTime(masterTarget, now, 0.2);
-
         const profile = AMBIENCE_PROFILES[timeMode];
         const rainMix = Math.max(timeMode === 'drizzle' ? 1 : 0, rainFactor);
-        const tideBoost = highTide ? 1.28 : 1.0;
 
-        // Dynamic wave & breeze tone + level shaped by time of day, tide, and passing showers
-        const waveGain = 0.36 * sliderGain(this.mix.waves) * profile.waves * tideBoost * (1 + rainMix * 0.12);
-        const breezeGain = 0.16 * sliderGain(this.mix.breeze) * (profile.breeze + rainMix * 0.22);
-        const waveCutoff = profile.waveCutoff + (highTide ? 45 : 0) + rainMix * 55;
-        const breezeCutoff = profile.breezeCutoff + rainMix * 180;
+        // Throttle continuous AudioParam automation to ~12 Hz to avoid per-frame param queues
+        this.paramSyncCooldown -= dt;
+        if (this.paramSyncCooldown <= 0) {
+            this.paramSyncCooldown = 0.08;
+            const masterTarget = this.enabled ? 0.62 : 0.0;
+            this.master.gain.setTargetAtTime(masterTarget, now, 0.2);
 
-        this.gains.waves.gain.setTargetAtTime(waveGain, now, 0.8);
-        this.gains.breeze.gain.setTargetAtTime(breezeGain, now, 0.8);
-        this.filters?.waves.frequency.setTargetAtTime(waveCutoff, now, 1.2);
-        this.filters?.breeze.frequency.setTargetAtTime(breezeCutoff, now, 1.2);
+            const tideBoost = highTide ? 1.28 : 1.0;
+            const waveGain = 0.36 * sliderGain(this.mix.waves) * profile.waves * tideBoost * (1 + rainMix * 0.12);
+            const breezeGain = 0.16 * sliderGain(this.mix.breeze) * (profile.breeze + rainMix * 0.22);
+            const waveCutoff = profile.waveCutoff + (highTide ? 45 : 0) + rainMix * 55;
+            const breezeCutoff = profile.breezeCutoff + rainMix * 180;
 
-        const rainLevel = rainMix * 0.36 * sliderGain(this.mix.nature);
-        this.gains.rain.gain.setTargetAtTime(rainLevel, now, 0.6);
+            this.gains.waves.gain.setTargetAtTime(waveGain, now, 0.8);
+            this.gains.breeze.gain.setTargetAtTime(breezeGain, now, 0.8);
+            this.filters?.waves.frequency.setTargetAtTime(waveCutoff, now, 1.2);
+            this.filters?.breeze.frequency.setTargetAtTime(breezeCutoff, now, 1.2);
 
-        // Nearest lit stone lantern proximity fire crackle (max hearing radius = 6.5m)
-        const nearest = this.listener.nearestLitLantern;
-        if (this.enabled && nearest && nearest.distSq < 42.25) {
-            const dist = Math.sqrt(nearest.distSq);
-            const falloff = Math.pow(Math.max(0, 1 - dist / 6.5), 1.65);
-            const pan = this.computePan(nearest.x, nearest.z);
-            this.gains.lanternCrackle.gain.setTargetAtTime(0.22 * falloff, now, 0.14);
-            this.cracklePan?.pan.setTargetAtTime(pan, now, 0.12);
-        } else {
-            this.gains.lanternCrackle.gain.setTargetAtTime(0.0, now, 0.18);
+            const rainLevel = rainMix * 0.36 * sliderGain(this.mix.nature);
+            this.gains.rain.gain.setTargetAtTime(rainLevel, now, 0.6);
+
+            // Nearest lit stone lantern proximity fire crackle (max hearing radius = 6.5m)
+            const nearest = this.listener.nearestLitLantern;
+            if (this.enabled && nearest && nearest.distSq < 42.25) {
+                const dist = Math.sqrt(nearest.distSq);
+                const falloff = Math.pow(Math.max(0, 1 - dist / 6.5), 1.65);
+                const pan = this.computePan(nearest.x, nearest.z);
+                this.gains.lanternCrackle.gain.setTargetAtTime(0.22 * falloff, now, 0.14);
+                this.cracklePan?.pan.setTargetAtTime(pan, now, 0.12);
+            } else {
+                this.gains.lanternCrackle.gain.setTargetAtTime(0.0, now, 0.18);
+            }
         }
 
         if (!this.enabled) return;

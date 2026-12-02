@@ -14,6 +14,7 @@ export type ToolMode =
     | 'grassTex'
     | 'sandTex'
     | 'grass3d'
+    | 'fog'
     | 'exit'
     | 'block'
     | 'resource';
@@ -210,7 +211,8 @@ export class EditorViewport {
 
     public syncGridOverlay(zone: ZoneInstance | null, active: boolean, tool: ToolMode = this.overlayTool): void {
         this.overlayTool = tool;
-        const showOverlay = active && (tool === 'exit' || tool === 'block' || tool === 'resource');
+        const showOverlay =
+            active && (tool === 'exit' || tool === 'block' || tool === 'resource' || tool === 'fog');
         const terrain = zone?.terrain;
         if (!zone || !terrain || !showOverlay) {
             if (this.overlayMesh) this.overlayMesh.visible = false;
@@ -263,6 +265,16 @@ export class EditorViewport {
                         rgba[o + 1] = 82;
                         rgba[o + 2] = 82;
                         rgba[o + 3] = 135;
+                    } else {
+                        rgba[o + 3] = 0;
+                    }
+                } else if (tool === 'fog') {
+                    const fv = terrain.fogMask[gridIdx]!;
+                    if (fv > 0.01) {
+                        rgba[o] = 85;
+                        rgba[o + 1] = 165;
+                        rgba[o + 2] = 225;
+                        rgba[o + 3] = Math.min(165, Math.round(40 + fv * 125));
                     } else {
                         rgba[o + 3] = 0;
                     }
@@ -442,6 +454,11 @@ export class EditorViewport {
                 } else if (tool === 'grass3d') {
                     const dir = erase ? -1 : 1;
                     terrain.grassMask[idx] = Math.max(0, Math.min(1, terrain.grassMask[idx]! + dir * falloff * strength * 2.2));
+                } else if (tool === 'fog') {
+                    const dir = erase ? -1 : 1;
+                    let next = Math.max(0, Math.min(1, terrain.fogMask[idx]! + dir * falloff * strength * 2.2));
+                    if (erase && next < 0.04) next = 0;
+                    terrain.fogMask[idx] = next;
                 } else if (tool === 'exit') {
                     terrain.transitionCells[idx] = erase ? 0 : exitCode;
                     paintedRegionCell = true;
@@ -470,7 +487,10 @@ export class EditorViewport {
 
         if (layer === 'delta') terrain.syncVertices();
         else if (layer === 'grassMask') terrain.syncGrass();
-        else if (layer === 'transition' || layer === 'blocked' || layer === 'resource') {
+        else if (layer === 'fogMask') {
+            terrain.syncFog();
+            this.syncGridOverlay(zone, true, tool);
+        } else if (layer === 'transition' || layer === 'blocked' || layer === 'resource') {
             this.syncGridOverlay(zone, true, tool);
         }
     }

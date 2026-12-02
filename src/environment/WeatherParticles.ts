@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyFogLightClearing } from '../assets/prefabs/MistField';
 import type { TimeConfig } from '../assets/palettes/timePalettes';
 
 const MOTE_COUNT = 64;
@@ -109,11 +110,15 @@ export class WeatherParticles {
         }
         this.rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
         this.rainMat = new THREE.LineBasicMaterial({
-            color: 0xd9e8eb,
+            color: 0xeef6f8,
             transparent: true,
             opacity: 0.0,
+            depthWrite: false,
+            fog: true,
         });
+        applyFogLightClearing(this.rainMat, 0.55, 0.78, 0.72);
         this.rainLines = new THREE.LineSegments(this.rainGeo, this.rainMat);
+        this.rainLines.renderOrder = 4;
         this.scene.add(this.rainLines);
 
         this.reseedMotes(getTerrainHeight ?? (() => 0));
@@ -174,7 +179,7 @@ export class WeatherParticles {
         mp.needsUpdate = true;
 
         // Drizzle rain
-        this.rainMat.opacity = THREE.MathUtils.lerp(this.rainMat.opacity, cfg.rain * 0.36, dt * 2.5);
+        this.rainMat.opacity = THREE.MathUtils.lerp(this.rainMat.opacity, cfg.rain * 0.52, dt * 2.5);
         this.rainLines.visible = this.rainMat.opacity > 0.01;
         if (this.rainLines.visible) {
             const rp = this.rainGeo.attributes.position as THREE.BufferAttribute;
@@ -188,7 +193,7 @@ export class WeatherParticles {
                     d.z = (Math.random() - 0.5) * 30 + 1;
                 }
                 rp.setXYZ(i * 2, d.x, d.y, d.z);
-                rp.setXYZ(i * 2 + 1, d.x - 0.08, d.y - 0.55, d.z);
+                rp.setXYZ(i * 2 + 1, d.x - 0.1, d.y - 0.72, d.z);
             }
             rp.needsUpdate = true;
 

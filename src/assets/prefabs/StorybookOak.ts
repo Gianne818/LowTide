@@ -7,50 +7,90 @@ export type StorybookOakVariant = 'Grand' | 'Medium' | 'Sapling';
 export interface StorybookOakOptions {
     readonly variant?: StorybookOakVariant;
     readonly seed?: number;
+    readonly lowQuality?: boolean;
 }
 
 interface SharedOakAssets {
-    readonly barkMat: THREE.MeshStandardMaterial;
-    readonly coreMat: THREE.MeshStandardMaterial;
-    readonly leafMat: THREE.MeshStandardMaterial;
+    readonly barkMat: THREE.Material;
+    readonly coreMat: THREE.Material;
+    readonly leafMat: THREE.Material;
     readonly cardGeo: THREE.BufferGeometry;
     readonly coreGeo: THREE.BufferGeometry;
 }
 
 const oakWindUniform = { uTime: { value: 0 } };
-let sharedOakAssets: SharedOakAssets | null = null;
+let sharedOakAssetsStd: SharedOakAssets | null = null;
+let sharedOakAssetsLow: SharedOakAssets | null = null;
+let sharedOakGeos: { cardGeo: THREE.BufferGeometry; coreGeo: THREE.BufferGeometry } | null = null;
 
-function createCurvedLeafCardGeometry(): THREE.BufferGeometry {
-    return new THREE.PlaneGeometry(1, 1, 1, 1);
+export function updateOakWind(elapsedTime: number): void {
+    oakWindUniform.uTime.value = elapsedTime;
 }
 
-function getSharedOakAssets(): SharedOakAssets {
-    if (sharedOakAssets) return sharedOakAssets;
+function getSharedOakGeos() {
+    if (sharedOakGeos) return sharedOakGeos;
+    const cardGeo = new THREE.PlaneGeometry(1, 1, 1, 1);
+    const coreGeo = new THREE.SphereGeometry(1, 10, 8);
+    const corePos = coreGeo.attributes.position as THREE.BufferAttribute;
+    const coreCols = new Float32Array(corePos.count * 3);
+    const cCoreBot = new THREE.Color(0x2c5c3a);
+    const cCoreMid = new THREE.Color(0x528f4b);
+    const cCoreTop = new THREE.Color(0x8ec464);
+    const cTmp = new THREE.Color();
+    for (let i = 0; i < corePos.count; i++) {
+        const t = Math.max(0, Math.min(1, (corePos.getY(i) + 0.85) / 1.7));
+        if (t < 0.5) cTmp.copy(cCoreBot).lerp(cCoreMid, t / 0.5);
+        else cTmp.copy(cCoreMid).lerp(cCoreTop, (t - 0.5) / 0.5);
+        cTmp.convertSRGBToLinear();
+        coreCols[i * 3] = cTmp.r;
+        coreCols[i * 3 + 1] = cTmp.g;
+        coreCols[i * 3 + 2] = cTmp.b;
+    }
+    coreGeo.setAttribute('color', new THREE.BufferAttribute(coreCols, 3));
+    sharedOakGeos = { cardGeo, coreGeo };
+    return sharedOakGeos;
+}
+
+export function getSharedOakAssets(lowQuality = false): SharedOakAssets {
+    if (lowQuality && sharedOakAssetsLow) return sharedOakAssetsLow;
+    if (!lowQuality && sharedOakAssetsStd) return sharedOakAssetsStd;
 
     const willowTex = getSharedWillowTextures();
     const leafTex = getSharedOakLeafTexture();
+    const { cardGeo, coreGeo } = getSharedOakGeos();
 
-    const barkMat = new THREE.MeshStandardMaterial({
-        map: willowTex.bark,
-        vertexColors: true,
-        roughness: 0.92,
-        metalness: 0.02,
-    });
+    const barkMat = lowQuality
+        ? new THREE.MeshLambertMaterial({ map: willowTex.bark, vertexColors: true })
+        : new THREE.MeshStandardMaterial({
+              map: willowTex.bark,
+              vertexColors: true,
+              roughness: 0.92,
+              metalness: 0.02,
+          });
 
-    const coreMat = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.9,
-        metalness: 0.0,
-    });
+    const coreMat = lowQuality
+        ? new THREE.MeshLambertMaterial({ vertexColors: true })
+        : new THREE.MeshStandardMaterial({
+              vertexColors: true,
+              roughness: 0.9,
+              metalness: 0.0,
+          });
 
-    const leafMat = new THREE.MeshStandardMaterial({
-        map: leafTex,
-        color: 0xffffff,
-        alphaTest: 0.48,
-        roughness: 0.9,
-        metalness: 0.0,
-        side: THREE.DoubleSide,
-    });
+    const leafMat = lowQuality
+        ? new THREE.MeshLambertMaterial({
+              map: leafTex,
+              color: 0xffffff,
+              alphaTest: 0.48,
+              side: THREE.DoubleSide,
+          })
+        : new THREE.MeshStandardMaterial({
+              map: leafTex,
+              color: 0xffffff,
+              alphaTest: 0.48,
+              roughness: 0.9,
+              metalness: 0.0,
+              side: THREE.DoubleSide,
+          });
 
     leafMat.customProgramCacheKey = () => 'lowtide_oak_leaf_v1';
     leafMat.onBeforeCompile = (shader) => {
@@ -71,27 +111,10 @@ function getSharedOakAssets(): SharedOakAssets {
             );
     };
 
-    const cardGeo = createCurvedLeafCardGeometry();
-    const coreGeo = new THREE.SphereGeometry(1, 10, 8);
-    const corePos = coreGeo.attributes.position as THREE.BufferAttribute;
-    const coreCols = new Float32Array(corePos.count * 3);
-    const cCoreBot = new THREE.Color(0x2c5c3a);
-    const cCoreMid = new THREE.Color(0x528f4b);
-    const cCoreTop = new THREE.Color(0x8ec464);
-    const cTmp = new THREE.Color();
-    for (let i = 0; i < corePos.count; i++) {
-        const t = Math.max(0, Math.min(1, (corePos.getY(i) + 0.85) / 1.7));
-        if (t < 0.5) cTmp.copy(cCoreBot).lerp(cCoreMid, t / 0.5);
-        else cTmp.copy(cCoreMid).lerp(cCoreTop, (t - 0.5) / 0.5);
-        cTmp.convertSRGBToLinear();
-        coreCols[i * 3] = cTmp.r;
-        coreCols[i * 3 + 1] = cTmp.g;
-        coreCols[i * 3 + 2] = cTmp.b;
-    }
-    coreGeo.setAttribute('color', new THREE.BufferAttribute(coreCols, 3));
-
-    sharedOakAssets = { barkMat, coreMat, leafMat, cardGeo, coreGeo };
-    return sharedOakAssets;
+    const assets: SharedOakAssets = { barkMat, coreMat, leafMat, cardGeo, coreGeo };
+    if (lowQuality) sharedOakAssetsLow = assets;
+    else sharedOakAssetsStd = assets;
+    return assets;
 }
 
 function buildMossyTrunkGeometry(
@@ -142,15 +165,20 @@ function buildMossyTrunkGeometry(
 
 export class StorybookOak {
     public readonly group = new THREE.Group();
+    public readonly barkGeo: THREE.BufferGeometry;
+    public readonly coreGeo: THREE.BufferGeometry;
+    public readonly instancedLeaves: THREE.InstancedMesh;
+    public readonly treeScale: number;
     private readonly uniqueGeos: THREE.BufferGeometry[] = [];
-    private readonly instancedLeaves: THREE.InstancedMesh;
 
     constructor(options: StorybookOakOptions = {}) {
         const variant = options.variant ?? 'Medium';
         const seed = options.seed ?? 1.0;
-        const assets = getSharedOakAssets();
+        const lowQuality = Boolean(options.lowQuality);
+        const assets = getSharedOakAssets(lowQuality);
 
         const scaleMult = variant === 'Grand' ? 1.18 : variant === 'Sapling' ? 0.72 : 0.96;
+        this.treeScale = scaleMult;
         const tree = new THREE.Group();
         tree.scale.setScalar(scaleMult);
         this.group.add(tree);
@@ -208,6 +236,7 @@ export class StorybookOak {
         }
 
         const mergedBarkGeo = mergeGeometryParts(barkParts);
+        this.barkGeo = mergedBarkGeo;
         this.uniqueGeos.push(mergedBarkGeo);
         const barkMesh = new THREE.Mesh(mergedBarkGeo, assets.barkMat);
         barkMesh.castShadow = true;
@@ -232,6 +261,7 @@ export class StorybookOak {
             ),
         }));
         const mergedCoreGeo = mergeGeometryParts(coreParts);
+        this.coreGeo = mergedCoreGeo;
         this.uniqueGeos.push(mergedCoreGeo);
         const coreMesh = new THREE.Mesh(mergedCoreGeo, assets.coreMat);
         coreMesh.castShadow = true;
@@ -239,7 +269,11 @@ export class StorybookOak {
         tree.add(coreMesh);
 
         // 5. Instanced scalloped leaf cards hugging each lobe cleanly (bright top, shadowed bottom)
-        const totalCards = lobes.reduce((sum, l) => sum + l.cards, 0);
+        const lobeCardCounts = lobes.map((l) =>
+            lowQuality ? Math.max(10, Math.round(l.cards * 0.5)) : l.cards,
+        );
+        const cardSizeBoost = lowQuality ? 1.24 : 1.0;
+        const totalCards = lobeCardCounts.reduce((sum, c) => sum + c, 0);
         this.instancedLeaves = new THREE.InstancedMesh(assets.cardGeo, assets.leafMat, totalCards);
         this.instancedLeaves.castShadow = false;
         this.instancedLeaves.receiveShadow = true;
@@ -256,8 +290,9 @@ export class StorybookOak {
         let idx = 0;
         const goldenAngle = Math.PI * (3 - Math.sqrt(5));
         lobes.forEach((l, lIdx) => {
-            for (let i = 0; i < l.cards; i++) {
-                const frac = (i + 0.5) / l.cards;
+            const count = lobeCardCounts[lIdx]!;
+            for (let i = 0; i < count; i++) {
+                const frac = (i + 0.5) / count;
                 const ny = 1 - frac * 1.56;
                 const ringR = Math.sqrt(Math.max(0.01, 1 - ny * ny));
                 const theta = i * goldenAngle + seed * 1.9 + lIdx * 2.1;
@@ -275,7 +310,7 @@ export class StorybookOak {
                 dummy.lookAt(target);
                 dummy.rotateZ((i * 1.3 + seed) % (Math.PI * 2));
 
-                const cardScale = (0.94 + (i % 3) * 0.08) * (l.rx * 0.82);
+                const cardScale = (0.94 + (i % 3) * 0.08) * (l.rx * 0.82) * cardSizeBoost;
                 dummy.scale.set(cardScale, cardScale * 0.94, cardScale);
                 dummy.updateMatrix();
                 this.instancedLeaves.setMatrixAt(idx, dummy.matrix);

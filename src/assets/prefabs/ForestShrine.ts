@@ -5,6 +5,7 @@ export type ForestShrineVariant = 'Timber' | 'Mossy Stone' | 'Vermilion';
 export interface ForestShrineOptions {
     readonly variant?: ForestShrineVariant;
     readonly seed?: number;
+    readonly useOwnLight?: boolean;
 }
 
 const POINT_LIGHT_SCALE = 2.4;
@@ -15,7 +16,7 @@ export class ForestShrine {
     private readonly bellPivot = new THREE.Group();
     private readonly shidePivots: { readonly pivot: THREE.Group; readonly phase: number }[] = [];
     private readonly orbMat: THREE.MeshStandardMaterial;
-    private readonly light: THREE.PointLight;
+    private readonly light: THREE.PointLight | null;
     private readonly geos: THREE.BufferGeometry[] = [];
     private readonly mats: THREE.Material[] = [];
 
@@ -24,6 +25,7 @@ export class ForestShrine {
     private pulse = 0;
     private bellSwing = 0;
     private bellVel = 0;
+    private currentLightIntensity = 0.85 * POINT_LIGHT_SCALE;
 
     constructor(options: ForestShrineOptions = {}) {
         const variant = options.variant ?? 'Timber';
@@ -236,9 +238,17 @@ export class ForestShrine {
         this.group.add(orb);
         this.geos.push(dishGeo, orbGeo);
 
-        this.light = new THREE.PointLight(0xffbe66, 0.85 * POINT_LIGHT_SCALE, 7.0, 1.8);
-        this.light.position.set(0, 0.85, 0.32);
-        this.group.add(this.light);
+        if (options.useOwnLight !== false) {
+            this.light = new THREE.PointLight(0xffbe66, 0.85 * POINT_LIGHT_SCALE, 7.0, 1.8);
+            this.light.position.set(0, 0.85, 0.32);
+            this.group.add(this.light);
+        } else {
+            this.light = null;
+        }
+    }
+
+    public getLightIntensity(): number {
+        return this.currentLightIntensity;
     }
 
     public pray(): void {
@@ -274,11 +284,14 @@ export class ForestShrine {
             targetEmissive,
             Math.min(1, dt * 6),
         );
-        this.light.intensity = THREE.MathUtils.lerp(
-            this.light.intensity,
+        this.currentLightIntensity = THREE.MathUtils.lerp(
+            this.currentLightIntensity,
             targetLight,
             Math.min(1, dt * 6),
         );
+        if (this.light) {
+            this.light.intensity = this.currentLightIntensity;
+        }
     }
 
     public dispose(): void {

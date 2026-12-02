@@ -119,6 +119,9 @@ function sceneEditorSavePlugin(): Plugin {
                         !isNumArray(payload.terrainDelta) ||
                         !isNumArray(payload.surfacePaint) ||
                         !isNumArray(payload.grassMask) ||
+                        !isNumArray(payload.fogMask) ||
+                        (payload.fogThickness !== undefined &&
+                            (typeof payload.fogThickness !== 'number' || !Number.isFinite(payload.fogThickness))) ||
                         !isNumArray(payload.blockedCells) ||
                         !isNumArray(payload.resourceCells) ||
                         !validTransitions ||
@@ -143,6 +146,12 @@ function sceneEditorSavePlugin(): Plugin {
                     }
                     if (Array.isArray(payload.grassMask) && payload.grassMask.length > 0) {
                         extras.grassMask = payload.grassMask;
+                    }
+                    if (Array.isArray(payload.fogMask) && payload.fogMask.length > 0) {
+                        extras.fogMask = payload.fogMask;
+                    }
+                    if (typeof payload.fogThickness === 'number' && payload.fogThickness > 0) {
+                        extras.fogThickness = payload.fogThickness;
                     }
                     if (Array.isArray(payload.blockedCells) && payload.blockedCells.length > 0) {
                         extras.blockedCells = payload.blockedCells;

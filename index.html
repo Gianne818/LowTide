@@ -189,6 +189,16 @@
         Click or tap anywhere to wander &bull; WASD / Arrows &bull; Right-drag to gently turn view
     </div>
 
+    <button id="btn-sprint" type="button" aria-pressed="false"
+        class="fixed bottom-5 right-4 sm:bottom-6 sm:right-6 z-20 glass-pill rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer select-none"
+        title="Toggle Sprint">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13 4v4h5l-8 12v-6H5l8-10z" />
+        </svg>
+        <span>Sprint</span>
+    </button>
+
     <div id="mobile-stick" class="mobile-stick" aria-hidden="true">
         <div id="mobile-stick-ring" class="mobile-stick-ring">
             <div id="mobile-stick-arrow" class="mobile-stick-arrow">
@@ -497,6 +507,23 @@
         </div>
 
         <div id="shrine-list" class="space-y-2.5"></div>
+    </aside>
+
+    <aside id="teleport-modal"
+        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[330px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+            <div>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Wayfinder Map</h2>
+                <p class="text-[11px] text-white/60 mt-0.5">Travel between Tea Pavilions</p>
+            </div>
+            <button id="btn-close-teleport" type="button"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+        <div id="teleport-list" class="space-y-2"></div>
     </aside>
 
     <div id="zone-fade" class="zone-fade-overlay"></div>

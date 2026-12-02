@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyFogLightClearing, type FogClearPoint } from '../assets/prefabs/MistField';
 import type { ResourceKind } from '../assets/palettes/cosmetics';
 import {
     DIURNAL_PHASES,
@@ -93,6 +94,7 @@ export class ResourceSystem {
     private readonly dummy = new THREE.Object3D();
 
     private readonly nodes: ResourceNode[] = [];
+    private readonly fogClearPoints: { x: number; z: number; strength: number; cool: boolean }[] = [];
     private activeZone: ZoneInstance | null = null;
     private collectedCycles: ReadonlyMap<string, number> | undefined;
     private lastCycleIndex = 0;
@@ -107,6 +109,7 @@ export class ResourceSystem {
         this.sunmoteMat = new THREE.MeshBasicMaterial({
             color: 0xffd83b,
         });
+        applyFogLightClearing(this.sunmoteMat, 0.78);
         this.sunmoteMesh = new THREE.InstancedMesh(this.sunmoteGeo, this.sunmoteMat, MAX_SUNMOTES);
         this.sunmoteMesh.frustumCulled = false;
         this.sunmoteMesh.renderOrder = 5;
@@ -119,6 +122,7 @@ export class ResourceSystem {
             depthWrite: false,
             blending: THREE.AdditiveBlending,
         });
+        applyFogLightClearing(this.sunmoteAuraMat, 0.78);
         this.sunmoteAuraMesh = new THREE.InstancedMesh(
             this.sunmoteAuraGeo,
             this.sunmoteAuraMat,
@@ -131,6 +135,7 @@ export class ResourceSystem {
         this.starlightMat = new THREE.MeshBasicMaterial({
             color: 0x72b6ff,
         });
+        applyFogLightClearing(this.starlightMat, 0.78);
         this.starlightMesh = new THREE.InstancedMesh(
             this.starlightGeo,
             this.starlightMat,
@@ -147,6 +152,7 @@ export class ResourceSystem {
             depthWrite: false,
             blending: THREE.AdditiveBlending,
         });
+        applyFogLightClearing(this.starlightAuraMat, 0.78);
         this.starlightAuraMesh = new THREE.InstancedMesh(
             this.starlightAuraGeo,
             this.starlightAuraMat,
@@ -163,6 +169,7 @@ export class ResourceSystem {
             depthWrite: false,
             blending: THREE.AdditiveBlending,
         });
+        applyFogLightClearing(this.starlightSparkleMat, 0.78);
         this.starlightSparkleMesh = new THREE.InstancedMesh(
             this.starlightSparkleGeo,
             this.starlightSparkleMat,
@@ -202,7 +209,7 @@ export class ResourceSystem {
         this.lastCycleIndex = cycleIndex;
         this.nodes.length = 0;
         this.sunmoteSpawnTimer = 35 + Math.random() * 25;
-        this.starlightSpawnTimer = 12 + Math.random() * 10;
+        this.starlightSpawnTimer = 24 + Math.random() * 20;
 
         this.spawnPermanentSpots(zone, cycleIndex, isRaining);
 
@@ -284,6 +291,22 @@ export class ResourceSystem {
 
         this.syncInstances(elapsedTime);
         this.syncGlowLights(elapsedTime, playerPos, timeCfg.lanternBoost);
+        this.fogClearPoints.length = 0;
+        for (const n of this.nodes) {
+            const fade = n.absorbing ? Math.max(0, 1 - n.absorbT) : 1;
+            const baseStrength = (n.kind === 'starlight' ? 0.72 : 0.65) * fade * Math.min(1, n.descendT);
+            if (baseStrength <= 0.02) continue;
+            this.fogClearPoints.push({
+                x: n.x,
+                z: n.z,
+                strength: baseStrength,
+                cool: n.kind === 'starlight',
+            });
+        }
+    }
+
+    public getFogClearPoints(): readonly FogClearPoint[] {
+        return this.fogClearPoints;
     }
 
     private spawnPermanentSpots(zone: ZoneInstance, cycleIndex: number, isRaining: boolean): void {
@@ -366,7 +389,7 @@ export class ResourceSystem {
             if (activeStarlight < NIGHT_STARLIGHT_CAP) {
                 this.starlightSpawnTimer -= dt;
                 if (this.starlightSpawnTimer <= 0) {
-                    this.starlightSpawnTimer = 16 + Math.random() * 14;
+                    this.starlightSpawnTimer = 32 + Math.random() * 28;
                     const spot = this.sampleZoneSpots(zone, 'starlight', 1, Math.random, 3.0, true)[0];
                     if (spot) {
                         this.nodes.push({
