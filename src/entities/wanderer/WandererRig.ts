@@ -823,6 +823,89 @@ export class WandererRig {
         );
     }
 
+    public updateEmoteOfferPose(dt: number, elapsedTime: number, interactionId: string): void {
+        const rate = Math.min(1, dt * 9);
+        const sway = Math.sin(elapsedTime * 2.8) * 0.04;
+        const isHighFive = interactionId === 'emote_high_five';
+        const armX = isHighFive ? -2.28 : -1.28;
+        const armZ = isHighFive ? -0.22 : -0.26;
+
+        this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, 0, rate);
+        this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(this.rightHipPivot.rotation.x, 0, rate);
+        this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(this.leftKneePivot.rotation.x, 0, rate);
+        this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(this.rightKneePivot.rotation.x, 0, rate);
+
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, 0.08, rate);
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, -0.22, rate);
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, armX + sway, rate);
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, armZ, rate);
+
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, 0.05, rate);
+        this.bodyGroup.position.y = THREE.MathUtils.lerp(
+            this.bodyGroup.position.y,
+            Math.sin(elapsedTime * 2.2) * 0.015,
+            rate,
+        );
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, -0.04, rate);
+    }
+
+    public updateCoopEmotePose(
+        dt: number,
+        elapsedTime: number,
+        interactionId: string,
+        progress: number,
+    ): void {
+        const p = Math.max(0, Math.min(1, progress));
+        const rate = Math.min(1, dt * 16);
+        const isHighFive = interactionId === 'emote_high_five';
+
+        let armX = 0;
+        let armZ = 0.18;
+        let hop = 0;
+        let lean = 0;
+
+        if (p < 0.34) {
+            const k = p / 0.34;
+            armX = THREE.MathUtils.lerp(-0.4, isHighFive ? -1.45 : -0.78, k);
+            armZ = isHighFive ? -0.35 : -0.22;
+            lean = -0.06 * k;
+        } else if (p < 0.56) {
+            const k = (p - 0.34) / 0.22;
+            const impact = Math.sin(Math.min(1, k) * Math.PI * 0.5);
+            armX = THREE.MathUtils.lerp(isHighFive ? -1.45 : -0.78, isHighFive ? -2.42 : -1.52, impact);
+            armZ = isHighFive ? -0.28 : -0.26;
+            lean = THREE.MathUtils.lerp(-0.06, 0.12, impact);
+            hop = isHighFive ? Math.sin(k * Math.PI) * 0.14 : Math.sin(k * Math.PI) * 0.06;
+        } else {
+            const k = (p - 0.56) / 0.44;
+            const relax = k * k * (3 - 2 * k);
+            armX = THREE.MathUtils.lerp(isHighFive ? -2.42 : -1.52, 0, relax);
+            armZ = THREE.MathUtils.lerp(isHighFive ? -0.28 : -0.26, 0.18, relax);
+            lean = THREE.MathUtils.lerp(0.12, 0, relax);
+            hop = (1 - relax) * 0.03 * Math.sin(elapsedTime * 8);
+        }
+
+        this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, -hop * 1.4, rate);
+        this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(this.rightHipPivot.rotation.x, -hop * 1.4, rate);
+        this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(this.leftKneePivot.rotation.x, hop * 2.2, rate);
+        this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(this.rightKneePivot.rotation.x, hop * 2.2, rate);
+
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, isHighFive ? -0.45 * (1 - p) : 0.12, rate);
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, -0.28, rate);
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, armX, rate);
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, armZ, rate);
+
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, lean, rate);
+        this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, hop, rate);
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, lean * 0.5 - 0.04, rate);
+        this.cloakPivot.rotation.x = THREE.MathUtils.lerp(
+            this.cloakPivot.rotation.x,
+            0.08 + hop * 1.2,
+            rate,
+        );
+        this.updateBlinkAndScarf(dt, elapsedTime, 0.35 + hop * 3.0);
+    }
+
     public dispose(): void {
         this.heldUkulele?.dispose();
         this.heldUkulele = null;

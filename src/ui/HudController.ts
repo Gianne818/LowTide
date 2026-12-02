@@ -46,6 +46,7 @@ export class HudController {
     private readonly elPromptText = document.getElementById('prompt-text');
     private readonly elMoveHint = document.getElementById('move-hint');
     private readonly elSprintBtn = document.getElementById('btn-sprint');
+    private readonly elFriendsChatBtn = document.getElementById('btn-friends-chat');
     private readonly elToast = document.getElementById('moment-toast');
     private readonly elToastText = document.getElementById('toast-text');
     private readonly elZoneFade = document.getElementById('zone-fade');
@@ -230,6 +231,7 @@ export class HudController {
         this.elMoveHint?.classList.toggle('hud-cinematic-hidden', active);
         this.elMobileStick?.classList.toggle('hud-cinematic-hidden', active);
         this.elSprintBtn?.classList.toggle('hud-cinematic-hidden', active);
+        this.elFriendsChatBtn?.classList.toggle('hud-cinematic-hidden', active);
         if (active) this.setActionPrompt(null);
     }
 
@@ -239,6 +241,7 @@ export class HudController {
         this.elMoveHint?.classList.toggle('hud-interface-hidden', open);
         this.elMobileStick?.classList.toggle('hud-interface-hidden', open && hideJoystick);
         this.elSprintBtn?.classList.toggle('hud-interface-hidden', open);
+        this.elFriendsChatBtn?.classList.toggle('hud-interface-hidden', open);
         if (open) this.setActionPrompt(null);
     }
 

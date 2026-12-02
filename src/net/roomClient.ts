@@ -38,6 +38,11 @@ export interface RoomClientCallbacks {
     readonly onPlayerUkulele?: (userId: string, zoneId: string, midiNote: number) => void;
     readonly onPlayerEmote?: (fromUserId: string, targetUserId: string | null, emoteId: string) => void;
     readonly onFriendChat?: (fromUserId: string, text: string, ts: number) => void;
+    readonly onRoomChat?: (fromUserId: string, text: string, ts: number) => void;
+    readonly onCoopOffer?: (fromUserId: string, interactionId: string, offerId: string, zoneId: string) => void;
+    readonly onCoopCancel?: (fromUserId: string, offerId: string) => void;
+    readonly onCoopResponse?: (fromUserId: string, interactionId: string, offerId: string, accepted: boolean) => void;
+    readonly onCoopPlay?: (userA: string, userB: string, interactionId: string, zoneId: string) => void;
     readonly onRtcSignal?: (fromUserId: string, signal: unknown) => void;
     readonly onFriendshipUnlocked?: (fromUserId: string, nodeId: string) => void;
 }
@@ -164,6 +169,27 @@ export class RoomClient {
 
     public sendChat(toUserId: string, text: string): void {
         this.sendRaw({ type: 'chat', toUserId, text });
+    }
+
+    public sendRoomChat(toUserIds: readonly string[], text: string): void {
+        this.sendRaw({ type: 'room_chat', toUserIds, text });
+    }
+
+    public sendCoopOffer(toUserId: string, interactionId: string, offerId: string): void {
+        this.sendRaw({ type: 'coop_offer', toUserId, interactionId, offerId });
+    }
+
+    public sendCoopCancel(toUserId: string, offerId: string): void {
+        this.sendRaw({ type: 'coop_cancel', toUserId, offerId });
+    }
+
+    public sendCoopResponse(
+        toUserId: string,
+        interactionId: string,
+        offerId: string,
+        accepted: boolean,
+    ): void {
+        this.sendRaw({ type: 'coop_response', toUserId, interactionId, offerId, accepted });
     }
 
     public sendRtcSignal(toUserId: string, signal: unknown): void {
@@ -314,6 +340,68 @@ export class RoomClient {
                         msg.fromUserId,
                         msg.text,
                         typeof msg.ts === 'number' ? msg.ts : Date.now(),
+                    );
+                }
+                break;
+            }
+            case 'room_chat': {
+                if (typeof msg.fromUserId === 'string' && typeof msg.text === 'string') {
+                    this.callbacks.onRoomChat?.(
+                        msg.fromUserId,
+                        msg.text,
+                        typeof msg.ts === 'number' ? msg.ts : Date.now(),
+                    );
+                }
+                break;
+            }
+            case 'coop_offer': {
+                if (
+                    typeof msg.fromUserId === 'string' &&
+                    typeof msg.interactionId === 'string' &&
+                    typeof msg.offerId === 'string'
+                ) {
+                    this.callbacks.onCoopOffer?.(
+                        msg.fromUserId,
+                        msg.interactionId,
+                        msg.offerId,
+                        typeof msg.zoneId === 'string' ? msg.zoneId : 'terraceMeadow',
+                    );
+                }
+                break;
+            }
+            case 'coop_cancel': {
+                if (typeof msg.fromUserId === 'string' && typeof msg.offerId === 'string') {
+                    this.callbacks.onCoopCancel?.(msg.fromUserId, msg.offerId);
+                }
+                break;
+            }
+            case 'coop_response': {
+                if (
+                    typeof msg.fromUserId === 'string' &&
+                    typeof msg.interactionId === 'string' &&
+                    typeof msg.offerId === 'string'
+                ) {
+                    this.callbacks.onCoopResponse?.(
+                        msg.fromUserId,
+                        msg.interactionId,
+                        msg.offerId,
+                        Boolean(msg.accepted),
+                    );
+                }
+                break;
+            }
+            case 'coop_play': {
+                if (
+                    typeof msg.userA === 'string' &&
+                    typeof msg.userB === 'string' &&
+                    typeof msg.interactionId === 'string' &&
+                    typeof msg.zoneId === 'string'
+                ) {
+                    this.callbacks.onCoopPlay?.(
+                        msg.userA,
+                        msg.userB,
+                        msg.interactionId,
+                        msg.zoneId,
                     );
                 }
                 break;

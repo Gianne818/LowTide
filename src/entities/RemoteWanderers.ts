@@ -9,6 +9,7 @@ import {
 } from '../assets/palettes/cosmetics';
 import { applyFogClearingToObject } from '../assets/prefabs/MistField';
 import { isHairId } from './wanderer/hair/HairStyle';
+import { FloatingBubble } from './wanderer/SocialVisuals';
 import { WandererRig } from './wanderer/WandererRig';
 import type { RoomPlayerState } from '../net/roomClient';
 
@@ -19,6 +20,7 @@ interface RemoteWandererEntry {
     readonly nameSprite: THREE.Sprite;
     readonly nameTex: THREE.CanvasTexture;
     readonly nameMat: THREE.SpriteMaterial;
+    readonly bubble: FloatingBubble;
     zoneId: string;
     readonly currentPos: THREE.Vector3;
     readonly targetPos: THREE.Vector3;
@@ -30,6 +32,14 @@ interface RemoteWandererEntry {
     praying: boolean;
     playingInstrument: InstrumentId | null;
     instrumentStrum: number;
+    offeringInteraction: string | null;
+    activeCoopEmote: {
+        readonly interactionId: string;
+        elapsed: number;
+        readonly duration: number;
+        readonly faceX: number;
+        readonly faceZ: number;
+    } | null;
     walkPhase: number;
     cloakColor: CloakId;
     hairStyle: HairId;
@@ -128,6 +138,8 @@ export class RemoteWandererManager {
         nameSprite.renderOrder = 8;
         rig.root.add(nameSprite);
 
+        const bubble = new FloatingBubble(rig.root, 2.26);
+
         const inst = isInstrumentId(player.playingInstrument) ? player.playingInstrument : null;
         rig.setHeldInstrument(inst);
 
@@ -144,6 +156,7 @@ export class RemoteWandererManager {
             nameSprite,
             nameTex,
             nameMat,
+            bubble,
             zoneId: player.zoneId,
             currentPos: pos.clone(),
             targetPos: pos,
@@ -155,6 +168,8 @@ export class RemoteWandererManager {
             praying: Boolean(player.praying),
             playingInstrument: inst,
             instrumentStrum: 0,
+            offeringInteraction: null,
+            activeCoopEmote: null,
             walkPhase: 0,
             cloakColor: cloak,
             hairStyle: hair,
@@ -236,6 +251,38 @@ export class RemoteWandererManager {
         return { x: entry.currentPos.x, z: entry.currentPos.z };
     }
 
+    public showChatBubble(userId: string, text: string): void {
+        const entry = this.entries.get(userId);
+        if (!entry) return;
+        entry.bubble.showMessage(text);
+    }
+
+    public setOffering(userId: string, interactionId: string | null, label?: string): void {
+        const entry = this.entries.get(userId);
+        if (!entry) return;
+        entry.offeringInteraction = interactionId;
+        entry.bubble.setOfferBadge(interactionId ? `${label ?? interactionId}?` : null);
+    }
+
+    public triggerCoopEmote(
+        userId: string,
+        interactionId: string,
+        faceX: number,
+        faceZ: number,
+    ): void {
+        const entry = this.entries.get(userId);
+        if (!entry) return;
+        entry.offeringInteraction = null;
+        entry.bubble.setOfferBadge(null);
+        entry.activeCoopEmote = {
+            interactionId,
+            elapsed: 0,
+            duration: 1.35,
+            faceX,
+            faceZ,
+        };
+    }
+
     public getPlayer(userId: string): RemoteWandererEntry | undefined {
         return this.entries.get(userId);
     }
@@ -258,6 +305,7 @@ export class RemoteWandererManager {
         const entry = this.entries.get(userId);
         if (!entry) return;
         this.scene.remove(entry.rig.root);
+        entry.bubble.dispose();
         entry.nameTex.dispose();
         entry.nameMat.dispose();
         entry.rig.dispose();
@@ -269,7 +317,30 @@ export class RemoteWandererManager {
         const rotLerp = Math.min(1, dt * 12);
 
         for (const entry of this.entries.values()) {
+            entry.bubble.update(dt, elapsedTime);
             if (entry.zoneId !== this.activeZoneId) continue;
+
+            if (entry.activeCoopEmote) {
+                const em = entry.activeCoopEmote;
+                em.elapsed += dt;
+                const progress = Math.min(1, em.elapsed / em.duration);
+                entry.currentPos.lerp(entry.targetPos, posLerp);
+                const dx = em.faceX - entry.currentPos.x;
+                const dz = em.faceZ - entry.currentPos.z;
+                const desiredYaw =
+                    dx * dx + dz * dz > 0.001 ? Math.atan2(dx, dz) : entry.targetFacing;
+                let diff = desiredYaw - entry.currentFacing;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                entry.currentFacing += diff * Math.min(1, dt * 14);
+                entry.rig.root.position.copy(entry.currentPos);
+                entry.rig.root.rotation.y = entry.currentFacing;
+                entry.rig.updateCoopEmotePose(dt, elapsedTime, em.interactionId, progress);
+                if (em.elapsed >= em.duration) {
+                    entry.activeCoopEmote = null;
+                }
+                continue;
+            }
 
             entry.currentPos.lerp(entry.targetPos, posLerp);
             let diff = entry.targetFacing - entry.currentFacing;
@@ -310,6 +381,8 @@ export class RemoteWandererManager {
                 if (entry.playingInstrument) {
                     entry.rig.updateInstrumentPose(dt, elapsedTime, entry.instrumentStrum, true);
                 }
+            } else if (entry.offeringInteraction) {
+                entry.rig.updateEmoteOfferPose(dt, elapsedTime, entry.offeringInteraction);
             } else if (entry.playingInstrument) {
                 entry.rig.updateInstrumentPose(dt, elapsedTime, entry.instrumentStrum, false);
             } else {

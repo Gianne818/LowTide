@@ -34,6 +34,7 @@ import { InteractableManager } from './entities/InteractableManager';
 import { CinematicDirector } from './core/CinematicDirector';
 import { findWaterSkipTarget, ProjectileSystem } from './entities/Projectiles';
 import { RemoteWandererManager } from './entities/RemoteWanderers';
+import { SparkBurstManager } from './entities/wanderer/SocialVisuals';
 import { Wanderer, type ZoneNavigationContext } from './entities/Wanderer';
 import { ZoneManager } from './zones/ZoneManager';
 import type { ZoneId, ZoneInstance } from './zones/ZoneTypes';
@@ -57,6 +58,7 @@ import { ShrineModal } from './ui/ShrineModal';
 import { EntryPortal } from './ui/EntryPortal';
 import { FriendshipModal } from './ui/FriendshipModal';
 import { FriendsDrawer } from './ui/FriendsDrawer';
+import { CoopBanner, FriendsChatOverlay } from './ui/FriendsChatOverlay';
 import { TouchJoystick } from './ui/TouchJoystick';
 import { FRIENDSHIP_NODES_BY_ID } from './assets/palettes/friendships';
 import {
@@ -495,6 +497,7 @@ const wanderer = new Wanderer(scene, saveData.cloakColor, saveData.wearHat, save
 applyFogClearingToObject(wanderer.group, 0.42);
 wanderer.setWaterWalk(saveData.waterWalkUnlocked);
 const remoteWanderers = new RemoteWandererManager(scene);
+const sparkBursts = new SparkBurstManager(scene);
 const resourceSystem = new ResourceSystem(scene, {
     onCollect: (kind, zoneId, spotId) => {
         resources[kind] += 1;
@@ -641,6 +644,7 @@ const closeAllDrawers = () => {
     shrineModal.setOpen(false);
     friendshipModal.setOpen(false);
     friendsDrawer.setOpen(false);
+    friendsChatOverlay?.setOpen(false);
     setTeleportOpen(false);
     instrumentOverlay.setOpen(false);
     wanderer.setPlayingInstrument(null);
@@ -797,6 +801,10 @@ const settingsDrawer = new SettingsDrawer({
                 activeProfile = null;
                 activeAccessToken = null;
                 friendUnlocksMap.clear();
+                clearOutgoingOffer(false);
+                clearIncomingOffer();
+                friendsChatOverlay.clear();
+                syncFriendsChatAvailability();
                 voiceChat.endAll();
                 roomClient.disconnect();
                 remoteWanderers.disposeAll();
@@ -1041,6 +1049,162 @@ let activeRoomId =
 let activeAccessToken: string | null = null;
 const friendUnlocksMap = new Map<string, Set<string>>();
 
+interface OutgoingCoopOffer {
+    readonly offerId: string;
+    readonly targetUserId: string;
+    readonly interactionId: string;
+    readonly expiresAt: number;
+}
+
+interface IncomingCoopOffer {
+    readonly offerId: string;
+    readonly fromUserId: string;
+    readonly interactionId: string;
+    readonly zoneId: string;
+    readonly expiresAt: number;
+}
+
+let outgoingCoopOffer: OutgoingCoopOffer | null = null;
+let incomingCoopOffer: IncomingCoopOffer | null = null;
+
+const getFriendIdsWithChat = (): string[] => {
+    const out: string[] = [];
+    for (const [uid, set] of friendUnlocksMap.entries()) {
+        if (set.has('friend_chat')) out.push(uid);
+    }
+    return out;
+};
+
+const getOnlineFriendIdsWithChat = (): string[] => {
+    const out: string[] = [];
+    for (const uid of remoteWanderers.getAllPlayerIds()) {
+        if (friendUnlocksMap.get(uid)?.has('friend_chat')) out.push(uid);
+    }
+    return out;
+};
+
+const syncFriendsChatAvailability = (): void => {
+    const hasAny = Boolean(activeUserId) && getFriendIdsWithChat().length > 0;
+    const onlineCount = getOnlineFriendIdsWithChat().length;
+    friendsChatOverlay.setAvailable(hasAny, onlineCount);
+};
+
+const spawnCoopContactSpark = (
+    posA: { readonly x: number; readonly y: number; readonly z: number },
+    posB: { readonly x: number; readonly y: number; readonly z: number },
+    interactionId: string,
+): void => {
+    const heightOffset = interactionId === 'emote_high_five' ? 1.25 : 0.92;
+    sparkBursts.spawn(
+        (posA.x + posB.x) * 0.5,
+        (posA.y + posB.y) * 0.5 + heightOffset,
+        (posA.z + posB.z) * 0.5,
+    );
+    audio.init();
+    audio.playResourceChime(interactionId === 'emote_high_five' ? 'starlight' : 'sunmotes');
+};
+
+const clearOutgoingOffer = (notifyRemote: boolean): void => {
+    if (outgoingCoopOffer && notifyRemote) {
+        roomClient.sendCoopCancel(outgoingCoopOffer.targetUserId, outgoingCoopOffer.offerId);
+    }
+    outgoingCoopOffer = null;
+    wanderer.setOfferingInteraction(null);
+    if (!incomingCoopOffer) coopBanner.hide();
+};
+
+const clearIncomingOffer = (): void => {
+    if (incomingCoopOffer) {
+        remoteWanderers.setOffering(incomingCoopOffer.fromUserId, null);
+    }
+    incomingCoopOffer = null;
+    if (!outgoingCoopOffer) coopBanner.hide();
+};
+
+const playCoopInteractionPair = (partnerUserId: string, interactionId: string, isAccepter: boolean): void => {
+    const partner = remoteWanderers.getPlayer(partnerUserId);
+    if (!partner) return;
+    const localTarget = {
+        x: partner.currentPos.x,
+        y: partner.currentPos.y,
+        z: partner.currentPos.z,
+    };
+    const selfSnapshot = {
+        x: wanderer.position.x,
+        y: wanderer.position.y,
+        z: wanderer.position.z,
+    };
+    remoteWanderers.triggerCoopEmote(
+        partnerUserId,
+        interactionId,
+        selfSnapshot.x,
+        selfSnapshot.z,
+    );
+    wanderer.startCoopEmote(
+        interactionId,
+        localTarget.x,
+        localTarget.z,
+        isAccepter ? 0.92 : null,
+        () => {
+            spawnCoopContactSpark(wanderer.position, partner.currentPos, interactionId);
+        },
+    );
+    const label = FRIENDSHIP_NODES_BY_ID[interactionId]?.label ?? interactionId;
+    hud.showToast(`${label} with ${partner.displayName}!`);
+};
+
+const friendsChatOverlay = new FriendsChatOverlay({
+    onSendMessage: (text) => {
+        if (!activeUserId) return;
+        const recipients = getOnlineFriendIdsWithChat();
+        const myName = activeProfile?.displayName ?? 'You';
+        friendsChatOverlay.appendMessage({ fromSelf: true, senderName: myName, text });
+        wanderer.showChatBubble(text);
+        if (recipients.length === 0) {
+            hud.showToast('No friends are in this room right now');
+            return;
+        }
+        roomClient.sendRoomChat(recipients, text);
+    },
+});
+
+const coopBanner = new CoopBanner({
+    onAccept: () => {
+        const offer = incomingCoopOffer;
+        if (!offer) return;
+        const sender = remoteWanderers.getPlayer(offer.fromUserId);
+        const curZoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
+        if (!sender || sender.zoneId !== curZoneId) {
+            hud.showToast('Move to the same area first');
+            return;
+        }
+        const dist = Math.hypot(
+            sender.currentPos.x - wanderer.position.x,
+            sender.currentPos.z - wanderer.position.z,
+        );
+        if (dist > 7.5) {
+            const label = FRIENDSHIP_NODES_BY_ID[offer.interactionId]?.label ?? offer.interactionId;
+            hud.showToast(`Walk closer to ${sender.displayName} to ${label}`);
+            return;
+        }
+        clearIncomingOffer();
+        roomClient.sendCoopResponse(offer.fromUserId, offer.interactionId, offer.offerId, true);
+        playCoopInteractionPair(offer.fromUserId, offer.interactionId, true);
+    },
+    onDeclineOrCancel: () => {
+        if (incomingCoopOffer) {
+            const offer = incomingCoopOffer;
+            clearIncomingOffer();
+            roomClient.sendCoopResponse(offer.fromUserId, offer.interactionId, offer.offerId, false);
+            return;
+        }
+        if (outgoingCoopOffer) {
+            clearOutgoingOffer(true);
+            if (friendshipModal.isOpen()) friendshipModal.syncBalances(resources.sunmotes, resources.starlight);
+        }
+    },
+});
+
 const voiceChat = new VoiceChatManager({
     onSendSignal: (toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal),
     onPeerStateChange: (peerUserId, connected) => {
@@ -1075,6 +1239,7 @@ const friendshipModal = new FriendshipModal({
         if (typeof res.starlight === 'number') resources.starlight = res.starlight;
         const unlocked = res.unlockedNodes ?? [];
         friendUnlocksMap.set(targetUserId, new Set(unlocked));
+        syncFriendsChatAvailability();
 
         writeSave(buildSavePayload());
         hud.syncResources(resources.sunmotes, resources.starlight);
@@ -1088,12 +1253,55 @@ const friendshipModal = new FriendshipModal({
         return true;
     },
     onSendEmote: (targetUserId, emoteId) => {
-        roomClient.sendEmote(emoteId, targetUserId);
+        const targetPlayer = remoteWanderers.getPlayer(targetUserId);
+        const curZoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
+        const label = FRIENDSHIP_NODES_BY_ID[emoteId]?.label ?? emoteId;
+        if (!targetPlayer || targetPlayer.zoneId !== curZoneId) {
+            hud.showToast('Meet in the same area to share this interaction');
+            return;
+        }
+        const dist = Math.hypot(
+            targetPlayer.currentPos.x - wanderer.position.x,
+            targetPlayer.currentPos.z - wanderer.position.z,
+        );
+        if (dist > 7.5) {
+            hud.showToast(`Walk closer to ${targetPlayer.displayName} to offer ${label}`);
+            return;
+        }
+        clearOutgoingOffer(true);
+        clearIncomingOffer();
+        const offerId =
+            typeof crypto.randomUUID === 'function'
+                ? crypto.randomUUID()
+                : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        outgoingCoopOffer = {
+            offerId,
+            targetUserId,
+            interactionId: emoteId,
+            expiresAt: performance.now() + 22_000,
+        };
+        const dx = targetPlayer.currentPos.x - wanderer.position.x;
+        const dz = targetPlayer.currentPos.z - wanderer.position.z;
+        if (dx * dx + dz * dz > 0.001) {
+            wanderer.facing = Math.atan2(dx, dz);
+        }
+        wanderer.clearPath();
+        wanderer.standUp();
+        wanderer.stopPraying();
+        wanderer.setOfferingInteraction(emoteId, label);
+        closeAllDrawers();
+        coopBanner.showWaiting(targetPlayer.displayName, label);
+        roomClient.sendCoopOffer(targetUserId, emoteId, offerId);
         audio.init();
         audio.playLanternTone(true);
-        const label = FRIENDSHIP_NODES_BY_ID[emoteId]?.label ?? emoteId;
-        hud.showToast(`Sent ${label}!`);
+        hud.showToast(`Offered ${label} to ${targetPlayer.displayName}`);
     },
+    onCancelEmote: () => {
+        clearOutgoingOffer(true);
+    },
+    isOfferingEmote: (targetUserId, emoteId) =>
+        outgoingCoopOffer?.targetUserId === targetUserId &&
+        outgoingCoopOffer?.interactionId === emoteId,
     onSendChat: (targetUserId, text) => {
         roomClient.sendChat(targetUserId, text);
         friendshipModal.appendChat(targetUserId, {
@@ -1136,6 +1344,7 @@ const openFriendshipFor = (targetUserId: string, fallbackName?: string): void =>
     if (activeUserId) {
         void fetchFriendshipUnlocks(activeUserId, targetUserId).then((nodes) => {
             friendUnlocksMap.set(targetUserId, new Set(nodes));
+            syncFriendsChatAvailability();
             friendshipModal.syncUnlocksFor(targetUserId, nodes);
         });
     }
@@ -1183,6 +1392,7 @@ const openFriendsList = async (): Promise<void> => {
         for (const f of list) {
             friendUnlocksMap.set(f.userId, new Set(f.unlockedNodes));
         }
+        syncFriendsChatAvailability();
         if (friendsDrawer.isOpen()) {
             friendsDrawer.render(activeRoomId, list, onlineIds, true);
         }
@@ -1225,15 +1435,24 @@ const roomClient = new RoomClient({
         remoteWanderers.syncRoster(players);
         sendCurrentOutfit();
         pushLocalRoomState(true);
+        syncFriendsChatAvailability();
     },
     onPlayerJoin: (player) => {
         remoteWanderers.upsertPlayer(player);
+        syncFriendsChatAvailability();
         hud.showToast(`${player.displayName} arrived on the island`);
     },
     onPlayerLeave: (userId) => {
         const name = remoteWanderers.getPlayer(userId)?.displayName;
+        if (outgoingCoopOffer?.targetUserId === userId) {
+            clearOutgoingOffer(false);
+        }
+        if (incomingCoopOffer?.fromUserId === userId) {
+            clearIncomingOffer();
+        }
         voiceChat.endCall(userId);
         remoteWanderers.removePlayer(userId);
+        syncFriendsChatAvailability();
         if (name) hud.showToast(`${name} left the island`);
     },
     onPlayerState: (patch) => {
@@ -1260,6 +1479,81 @@ const roomClient = new RoomClient({
             hud.showToast(`${sender}: ${text}`);
         }
     },
+    onRoomChat: (fromUserId, text) => {
+        void (async () => {
+            let allowed = friendUnlocksMap.get(fromUserId)?.has('friend_chat') ?? false;
+            if (!allowed && activeUserId) {
+                const nodes = await fetchFriendshipUnlocks(activeUserId, fromUserId);
+                friendUnlocksMap.set(fromUserId, new Set(nodes));
+                syncFriendsChatAvailability();
+                allowed = nodes.includes('friend_chat');
+            }
+            if (!allowed) return;
+            const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
+            remoteWanderers.showChatBubble(fromUserId, text);
+            friendsChatOverlay.appendMessage({ fromSelf: false, senderName: sender, text });
+            if (!friendsChatOverlay.isOpen()) {
+                hud.showToast(`${sender}: ${text}`);
+            }
+        })();
+    },
+    onCoopOffer: (fromUserId, interactionId, offerId, zoneId) => {
+        void (async () => {
+            let allowed = friendUnlocksMap.get(fromUserId)?.has(interactionId) ?? false;
+            if (!allowed && activeUserId) {
+                const nodes = await fetchFriendshipUnlocks(activeUserId, fromUserId);
+                friendUnlocksMap.set(fromUserId, new Set(nodes));
+                syncFriendsChatAvailability();
+                allowed = nodes.includes(interactionId);
+            }
+            if (!allowed) return;
+            const senderName = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
+            const label = FRIENDSHIP_NODES_BY_ID[interactionId]?.label ?? interactionId;
+            clearIncomingOffer();
+            incomingCoopOffer = {
+                offerId,
+                fromUserId,
+                interactionId,
+                zoneId,
+                expiresAt: performance.now() + 22_000,
+            };
+            remoteWanderers.setOffering(fromUserId, interactionId, label);
+            if (!outgoingCoopOffer) {
+                coopBanner.showIncoming(senderName, label);
+            }
+            audio.init();
+            audio.playLanternTone(true);
+            hud.showToast(`${senderName} offers a ${label}`);
+        })();
+    },
+    onCoopCancel: (fromUserId, offerId) => {
+        if (incomingCoopOffer?.fromUserId === fromUserId && incomingCoopOffer.offerId === offerId) {
+            clearIncomingOffer();
+        }
+    },
+    onCoopResponse: (fromUserId, interactionId, offerId, accepted) => {
+        if (!outgoingCoopOffer || outgoingCoopOffer.offerId !== offerId) return;
+        const senderName = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
+        clearOutgoingOffer(false);
+        if (accepted) {
+            playCoopInteractionPair(fromUserId, interactionId, false);
+        } else {
+            hud.showToast(`${senderName} declined`);
+        }
+    },
+    onCoopPlay: (userA, userB, interactionId, zoneId) => {
+        if (userA === activeUserId || userB === activeUserId) return;
+        const curZoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
+        if (zoneId !== curZoneId) return;
+        const pA = remoteWanderers.getPlayer(userA);
+        const pB = remoteWanderers.getPlayer(userB);
+        if (!pA || !pB) return;
+        remoteWanderers.triggerCoopEmote(userA, interactionId, pB.currentPos.x, pB.currentPos.z);
+        remoteWanderers.triggerCoopEmote(userB, interactionId, pA.currentPos.x, pA.currentPos.z);
+        window.setTimeout(() => {
+            spawnCoopContactSpark(pA.currentPos, pB.currentPos, interactionId);
+        }, 580);
+    },
     onRtcSignal: (fromUserId, signal) => {
         void (async () => {
             let allowed = friendUnlocksMap.get(fromUserId)?.has('friend_voice') ?? false;
@@ -1277,6 +1571,7 @@ const roomClient = new RoomClient({
         if (activeUserId) {
             void fetchFriendshipUnlocks(activeUserId, fromUserId).then((nodes) => {
                 friendUnlocksMap.set(fromUserId, new Set(nodes));
+                syncFriendsChatAvailability();
                 friendshipModal.syncUnlocksFor(fromUserId, nodes);
             });
         }
@@ -1330,6 +1625,13 @@ const entryPortal = new EntryPortal({
         if (isRoomConfigured() && session.access_token) {
             roomClient.connect(activeRoomId, session.access_token);
         }
+        void withTimeout(fetchFriendsList(session.user.id), 5000, []).then((list) => {
+            if (activeUserId !== session.user.id) return;
+            for (const f of list) {
+                friendUnlocksMap.set(f.userId, new Set(f.unlockedNodes));
+            }
+            syncFriendsChatAvailability();
+        });
         syncInterfaceChrome();
         hud.revealMobileHud();
         hud.showToast(`Welcome back, ${name}`);
@@ -1339,6 +1641,10 @@ const entryPortal = new EntryPortal({
         activeProfile = null;
         activeAccessToken = null;
         friendUnlocksMap.clear();
+        clearOutgoingOffer(false);
+        clearIncomingOffer();
+        friendsChatOverlay.clear();
+        syncFriendsChatAvailability();
         voiceChat.endAll();
         roomClient.disconnect();
         remoteWanderers.disposeAll();
@@ -1861,9 +2167,10 @@ window.addEventListener('keydown', (e) => {
         document.activeElement instanceof HTMLInputElement ||
         document.activeElement instanceof HTMLTextAreaElement
     ) {
-        if (e.key.toLowerCase() === 'escape' && hasBlockingModalOpen()) {
+        if (e.key.toLowerCase() === 'escape') {
             (document.activeElement as HTMLElement).blur();
-            closeAllDrawers();
+            if (hasBlockingModalOpen()) closeAllDrawers();
+            else friendsChatOverlay.setOpen(false);
         }
         return;
     }
@@ -1892,8 +2199,12 @@ window.addEventListener('keydown', (e) => {
         e.preventDefault();
         audio.init();
         triggerActiveInteraction();
-    } else if (k === 'escape' && hasBlockingModalOpen()) {
-        closeAllDrawers();
+    } else if (e.key === 'Enter' && friendsChatOverlay.isAvailable() && !hasOpenInterface()) {
+        e.preventDefault();
+        friendsChatOverlay.focusInput();
+    } else if (k === 'escape' && (hasBlockingModalOpen() || friendsChatOverlay.isOpen())) {
+        if (hasBlockingModalOpen()) closeAllDrawers();
+        else friendsChatOverlay.setOpen(false);
     }
 });
 
@@ -2424,8 +2735,17 @@ function animate(now: number): void {
 
         wanderer.update(dt, elapsedTime, manualDir, tideY, zone.navigation, wandererCallbacks);
         const localMoving = manualDir.lengthSq() > 0.001 || wanderer.hasActivePath;
+        if (outgoingCoopOffer) {
+            if (localMoving || performance.now() >= outgoingCoopOffer.expiresAt) {
+                clearOutgoingOffer(true);
+            }
+        }
+        if (incomingCoopOffer && performance.now() >= incomingCoopOffer.expiresAt) {
+            clearIncomingOffer();
+        }
         pushLocalRoomState(false, localMoving);
         remoteWanderers.update(dt, elapsedTime);
+        sparkBursts.update(dt);
         resourceSystem.update(
             dt,
             elapsedTime,

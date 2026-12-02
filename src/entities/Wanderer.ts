@@ -8,6 +8,7 @@ import { STEPPING_STONE_MAX_TIDE_Y } from '../environment/TideSystem';
 import type { CurrentSample } from './wildlife/CurrentMinnows';
 import type { JumpPadTrigger } from './wildlife/BellJellyfish';
 import { WandererEffects } from './wanderer/WandererEffects';
+import { FloatingBubble } from './wanderer/SocialVisuals';
 import { WandererRig } from './wanderer/WandererRig';
 
 export interface SitSpot {
@@ -114,6 +115,7 @@ export class Wanderer {
     private readonly scene: THREE.Scene;
     private readonly rig: WandererRig;
     private readonly effects: WandererEffects;
+    private readonly bubble: FloatingBubble;
 
     private walkPhase = 0;
     private stepTimer = 0;
@@ -127,6 +129,18 @@ export class Wanderer {
     private wasElevated = false;
     private cinematicPose: ActiveCinematicPose | null = null;
     private instrumentStrum = 0;
+    private offeringInteraction: string | null = null;
+    private activeCoopEmote: {
+        readonly interactionId: string;
+        elapsed: number;
+        readonly duration: number;
+        readonly partnerX: number;
+        readonly partnerZ: number;
+        readonly destX: number;
+        readonly destZ: number;
+        sparkFired: boolean;
+        readonly onContact?: () => void;
+    } | null = null;
 
     private readonly desiredDir = new THREE.Vector3();
 
@@ -140,7 +154,60 @@ export class Wanderer {
         this.rig = new WandererRig(initialCloak, wearHat, initialHair);
         this.group = this.rig.root;
         this.effects = new WandererEffects(scene, this.group);
+        this.bubble = new FloatingBubble(this.group, 2.26);
         this.scene.add(this.group);
+    }
+
+    public showChatBubble(text: string): void {
+        this.bubble.showMessage(text);
+    }
+
+    public setOfferingInteraction(interactionId: string | null, label?: string): void {
+        this.offeringInteraction = interactionId;
+        this.bubble.setOfferBadge(interactionId ? `${label ?? interactionId}?` : null);
+    }
+
+    public startCoopEmote(
+        interactionId: string,
+        partnerX: number,
+        partnerZ: number,
+        moveCloseDist: number | null,
+        onContact?: () => void,
+    ): void {
+        this.clearPath();
+        this.sitting = false;
+        this.sitSpot = null;
+        this.praying = false;
+        this.setPlayingInstrument(null);
+        this.setOfferingInteraction(null);
+
+        const dx = partnerX - this.position.x;
+        const dz = partnerZ - this.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.001) {
+            this.facing = Math.atan2(dx, dz);
+        }
+
+        let destX = this.position.x;
+        let destZ = this.position.z;
+        if (moveCloseDist !== null && dist > 0.01 && dist < 8) {
+            const nx = (this.position.x - partnerX) / dist;
+            const nz = (this.position.z - partnerZ) / dist;
+            destX = partnerX + nx * moveCloseDist;
+            destZ = partnerZ + nz * moveCloseDist;
+        }
+
+        this.activeCoopEmote = {
+            interactionId,
+            elapsed: 0,
+            duration: 1.35,
+            partnerX,
+            partnerZ,
+            destX,
+            destZ,
+            sparkFired: false,
+            onContact,
+        };
     }
 
     public setWaterWalk(unlocked: boolean): void {
@@ -415,6 +482,8 @@ export class Wanderer {
         nav: ZoneNavigationContext,
         callbacks: WandererCallbacks,
     ): void {
+        this.bubble.update(dt, elapsedTime);
+
         // 0. Active cinematic pose (locks normal walk/sit animation while sequence runs)
         if (this.cinematicPose) {
             const { pose, progress, peakTime } = this.cinematicPose;
@@ -434,6 +503,44 @@ export class Wanderer {
             }
             this.group.position.copy(this.position);
             this.group.rotation.y = this.facing;
+            return;
+        }
+
+        // 0b. Active cooperative friendship emote (fistbump / high five)
+        if (this.activeCoopEmote) {
+            const em = this.activeCoopEmote;
+            em.elapsed += dt;
+            const progress = Math.min(1, em.elapsed / em.duration);
+            const moveBlend = Math.min(1, dt * 11);
+            this.position.x = THREE.MathUtils.lerp(this.position.x, em.destX, moveBlend);
+            this.position.z = THREE.MathUtils.lerp(this.position.z, em.destZ, moveBlend);
+            this.position.y = this.computeTargetY(
+                this.position.x,
+                this.position.z,
+                this.onPier,
+                tideY,
+                nav,
+            );
+            const dx = em.partnerX - this.position.x;
+            const dz = em.partnerZ - this.position.z;
+            if (dx * dx + dz * dz > 0.001) {
+                const desiredYaw = Math.atan2(dx, dz);
+                let diff = desiredYaw - this.facing;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                this.facing += diff * Math.min(1, dt * 14);
+            }
+            this.rig.updateCoopEmotePose(dt, elapsedTime, em.interactionId, progress);
+            if (!em.sparkFired && progress >= 0.44) {
+                em.sparkFired = true;
+                em.onContact?.();
+            }
+            this.effects.updateWaterHalo(dt, elapsedTime, false, 0);
+            this.group.position.copy(this.position);
+            this.group.rotation.y = this.facing;
+            if (em.elapsed >= em.duration) {
+                this.activeCoopEmote = null;
+            }
             return;
         }
 
@@ -807,7 +914,9 @@ export class Wanderer {
             }
         } else {
             this.handleElevationChange(dt, tideY, nav, callbacks, 12.0);
-            if (this.playingInstrument) {
+            if (this.offeringInteraction) {
+                this.rig.updateEmoteOfferPose(dt, elapsedTime, this.offeringInteraction);
+            } else if (this.playingInstrument) {
                 this.rig.updateInstrumentPose(dt, elapsedTime, this.instrumentStrum, false);
             } else {
                 this.rig.updateIdlePose(dt, elapsedTime);
@@ -850,6 +959,7 @@ export class Wanderer {
 
     public dispose(): void {
         this.scene.remove(this.group);
+        this.bubble.dispose();
         this.effects.dispose();
         this.rig.dispose();
     }

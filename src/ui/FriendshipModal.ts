@@ -15,6 +15,8 @@ export interface FriendChatEntry {
 export interface FriendshipModalCallbacks {
     readonly onUnlockNode: (targetUserId: string, node: FriendshipNodeSpec) => Promise<boolean>;
     readonly onSendEmote: (targetUserId: string, emoteId: string) => void;
+    readonly onCancelEmote?: (targetUserId: string, emoteId: string) => void;
+    readonly isOfferingEmote?: (targetUserId: string, emoteId: string) => boolean;
     readonly onSendChat: (targetUserId: string, text: string) => void;
     readonly onToggleVoice: (targetUserId: string) => Promise<void> | void;
     readonly onToggleMute: () => boolean;
@@ -187,9 +189,23 @@ export class FriendshipModal {
             const btn = document.createElement('button');
             btn.type = 'button';
             if (unlocked) {
-                btn.className = 'hair-btn opacity-65 cursor-default shrink-0';
-                btn.disabled = true;
-                btn.textContent = 'Unlocked';
+                if (node.kind === 'interaction') {
+                    const offering = this.callbacks.isOfferingEmote?.(targetId, node.id) ?? false;
+                    btn.className = `hair-btn shrink-0 cursor-pointer ${offering ? '' : 'selected'}`;
+                    btn.textContent = offering ? 'Cancel' : `Offer ${node.label}`;
+                    btn.addEventListener('click', () => {
+                        if (offering) {
+                            this.callbacks.onCancelEmote?.(targetId, node.id);
+                        } else {
+                            this.callbacks.onSendEmote(targetId, node.id);
+                        }
+                        if (this.isOpen()) this.render();
+                    });
+                } else {
+                    btn.className = 'hair-btn opacity-65 cursor-default shrink-0';
+                    btn.disabled = true;
+                    btn.textContent = 'Unlocked';
+                }
             } else if (this.busyNodeId === node.id) {
                 btn.className = 'hair-btn opacity-60 cursor-wait shrink-0';
                 btn.disabled = true;
@@ -238,11 +254,19 @@ export class FriendshipModal {
 
         this.elEmoteRow.innerHTML = '';
         for (const inter of interactions) {
+            const offering = this.callbacks.isOfferingEmote?.(targetId, inter.id) ?? false;
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'hair-btn selected cursor-pointer';
-            btn.textContent = inter.label;
-            btn.addEventListener('click', () => this.callbacks.onSendEmote(targetId, inter.id));
+            btn.className = `hair-btn cursor-pointer ${offering ? '' : 'selected'}`;
+            btn.textContent = offering ? `Cancel ${inter.label}` : `Offer ${inter.label}`;
+            btn.addEventListener('click', () => {
+                if (offering) {
+                    this.callbacks.onCancelEmote?.(targetId, inter.id);
+                } else {
+                    this.callbacks.onSendEmote(targetId, inter.id);
+                }
+                if (this.isOpen()) this.render();
+            });
             this.elEmoteRow.appendChild(btn);
         }
         this.elEmoteRow.classList.toggle('hidden', interactions.length === 0);

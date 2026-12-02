@@ -358,6 +358,86 @@ export class IslandRoom extends DurableObject<Env> {
                 });
                 break;
             }
+
+            case 'room_chat': {
+                if (typeof msg.text !== 'string' || !Array.isArray(msg.toUserIds)) return;
+                const text = msg.text.trim().slice(0, 240);
+                if (!text) return;
+                const recipientIds = new Set(
+                    msg.toUserIds
+                        .filter((id): id is string => typeof id === 'string' && id !== session.userId)
+                        .slice(0, MAX_PLAYERS),
+                );
+                if (recipientIds.size === 0) break;
+                this.sendToUsers(recipientIds, {
+                    type: 'room_chat',
+                    fromUserId: session.userId,
+                    text,
+                    ts: Date.now(),
+                });
+                break;
+            }
+
+            case 'coop_offer': {
+                if (
+                    typeof msg.toUserId !== 'string' ||
+                    typeof msg.interactionId !== 'string' ||
+                    typeof msg.offerId !== 'string'
+                ) {
+                    return;
+                }
+                this.sendToUser(msg.toUserId, {
+                    type: 'coop_offer',
+                    fromUserId: session.userId,
+                    interactionId: msg.interactionId.slice(0, 32),
+                    offerId: msg.offerId.slice(0, 64),
+                    zoneId: session.zoneId,
+                });
+                break;
+            }
+
+            case 'coop_cancel': {
+                if (typeof msg.toUserId !== 'string' || typeof msg.offerId !== 'string') return;
+                this.sendToUser(msg.toUserId, {
+                    type: 'coop_cancel',
+                    fromUserId: session.userId,
+                    offerId: msg.offerId.slice(0, 64),
+                });
+                break;
+            }
+
+            case 'coop_response': {
+                if (
+                    typeof msg.toUserId !== 'string' ||
+                    typeof msg.interactionId !== 'string' ||
+                    typeof msg.offerId !== 'string'
+                ) {
+                    return;
+                }
+                const accepted = Boolean(msg.accepted);
+                const interactionId = msg.interactionId.slice(0, 32);
+                this.sendToUser(msg.toUserId, {
+                    type: 'coop_response',
+                    fromUserId: session.userId,
+                    interactionId,
+                    offerId: msg.offerId.slice(0, 64),
+                    accepted,
+                });
+                if (accepted) {
+                    this.broadcast(
+                        {
+                            type: 'coop_play',
+                            userA: msg.toUserId,
+                            userB: session.userId,
+                            interactionId,
+                            zoneId: session.zoneId,
+                        },
+                        undefined,
+                        session.zoneId,
+                    );
+                }
+                break;
+            }
         }
     }
 
@@ -422,6 +502,20 @@ export class IslandRoom extends DurableObject<Env> {
         for (const ws of this.ctx.getWebSockets()) {
             const att = this.readAttachment(ws);
             if (att?.userId === targetUserId) {
+                try {
+                    ws.send(encoded);
+                } catch {
+                    // Ignore dead socket
+                }
+            }
+        }
+    }
+
+    private sendToUsers(targetUserIds: ReadonlySet<string>, payload: unknown): void {
+        const encoded = JSON.stringify(payload);
+        for (const ws of this.ctx.getWebSockets()) {
+            const att = this.readAttachment(ws);
+            if (att && targetUserIds.has(att.userId)) {
                 try {
                     ws.send(encoded);
                 } catch {
