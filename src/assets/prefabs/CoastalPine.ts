@@ -1,4 +1,27 @@
 import * as THREE from 'three';
+import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
+
+let sharedCoastalPineMats: {
+    readonly barkMat: THREE.MeshStandardMaterial;
+    readonly foliageMat: THREE.MeshStandardMaterial;
+} | null = null;
+
+function getSharedCoastalPineMats() {
+    if (sharedCoastalPineMats) return sharedCoastalPineMats;
+    sharedCoastalPineMats = {
+        barkMat: new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.9,
+            metalness: 0.02,
+        }),
+        foliageMat: new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.84,
+            metalness: 0.0,
+        }),
+    };
+    return sharedCoastalPineMats;
+}
 
 export type CoastalPineVariant = 'Windswept' | 'Tall' | 'Bonsai';
 
@@ -160,24 +183,14 @@ export class CoastalPine {
         const variant = options.variant ?? 'Windswept';
         const seed = options.seed ?? 1.0;
 
-        const barkMat = new THREE.MeshStandardMaterial({
-            vertexColors: true,
-            roughness: 0.9,
-            metalness: 0.02,
-        });
-        const foliageMat = new THREE.MeshStandardMaterial({
-            vertexColors: true,
-            roughness: 0.84,
-            metalness: 0.0,
-        });
-        this.mats.push(barkMat, foliageMat);
+        const { barkMat, foliageMat } = getSharedCoastalPineMats();
 
         const tree = new THREE.Group();
         if (variant === 'Tall') tree.scale.set(1.06, 1.24, 1.06);
         else if (variant === 'Bonsai') tree.scale.set(0.72, 0.66, 0.72);
         this.group.add(tree);
 
-        // 1. 3D S-curved gnarled driftwood trunk curving in both X and Z
+        // 1-2. Merge gnarled trunk, five roots, and boughs into one static wood mesh
         const trunkPts = [
             new THREE.Vector3(0.0, -0.16, 0.0),
             new THREE.Vector3(0.58, 0.46, 0.24),
@@ -186,14 +199,10 @@ export class CoastalPine {
             new THREE.Vector3(0.36, 2.38, -0.06),
             new THREE.Vector3(-0.14, 2.86, 0.04),
         ];
-        const trunkGeo = buildTaperedBranchGeometry(trunkPts, 0.28, 0.07, 22, 10, 0.15, 9.5, seed);
-        this.geos.push(trunkGeo);
-        const trunkMesh = new THREE.Mesh(trunkGeo, barkMat);
-        trunkMesh.castShadow = true;
-        trunkMesh.receiveShadow = true;
-        tree.add(trunkMesh);
+        const barkParts: MergePartSpec[] = [
+            { geo: buildTaperedBranchGeometry(trunkPts, 0.28, 0.07, 22, 10, 0.15, 9.5, seed) },
+        ];
 
-        // 2. Five flared gripping roots in full 360°
         for (let r = 0; r < 5; r++) {
             const ang = (r / 5) * Math.PI * 2 + 0.35 + seed * 0.4;
             const rootPts = [
@@ -201,15 +210,12 @@ export class CoastalPine {
                 new THREE.Vector3(Math.cos(ang) * 0.46 + 0.05, 0.08, Math.sin(ang) * 0.46),
                 new THREE.Vector3(Math.cos(ang) * 0.78, -0.18, Math.sin(ang) * 0.76),
             ];
-            const rootGeo = buildTaperedBranchGeometry(rootPts, 0.095, 0.03, 7, 6, 0.12, 3.0, seed + r);
-            this.geos.push(rootGeo);
-            const rootMesh = new THREE.Mesh(rootGeo, barkMat);
-            rootMesh.castShadow = true;
-            rootMesh.receiveShadow = true;
-            tree.add(rootMesh);
+            barkParts.push({
+                geo: buildTaperedBranchGeometry(rootPts, 0.095, 0.03, 7, 6, 0.12, 3.0, seed + r),
+            });
         }
 
-        // 3. Sweeping 3D boughs + layered multi-puff pine cloud clusters
+        // 3. Sweeping 3D boughs + merged multi-puff pine cloud cluster per pivot
         PAD_SPECS.forEach((pad, i) => {
             const [bx, by, bz] = pad.branchFrom;
             const midX = (bx + pad.x) * 0.5;
@@ -222,21 +228,9 @@ export class CoastalPine {
             ];
             const dist = Math.hypot(pad.x - bx, pad.y - by, pad.z - bz);
             const rStart = Math.min(0.11, 0.044 + dist * 0.032);
-            const boughGeo = buildTaperedBranchGeometry(
-                boughPts,
-                rStart,
-                0.025,
-                9,
-                6,
-                0.1,
-                4.0,
-                seed + i * 1.3,
-            );
-            this.geos.push(boughGeo);
-            const boughMesh = new THREE.Mesh(boughGeo, barkMat);
-            boughMesh.castShadow = true;
-            boughMesh.receiveShadow = true;
-            tree.add(boughMesh);
+            barkParts.push({
+                geo: buildTaperedBranchGeometry(boughPts, rStart, 0.025, 9, 6, 0.1, 4.0, seed + i * 1.3),
+            });
 
             const pivot = new THREE.Group();
             pivot.position.set(pad.x, pad.y, pad.z);
@@ -245,29 +239,31 @@ export class CoastalPine {
             pivot.rotation.set(baseRotX, 0, baseRotZ);
             tree.add(pivot);
 
-            // Main plush cushion + two overlapping sub-puffs for rich 3D silhouette from all angles
             const puffs: readonly (readonly [number, number, number, number])[] = [
                 [0, 0, 0, 1.0],
                 [-pad.rx * 0.42, -pad.ry * 0.14, pad.rz * 0.24, 0.68],
                 [pad.rx * 0.34, pad.ry * 0.1, -pad.rz * 0.26, 0.64],
             ];
-            puffs.forEach(([ox, oy, oz, sc], pIdx) => {
-                const puffGeo = buildPinePuffGeometry(
-                    pad.rx * sc,
-                    pad.ry * sc,
-                    pad.rz * sc,
-                    seed + i * 2.3 + pIdx * 1.7,
-                );
-                this.geos.push(puffGeo);
-                const puffMesh = new THREE.Mesh(puffGeo, foliageMat);
-                puffMesh.position.set(ox, oy, oz);
-                puffMesh.castShadow = true;
-                puffMesh.receiveShadow = true;
-                pivot.add(puffMesh);
-            });
+            const puffParts: MergePartSpec[] = puffs.map(([ox, oy, oz, sc], pIdx) => ({
+                geo: buildPinePuffGeometry(pad.rx * sc, pad.ry * sc, pad.rz * sc, seed + i * 2.3 + pIdx * 1.7),
+                matrix: new THREE.Matrix4().makeTranslation(ox, oy, oz),
+            }));
+            const mergedPuff = mergeGeometryParts(puffParts);
+            this.geos.push(mergedPuff);
+            const puffMesh = new THREE.Mesh(mergedPuff, foliageMat);
+            puffMesh.castShadow = true;
+            puffMesh.receiveShadow = true;
+            pivot.add(puffMesh);
 
             this.pads.push({ pivot, baseRotZ, baseRotX, phase: seed * 1.5 + i * 0.72 });
         });
+
+        const mergedBark = mergeGeometryParts(barkParts);
+        this.geos.push(mergedBark);
+        const barkMesh = new THREE.Mesh(mergedBark, barkMat);
+        barkMesh.castShadow = true;
+        barkMesh.receiveShadow = true;
+        tree.add(barkMesh);
     }
 
     public update(elapsedTime: number): void {

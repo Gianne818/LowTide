@@ -1,17 +1,33 @@
 import * as THREE from 'three';
+import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
+
+let sharedMapleMats: {
+    readonly barkMat: THREE.MeshStandardMaterial;
+    readonly leafMat: THREE.MeshStandardMaterial;
+} | null = null;
+
+function getSharedMapleMats() {
+    if (sharedMapleMats) return sharedMapleMats;
+    sharedMapleMats = {
+        barkMat: new THREE.MeshStandardMaterial({
+            color: 0x4f4542,
+            roughness: 0.88,
+            metalness: 0.02,
+        }),
+        leafMat: new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.8,
+            metalness: 0.0,
+        }),
+    };
+    return sharedMapleMats;
+}
 
 export type JapaneseMapleVariant = 'Autumn' | 'Coral' | 'Golden';
 
 export interface JapaneseMapleOptions {
     readonly variant?: JapaneseMapleVariant;
     readonly seed?: number;
-}
-
-interface MapleCanopyPivot {
-    readonly pivot: THREE.Group;
-    readonly baseRotX: number;
-    readonly baseRotZ: number;
-    readonly phase: number;
 }
 
 const MAPLE_PALETTES: Record<
@@ -100,28 +116,22 @@ function buildMapleLeafCloud(
 
 export class JapaneseMaple {
     public readonly group = new THREE.Group();
-    private readonly clouds: MapleCanopyPivot[] = [];
+    private readonly crownPivot = new THREE.Group();
+    private readonly phase: number;
     private readonly geos: THREE.BufferGeometry[] = [];
-    private readonly mats: THREE.Material[] = [];
 
     constructor(options: JapaneseMapleOptions = {}) {
         const variant = options.variant ?? 'Autumn';
         const seed = options.seed ?? 1.0;
+        this.phase = seed * 1.6;
         const palette = MAPLE_PALETTES[variant] ?? MAPLE_PALETTES.Autumn;
+        const { barkMat, leafMat } = getSharedMapleMats();
 
-        const barkMat = new THREE.MeshStandardMaterial({
-            color: 0x4f4542,
-            roughness: 0.88,
-            metalness: 0.02,
-        });
-        const leafMat = new THREE.MeshStandardMaterial({
-            vertexColors: true,
-            roughness: 0.8,
-            metalness: 0.0,
-        });
-        this.mats.push(barkMat, leafMat);
+        // 1-2. Merge static trunk and five limbs into one bark mesh, and all canopy clouds into one crown mesh
+        const crownOriginY = 2.0;
+        this.crownPivot.position.set(0, crownOriginY, 0);
+        this.group.add(this.crownPivot);
 
-        // 1. Graceful bifurcated slender dark trunk
         const leanX = Math.sin(seed * 2.1) * 0.22;
         const leanZ = Math.cos(seed * 1.7) * 0.2;
         const trunkPts = [
@@ -129,14 +139,10 @@ export class JapaneseMaple {
             new THREE.Vector3(leanX * 0.45, 0.72, leanZ * 0.45),
             new THREE.Vector3(leanX, 1.48, leanZ),
         ];
-        const trunkGeo = buildSlenderBranch(trunkPts, 0.2, 0.11, 10, 8);
-        this.geos.push(trunkGeo);
-        const trunk = new THREE.Mesh(trunkGeo, barkMat);
-        trunk.castShadow = true;
-        trunk.receiveShadow = true;
-        this.group.add(trunk);
+        const barkParts: MergePartSpec[] = [{ geo: buildSlenderBranch(trunkPts, 0.2, 0.11, 10, 8) }];
+        const foliageParts: MergePartSpec[] = [];
+        const unitScale = new THREE.Vector3(1, 1, 1);
 
-        // 2. Five graceful sweeping limbs arranged in full 360° layered fan tiers
         const limbSpecs: readonly (readonly [number, number, number, number, number])[] = [
             // [angleOffset, reach, tipY, rx, ry]
             [0.0, 1.38, 2.05, 0.92, 0.34],
@@ -159,62 +165,55 @@ export class JapaneseMaple {
                 ),
                 new THREE.Vector3(tipX, tipY, tipZ),
             ];
-            const limbGeo = buildSlenderBranch(limbPts, 0.088, 0.028, 8, 6);
-            this.geos.push(limbGeo);
-            const limb = new THREE.Mesh(limbGeo, barkMat);
-            limb.castShadow = true;
-            limb.receiveShadow = true;
-            this.group.add(limb);
+            barkParts.push({ geo: buildSlenderBranch(limbPts, 0.088, 0.028, 8, 6) });
 
-            // Layered twin fan clouds per limb for airy Momiji depth
-            const pivot = new THREE.Group();
-            pivot.position.set(tipX, tipY + 0.08, tipZ);
             const baseRotX = Math.sin(ang) * 0.06;
             const baseRotZ = -Math.cos(ang) * 0.06;
-            pivot.rotation.set(baseRotX, ang, baseRotZ);
-            this.group.add(pivot);
+            const limbMat = new THREE.Matrix4().compose(
+                new THREE.Vector3(tipX, tipY + 0.08 - crownOriginY, tipZ),
+                new THREE.Quaternion().setFromEuler(new THREE.Euler(baseRotX, ang, baseRotZ)),
+                unitScale,
+            );
+            const subMat = new THREE.Matrix4().multiplyMatrices(
+                limbMat,
+                new THREE.Matrix4().makeTranslation(rx * 0.42, 0.14, 0.12),
+            );
 
-            const mainGeo = buildMapleLeafCloud(rx, ry, rx * 0.86, palette, seed + i * 2.3);
-            this.geos.push(mainGeo);
-            const mainMesh = new THREE.Mesh(mainGeo, leafMat);
-            mainMesh.castShadow = true;
-            mainMesh.receiveShadow = true;
-            pivot.add(mainMesh);
-
-            const subGeo = buildMapleLeafCloud(rx * 0.66, ry * 0.72, rx * 0.62, palette, seed + i * 3.7 + 1.1);
-            this.geos.push(subGeo);
-            const subMesh = new THREE.Mesh(subGeo, leafMat);
-            subMesh.position.set(rx * 0.42, 0.14, 0.12);
-            subMesh.castShadow = true;
-            subMesh.receiveShadow = true;
-            pivot.add(subMesh);
-
-            this.clouds.push({ pivot, baseRotX, baseRotZ, phase: seed * 1.6 + i * 0.95 });
+            foliageParts.push(
+                { geo: buildMapleLeafCloud(rx, ry, rx * 0.86, palette, seed + i * 2.3), matrix: limbMat },
+                {
+                    geo: buildMapleLeafCloud(rx * 0.66, ry * 0.72, rx * 0.62, palette, seed + i * 3.7 + 1.1),
+                    matrix: subMat,
+                },
+            );
         });
 
-        // 3. Soft crown crest uniting the canopy
-        const crownPivot = new THREE.Group();
-        crownPivot.position.set(leanX, 2.86, leanZ);
-        this.group.add(crownPivot);
-        const crownGeo = buildMapleLeafCloud(1.06, 0.42, 0.98, palette, seed + 12.5);
-        this.geos.push(crownGeo);
-        const crownMesh = new THREE.Mesh(crownGeo, leafMat);
-        crownMesh.castShadow = true;
-        crownMesh.receiveShadow = true;
-        crownPivot.add(crownMesh);
-        this.clouds.push({ pivot: crownPivot, baseRotX: 0, baseRotZ: 0, phase: seed + 7.1 });
+        const mergedBark = mergeGeometryParts(barkParts);
+        this.geos.push(mergedBark);
+        const barkMesh = new THREE.Mesh(mergedBark, barkMat);
+        barkMesh.castShadow = true;
+        barkMesh.receiveShadow = true;
+        this.group.add(barkMesh);
+
+        // 3. Soft crown crest merged with limb clouds into one foliage draw call
+        foliageParts.push({
+            geo: buildMapleLeafCloud(1.06, 0.42, 0.98, palette, seed + 12.5),
+            matrix: new THREE.Matrix4().makeTranslation(leanX, 2.86 - crownOriginY, leanZ),
+        });
+        const mergedFoliage = mergeGeometryParts(foliageParts);
+        this.geos.push(mergedFoliage);
+        const foliageMesh = new THREE.Mesh(mergedFoliage, leafMat);
+        foliageMesh.castShadow = true;
+        foliageMesh.receiveShadow = true;
+        this.crownPivot.add(foliageMesh);
     }
 
     public update(elapsedTime: number): void {
-        for (let i = 0; i < this.clouds.length; i++) {
-            const c = this.clouds[i]!;
-            c.pivot.rotation.z = c.baseRotZ + Math.sin(elapsedTime * 1.6 + c.phase) * 0.036;
-            c.pivot.rotation.x = c.baseRotX + Math.cos(elapsedTime * 1.3 + c.phase) * 0.025;
-        }
+        this.crownPivot.rotation.z = Math.sin(elapsedTime * 1.6 + this.phase) * 0.028;
+        this.crownPivot.rotation.x = Math.cos(elapsedTime * 1.3 + this.phase) * 0.02;
     }
 
     public dispose(): void {
         for (const g of this.geos) g.dispose();
-        for (const m of this.mats) m.dispose();
     }
 }

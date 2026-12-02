@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getSharedOakLeafTexture, getSharedWillowTextures } from '../textures/foliageTextures';
+import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
 
 export type StorybookOakVariant = 'Grand' | 'Medium' | 'Sapling';
 
@@ -12,7 +13,6 @@ interface SharedOakAssets {
     readonly barkMat: THREE.MeshStandardMaterial;
     readonly coreMat: THREE.MeshStandardMaterial;
     readonly leafMat: THREE.MeshStandardMaterial;
-    readonly leafDepthMat: THREE.MeshDepthMaterial;
     readonly cardGeo: THREE.BufferGeometry;
     readonly coreGeo: THREE.BufferGeometry;
 }
@@ -21,17 +21,7 @@ const oakWindUniform = { uTime: { value: 0 } };
 let sharedOakAssets: SharedOakAssets | null = null;
 
 function createCurvedLeafCardGeometry(): THREE.BufferGeometry {
-    // Gently domed 2x2 subdivided card catches directional light softly from every angle
-    const geo = new THREE.PlaneGeometry(1, 1, 2, 2);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i);
-        const y = pos.getY(i);
-        const bulge = 0.16 * (1 - Math.min(1, (x * x + y * y) * 2.2));
-        pos.setZ(i, bulge);
-    }
-    geo.computeVertexNormals();
-    return geo;
+    return new THREE.PlaneGeometry(1, 1, 1, 1);
 }
 
 function getSharedOakAssets(): SharedOakAssets {
@@ -62,6 +52,7 @@ function getSharedOakAssets(): SharedOakAssets {
         side: THREE.DoubleSide,
     });
 
+    leafMat.customProgramCacheKey = () => 'lowtide_oak_leaf_v1';
     leafMat.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = oakWindUniform.uTime;
         shader.vertexShader =
@@ -80,15 +71,8 @@ function getSharedOakAssets(): SharedOakAssets {
             );
     };
 
-    const leafDepthMat = new THREE.MeshDepthMaterial({
-        depthPacking: THREE.RGBADepthPacking,
-        map: leafTex,
-        alphaTest: 0.48,
-        side: THREE.DoubleSide,
-    });
-
     const cardGeo = createCurvedLeafCardGeometry();
-    const coreGeo = new THREE.SphereGeometry(1, 16, 12);
+    const coreGeo = new THREE.SphereGeometry(1, 10, 8);
     const corePos = coreGeo.attributes.position as THREE.BufferAttribute;
     const coreCols = new Float32Array(corePos.count * 3);
     const cCoreBot = new THREE.Color(0x2c5c3a);
@@ -106,7 +90,7 @@ function getSharedOakAssets(): SharedOakAssets {
     }
     coreGeo.setAttribute('color', new THREE.BufferAttribute(coreCols, 3));
 
-    sharedOakAssets = { barkMat, coreMat, leafMat, leafDepthMat, cardGeo, coreGeo };
+    sharedOakAssets = { barkMat, coreMat, leafMat, cardGeo, coreGeo };
     return sharedOakAssets;
 }
 
@@ -171,7 +155,7 @@ export class StorybookOak {
         tree.scale.setScalar(scaleMult);
         this.group.add(tree);
 
-        // 1. Sturdy flared mossy trunk
+        // 1-3. Merge trunk, six root buttresses, and four forked boughs into one bark mesh
         const leanX = Math.sin(seed * 1.9) * 0.15;
         const leanZ = Math.cos(seed * 1.4) * 0.14;
         const trunkPts = [
@@ -179,14 +163,10 @@ export class StorybookOak {
             new THREE.Vector3(leanX * 0.35, 0.88, leanZ * 0.35),
             new THREE.Vector3(leanX, 2.02, leanZ),
         ];
-        const trunkGeo = buildMossyTrunkGeometry(trunkPts, 0.42, 0.22, 12, 10, 1.35, seed);
-        this.uniqueGeos.push(trunkGeo);
-        const trunk = new THREE.Mesh(trunkGeo, assets.barkMat);
-        trunk.castShadow = true;
-        trunk.receiveShadow = true;
-        tree.add(trunk);
+        const barkParts: MergePartSpec[] = [
+            { geo: buildMossyTrunkGeometry(trunkPts, 0.42, 0.22, 12, 10, 1.35, seed) },
+        ];
 
-        // 2. Six flared mossy root buttresses gripping the earth
         for (let r = 0; r < 6; r++) {
             const ang = (r / 6) * Math.PI * 2 + seed * 0.7;
             const rootPts = [
@@ -194,15 +174,9 @@ export class StorybookOak {
                 new THREE.Vector3(Math.cos(ang) * 0.54, 0.14, Math.sin(ang) * 0.54),
                 new THREE.Vector3(Math.cos(ang) * 0.92, -0.18, Math.sin(ang) * 0.92),
             ];
-            const rootGeo = buildMossyTrunkGeometry(rootPts, 0.13, 0.036, 6, 6, 0.95, seed + r);
-            this.uniqueGeos.push(rootGeo);
-            const rootMesh = new THREE.Mesh(rootGeo, assets.barkMat);
-            rootMesh.castShadow = true;
-            rootMesh.receiveShadow = true;
-            tree.add(rootMesh);
+            barkParts.push({ geo: buildMossyTrunkGeometry(rootPts, 0.13, 0.036, 6, 6, 0.95, seed + r) });
         }
 
-        // 3. Four thick forked boughs + canopy lobe definitions
         interface LobeSpec {
             readonly x: number;
             readonly y: number;
@@ -225,16 +199,20 @@ export class StorybookOak {
                 new THREE.Vector3(leanX + Math.cos(ang) * reach * 0.55, 2.24, leanZ + Math.sin(ang) * reach * 0.55),
                 new THREE.Vector3(tipX, tipY, tipZ),
             ];
-            const boughGeo = buildMossyTrunkGeometry(boughPts, 0.16, 0.06, 7, 7, 0.05, seed + b * 2.1);
-            this.uniqueGeos.push(boughGeo);
-            const bough = new THREE.Mesh(boughGeo, assets.barkMat);
-            bough.castShadow = true;
-            bough.receiveShadow = true;
-            tree.add(bough);
+            barkParts.push({
+                geo: buildMossyTrunkGeometry(boughPts, 0.16, 0.06, 7, 7, 0.05, seed + b * 2.1),
+            });
 
             const r = 1.02 + (b % 2) * 0.14;
             lobes.push({ x: tipX, y: tipY + 0.18, z: tipZ, rx: r, ry: r * 0.72, rz: r, cards: 32 });
         }
+
+        const mergedBarkGeo = mergeGeometryParts(barkParts);
+        this.uniqueGeos.push(mergedBarkGeo);
+        const barkMesh = new THREE.Mesh(mergedBarkGeo, assets.barkMat);
+        barkMesh.castShadow = true;
+        barkMesh.receiveShadow = true;
+        tree.add(barkMesh);
 
         // Central lush crown dome + two shoulder domes
         lobes.push(
@@ -243,22 +221,28 @@ export class StorybookOak {
             { x: leanX - 0.46, y: 3.02, z: leanZ + 0.42, rx: 0.9, ry: 0.66, rz: 0.88, cards: 22 },
         );
 
-        // 4. Soft shaded inner canopy core (hugs leaf cards tightly so zero gaps show)
-        for (const l of lobes) {
-            const core = new THREE.Mesh(assets.coreGeo, assets.coreMat);
-            core.position.set(l.x, l.y - 0.02, l.z);
-            core.scale.set(l.rx * 0.84, l.ry * 0.82, l.rz * 0.84);
-            core.castShadow = true;
-            core.receiveShadow = true;
-            tree.add(core);
-        }
+        // 4. Merge soft shaded inner canopy core domes into one draw call
+        const coreParts: MergePartSpec[] = lobes.map((l) => ({
+            geo: assets.coreGeo,
+            disposeSource: false,
+            matrix: new THREE.Matrix4().compose(
+                new THREE.Vector3(l.x, l.y - 0.02, l.z),
+                new THREE.Quaternion(),
+                new THREE.Vector3(l.rx * 0.84, l.ry * 0.82, l.rz * 0.84),
+            ),
+        }));
+        const mergedCoreGeo = mergeGeometryParts(coreParts);
+        this.uniqueGeos.push(mergedCoreGeo);
+        const coreMesh = new THREE.Mesh(mergedCoreGeo, assets.coreMat);
+        coreMesh.castShadow = true;
+        coreMesh.receiveShadow = true;
+        tree.add(coreMesh);
 
         // 5. Instanced scalloped leaf cards hugging each lobe cleanly (bright top, shadowed bottom)
         const totalCards = lobes.reduce((sum, l) => sum + l.cards, 0);
         this.instancedLeaves = new THREE.InstancedMesh(assets.cardGeo, assets.leafMat, totalCards);
-        this.instancedLeaves.castShadow = true;
+        this.instancedLeaves.castShadow = false;
         this.instancedLeaves.receiveShadow = true;
-        this.instancedLeaves.customDepthMaterial = assets.leafDepthMat;
 
         const dummy = new THREE.Object3D();
         const dir = new THREE.Vector3();

@@ -6,57 +6,60 @@ export interface GrassSample {
     readonly z: number;
 }
 
+export interface FlowerSample {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly color: number;
+}
+
 export interface GrassFieldOptions {
     readonly samples: readonly GrassSample[];
     readonly flowerCount?: number;
     readonly grassPalette?: readonly number[];
     readonly flowerColors?: readonly number[];
+    readonly flowerSamples?: readonly FlowerSample[];
 }
 
-export class GrassField {
-    public readonly group = new THREE.Group();
+interface SharedGrassAssets {
+    readonly bladeGeo: THREE.BufferGeometry;
+    readonly grassMat: THREE.MeshStandardMaterial;
+    readonly flowerGeo: THREE.BufferGeometry;
+    readonly flowerMat: THREE.MeshStandardMaterial;
+    readonly uTime: { value: number };
+    readonly uPlayerPos: { value: THREE.Vector3 };
+}
 
-    private readonly bladeGeo: THREE.BufferGeometry;
-    private readonly grassMat: THREE.MeshStandardMaterial;
-    private readonly grassInst: THREE.InstancedMesh;
+let sharedGrassAssets: SharedGrassAssets | null = null;
 
-    private readonly flowerGeo: THREE.BufferGeometry;
-    private readonly flowerMat: THREE.MeshStandardMaterial;
-    private readonly flowerInst: THREE.InstancedMesh | null = null;
+function getSharedGrassAssets(): SharedGrassAssets {
+    if (sharedGrassAssets) return sharedGrassAssets;
 
-    private readonly uTime = { value: 0 };
-    private readonly uPlayerPos = { value: new THREE.Vector3(0, 0, 0) };
+    const uTime = { value: 0 };
+    const uPlayerPos = { value: new THREE.Vector3(0, 0, 0) };
 
-    constructor(options: GrassFieldOptions) {
-        const {
-            samples,
-            flowerCount = 135,
-            grassPalette = [0x6f9849, 0x82ab55, 0x97bb62, 0x769f50],
-            flowerColors = [0xf7f2e4, 0xf2c6cc, 0xc7d9ee, 0xf4e095],
-        } = options;
+    const bladeGeo = new THREE.BufferGeometry();
+    const bVerts = new Float32Array([-0.042, 0.0, 0.0, 0.042, 0.0, 0.0, 0.0, 0.38, 0.0]);
+    bladeGeo.setAttribute('position', new THREE.BufferAttribute(bVerts, 3));
+    bladeGeo.computeVertexNormals();
 
-        this.bladeGeo = new THREE.BufferGeometry();
-        const bVerts = new Float32Array([-0.042, 0.0, 0.0, 0.042, 0.0, 0.0, 0.0, 0.38, 0.0]);
-        this.bladeGeo.setAttribute('position', new THREE.BufferAttribute(bVerts, 3));
-        this.bladeGeo.computeVertexNormals();
-
-        this.grassMat = new THREE.MeshStandardMaterial({
-            color: 0x89b15c,
-            roughness: 0.86,
-            side: THREE.DoubleSide,
-        });
-
-        this.grassMat.onBeforeCompile = (shader) => {
-            shader.uniforms.uTime = this.uTime;
-            shader.uniforms.uPlayerPos = this.uPlayerPos;
-            shader.vertexShader =
-                `
+    const grassMat = new THREE.MeshStandardMaterial({
+        color: 0x89b15c,
+        roughness: 0.86,
+        side: THREE.DoubleSide,
+    });
+    grassMat.customProgramCacheKey = () => 'lowtide_grass_v1';
+    grassMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = uTime;
+        shader.uniforms.uPlayerPos = uPlayerPos;
+        shader.vertexShader =
+            `
         uniform float uTime;
         uniform vec3 uPlayerPos;
       ` + shader.vertexShader;
-            shader.vertexShader = shader.vertexShader.replace(
-                '#include <begin_vertex>',
-                `
+        shader.vertexShader = shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            `
         #include <begin_vertex>
         vec4 instWorld = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         float tipFactor = clamp(position.y / 0.38, 0.0, 1.0);
@@ -74,13 +77,40 @@ export class GrassField {
           transformed.y -= push * 0.35;
         }
         `,
-            );
-        };
+        );
+    };
+
+    const flowerGeo = new THREE.OctahedronGeometry(0.055, 0);
+    const flowerMat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
+
+    sharedGrassAssets = { bladeGeo, grassMat, flowerGeo, flowerMat, uTime, uPlayerPos };
+    return sharedGrassAssets;
+}
+
+export class GrassField {
+    public readonly group = new THREE.Group();
+
+    private readonly assets = getSharedGrassAssets();
+    private readonly grassInst: THREE.InstancedMesh;
+    private readonly flowerInst: THREE.InstancedMesh | null = null;
+
+    constructor(options: GrassFieldOptions) {
+        const {
+            samples,
+            flowerCount = 135,
+            grassPalette = [0x6f9849, 0x82ab55, 0x97bb62, 0x769f50],
+            flowerColors = [0xf7f2e4, 0xf2c6cc, 0xc7d9ee, 0xf4e095],
+            flowerSamples,
+        } = options;
 
         const dummy = new THREE.Object3D();
         const tmpColor = new THREE.Color();
 
-        this.grassInst = new THREE.InstancedMesh(this.bladeGeo, this.grassMat, samples.length);
+        this.grassInst = new THREE.InstancedMesh(
+            this.assets.bladeGeo,
+            this.assets.grassMat,
+            samples.length,
+        );
         for (let i = 0; i < samples.length; i++) {
             const s = samples[i]!;
             dummy.position.set(s.x, s.y, s.z);
@@ -96,12 +126,31 @@ export class GrassField {
         if (this.grassInst.instanceColor) this.grassInst.instanceColor.needsUpdate = true;
         this.group.add(this.grassInst);
 
-        // Tiny pastel wildflowers scattered among the tall grass
-        this.flowerGeo = new THREE.SphereGeometry(0.055, 6, 5);
-        this.flowerMat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
-
-        if (samples.length > 0 && flowerCount > 0) {
-            this.flowerInst = new THREE.InstancedMesh(this.flowerGeo, this.flowerMat, flowerCount);
+        if (flowerSamples && flowerSamples.length > 0) {
+            this.flowerInst = new THREE.InstancedMesh(
+                this.assets.flowerGeo,
+                this.assets.flowerMat,
+                flowerSamples.length,
+            );
+            for (let i = 0; i < flowerSamples.length; i++) {
+                const f = flowerSamples[i]!;
+                dummy.position.set(f.x, f.y, f.z);
+                dummy.rotation.set(0, 0, 0);
+                dummy.scale.set(1.0, 0.7, 1.0);
+                dummy.updateMatrix();
+                this.flowerInst.setMatrixAt(i, dummy.matrix);
+                tmpColor.setHex(f.color);
+                this.flowerInst.setColorAt(i, tmpColor);
+            }
+            this.flowerInst.instanceMatrix.needsUpdate = true;
+            if (this.flowerInst.instanceColor) this.flowerInst.instanceColor.needsUpdate = true;
+            this.group.add(this.flowerInst);
+        } else if (samples.length > 0 && flowerCount > 0) {
+            this.flowerInst = new THREE.InstancedMesh(
+                this.assets.flowerGeo,
+                this.assets.flowerMat,
+                flowerCount,
+            );
             for (let i = 0; i < flowerCount; i++) {
                 const s = samples[Math.floor((i * 17) % samples.length)]!;
                 dummy.position.set(s.x, s.y + 0.3 + Math.random() * 0.12, s.z);
@@ -119,16 +168,12 @@ export class GrassField {
     }
 
     public update(elapsedTime: number, playerPos: THREE.Vector3): void {
-        this.uTime.value = elapsedTime;
-        this.uPlayerPos.value.copy(playerPos);
+        this.assets.uTime.value = elapsedTime;
+        this.assets.uPlayerPos.value.copy(playerPos);
     }
 
     public dispose(): void {
         this.grassInst.dispose();
         this.flowerInst?.dispose();
-        this.bladeGeo.dispose();
-        this.grassMat.dispose();
-        this.flowerGeo.dispose();
-        this.flowerMat.dispose();
     }
 }

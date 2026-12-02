@@ -1,14 +1,26 @@
 import './ui/styles/main.css';
 import * as THREE from 'three';
-import { getNextTimeMode, type TimeMode } from './assets/palettes/timePalettes';
-import { DEFAULT_HAIR_ID, isCloakId, type CloakId, type HairId } from './assets/palettes/cosmetics';
+import {
+    DIURNAL_PHASES,
+    getNextDiurnalPhase,
+    PHASE_DURATION_SECONDS,
+    type DiurnalPhase,
+} from './assets/palettes/timePalettes';
+import {
+    DEFAULT_HAIR_ID,
+    isCloakId,
+    type CloakId,
+    type HairId,
+} from './assets/palettes/cosmetics';
 import { isHairId } from './entities/wanderer/hair/HairStyle';
 import { AtmosphereSystem } from './environment/AtmosphereSystem';
 import { AudioEngine, DEFAULT_SOUNDSCAPE_MIX, type SoundscapeMix } from './environment/AudioEngine';
+import { FULL_DAY_CYCLE_SECONDS, ResourceSystem } from './environment/ResourceSystem';
 import { TideSystem } from './environment/TideSystem';
 import { WaterSystem } from './environment/WaterSystem';
 import { WeatherParticles } from './environment/WeatherParticles';
 import { InteractableManager } from './entities/InteractableManager';
+import { CinematicDirector } from './core/CinematicDirector';
 import { ProjectileSystem } from './entities/Projectiles';
 import { Wanderer } from './entities/Wanderer';
 import { ZoneManager } from './zones/ZoneManager';
@@ -17,9 +29,33 @@ import { terraceMeadowZone } from './zones/terraceMeadow';
 import { openShallowsZone } from './zones/openShallows';
 import { buildCustomZoneDefinition, loadCustomZoneDefinitions } from './zones/customZone';
 import { LANTERN_PLACEMENTS } from './zones/terraceMeadow/layout';
+import terracePlacedProps from './zones/terraceMeadow/placedProps.json';
+import type { PlacedPropSpec } from './zones/placedProps';
 import { HudController } from './ui/HudController';
-import { SettingsDrawer } from './ui/SettingsDrawer';
+import { SettingsDrawer, type FpsCap, type GraphicsQuality } from './ui/SettingsDrawer';
 import { FieldJournal } from './ui/FieldJournal';
+import { ShrineModal } from './ui/ShrineModal';
+import { TouchJoystick } from './ui/TouchJoystick';
+
+const isTouchDevice = (): boolean =>
+    window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+
+const isGraphicsQuality = (v: unknown): v is GraphicsQuality =>
+    v === 'low' || v === 'medium' || v === 'high';
+const isFpsCap = (v: unknown): v is FpsCap => v === 30 || v === 45 || v === 60;
+
+interface GraphicsPresetConfig {
+    readonly maxDpr: number;
+    readonly shadows: boolean;
+    readonly shadowMapSize: 512 | 1024;
+    readonly shadowType: THREE.ShadowMapType;
+}
+
+const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPresetConfig> = {
+    low: { maxDpr: 1.0, shadows: false, shadowMapSize: 512, shadowType: THREE.PCFShadowMap },
+    medium: { maxDpr: 1.15, shadows: true, shadowMapSize: 512, shadowType: THREE.PCFShadowMap },
+    high: { maxDpr: 1.5, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFSoftShadowMap },
+};
 
 // ---------------------------------------------------------------------------
 // Local persistence (compatible with v2 multi-zone schema + v1 fallback)
@@ -33,11 +69,23 @@ interface LowtideSave {
     waterWalkUnlocked: boolean;
     moments: string[];
     litLanterns: Record<string, string[]>;
+    resources?: { sunmotes: number; starlight: number };
+    collectedCaches?: Record<string, string[]>;
+    collectedSpots?: Record<string, Record<string, number>>;
+    unlockedItems?: string[];
+    graphicsQuality?: GraphicsQuality;
+    fpsCap?: FpsCap;
 }
 
 function getDefaultLitLanterns(): Record<string, string[]> {
+    const props = Array.isArray(terracePlacedProps)
+        ? (terracePlacedProps as readonly PlacedPropSpec[])
+        : ((terracePlacedProps as { props?: readonly PlacedPropSpec[] }).props ?? []);
+    const placedDefaults = props
+        .map((p, i) => (p.type === 'lantern' && p.variant !== 'Unlit' ? `placed_lantern_${i + 1}` : null))
+        .filter((id): id is string => id !== null);
     return {
-        terraceMeadow: LANTERN_PLACEMENTS.filter((l) => l.defaultLit).map((l) => l.id),
+        terraceMeadow: [...LANTERN_PLACEMENTS.filter((l) => l.defaultLit).map((l) => l.id), ...placedDefaults],
     };
 }
 
@@ -49,11 +97,46 @@ function loadSave(): LowtideSave {
         waterWalkUnlocked: false,
         moments: [],
         litLanterns: getDefaultLitLanterns(),
+        resources: { sunmotes: 0, starlight: 0 },
+        collectedSpots: {},
+        unlockedItems: [],
+        graphicsQuality: isTouchDevice() ? 'medium' : 'high',
+        fpsCap: 60,
     };
     try {
         const raw = localStorage.getItem(SAVE_KEY);
         if (!raw) return fallback;
         const parsed = JSON.parse(raw) as Partial<LowtideSave>;
+        const resRaw = parsed.resources;
+        const sunmotes =
+            resRaw && typeof resRaw.sunmotes === 'number' && Number.isFinite(resRaw.sunmotes)
+                ? Math.max(0, Math.floor(resRaw.sunmotes))
+                : 0;
+        const starlight =
+            resRaw && typeof resRaw.starlight === 'number' && Number.isFinite(resRaw.starlight)
+                ? Math.max(0, Math.floor(resRaw.starlight))
+                : 0;
+        const collectedSpots: Record<string, Record<string, number>> = {};
+        if (parsed.collectedCaches && typeof parsed.collectedCaches === 'object') {
+            for (const [zk, arr] of Object.entries(parsed.collectedCaches)) {
+                if (!Array.isArray(arr)) continue;
+                collectedSpots[zk] ??= {};
+                for (const id of arr) {
+                    if (typeof id === 'string') collectedSpots[zk]![id] = 0;
+                }
+            }
+        }
+        if (parsed.collectedSpots && typeof parsed.collectedSpots === 'object') {
+            for (const [zk, mapObj] of Object.entries(parsed.collectedSpots)) {
+                if (!mapObj || typeof mapObj !== 'object' || Array.isArray(mapObj)) continue;
+                collectedSpots[zk] ??= {};
+                for (const [sid, cyc] of Object.entries(mapObj)) {
+                    if (typeof cyc === 'number' && Number.isFinite(cyc)) {
+                        collectedSpots[zk]![sid] = cyc;
+                    }
+                }
+            }
+        }
         return {
             cloakColor: isCloakId(parsed.cloakColor) ? parsed.cloakColor : fallback.cloakColor,
             wearHat: typeof parsed.wearHat === 'boolean' ? parsed.wearHat : fallback.wearHat,
@@ -65,8 +148,17 @@ function loadSave(): LowtideSave {
             moments: Array.isArray(parsed.moments) ? parsed.moments.filter((x) => typeof x === 'string') : [],
             litLanterns:
                 parsed.litLanterns && typeof parsed.litLanterns === 'object'
-                    ? parsed.litLanterns
+                    ? { ...fallback.litLanterns, ...parsed.litLanterns }
                     : fallback.litLanterns,
+            resources: { sunmotes, starlight },
+            collectedSpots,
+            unlockedItems: Array.isArray(parsed.unlockedItems)
+                ? parsed.unlockedItems.filter((x): x is string => typeof x === 'string')
+                : [],
+            graphicsQuality: isGraphicsQuality(parsed.graphicsQuality)
+                ? parsed.graphicsQuality
+                : fallback.graphicsQuality,
+            fpsCap: isFpsCap(parsed.fpsCap) ? parsed.fpsCap : fallback.fpsCap,
         };
     } catch {
         return fallback;
@@ -87,8 +179,9 @@ function writeSave(data: LowtideSave): void {
 const container = document.getElementById('canvas-container')!;
 const scene = new THREE.Scene();
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+let maxPixelRatio = 1.5;
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -118,6 +211,8 @@ const camera = new THREE.OrthographicCamera(
 const perspCamera = new THREE.PerspectiveCamera(48, aspect0, 0.15, 220);
 let activeCamera: THREE.Camera = camera;
 let sitCamBlend = 0;
+let shrineCamBlend = 0;
+let shrineCamAnchor: THREE.Vector3 | null = null;
 
 const BASE_CAM_YAW = 0.24;
 const CAM_DIST = 34;
@@ -134,11 +229,37 @@ const litLanternMap = new Map<string, Set<string>>();
 for (const [zoneKey, ids] of Object.entries(saveData.litLanterns)) {
     litLanternMap.set(zoneKey, new Set(ids));
 }
+const collectedSpotMap = new Map<string, Map<string, number>>();
+for (const [zoneKey, spots] of Object.entries(saveData.collectedSpots ?? {})) {
+    const m = new Map<string, number>();
+    for (const [sid, cyc] of Object.entries(spots)) m.set(sid, cyc);
+    collectedSpotMap.set(zoneKey, m);
+}
+const resources = {
+    sunmotes: saveData.resources?.sunmotes ?? 0,
+    starlight: saveData.resources?.starlight ?? 0,
+};
+const unlockedItems = new Set<string>(saveData.unlockedItems ?? []);
 
-let timeMode: TimeMode = 'morning';
-let followCamera = false;
-let cameraZoom = 1.0;
-let targetZoom = 1.0;
+const isPortraitViewport = (): boolean =>
+    window.innerWidth / Math.max(1, window.innerHeight) < 0.85;
+
+const MAX_ZOOM = 2.2;
+function computeMinZoom(worldSize: number): number {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const camPitchSin = CAM_HEIGHT / Math.hypot(CAM_DIST, CAM_HEIGHT);
+    const safeSpan = Math.max(20, worldSize - 10);
+    const minW = (frustumSize * aspect) / safeSpan;
+    const minZ = frustumSize / (safeSpan * camPitchSin);
+    return Math.min(1.8, Math.max(0.85, Math.ceil(Math.max(minW, minZ) * 20) / 20));
+}
+
+let timeMode: DiurnalPhase = 'morning';
+let cycleElapsed = 0;
+let hudRainState = false;
+let followCamera = isPortraitViewport();
+let cameraZoom = Math.max(1.0, computeMinZoom(44));
+let targetZoom = cameraZoom;
 let orbitYawOffset = 0.0;
 let targetOrbitYaw = 0.0;
 let sitOrbitYaw = 0.0;
@@ -148,11 +269,22 @@ let targetSitOrbitPitch = DEFAULT_SIT_PITCH;
 let wasSitting = false;
 let audioEnabled = true;
 const mix: SoundscapeMix = { ...DEFAULT_SOUNDSCAPE_MIX };
+let graphicsQuality: GraphicsQuality = saveData.graphicsQuality ?? (isTouchDevice() ? 'medium' : 'high');
+let fpsCap: FpsCap = saveData.fpsCap ?? 60;
+let minFrameMs = 1000 / fpsCap;
 
 function persist(): void {
     const litObj: Record<string, string[]> = {};
     litLanternMap.forEach((set, z) => {
         litObj[z] = Array.from(set);
+    });
+    const spotsObj: Record<string, Record<string, number>> = {};
+    collectedSpotMap.forEach((spotMap, z) => {
+        const rec: Record<string, number> = {};
+        spotMap.forEach((cyc, id) => {
+            rec[id] = cyc;
+        });
+        spotsObj[z] = rec;
     });
     writeSave({
         cloakColor: saveData.cloakColor,
@@ -161,6 +293,11 @@ function persist(): void {
         waterWalkUnlocked: saveData.waterWalkUnlocked,
         moments: Array.from(unlockedMoments),
         litLanterns: litObj,
+        resources: { ...resources },
+        collectedSpots: spotsObj,
+        unlockedItems: Array.from(unlockedItems),
+        graphicsQuality,
+        fpsCap,
     });
 }
 
@@ -169,12 +306,57 @@ const tide = new TideSystem();
 const water = new WaterSystem(scene);
 water.update(0, tide.currentY);
 const atmosphere = new AtmosphereSystem(scene, water);
+
+function applyGraphicsQuality(quality: GraphicsQuality): void {
+    graphicsQuality = quality;
+    const preset = GRAPHICS_PRESETS[quality];
+    maxPixelRatio = preset.maxDpr;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const shaderFlagsChanged =
+        renderer.shadowMap.enabled !== preset.shadows ||
+        renderer.shadowMap.type !== preset.shadowType;
+    renderer.shadowMap.enabled = preset.shadows;
+    renderer.shadowMap.type = preset.shadowType;
+    atmosphere.setShadowQuality(preset.shadows, preset.shadowMapSize);
+
+    if (shaderFlagsChanged) {
+        scene.traverse((obj) => {
+            const mat = (obj as THREE.Mesh).material;
+            if (!mat) return;
+            const mats = Array.isArray(mat) ? mat : [mat];
+            for (const m of mats) m.needsUpdate = true;
+        });
+    }
+}
+
+applyGraphicsQuality(graphicsQuality);
 const weather = new WeatherParticles(scene);
 const audio = new AudioEngine();
 const projectiles = new ProjectileSystem(scene);
 const interactables = new InteractableManager();
+const cinematic = new CinematicDirector();
 const wanderer = new Wanderer(scene, saveData.cloakColor, saveData.wearHat, saveData.hairStyle);
 wanderer.setWaterWalk(saveData.waterWalkUnlocked);
+const resourceSystem = new ResourceSystem(scene, {
+    onCollect: (kind, zoneId, spotId) => {
+        resources[kind] += 1;
+        if (spotId) {
+            let map = collectedSpotMap.get(zoneId);
+            if (!map) {
+                map = new Map();
+                collectedSpotMap.set(zoneId, map);
+            }
+            map.set(spotId, Math.floor(cycleElapsed / FULL_DAY_CYCLE_SECONDS));
+        }
+        persist();
+        audio.init();
+        audio.playResourceChime(kind);
+        hud.syncResources(resources.sunmotes, resources.starlight, kind);
+        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+    },
+});
 
 const projectileCallbacks = {
     onRipple: (x: number, z: number, strength: number) => water.spawnRipple(x, z, strength),
@@ -191,12 +373,22 @@ const wandererCallbacks = {
 const closeAllDrawers = () => {
     settingsDrawer.setOpen(false);
     fieldJournal.setOpen(false);
+    shrineModal.setOpen(false);
+    wanderer.stopPraying();
 };
 
 const setZoom = (val: number): number => {
-    targetZoom = Math.max(0.8, Math.min(2.2, Math.round(val * 20) / 20));
+    const minZoom = computeMinZoom(zoneManager.getCurrent()?.worldSize ?? 44);
+    targetZoom = Math.max(minZoom, Math.min(MAX_ZOOM, Math.round(val * 20) / 20));
     settingsDrawer.syncZoom(targetZoom);
     return targetZoom;
+};
+
+const syncZoomLimits = (worldSize = zoneManager.getCurrent()?.worldSize ?? 44): void => {
+    const minZoom = computeMinZoom(worldSize);
+    settingsDrawer.syncZoomBounds(minZoom, MAX_ZOOM);
+    setZoom(targetZoom);
+    cameraZoom = Math.max(minZoom, Math.min(MAX_ZOOM, cameraZoom));
 };
 
 const triggerActiveInteraction = () => {
@@ -204,20 +396,57 @@ const triggerActiveInteraction = () => {
         wanderer.standUp();
         return;
     }
+    if (wanderer.praying) {
+        closeAllDrawers();
+        return;
+    }
     interactables.triggerActive();
+};
+
+const toggleFullscreen = (): void => {
+    const docAny = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const rootAny = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    const activeEl = document.fullscreenElement ?? docAny.webkitFullscreenElement;
+    if (activeEl) {
+        if (document.exitFullscreen) void document.exitFullscreen().catch(() => {});
+        else docAny.webkitExitFullscreen?.();
+    } else {
+        if (document.documentElement.requestFullscreen) {
+            void document.documentElement.requestFullscreen().catch(() => {});
+        } else {
+            rootAny.webkitRequestFullscreen?.();
+        }
+    }
+};
+
+const syncHudWeather = (): void => {
+    hud.syncTopHud(timeMode, tide.highTide, audioEnabled, hudRainState);
 };
 
 const hud = new HudController({
     onCycleTime: () => {
         audio.init();
-        timeMode = getNextTimeMode(timeMode);
-        hud.syncTopHud(timeMode, tide.highTide, audioEnabled);
+        const curIdx = DIURNAL_PHASES.indexOf(timeMode);
+        timeMode = getNextDiurnalPhase(timeMode);
+        const nextIdx = DIURNAL_PHASES.indexOf(timeMode);
+        const fullCycles = Math.floor(cycleElapsed / FULL_DAY_CYCLE_SECONDS) + (nextIdx <= curIdx ? 1 : 0);
+        cycleElapsed = fullCycles * FULL_DAY_CYCLE_SECONDS + nextIdx * PHASE_DURATION_SECONDS;
+        syncHudWeather();
     },
     onToggleAudio: () => {
         audio.init();
         audioEnabled = !audioEnabled;
         audio.setEnabled(audioEnabled);
-        hud.syncTopHud(timeMode, tide.highTide, audioEnabled);
+        syncHudWeather();
+    },
+    onToggleFullscreen: () => {
+        audio.init();
+        toggleFullscreen();
     },
     onToggleSettings: () => {
         audio.init();
@@ -244,11 +473,21 @@ const settingsDrawer = new SettingsDrawer({
     },
     onSetZoom: setZoom,
     onResetView: () => {
-        followCamera = false;
+        followCamera = isPortraitViewport();
         targetOrbitYaw = 0;
         targetSitOrbitYaw = 0;
         targetSitOrbitPitch = DEFAULT_SIT_PITCH;
         setZoom(1.0);
+        settingsDrawer.syncFollow(followCamera);
+    },
+    onSelectQuality: (quality) => {
+        applyGraphicsQuality(quality);
+        persist();
+    },
+    onSelectFps: (fps) => {
+        fpsCap = fps;
+        minFrameMs = 1000 / fpsCap;
+        persist();
     },
     onSelectCloak: (cloak) => {
         saveData.cloakColor = cloak;
@@ -273,6 +512,9 @@ const settingsDrawer = new SettingsDrawer({
     },
     onResetProgress: () => {
         audio.init();
+        cinematic.cancel();
+        wanderer.setCinematicPose(null);
+        hud.setCinematicMode(false);
         saveData.waterWalkUnlocked = false;
         wanderer.setWaterWalk(false);
         unlockedMoments.clear();
@@ -280,12 +522,18 @@ const settingsDrawer = new SettingsDrawer({
         for (const [zoneKey, ids] of Object.entries(getDefaultLitLanterns())) {
             litLanternMap.set(zoneKey, new Set(ids));
         }
+        resources.sunmotes = 0;
+        resources.starlight = 0;
+        collectedSpotMap.clear();
+        unlockedItems.clear();
         tide.setHighTide(true);
         tide.currentY = tide.targetY;
         water.update(elapsedTime, tide.currentY);
         persist();
         closeAllDrawers();
-        hud.syncTopHud(timeMode, tide.highTide, audioEnabled);
+        syncHudWeather();
+        hud.syncResources(resources.sunmotes, resources.starlight);
+        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
         zoneManager.loadZone('terraceMeadow');
         hud.showToast('Journey progress reset — High Tide returns');
     },
@@ -299,12 +547,22 @@ const fieldJournal = new FieldJournal({
         audio.setMix(mix);
         settingsDrawer.syncMix(mix);
         if (preset === 'rain') {
-            timeMode = 'drizzle';
-            hud.syncTopHud(timeMode, tide.highTide, audioEnabled);
+            atmosphere.triggerRainShower(65);
+        } else if (preset === 'calm' && atmosphere.isRaining()) {
+            atmosphere.clearRain();
         }
     },
     onClose: closeAllDrawers,
 });
+
+const shrineModal = new ShrineModal({
+    onClose: closeAllDrawers,
+});
+
+const editorParam = import.meta.env.DEV
+    ? new URLSearchParams(window.location.search).get('editor')
+    : null;
+let isEditorMode = editorParam === '1' || editorParam === 'true';
 
 // Zone Manager
 const zoneManager = new ZoneManager({
@@ -328,6 +586,7 @@ const zoneManager = new ZoneManager({
             if (nextLit) set.add(lanternId);
             else set.delete(lanternId);
             persist();
+            hud.syncLanternProgress(zoneManager.getCurrent()?.getLanternProgress?.() ?? null);
             return nextLit;
         },
         areAllLanternsLit: (zoneId: ZoneId, lanternIds: readonly string[]) => {
@@ -337,7 +596,7 @@ const zoneManager = new ZoneManager({
         isHighTide: () => tide.highTide,
         toggleTide: () => {
             const nowHigh = tide.toggle();
-            hud.syncTopHud(timeMode, nowHigh, audioEnabled);
+            syncHudWeather();
             return nowHigh;
         },
         hasWaterWalk: () => wanderer.waterWalkUnlocked,
@@ -349,12 +608,35 @@ const zoneManager = new ZoneManager({
             audio.playMomentChime();
             hud.showToast('Blessing Awakened — You can now walk across water');
         },
+        revokeWaterWalk: () => {
+            if (!wanderer.waterWalkUnlocked) return;
+            wanderer.setWaterWalk(false);
+            saveData.waterWalkUnlocked = false;
+            persist();
+            audio.playLanternTone(false);
+            hud.showToast('The dark torii absorbs your water-walking blessing');
+        },
         showToast: (message: string) => hud.showToast(message),
+        playCinematic: (spec) => {
+            closeAllDrawers();
+            cinematic.play({
+                ...spec,
+                onStart: () => {
+                    if (spec.hideHud !== false) hud.setCinematicMode(true);
+                    spec.onStart?.();
+                },
+                onComplete: () => {
+                    wanderer.setCinematicPose(null);
+                    hud.setCinematicMode(false);
+                    spec.onComplete?.();
+                },
+            });
+        },
         requestZoneTransition: (targetZone, spawnOverride) => {
             zoneManager.transitionTo(targetZone, spawnOverride, (faded) => hud.setZoneFade(faded));
         },
         unlockMoment: (momentId: string) => {
-            if (unlockedMoments.has(momentId)) return;
+            if (unlockedMoments.has(momentId)) return false;
             unlockedMoments.add(momentId);
             persist();
             const currentZone = zoneManager.getCurrent();
@@ -364,9 +646,11 @@ const zoneManager = new ZoneManager({
                 audio.playMomentChime();
                 if (found) hud.showToast(`Moment Recorded: ${found.title}`);
             }
+            return true;
         },
         toggleSit: (spot) => wanderer.toggleSit(spot),
         isPlayerSitting: () => wanderer.sitting,
+        batchStaticFoliage: () => !isEditorMode,
         spawnRipple: (x, z, strength = 1.0) => water.spawnRipple(x, z, strength),
         launchSkippedStone: (ox, oz) =>
             projectiles.launchSkippedStone(ox, oz, tide.currentY, projectileCallbacks),
@@ -374,11 +658,34 @@ const zoneManager = new ZoneManager({
         playWindChime: (vol, count) => audio.playWindChime(vol, count),
         playWaterPlop: (pitch, vol) => audio.playWaterPlop(pitch, vol),
         playDistantBird: (vol) => audio.playDistantBird(vol),
+        openShrineModal: (shrinePos) => {
+            closeAllDrawers();
+            if (shrinePos) {
+                wanderer.startPraying(shrinePos.x, shrinePos.z);
+                shrineCamAnchor ??= new THREE.Vector3();
+                shrineCamAnchor.set(shrinePos.x, shrinePos.y, shrinePos.z);
+            }
+            shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+            shrineModal.setOpen(true);
+            hud.revealMobileHud();
+        },
     },
     onZoneLoaded: (zone) => {
+        cinematic.cancel();
+        wanderer.setCinematicPose(null);
+        wanderer.stopPraying();
+        hud.setCinematicMode(false);
         fixedCamTarget = zone.fixedCameraTarget.clone();
         camTarget.copy(fixedCamTarget);
+        syncZoomLimits(zone.worldSize);
         fieldJournal.render(zone.moments, unlockedMoments);
+        hud.syncLanternProgress(zone.getLanternProgress?.() ?? null);
+        resourceSystem.loadForZone(
+            zone,
+            collectedSpotMap.get(zone.id),
+            Math.floor(cycleElapsed / FULL_DAY_CYCLE_SECONDS),
+            atmosphere.isRaining(),
+        );
         sceneEditor?.clearOnZoneChange();
     },
 });
@@ -400,6 +707,11 @@ let toggleEditorFn: (() => void) | null = null;
 if (import.meta.env.DEV) {
     let editorPromise: Promise<import('./editor/SceneEditor').SceneEditor> | null = null;
     const toggleEditor = (): void => {
+        if (!isEditorMode) {
+            isEditorMode = true;
+            const cur = zoneManager.getCurrent();
+            if (cur) zoneManager.loadZone(cur.id);
+        }
         editorPromise ??= import('./editor/SceneEditor').then(
             ({ SceneEditor }) =>
                 (sceneEditor = new SceneEditor({
@@ -424,6 +736,17 @@ if (import.meta.env.DEV) {
                             getTerrainHeight: z.navigation.getTerrainHeight,
                             getFoamMask: (x, zPos) => z.getFoamMask(x, zPos),
                         });
+                    },
+                    getWaterWalk: () => wanderer.waterWalkUnlocked,
+                    setWaterWalk: (enabled) => {
+                        wanderer.setWaterWalk(enabled);
+                        saveData.waterWalkUnlocked = enabled;
+                        persist();
+                    },
+                    getHighTide: () => tide.highTide,
+                    setHighTide: (high) => {
+                        tide.setHighTide(high);
+                        syncHudWeather();
                     },
                     onBeforeSave: () => {
                         const z = zoneManager.getCurrent();
@@ -454,7 +777,6 @@ if (import.meta.env.DEV) {
         }
     });
 
-    const editorParam = new URLSearchParams(window.location.search).get('editor');
     if (editorParam === '1' || editorParam === 'true') {
         const toggleBtn = document.createElement('button');
         toggleBtn.type = 'button';
@@ -497,14 +819,39 @@ if (pendingResume && registeredIds.has(pendingResume.zoneId)) {
     zoneManager.loadZone('terraceMeadow');
 }
 
+const joystick = new TouchJoystick({
+    onMoveStart: () => {
+        audio.init();
+        wanderer.clearPath();
+        if (wanderer.sitting) wanderer.standUp();
+        if (wanderer.praying) closeAllDrawers();
+        hud.markPlayerMoved();
+    },
+});
+
+if (isTouchDevice()) {
+    document.body.classList.add('touch-ui');
+    hud.setMoveHintText('Drag thumbstick or tap to wander • Pinch to zoom');
+}
+
+const syncFsIcon = (): void => {
+    const docAny = document as Document & { webkitFullscreenElement?: Element | null };
+    hud.syncFullscreen(Boolean(document.fullscreenElement ?? docAny.webkitFullscreenElement));
+};
+document.addEventListener('fullscreenchange', syncFsIcon);
+document.addEventListener('webkitfullscreenchange', syncFsIcon);
+
 // Sync initial UI
-hud.syncTopHud(timeMode, tide.highTide, audioEnabled);
+syncHudWeather();
+hud.syncResources(resources.sunmotes, resources.starlight);
+shrineModal.syncBalances(resources.sunmotes, resources.starlight);
 settingsDrawer.syncFollow(followCamera);
-settingsDrawer.syncZoom(targetZoom);
+syncZoomLimits();
 settingsDrawer.syncCloak(saveData.cloakColor);
 settingsDrawer.syncHair(saveData.hairStyle);
 settingsDrawer.syncHat(saveData.wearHat);
 settingsDrawer.syncMix(mix);
+settingsDrawer.syncGraphics(graphicsQuality, fpsCap);
 
 // ---------------------------------------------------------------------------
 // Input handling (WASD/Arrows, Space/E, click/tap to wander, right-drag orbit)
@@ -513,16 +860,26 @@ const keys: Record<string, boolean> = {};
 window.addEventListener('keydown', (e) => {
     if (sceneEditor?.isActive) return;
     const k = e.key.toLowerCase();
+    if (cinematic.isPlaying) {
+        if (e.code === 'Space' || k === 'escape') {
+            e.preventDefault();
+            cinematic.skip();
+        }
+        return;
+    }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
         audio.init();
         keys[k] = true;
         wanderer.clearPath();
         if (wanderer.sitting) wanderer.standUp();
+        if (wanderer.praying) closeAllDrawers();
         hud.markPlayerMoved();
     } else if (e.code === 'Space' || k === 'e') {
         e.preventDefault();
         audio.init();
         triggerActiveInteraction();
+    } else if (k === 'escape' && wanderer.praying) {
+        closeAllDrawers();
     }
 });
 
@@ -543,7 +900,7 @@ let suppressNextClick = false;
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
 renderer.domElement.addEventListener('mousedown', (e) => {
-    if (sceneEditor?.isActive) return;
+    if (sceneEditor?.isActive || cinematic.isPlaying) return;
     audio.init();
     if (e.button === 2 || (wanderer.sitting && e.button === 0)) {
         dragMode = wanderer.sitting ? 'sit' : 'iso';
@@ -580,7 +937,7 @@ window.addEventListener('mouseup', (e) => {
 renderer.domElement.addEventListener(
     'wheel',
     (e) => {
-        if (sceneEditor?.isActive) return;
+        if (sceneEditor?.isActive || cinematic.isPlaying) return;
         e.preventDefault();
         setZoom(targetZoom + (e.deltaY > 0 ? -0.1 : 0.1));
     },
@@ -589,9 +946,17 @@ renderer.domElement.addEventListener(
 
 function handleGroundTap(clientX: number, clientY: number): void {
     if (sceneEditor?.isActive || zoneManager.isTransitioning) return;
+    if (cinematic.isPlaying) {
+        cinematic.skip();
+        return;
+    }
     const zone = zoneManager.getCurrent();
     if (!zone) return;
     audio.init();
+    if (wanderer.praying) {
+        closeAllDrawers();
+        return;
+    }
 
     const rect = renderer.domElement.getBoundingClientRect();
     pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -621,12 +986,29 @@ let touchStartPos: { x: number; y: number } | null = null;
 let touchStartYaw = 0;
 let touchStartPitch = DEFAULT_SIT_PITCH;
 let touchMoved = false;
+let pinchStartDist = 0;
+let pinchStartZoom = 1.0;
+let wasPinching = false;
+
+function touchPairDist(touches: TouchList): number {
+    const a = touches[0]!;
+    const b = touches[1]!;
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+}
 
 renderer.domElement.addEventListener(
     'touchstart',
     (e) => {
+        if (sceneEditor?.isActive) return;
         audio.init();
-        if (e.touches.length === 1) {
+        if (e.touches.length === 2) {
+            pinchStartDist = touchPairDist(e.touches);
+            pinchStartZoom = targetZoom;
+            wasPinching = true;
+            touchStartPos = null;
+            return;
+        }
+        if (e.touches.length === 1 && !wasPinching) {
             touchStartPos = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY };
             touchStartYaw = targetSitOrbitYaw;
             touchStartPitch = targetSitOrbitPitch;
@@ -639,6 +1021,15 @@ renderer.domElement.addEventListener(
 renderer.domElement.addEventListener(
     'touchmove',
     (e) => {
+        if (sceneEditor?.isActive) return;
+        if (e.touches.length === 2) {
+            e.preventDefault();
+            const curDist = touchPairDist(e.touches);
+            if (pinchStartDist > 10) {
+                setZoom(pinchStartZoom * (curDist / pinchStartDist));
+            }
+            return;
+        }
         if (!touchStartPos || e.touches.length !== 1 || !wanderer.sitting) return;
         const t = e.touches[0]!;
         const dx = t.clientX - touchStartPos.x;
@@ -651,20 +1042,40 @@ renderer.domElement.addEventListener(
             targetSitOrbitPitch = Math.max(-0.22, Math.min(0.62, touchStartPitch + dy * 0.0045));
         }
     },
-    { passive: true },
+    { passive: false },
 );
 
 renderer.domElement.addEventListener(
     'touchend',
     (e) => {
-        if (touchStartPos && !touchMoved && e.changedTouches.length === 1) {
-            const t = e.changedTouches[0]!;
-            if (Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y) < 18) {
-                handleGroundTap(t.clientX, t.clientY);
+        if (e.touches.length === 0) {
+            if (wasPinching) {
+                wasPinching = false;
+                touchStartPos = null;
+                touchMoved = false;
+                return;
             }
+            if (touchStartPos && !touchMoved && e.changedTouches.length === 1) {
+                const t = e.changedTouches[0]!;
+                if (Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y) < 18) {
+                    hud.revealMobileHud();
+                    handleGroundTap(t.clientX, t.clientY);
+                }
+            }
+            touchStartPos = null;
+            touchMoved = false;
         }
+    },
+    { passive: true },
+);
+
+renderer.domElement.addEventListener(
+    'touchcancel',
+    () => {
         touchStartPos = null;
         touchMoved = false;
+        wasPinching = false;
+        pinchStartDist = 0;
     },
     { passive: true },
 );
@@ -682,7 +1093,9 @@ window.addEventListener('resize', () => {
     camera.updateProjectionMatrix();
     perspCamera.aspect = aspect;
     perspCamera.updateProjectionMatrix();
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
     renderer.setSize(w, h);
+    syncZoomLimits();
 });
 
 // ---------------------------------------------------------------------------
@@ -700,36 +1113,76 @@ const blendedLookAt = new THREE.Vector3();
 
 let elapsedTime = 0;
 let lastTime = performance.now();
+let rafId = 0;
+let initialRenderDone = false;
 
 function animate(now: number): void {
-    requestAnimationFrame(animate);
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    if (document.hidden) {
+        rafId = 0;
+        return;
+    }
+    rafId = requestAnimationFrame(animate);
+    const frameMs = now - lastTime;
+    // Slight tolerance (-1.5ms) avoids skipping steady vsync ticks due to rAF jitter
+    if (frameMs < minFrameMs - 1.5) return;
+
+    const dt = Math.min(0.05, frameMs / 1000);
     lastTime = now;
     elapsedTime += dt;
+    cycleElapsed += dt;
 
     const tideY = tide.update(dt);
     water.update(elapsedTime, tideY);
-    const timeCfg = atmosphere.update(dt, timeMode);
+    const timeCfg = atmosphere.update(dt, cycleElapsed);
+    const nextPhase = atmosphere.getCurrentPhase(cycleElapsed);
+    const nextRainHud = atmosphere.getRainFactor() >= 0.25;
+    if (nextPhase !== timeMode || nextRainHud !== hudRainState) {
+        timeMode = nextPhase;
+        hudRainState = nextRainHud;
+        syncHudWeather();
+    }
     weather.update(dt, elapsedTime, timeCfg, tideY, (x, z, s) => water.spawnRipple(x, z, s));
 
     const zone = zoneManager.getCurrent();
     if (zone && !zoneManager.isTransitioning) {
+        cinematic.update(dt);
+        wanderer.setCinematicPose(cinematic.activePose);
+
         // Camera-aligned WASD / Arrow movement vector
         const yaw = BASE_CAM_YAW + orbitYawOffset;
         camForward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
         camRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
         manualDir.set(0, 0, 0);
-        if (keys['w'] || keys['arrowup']) manualDir.add(camForward);
-        if (keys['s'] || keys['arrowdown']) manualDir.sub(camForward);
-        if (keys['d'] || keys['arrowright']) manualDir.add(camRight);
-        if (keys['a'] || keys['arrowleft']) manualDir.sub(camRight);
+        if (!cinematic.isPlaying) {
+            if (keys['w'] || keys['arrowup']) manualDir.add(camForward);
+            if (keys['s'] || keys['arrowdown']) manualDir.sub(camForward);
+            if (keys['d'] || keys['arrowright']) manualDir.add(camRight);
+            if (keys['a'] || keys['arrowleft']) manualDir.sub(camRight);
+            if (joystick.isActive) {
+                manualDir.addScaledVector(camRight, joystick.vector.x);
+                manualDir.addScaledVector(camForward, -joystick.vector.y);
+            }
+        }
 
         wanderer.update(dt, elapsedTime, manualDir, tideY, zone.navigation, wandererCallbacks);
+        resourceSystem.update(
+            dt,
+            elapsedTime,
+            wanderer.position,
+            timeCfg,
+            !cinematic.isPlaying && !wanderer.sitting,
+            Math.floor(cycleElapsed / FULL_DAY_CYCLE_SECONDS),
+            collectedSpotMap.get(zone.id),
+        );
         zone.update(dt, elapsedTime, tideY, timeCfg, wanderer.position);
         projectiles.update(dt, tideY, projectileCallbacks);
 
-        if (wanderer.sitting) {
+        if (cinematic.isPlaying) {
+            hud.setActionPrompt(null);
+        } else if (wanderer.sitting) {
             hud.setActionPrompt('Stand up');
+        } else if (wanderer.praying) {
+            hud.setActionPrompt('Finish praying');
         } else {
             const active = interactables.update(wanderer.position.x, wanderer.position.z, wanderer.onPier);
             hud.setActionPrompt(active ? active.getLabel() : null);
@@ -741,12 +1194,13 @@ function animate(now: number): void {
         if (followCamera) {
             const aspect = window.innerWidth / Math.max(1, window.innerHeight);
             const worldHalf = (zone?.worldSize ?? 44) * 0.5;
+            const safeHalf = Math.max(8, worldHalf - 4.0);
             const camPitchSin = CAM_HEIGHT / Math.hypot(CAM_DIST, CAM_HEIGHT);
-            const zZoom = Math.max(0.75, cameraZoom);
-            const halfVisX = ((frustumSize * aspect) / (2 * zZoom)) * 1.15;
-            const halfVisZ = (frustumSize / (2 * zZoom * camPitchSin)) * 1.15;
-            const maxPanX = Math.max(0, worldHalf - halfVisX - 1.5);
-            const maxPanZ = Math.max(0, worldHalf - halfVisZ - 1.5);
+            const zZoom = Math.max(computeMinZoom(zone?.worldSize ?? 44), cameraZoom);
+            const halfVisX = (frustumSize * aspect) / (2 * zZoom);
+            const halfVisZ = frustumSize / (2 * zZoom * camPitchSin);
+            const maxPanX = Math.max(0, safeHalf - halfVisX);
+            const maxPanZ = Math.max(0, safeHalf - halfVisZ);
 
             followTarget.set(
                 THREE.MathUtils.clamp(wanderer.position.x, -maxPanX, maxPanX),
@@ -787,46 +1241,109 @@ function animate(now: number): void {
         sitOrbitYaw = THREE.MathUtils.lerp(sitOrbitYaw, targetSitOrbitYaw, Math.min(1, dt * 8.0));
         sitOrbitPitch = THREE.MathUtils.lerp(sitOrbitPitch, targetSitOrbitPitch, Math.min(1, dt * 8.0));
 
-        if (sitCamBlend > 0.002) {
-            const s = sitCamBlend * sitCamBlend * (3 - 2 * sitCamBlend);
+        const shrineTargetBlend = wanderer.praying && shrineCamAnchor ? 1.0 : 0.0;
+        shrineCamBlend = THREE.MathUtils.lerp(shrineCamBlend, shrineTargetBlend, Math.min(1, dt * 3.8));
+        if (!wanderer.praying && shrineCamBlend < 0.004) shrineCamBlend = 0;
+        if (wanderer.praying && shrineCamBlend > 0.996) shrineCamBlend = 1;
+
+        if (cinematic.isPlaying || sitCamBlend > 0.002 || shrineCamBlend > 0.002) {
             const halfH = frustumSize / (2 * Math.max(0.5, cameraZoom));
             const isoPerspDist = halfH / Math.tan(THREE.MathUtils.degToRad(ISO_MATCH_FOV * 0.5));
             isoDir.set(Math.sin(yaw) * CAM_DIST, CAM_HEIGHT, Math.cos(yaw) * CAM_DIST).normalize();
             isoPerspPos.copy(camTarget).addScaledVector(isoDir, isoPerspDist);
 
-            const sitYaw = wanderer.facing + sitOrbitYaw;
-            const cosP = Math.cos(sitOrbitPitch);
-            const sinP = Math.sin(sitOrbitPitch);
-            const fwdX = Math.sin(sitYaw);
-            const fwdZ = Math.cos(sitYaw);
-            const sitDist = 2.95 / Math.max(0.65, cameraZoom * 0.9);
-            const pivotY = wanderer.position.y + 0.95;
+            if (
+                cinematic.isPlaying &&
+                cinematic.applyCamera(perspCamera, isoPerspPos, camTarget, ISO_MATCH_FOV, wanderer.position)
+            ) {
+                activeCamera = perspCamera;
+            } else if (shrineCamBlend > 0.002 && shrineCamAnchor) {
+                const s = shrineCamBlend * shrineCamBlend * (3 - 2 * shrineCamBlend);
+                const camYaw = wanderer.facing + Math.PI - 0.62;
+                const dist = 3.8;
+                sitCamPos.set(
+                    wanderer.position.x + Math.sin(camYaw) * dist,
+                    wanderer.position.y + 1.48,
+                    wanderer.position.z + Math.cos(camYaw) * dist,
+                );
+                sitCamLookAt.set(
+                    THREE.MathUtils.lerp(wanderer.position.x, shrineCamAnchor.x, 0.36),
+                    wanderer.position.y + 0.94,
+                    THREE.MathUtils.lerp(wanderer.position.z, shrineCamAnchor.z, 0.36),
+                );
+                perspCamera.fov = THREE.MathUtils.lerp(ISO_MATCH_FOV, 42, s);
+                perspCamera.updateProjectionMatrix();
+                perspCamera.position.lerpVectors(isoPerspPos, sitCamPos, s);
+                blendedLookAt.lerpVectors(camTarget, sitCamLookAt, s);
+                perspCamera.lookAt(blendedLookAt);
+                activeCamera = perspCamera;
+            } else if (sitCamBlend > 0.002) {
+                const s = sitCamBlend * sitCamBlend * (3 - 2 * sitCamBlend);
+                const sitYaw = wanderer.facing + sitOrbitYaw;
+                const cosP = Math.cos(sitOrbitPitch);
+                const sinP = Math.sin(sitOrbitPitch);
+                const fwdX = Math.sin(sitYaw);
+                const fwdZ = Math.cos(sitYaw);
+                const sitDist = 2.95 / Math.max(0.65, cameraZoom * 0.9);
+                const pivotY = wanderer.position.y + 0.95;
 
-            sitCamPos.set(
-                wanderer.position.x - fwdX * cosP * sitDist,
-                pivotY + sinP * sitDist + 0.16,
-                wanderer.position.z - fwdZ * cosP * sitDist,
-            );
-            sitCamLookAt.set(
-                wanderer.position.x + fwdX * cosP * 2.8,
-                pivotY - sinP * 1.15 + 0.15,
-                wanderer.position.z + fwdZ * cosP * 2.8,
-            );
+                sitCamPos.set(
+                    wanderer.position.x - fwdX * cosP * sitDist,
+                    pivotY + sinP * sitDist + 0.16,
+                    wanderer.position.z - fwdZ * cosP * sitDist,
+                );
+                sitCamLookAt.set(
+                    wanderer.position.x + fwdX * cosP * 2.8,
+                    pivotY - sinP * 1.15 + 0.15,
+                    wanderer.position.z + fwdZ * cosP * 2.8,
+                );
 
-            perspCamera.fov = THREE.MathUtils.lerp(ISO_MATCH_FOV, 48, s);
-            perspCamera.updateProjectionMatrix();
-            perspCamera.position.lerpVectors(isoPerspPos, sitCamPos, s);
-            blendedLookAt.lerpVectors(camTarget, sitCamLookAt, s);
-            perspCamera.lookAt(blendedLookAt);
-            activeCamera = perspCamera;
+                perspCamera.fov = THREE.MathUtils.lerp(ISO_MATCH_FOV, 48, s);
+                perspCamera.updateProjectionMatrix();
+                perspCamera.position.lerpVectors(isoPerspPos, sitCamPos, s);
+                blendedLookAt.lerpVectors(camTarget, sitCamLookAt, s);
+                perspCamera.lookAt(blendedLookAt);
+                activeCamera = perspCamera;
+            } else {
+                activeCamera = camera;
+            }
         } else {
             activeCamera = camera;
         }
     }
 
     sceneEditor?.syncCamera(activeCamera);
-    audio.update(dt, timeMode, tide.highTide);
+    audio.update(dt, timeMode, tide.highTide, atmosphere.getRainFactor());
     renderer.render(scene, activeCamera);
+
+    if (!initialRenderDone) {
+        initialRenderDone = true;
+        requestAnimationFrame(() => {
+            hud.dismissLoadingScreen();
+            if (isTouchDevice()) {
+                hud.enableMobileAutoHide(() => {
+                    const settingsOpen = !document.getElementById('settings-drawer')?.classList.contains('panel-hidden');
+                    const journalOpen = !document.getElementById('journal-modal')?.classList.contains('panel-hidden');
+                    const shrineOpen = !document.getElementById('shrine-modal')?.classList.contains('panel-hidden');
+                    return settingsOpen || journalOpen || shrineOpen;
+                });
+            }
+        });
+    }
 }
 
-requestAnimationFrame(animate);
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+        if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+        }
+    } else if (!rafId) {
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(animate);
+    }
+});
+
+if (!document.hidden) {
+    rafId = requestAnimationFrame(animate);
+}

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CinematicSequenceSpec } from '../core/CinematicDirector';
 import type { TimeConfig, TimePaletteOverride } from '../assets/palettes/timePalettes';
 import type { Interactable } from '../entities/InteractableManager';
 import type { SitSpot, ZoneNavigationContext } from '../entities/Wanderer';
@@ -36,6 +37,19 @@ export interface PlacedMomentSpec extends MomentEntry {
     radius: number;
 }
 
+export interface LanternProgress {
+    readonly lit: number;
+    readonly total: number;
+}
+
+export interface PlacedResourceSpot {
+    readonly id: string;
+    readonly kind: 'sunmotes' | 'starlight';
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+}
+
 export interface ZoneBuildContext {
     readonly scene: THREE.Scene;
     isLanternLit(zoneId: ZoneId, lanternId: string): boolean;
@@ -45,17 +59,21 @@ export interface ZoneBuildContext {
     toggleTide(): boolean;
     hasWaterWalk(): boolean;
     unlockWaterWalk(): void;
+    revokeWaterWalk(): void;
     showToast(message: string): void;
+    playCinematic(spec: CinematicSequenceSpec): void;
     requestZoneTransition(targetZone: ZoneId, spawnOverride?: SpawnPoint): void;
-    unlockMoment(momentId: string): void;
+    unlockMoment(momentId: string): boolean;
     toggleSit(spot: SitSpot): void;
     isPlayerSitting(): boolean;
+    batchStaticFoliage?: () => boolean;
     spawnRipple(x: number, z: number, strength?: number): void;
     launchSkippedStone(originX: number, originZ: number): void;
     playLanternTone(lit: boolean): void;
     playWindChime(volume?: number, count?: number): void;
     playWaterPlop(pitchMult?: number, volume?: number): void;
     playDistantBird(volume: number): void;
+    openShrineModal?: (shrinePos?: { x: number; y: number; z: number }) => void;
 }
 
 export interface TransitionGridData {
@@ -71,6 +89,7 @@ export interface ZoneTerrainHooks {
     readonly transitionCells: Uint8Array;
     readonly transitionTargets: ZoneId[];
     readonly blockedCells: Uint8Array;
+    readonly resourceCells: Uint8Array;
     spawnPoint: SpawnPoint;
     readonly entrySpawns: Record<string, SpawnPoint>;
     readonly moments: PlacedMomentSpec[];
@@ -82,6 +101,7 @@ export interface ZoneTerrainHooks {
     exportGrassMask(): number[] | undefined;
     exportTransitions(): TransitionGridData | undefined;
     exportBlocked(): number[] | undefined;
+    exportResources(): number[] | undefined;
     exportEntrySpawns(): Record<string, SpawnPoint> | undefined;
     exportMoments(): PlacedMomentSpec[] | undefined;
 }
@@ -93,11 +113,13 @@ export interface ZoneInstance {
     readonly raycastTargets: readonly THREE.Object3D[];
     readonly interactables: readonly Interactable[];
     readonly moments: readonly MomentEntry[];
+    readonly resourceSpots?: readonly PlacedResourceSpot[];
     readonly spawnPoint: SpawnPoint;
     readonly fixedCameraTarget: THREE.Vector3;
     readonly worldSize: number;
     readonly atmosphereOverride?: TimePaletteOverride;
     readonly terrain?: ZoneTerrainHooks;
+    getLanternProgress?: () => LanternProgress;
     getFoamMask(x: number, z: number): number;
     update(
         dt: number,

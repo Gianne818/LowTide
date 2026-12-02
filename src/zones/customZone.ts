@@ -34,7 +34,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
 
         build(ctx: ZoneBuildContext): ZoneInstance {
             const root = new THREE.Group();
-            const segs = data.theme === 'shallows' ? 96 : 120;
+            const segs = 64;
             const terrainGeo = new THREE.PlaneGeometry(worldSize, worldSize, segs, segs);
             terrainGeo.rotateX(-Math.PI / 2);
 
@@ -93,6 +93,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                 raycastTargets: [terrainMesh, ...placedProps.raycastTargets],
                 interactables: [...placedProps.interactables],
                 moments: [...terrain.moments],
+                resourceSpots: placedProps.resourceSpots,
                 terrain,
                 navigation: {
                     worldSize,

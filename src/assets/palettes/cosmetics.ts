@@ -2,6 +2,21 @@ export const CLOAK_IDS = ['terracotta', 'sage', 'indigo', 'ochre'] as const;
 
 export type CloakId = (typeof CLOAK_IDS)[number];
 
+export type ResourceKind = 'sunmotes' | 'starlight';
+
+export type ShrineCategory = 'appearance' | 'instruments';
+
+export interface UnlockableItemSpec {
+    readonly id: string;
+    readonly category: ShrineCategory;
+    readonly label: string;
+    readonly description: string;
+    readonly costSunmotes: number;
+    readonly costStarlight: number;
+}
+
+export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [];
+
 export interface CloakPalette {
     readonly id: CloakId;
     readonly label: string;

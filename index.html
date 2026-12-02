@@ -3,8 +3,49 @@
 
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#5f7a74" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>LOWTIDE — Quiet Flooded Valley</title>
+    <style>
+        #loading-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 60;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            background: radial-gradient(circle at 50% 42%, #76958e 0%, #56706a 100%);
+            font-family: 'Inter', sans-serif;
+            transition: opacity 0.65s ease;
+        }
+        #loading-screen.is-done {
+            opacity: 0;
+            pointer-events: none;
+        }
+        .loading-bar {
+            width: 110px;
+            height: 2px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.2);
+            overflow: hidden;
+        }
+        .loading-bar-fill {
+            width: 45%;
+            height: 100%;
+            background: #fcfaf5;
+            border-radius: 999px;
+            animation: lt-load 1.2s ease-in-out infinite;
+        }
+        @keyframes lt-load {
+            0% { transform: translateX(-110%); }
+            100% { transform: translateX(250%); }
+        }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -13,6 +54,11 @@
 </head>
 
 <body>
+    <div id="loading-screen" role="status" aria-live="polite">
+        <div class="serif-title" style="font-size:2rem;letter-spacing:0.28em;color:#fcfaf5;font-weight:500;">LOWTIDE</div>
+        <div class="loading-bar"><div class="loading-bar-fill"></div></div>
+        <div style="font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:rgba(244,241,232,0.78);">Entering the valley</div>
+    </div>
     <div id="canvas-container"></div>
 
     <header
@@ -36,18 +82,48 @@
                 <span class="moment-dot" data-dot="3"></span>
             </span>
         </button>
+
+        <div id="lantern-tracker"
+            class="glass-pill glass-status rounded-full px-3.5 py-1.5 hidden items-center gap-2.5 text-xs text-[#f5f2eb]"
+            title="Light all stone lanterns in Terrace Meadow, then ring the pavilion wind bell">
+            <span id="lanterns-label" class="font-medium tracking-wide">Lanterns 0/0</span>
+            <span class="flex items-center gap-1.5" id="lanterns-dots"></span>
+        </div>
+
+        <div id="resource-tracker"
+            class="glass-pill glass-status rounded-full px-3.5 py-1.5 flex items-center gap-3 text-xs text-[#f5f2eb]"
+            title="Sunmotes gathered by light • Starlight found at night">
+            <span class="flex items-center gap-1.5 font-medium tabular-nums">
+                <svg class="w-4 h-4 shrink-0 drop-shadow-[0_0_5px_rgba(255,216,59,0.9)]" viewBox="0 0 24 24" aria-hidden="true">
+                    <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
+                    <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
+                    <circle cx="12" cy="12" r="2.2" fill="#fffbe0" />
+                </svg>
+                <span id="sunmote-count" class="transition-transform duration-200">0</span>
+            </span>
+            <span class="w-px h-3 bg-white/20"></span>
+            <span class="flex items-center gap-1.5 font-medium tabular-nums">
+                <svg class="w-[18px] h-[18px] shrink-0 drop-shadow-[0_0_6px_rgba(82,126,255,0.95)]" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 1.5L15.1 8.9L22.5 12L15.1 15.1L12 22.5L8.9 15.1L1.5 12L8.9 8.9Z" fill="#547eff" />
+                    <path d="M12 1.5L15.1 8.9L22.5 12L12 12Z" fill="#89b8ff" />
+                    <path d="M12 5.6L13.5 10.5L18.4 12L13.5 13.5L12 18.4L10.5 13.5L5.6 12L10.5 10.5Z" fill="#bddaff" />
+                    <circle cx="12" cy="12" r="2" fill="#e6f2ff" />
+                </svg>
+                <span id="starlight-count" class="transition-transform duration-200">0</span>
+            </span>
+        </div>
     </header>
 
     <nav class="fixed top-4 right-4 sm:top-6 sm:right-6 z-20 flex items-center gap-2 sm:gap-2.5">
         <button id="btn-time" type="button"
-            class="glass-pill rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer"
+            class="glass-pill rounded-full w-9 h-9 sm:w-auto sm:h-auto sm:px-4 sm:py-2.5 flex items-center justify-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer"
             title="Cycle Time of Day & Weather">
             <span id="time-icon" class="w-4 h-4 flex items-center justify-center"></span>
-            <span id="time-label">Morning</span>
+            <span id="time-label" class="hidden sm:inline">Morning</span>
         </button>
 
         <div id="tide-indicator"
-            class="glass-pill glass-status rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] select-none cursor-default"
+            class="glass-pill glass-status rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 hidden sm:flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] select-none cursor-default"
             title="Ring the pavilion wind bell to shift the tide">
             <svg class="w-4 h-4 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round">
@@ -61,6 +137,12 @@
             class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
             title="Toggle Ambient Soundscape" aria-label="Toggle Sound">
             <span id="audio-icon"></span>
+        </button>
+
+        <button id="btn-fullscreen" type="button"
+            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 hidden items-center justify-center text-[#f8f6f0] cursor-pointer"
+            title="Toggle Fullscreen" aria-label="Toggle Fullscreen">
+            <span id="fullscreen-icon"></span>
         </button>
 
         <button id="btn-settings" type="button"
@@ -92,8 +174,14 @@
     </button>
 
     <div id="move-hint"
-        class="fixed bottom-6 sm:bottom-8 left-1/2 -translate-x-1/2 z-10 glass-pill rounded-full px-4 py-2 text-[11.5px] sm:text-xs text-[#f4f1e8]/90 tracking-wide pointer-events-none transition-opacity duration-700 whitespace-nowrap">
+        class="fixed bottom-6 sm:bottom-8 left-1/2 -translate-x-1/2 z-10 glass-pill rounded-full px-4 py-2 text-[11px] sm:text-xs text-[#f4f1e8]/90 tracking-wide pointer-events-none transition-opacity duration-700 whitespace-nowrap max-w-[calc(100vw-2rem)] truncate">
         Click or tap anywhere to wander &bull; WASD / Arrows &bull; Right-drag to gently turn view
+    </div>
+
+    <div id="mobile-stick" class="mobile-stick" aria-hidden="true">
+        <div id="mobile-stick-ring" class="mobile-stick-ring">
+            <div id="mobile-stick-knob" class="mobile-stick-knob"></div>
+        </div>
     </div>
 
     <aside id="settings-drawer"
@@ -143,6 +231,26 @@
                 class="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 text-xs text-[#f6f3eb] font-medium transition cursor-pointer">
                 Reset Diorama View
             </button>
+        </section>
+
+        <section class="space-y-3 pb-4 mb-4 border-b border-white/12">
+            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Graphics &amp; Performance</h3>
+            <div class="space-y-1.5">
+                <div class="text-xs font-medium text-[#f8f5ee]">Graphics Quality</div>
+                <div id="quality-options" class="grid grid-cols-3 gap-1.5">
+                    <button type="button" class="hair-btn" data-quality="low">Low</button>
+                    <button type="button" class="hair-btn" data-quality="medium">Medium</button>
+                    <button type="button" class="hair-btn" data-quality="high">High</button>
+                </div>
+            </div>
+            <div class="space-y-1.5">
+                <div class="text-xs font-medium text-[#f8f5ee]">FPS Cap</div>
+                <div id="fps-options" class="grid grid-cols-3 gap-1.5">
+                    <button type="button" class="hair-btn" data-fps="30">30</button>
+                    <button type="button" class="hair-btn" data-fps="45">45</button>
+                    <button type="button" class="hair-btn" data-fps="60">60</button>
+                </div>
+            </div>
         </section>
 
         <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
@@ -251,6 +359,51 @@
                     Rain</button>
             </div>
         </div>
+    </aside>
+
+    <aside id="shrine-modal"
+        class="fixed top-20 sm:top-24 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[340px] max-h-[calc(100vh-7rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+            <div>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Forest Shrine</h2>
+                <p class="text-[11px] text-white/60 mt-0.5">Offer light gathered along the shore</p>
+            </div>
+            <button id="btn-close-shrine" type="button"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white/8 border border-white/10 mb-3.5 text-xs text-[#f8f5ee]">
+            <span class="flex items-center gap-1.5 tabular-nums font-medium">
+                <svg class="w-4 h-4 shrink-0 drop-shadow-[0_0_5px_rgba(255,216,59,0.9)]" viewBox="0 0 24 24" aria-hidden="true">
+                    <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
+                    <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
+                    <circle cx="12" cy="12" r="2.2" fill="#fffbe0" />
+                </svg>
+                <span>Sunmotes</span>
+                <span id="shrine-sunmotes" class="text-white/80">0</span>
+            </span>
+            <span class="flex items-center gap-1.5 tabular-nums font-medium">
+                <svg class="w-[18px] h-[18px] shrink-0 drop-shadow-[0_0_6px_rgba(82,126,255,0.95)]" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 1.5L15.1 8.9L22.5 12L15.1 15.1L12 22.5L8.9 15.1L1.5 12L8.9 8.9Z" fill="#547eff" />
+                    <path d="M12 1.5L15.1 8.9L22.5 12L12 12Z" fill="#89b8ff" />
+                    <path d="M12 5.6L13.5 10.5L18.4 12L13.5 13.5L12 18.4L10.5 13.5L5.6 12L10.5 10.5Z" fill="#bddaff" />
+                    <circle cx="12" cy="12" r="2" fill="#e6f2ff" />
+                </svg>
+                <span>Starlight</span>
+                <span id="shrine-starlight" class="text-white/80">0</span>
+            </span>
+        </div>
+
+        <div id="shrine-tabs" class="grid grid-cols-2 gap-1.5 mb-3.5">
+            <button type="button" class="hair-btn selected" data-shrine-tab="appearance">Appearance</button>
+            <button type="button" class="hair-btn" data-shrine-tab="instruments">Instruments</button>
+        </div>
+
+        <div id="shrine-list" class="space-y-2.5"></div>
     </aside>
 
     <div id="zone-fade" class="zone-fade-overlay"></div>

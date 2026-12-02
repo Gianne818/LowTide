@@ -217,6 +217,7 @@ export const openShallowsZone: ZoneDefinition = {
             raycastTargets: [seabedMesh, seaBoulders.group, ...jellyfishes.map((j) => j.group), ...placedProps.raycastTargets],
             interactables: [...placedProps.interactables],
             moments: [...terrain.moments],
+            resourceSpots: placedProps.resourceSpots,
             terrain,
             navigation: {
                 worldSize: WORLD_SIZE,

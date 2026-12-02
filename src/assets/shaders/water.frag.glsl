@@ -4,6 +4,8 @@ uniform float uTime;
 uniform float uTideY;
 uniform float uWorldSize;
 uniform sampler2D uHeightMap;
+uniform sampler2D uNoiseTex;
+uniform float uHasRipples;
 uniform vec3 uDeepColor;
 uniform vec3 uShallowColor;
 uniform vec3 uDappleColor;
@@ -15,21 +17,8 @@ uniform vec4 uRipples[MAX_RIPPLES];
 varying vec3 vWorldPos;
 varying float vFogDepth;
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
 float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
+  return texture2D(uNoiseTex, p * 0.0078125).r;
 }
 
 void main() {
@@ -71,19 +60,21 @@ void main() {
   col = mix(col, uFoamColor, foamAmt);
 
   // Expanding interactive water ripple rings (wading, skipping stones, koi, rain)
-  float rippleSum = 0.0;
-  for (int i = 0; i < MAX_RIPPLES; i++) {
-    vec4 rp = uRipples[i];
-    float age = uTime - rp.z;
-    if (age > 0.0 && age < 2.6 && rp.w > 0.0) {
-      float rad = age * 1.35 + 0.12;
-      float dist = length(wp - rp.xy);
-      float ring = smoothstep(0.13, 0.0, abs(dist - rad));
-      float fade = (1.0 - age / 2.6);
-      rippleSum += ring * fade * fade * rp.w;
+  if (uHasRipples > 0.5) {
+    float rippleSum = 0.0;
+    for (int i = 0; i < MAX_RIPPLES; i++) {
+      vec4 rp = uRipples[i];
+      float age = uTime - rp.z;
+      if (age > 0.0 && age < 2.6 && rp.w > 0.0) {
+        float rad = age * 1.35 + 0.12;
+        float dist = length(wp - rp.xy);
+        float ring = smoothstep(0.13, 0.0, abs(dist - rad));
+        float fade = (1.0 - age / 2.6);
+        rippleSum += ring * fade * fade * rp.w;
+      }
     }
+    col = mix(col, uFoamColor, clamp(rippleSum * 0.62, 0.0, 0.72));
   }
-  col = mix(col, uFoamColor, clamp(rippleSum * 0.62, 0.0, 0.72));
 
   // Exponential distance fog matching scene fog seamlessly + gentle far-horizon fade
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);

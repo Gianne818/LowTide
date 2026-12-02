@@ -175,7 +175,8 @@ export class WeatherParticles {
 
         // Drizzle rain
         this.rainMat.opacity = THREE.MathUtils.lerp(this.rainMat.opacity, cfg.rain * 0.36, dt * 2.5);
-        if (this.rainMat.opacity > 0.01) {
+        this.rainLines.visible = this.rainMat.opacity > 0.01;
+        if (this.rainLines.visible) {
             const rp = this.rainGeo.attributes.position as THREE.BufferAttribute;
             for (let i = 0; i < RAIN_COUNT; i++) {
                 const d = this.rainDrops[i]!;

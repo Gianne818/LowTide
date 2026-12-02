@@ -103,6 +103,9 @@ export class StoneLantern {
             dt * 6,
         );
         this.light.intensity = THREE.MathUtils.lerp(this.light.intensity, targetLight, dt * 6);
+        if (!isLit && this.light.intensity <= 0.015) {
+            this.light.intensity = 0;
+        }
     }
 
     public dispose(): void {

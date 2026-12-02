@@ -6,10 +6,15 @@ import {
 } from '../entities/wanderer/hair/HairStyle';
 import type { SoundscapeMix } from '../environment/AudioEngine';
 
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type FpsCap = 30 | 45 | 60;
+
 export interface SettingsDrawerCallbacks {
     readonly onToggleFollow: () => boolean;
     readonly onSetZoom: (zoom: number) => number;
     readonly onResetView: () => void;
+    readonly onSelectQuality: (quality: GraphicsQuality) => void;
+    readonly onSelectFps: (fps: FpsCap) => void;
     readonly onSelectCloak: (cloak: CloakId) => void;
     readonly onSelectHair: (hair: HairId) => void;
     readonly onToggleHat: () => boolean;
@@ -29,6 +34,12 @@ export class SettingsDrawer {
     private readonly hairBtns: HTMLButtonElement[] = [];
     private readonly swatchBtns = Array.from(
         document.querySelectorAll<HTMLButtonElement>('#cloak-swatches .swatch-btn'),
+    );
+    private readonly qualityBtns = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('#quality-options button[data-quality]'),
+    );
+    private readonly fpsBtns = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('#fps-options button[data-fps]'),
     );
 
     constructor(callbacks: SettingsDrawerCallbacks) {
@@ -59,6 +70,26 @@ export class SettingsDrawer {
             this.syncFollow(false);
             this.syncZoom(1.0);
         });
+
+        for (const btn of this.qualityBtns) {
+            btn.addEventListener('click', () => {
+                const q = btn.dataset.quality as GraphicsQuality | undefined;
+                if (q === 'low' || q === 'medium' || q === 'high') {
+                    callbacks.onSelectQuality(q);
+                    this.syncQuality(q);
+                }
+            });
+        }
+
+        for (const btn of this.fpsBtns) {
+            btn.addEventListener('click', () => {
+                const fps = Number(btn.dataset.fps);
+                if (fps === 30 || fps === 45 || fps === 60) {
+                    callbacks.onSelectFps(fps);
+                    this.syncFps(fps);
+                }
+            });
+        }
 
         for (const btn of this.swatchBtns) {
             btn.addEventListener('click', () => {
@@ -139,6 +170,12 @@ export class SettingsDrawer {
         if (this.elZoomVal) this.elZoomVal.textContent = `${zoom.toFixed(1)}x`;
     }
 
+    public syncZoomBounds(min: number, max: number): void {
+        if (!this.elSliderZoom) return;
+        this.elSliderZoom.min = min.toFixed(2);
+        this.elSliderZoom.max = max.toFixed(2);
+    }
+
     public syncCloak(cloak: CloakId): void {
         for (const b of this.swatchBtns) {
             b.classList.toggle('selected', b.dataset.cloak === cloak);
@@ -167,5 +204,22 @@ export class SettingsDrawer {
             if (slider) slider.value = String(mix[k]);
             if (lbl) lbl.textContent = `${Math.round(mix[k] * 100)}%`;
         });
+    }
+
+    public syncQuality(quality: GraphicsQuality): void {
+        for (const b of this.qualityBtns) {
+            b.classList.toggle('selected', b.dataset.quality === quality);
+        }
+    }
+
+    public syncFps(fps: FpsCap): void {
+        for (const b of this.fpsBtns) {
+            b.classList.toggle('selected', Number(b.dataset.fps) === fps);
+        }
+    }
+
+    public syncGraphics(quality: GraphicsQuality, fps: FpsCap): void {
+        this.syncQuality(quality);
+        this.syncFps(fps);
     }
 }

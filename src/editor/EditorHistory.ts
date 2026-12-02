@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type GridLayer = 'delta' | 'surfacePaint' | 'grassMask' | 'transition' | 'blocked';
+export type GridLayer = 'delta' | 'surfacePaint' | 'grassMask' | 'transition' | 'blocked' | 'resource';
 
 export interface TrackedPropEntry {
     readonly kind: string;

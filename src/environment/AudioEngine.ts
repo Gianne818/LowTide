@@ -1,4 +1,5 @@
 import type { TimeMode } from '../assets/palettes/timePalettes';
+import type { ResourceKind } from '../assets/palettes/cosmetics';
 
 export interface SoundscapeMix {
     waves: number;
@@ -147,7 +148,7 @@ export class AudioEngine {
         }
     }
 
-    public update(dt: number, timeMode: TimeMode, highTide: boolean): void {
+    public update(dt: number, timeMode: TimeMode, highTide: boolean, rainFactor = 0): void {
         if (!this.started || !this.ctx || !this.master || !this.gains) return;
         const now = this.ctx.currentTime;
 
@@ -158,7 +159,8 @@ export class AudioEngine {
         this.gains.waves.gain.setTargetAtTime(0.32 * this.mix.waves * tideBoost, now, 0.4);
         this.gains.breeze.gain.setTargetAtTime(0.14 * this.mix.breeze, now, 0.4);
 
-        const rainLevel = timeMode === 'drizzle' ? 0.34 * this.mix.nature : 0.0;
+        const rainMix = Math.max(timeMode === 'drizzle' ? 1 : 0, rainFactor);
+        const rainLevel = rainMix * 0.34 * this.mix.nature;
         this.gains.rain.gain.setTargetAtTime(rainLevel, now, 0.6);
 
         if (!this.enabled) return;
@@ -174,7 +176,7 @@ export class AudioEngine {
         this.cricketTimer -= dt;
         if (this.cricketTimer <= 0) {
             this.cricketTimer = 3.2 + Math.random() * 5.0;
-            if (this.mix.nature > 0.05) {
+            if (this.mix.nature > 0.05 && rainMix < 0.5) {
                 if (timeMode === 'dusk' || timeMode === 'night') {
                     this.playCricketChirp(0.055 * this.mix.nature);
                 } else if (timeMode === 'morning' || timeMode === 'golden') {
@@ -337,6 +339,29 @@ export class AudioEngine {
             g.connect(this.master!);
             osc.start(t);
             osc.stop(t + 1.65);
+        });
+    }
+
+    public playResourceChime(kind: ResourceKind): void {
+        if (!this.started || !this.ctx || !this.master || !this.enabled) return;
+        const now = this.ctx.currentTime;
+        const freqs = kind === 'starlight' ? [1046.5, 1567.98] : [783.99, 1174.66];
+        const peak = kind === 'starlight' ? 0.085 : 0.07;
+        const tail = kind === 'starlight' ? 0.95 : 0.55;
+
+        freqs.forEach((f, idx) => {
+            const t = now + idx * 0.055;
+            const osc = this.ctx!.createOscillator();
+            const g = this.ctx!.createGain();
+            osc.type = idx === 0 && kind === 'sunmotes' ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.exponentialRampToValueAtTime(peak, t + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + tail);
+            osc.connect(g);
+            g.connect(this.master!);
+            osc.start(t);
+            osc.stop(t + tail + 0.05);
         });
     }
 

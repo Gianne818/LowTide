@@ -1,0 +1,8 @@
+{
+  "name": "Lowtide",
+  "short_name": "Lowtide",
+  "display": "standalone",
+  "background_color": "#7e9891",
+  "theme_color": "#5f7a74",
+  "start_url": "/"
+}

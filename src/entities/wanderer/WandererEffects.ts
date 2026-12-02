@@ -13,12 +13,21 @@ interface SlipstreamMote {
 }
 
 const TRAIL_MOTE_COUNT = 32;
+const BLESSING_MOTE_COUNT = 24;
 
 export class WandererEffects {
     private readonly scene: THREE.Scene;
     private readonly waypointRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
     private readonly waterHaloMesh: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
     private readonly waterHaloTex: THREE.CanvasTexture;
+    private readonly blessingRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+    private readonly blessingGeo: THREE.BufferGeometry;
+    private readonly blessingMat: THREE.PointsMaterial;
+    private readonly blessingPoints: THREE.Points;
+    private readonly blessingMoteAngles: Float32Array;
+    private readonly blessingMotePhases: Float32Array;
+    private readonly blessingGold = new THREE.Color(0xffe29c);
+    private readonly blessingTeal = new THREE.Color(0x8ef2ea);
 
     private readonly trailGeo: THREE.BufferGeometry;
     private readonly trailMat: THREE.PointsMaterial;
@@ -83,10 +92,46 @@ export class WandererEffects {
         this.waypointRing.rotation.x = -Math.PI / 2;
         this.waypointRing.renderOrder = 3;
 
-        this.geos.push(haloGeo, this.trailGeo, ringGeo);
-        this.mats.push(haloMat, this.trailMat, ringMat);
+        // Blessing burst ring & rising light motes
+        const blessRingGeo = new THREE.RingGeometry(0.45, 0.62, 40);
+        const blessRingMat = new THREE.MeshBasicMaterial({
+            color: 0xffe29c,
+            transparent: true,
+            opacity: 0.0,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+        });
+        this.blessingRing = new THREE.Mesh(blessRingGeo, blessRingMat);
+        this.blessingRing.rotation.x = -Math.PI / 2;
+        this.blessingRing.renderOrder = 4;
 
-        this.scene.add(this.waypointRing, this.trailPoints);
+        this.blessingGeo = new THREE.BufferGeometry();
+        const blessPos = new Float32Array(BLESSING_MOTE_COUNT * 3);
+        this.blessingMoteAngles = new Float32Array(BLESSING_MOTE_COUNT);
+        this.blessingMotePhases = new Float32Array(BLESSING_MOTE_COUNT);
+        for (let i = 0; i < BLESSING_MOTE_COUNT; i++) {
+            blessPos[i * 3 + 1] = -999;
+            this.blessingMoteAngles[i] = (i / BLESSING_MOTE_COUNT) * Math.PI * 2;
+            this.blessingMotePhases[i] = (i * 0.37) % 1;
+        }
+        this.blessingGeo.setAttribute('position', new THREE.BufferAttribute(blessPos, 3));
+        this.blessingMat = new THREE.PointsMaterial({
+            color: 0xbefaf0,
+            size: 0.22,
+            transparent: true,
+            opacity: 0.0,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+        });
+        this.blessingPoints = new THREE.Points(this.blessingGeo, this.blessingMat);
+        this.blessingPoints.frustumCulled = false;
+        this.blessingPoints.renderOrder = 5;
+
+        this.geos.push(haloGeo, this.trailGeo, ringGeo, blessRingGeo, this.blessingGeo);
+        this.mats.push(haloMat, this.trailMat, ringMat, blessRingMat, this.blessingMat);
+
+        this.scene.add(this.waypointRing, this.trailPoints, this.blessingRing, this.blessingPoints);
     }
 
     public showWaypoint(x: number, y: number, z: number): void {
@@ -197,8 +242,56 @@ export class WandererEffects {
         );
     }
 
+    public updateBlessingAura(
+        dt: number,
+        elapsedTime: number,
+        active: boolean,
+        progress: number,
+        peakTime: number,
+        originX: number,
+        originY: number,
+        originZ: number,
+    ): void {
+        const ringMat = this.blessingRing.material;
+        if (active) {
+            const p = Math.max(0, Math.min(1, progress));
+            const lift = Math.sin(p * Math.PI);
+            const postPeak = Math.max(0, (p - peakTime) / Math.max(0.05, 1 - peakTime));
+            const ringScale = 0.75 + lift * 0.65 + postPeak * 2.5;
+            const ringAlpha = p < peakTime ? lift * 0.55 : Math.max(0, (1 - postPeak) * 0.85);
+
+            this.blessingRing.position.set(originX, originY + 0.06, originZ);
+            this.blessingRing.scale.setScalar(ringScale);
+            ringMat.color.copy(this.blessingGold).lerp(this.blessingTeal, Math.min(1, postPeak * 1.4));
+            ringMat.opacity = ringAlpha;
+
+            const pos = this.blessingGeo.attributes.position as THREE.BufferAttribute;
+            for (let i = 0; i < BLESSING_MOTE_COUNT; i++) {
+                const cycle = (this.blessingMotePhases[i]! + elapsedTime * 0.55) % 1;
+                const ang = this.blessingMoteAngles[i]! + elapsedTime * 1.35 + cycle * 2.1;
+                const rad = 0.42 + Math.sin(cycle * Math.PI) * 0.45 + postPeak * 0.55;
+                pos.setXYZ(
+                    i,
+                    originX + Math.cos(ang) * rad,
+                    originY + 0.12 + cycle * 1.85,
+                    originZ + Math.sin(ang) * rad,
+                );
+            }
+            pos.needsUpdate = true;
+            this.blessingMat.color.copy(this.blessingTeal).lerp(this.blessingGold, 0.35 + lift * 0.35);
+            this.blessingMat.opacity = THREE.MathUtils.lerp(
+                this.blessingMat.opacity,
+                Math.min(0.92, lift * 1.05),
+                Math.min(1, dt * 8),
+            );
+        } else {
+            ringMat.opacity = THREE.MathUtils.lerp(ringMat.opacity, 0, Math.min(1, dt * 7));
+            this.blessingMat.opacity = THREE.MathUtils.lerp(this.blessingMat.opacity, 0, Math.min(1, dt * 6));
+        }
+    }
+
     public dispose(): void {
-        this.scene.remove(this.waypointRing, this.trailPoints);
+        this.scene.remove(this.waypointRing, this.trailPoints, this.blessingRing, this.blessingPoints);
         this.waterHaloTex.dispose();
         for (const g of this.geos) g.dispose();
         for (const m of this.mats) m.dispose();

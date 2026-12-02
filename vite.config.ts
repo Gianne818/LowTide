@@ -120,6 +120,7 @@ function sceneEditorSavePlugin(): Plugin {
                         !isNumArray(payload.surfacePaint) ||
                         !isNumArray(payload.grassMask) ||
                         !isNumArray(payload.blockedCells) ||
+                        !isNumArray(payload.resourceCells) ||
                         !validTransitions ||
                         !validSpawn ||
                         !validEntrySpawns ||
@@ -145,6 +146,9 @@ function sceneEditorSavePlugin(): Plugin {
                     }
                     if (Array.isArray(payload.blockedCells) && payload.blockedCells.length > 0) {
                         extras.blockedCells = payload.blockedCells;
+                    }
+                    if (Array.isArray(payload.resourceCells) && payload.resourceCells.length > 0) {
+                        extras.resourceCells = payload.resourceCells;
                     }
                     if (payload.transitions) extras.transitions = payload.transitions;
                     if (payload.spawnPoint) extras.spawnPoint = payload.spawnPoint;

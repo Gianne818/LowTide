@@ -4,7 +4,7 @@ import { createMossyBoulders, createSkipPebbleCluster } from '../assets/prefabs/
 import { CoastalPine, type CoastalPineVariant } from '../assets/prefabs/CoastalPine';
 import { CoconutTree, type CoconutTreeVariant } from '../assets/prefabs/CoconutTree';
 import { ForestShrine, type ForestShrineVariant } from '../assets/prefabs/ForestShrine';
-import { GrassField } from '../assets/prefabs/GrassField';
+import { GrassField, type FlowerSample, type GrassSample } from '../assets/prefabs/GrassField';
 import { JapaneseMaple, type JapaneseMapleVariant } from '../assets/prefabs/JapaneseMaple';
 import { LayeredCedar, type LayeredCedarVariant } from '../assets/prefabs/LayeredCedar';
 import { StorybookOak, type StorybookOakVariant } from '../assets/prefabs/StorybookOak';
@@ -22,6 +22,7 @@ import type { Interactable } from '../entities/InteractableManager';
 import type { WalkableCollider } from '../entities/Wanderer';
 import type {
     PlacedMomentSpec,
+    PlacedResourceSpot,
     SpawnPoint,
     TransitionGridData,
     ZoneBuildContext,
@@ -56,7 +57,8 @@ export type PrefabKind =
     | 'crane'
     | 'koi'
     | 'jellyfish'
-    | 'minnows';
+    | 'minnows'
+    | 'resourceSpot';
 
 export interface PrefabDef {
     readonly label: string;
@@ -94,6 +96,7 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
     koi: { label: 'Koi', variants: ['Mixed (4)', 'Orange (1)', 'White (1)', 'Gold (1)', 'Red (1)'] },
     jellyfish: { label: 'Jellyfish', variants: ['Teal', 'Lavender', 'Coral'] },
     minnows: { label: 'Minnows' },
+    resourceSpot: { label: 'Resource Spot', variants: ['Sunmote', 'Starlight'] },
 };
 
 export interface PlacedPropSpec {
@@ -126,6 +129,7 @@ export interface PlacedZoneFile {
     readonly grassMask?: readonly number[];
     readonly transitions?: TransitionGridData;
     readonly blockedCells?: readonly number[];
+    readonly resourceCells?: readonly number[];
     readonly spawnPoint?: SpawnPoint;
     readonly entrySpawns?: Readonly<Record<string, SpawnPoint>>;
     readonly moments?: readonly PlacedMomentSpec[];
@@ -190,6 +194,7 @@ export function createTerrainHooks(
     const transitionCells = new Uint8Array(total);
     const transitionTargets: ZoneId[] = file?.transitions ? [...file.transitions.targets] : [];
     const blockedCells = new Uint8Array(total);
+    const resourceCells = new Uint8Array(total);
     const entrySpawns: Record<string, SpawnPoint> = {};
     if (file?.entrySpawns) {
         for (const [k, sp] of Object.entries(file.entrySpawns)) {
@@ -203,6 +208,7 @@ export function createTerrainHooks(
     if (file?.grassMask?.length === total) grassMask.set(file.grassMask);
     if (file?.transitions?.cells.length === total) transitionCells.set(file.transitions.cells);
     if (file?.blockedCells?.length === total) blockedCells.set(file.blockedCells);
+    if (file?.resourceCells?.length === total) resourceCells.set(file.resourceCells);
 
     const getHeight = (x: number, z: number): number =>
         baseHeight(x, z) + sampleTerrainDelta(delta, worldSize, x, z);
@@ -274,11 +280,11 @@ export function createTerrainHooks(
         return idx >= 0 && blockedCells[idx]! > 0;
     };
 
-    const exportBlocked = (): number[] | undefined => {
+    const exportByteGrid = (grid: Uint8Array): number[] | undefined => {
         let hasAny = false;
         const out = new Array<number>(total);
         for (let i = 0; i < total; i++) {
-            const v = blockedCells[i]!;
+            const v = grid[i]!;
             if (v > 0) hasAny = true;
             out[i] = v;
         }
@@ -313,6 +319,7 @@ export function createTerrainHooks(
         transitionCells,
         transitionTargets,
         blockedCells,
+        resourceCells,
         spawnPoint: file?.spawnPoint ? { ...file.spawnPoint } : { ...defaultSpawn },
         entrySpawns,
         moments,
@@ -326,7 +333,8 @@ export function createTerrainHooks(
         exportSurfacePaint: () => exportFloatGrid(surfacePaint, 100),
         exportGrassMask: () => exportFloatGrid(grassMask, 100),
         exportTransitions,
-        exportBlocked,
+        exportBlocked: () => exportByteGrid(blockedCells),
+        exportResources: () => exportByteGrid(resourceCells),
         exportEntrySpawns: () => (Object.keys(entrySpawns).length > 0 ? entrySpawns : undefined),
         exportMoments: () => (moments.length > 0 ? moments : undefined),
         update(elapsedTime: number, playerPos: THREE.Vector3, ctx: ZoneBuildContext): void {
@@ -356,11 +364,18 @@ export function createTerrainHooks(
 
 export type PlacedZoneJson = readonly PlacedPropSpec[] | PlacedZoneFile;
 
+export interface MountPlacedPropsOptions {
+    readonly lanternZoneId?: ZoneId;
+    readonly onLanternToggled?: (lanternId: string, isNowLit: boolean) => void;
+}
+
 export interface PlacedPropInstance {
     readonly kind: PrefabKind;
     readonly variant?: string;
     readonly object: THREE.Object3D;
     readonly yOffset: number;
+    readonly lanternId?: string;
+    readonly resourceSpot?: PlacedResourceSpot;
     readonly pierMath?: PierMath;
     readonly colliders?: readonly WalkableCollider[];
     readonly interactables?: readonly Interactable[];
@@ -477,6 +492,7 @@ export function createPlacedProp(
     getTerrainHeight: (x: number, z: number) => number,
     idSeed: number,
     ctx?: ZoneBuildContext,
+    options?: MountPlacedPropsOptions,
 ): PlacedPropInstance {
     const { type, variant, x, z } = spec;
     const groundY = getTerrainHeight(x, z);
@@ -488,7 +504,7 @@ export function createPlacedProp(
     let dispose: () => void;
 
     let benchMeta = false;
-    let lanternCtrl: { isLit: () => boolean; toggle: () => boolean } | undefined;
+    let lanternCtrl: { id: string; isLit: () => boolean; toggle: () => boolean } | undefined;
     let boulderMeta: { r: number; sy: number } | undefined;
     let pebblesMeta = false;
     let steppingMeta: SteppingStoneType | undefined;
@@ -504,6 +520,7 @@ export function createPlacedProp(
     let koiCtrl: KoiSchool | undefined;
     let jellyCtrl: BellJellyfish | undefined;
     let minnowCtrl: CurrentMinnows | undefined;
+    let resourceSpotMeta: { id: string; kind: 'sunmotes' | 'starlight' } | undefined;
 
     switch (type) {
         case 'bench': {
@@ -540,9 +557,13 @@ export function createPlacedProp(
             break;
         }
         case 'lantern': {
-            let lit = variant !== 'Unlit';
+            const lanternId = `placed_lantern_${idSeed}`;
+            const lanternZoneId = options?.lanternZoneId;
+            let lit = lanternZoneId && ctx
+                ? ctx.isLanternLit(lanternZoneId, lanternId)
+                : variant !== 'Unlit';
             const lantern = new StoneLantern({
-                id: `placed_lantern_${idSeed}`,
+                id: lanternId,
                 name: `Lantern ${idSeed}`,
                 x,
                 z,
@@ -550,15 +571,21 @@ export function createPlacedProp(
                 initialLit: lit,
             });
             lanternCtrl = {
-                isLit: () => lit,
+                id: lanternId,
+                isLit: () => (lanternZoneId && ctx ? ctx.isLanternLit(lanternZoneId, lanternId) : lit),
                 toggle: () => {
+                    if (lanternZoneId && ctx) {
+                        lit = ctx.toggleLantern(lanternZoneId, lanternId);
+                        return lit;
+                    }
                     lit = !lit;
                     return lit;
                 },
             };
             object = lantern.group;
             defaultY = groundY - 0.05;
-            update = (dt, t, _tide, cfg) => lantern.update(dt, t, lit, cfg.lanternBoost);
+            update = (dt, t, _tide, cfg) =>
+                lantern.update(dt, t, lanternCtrl!.isLit(), cfg.lanternBoost);
             dispose = () => lantern.dispose();
             break;
         }
@@ -596,7 +623,6 @@ export function createPlacedProp(
                 centerGeo.scale(1, 0.42, 1);
                 const center = new THREE.Mesh(centerGeo, bodyMat);
                 center.position.y = 0.028;
-                center.castShadow = true;
                 center.receiveShadow = true;
                 g.add(center);
 
@@ -611,7 +637,6 @@ export function createPlacedProp(
                     const arm = new THREE.Mesh(armGeo, bodyMat);
                     arm.position.set(Math.sin(ang) * 0.145, 0.025, Math.cos(ang) * 0.145);
                     arm.rotation.y = ang;
-                    arm.castShadow = true;
                     arm.receiveShadow = true;
                     g.add(arm);
 
@@ -658,14 +683,12 @@ export function createPlacedProp(
                 const bottom = new THREE.Mesh(halfGeo, shellMat);
                 bottom.rotation.x = Math.PI;
                 bottom.position.set(0, 0.065, 0);
-                bottom.castShadow = true;
                 bottom.receiveShadow = true;
                 g.add(bottom);
 
                 topPivot.position.set(0, 0.065, -0.15);
                 const top = new THREE.Mesh(halfGeo, shellMat);
                 top.position.set(0, 0, 0.15);
-                top.castShadow = true;
                 top.receiveShadow = true;
                 topPivot.add(top);
                 topPivot.rotation.x = -0.48;
@@ -697,13 +720,11 @@ export function createPlacedProp(
                     const coneGeo = new THREE.ConeGeometry(0.085, 0.28, 7);
                     coneGeo.rotateZ(-Math.PI / 2);
                     const cone = new THREE.Mesh(coneGeo, creamMat);
-                    cone.castShadow = true;
                     sg.add(cone);
                     const bulbGeo = new THREE.SphereGeometry(0.082, 7, 6);
                     bulbGeo.scale(1.15, 0.85, 0.9);
                     const bulb = new THREE.Mesh(bulbGeo, blushMat);
                     bulb.position.x = -0.07;
-                    bulb.castShadow = true;
                     sg.add(bulb);
                     geos.push(coneGeo, bulbGeo);
                     g.add(sg);
@@ -716,7 +737,6 @@ export function createPlacedProp(
                     fan.position.set(ox, 0.022 * sc, oz);
                     fan.rotation.y = rotY;
                     fan.scale.setScalar(sc);
-                    fan.castShadow = true;
                     fan.receiveShadow = true;
                     geos.push(fanGeo);
                     g.add(fan);
@@ -854,7 +874,6 @@ export function createPlacedProp(
                     const sGeo = new THREE.CylinderGeometry(0.012, 0.022, h, 5);
                     const stem = new THREE.Mesh(sGeo, stemMat);
                     stem.position.y = h * 0.5;
-                    stem.castShadow = true;
                     pivot.add(stem);
                     geos.push(sGeo);
 
@@ -977,51 +996,245 @@ export function createPlacedProp(
         case 'torii': {
             toriiMeta = true;
             const weathered = variant === 'Weathered';
+            let mainMatRef!: THREE.MeshStandardMaterial;
+            let capMatRef!: THREE.MeshStandardMaterial;
+            let absorbLight: THREE.PointLight | null = null;
+            let siphonOrbs: THREE.InstancedMesh | null = null;
+            let siphonMat: THREE.MeshBasicMaterial | null = null;
+            let departRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null = null;
+            const SIPHON_COUNT = 28;
+            const PARTICLE_TRAVEL = 0.82;
+            const GLOW_START = 0.78;
+            const ABSORB_DURATION = 2.15;
+            const siphonStarts = new Float32Array(SIPHON_COUNT * 3);
+            const siphonEnds = new Float32Array(SIPHON_COUNT * 3);
+            const siphonDelays = new Float32Array(SIPHON_COUNT);
+            const siphonArc = new Float32Array(SIPHON_COUNT);
+            const siphonSizes = new Float32Array(SIPHON_COUNT);
+
             const built = makeSimpleProp((g, geos, mats) => {
-                const mainMat = new THREE.MeshStandardMaterial({
+                mainMatRef = new THREE.MeshStandardMaterial({
                     color: weathered ? 0x7c624c : 0xb84a39,
+                    emissive: weathered ? 0xdff6ff : 0x000000,
+                    emissiveIntensity: 0,
                     roughness: 0.82,
                 });
-                const capMat = new THREE.MeshStandardMaterial({ color: 0x3b4248, roughness: 0.86 });
-                mats.push(mainMat, capMat);
+                capMatRef = new THREE.MeshStandardMaterial({
+                    color: 0x3b4248,
+                    emissive: weathered ? 0xeefaff : 0x000000,
+                    emissiveIntensity: 0,
+                    roughness: 0.86,
+                });
+                mats.push(mainMatRef, capMatRef);
                 const pillarGeo = new THREE.CylinderGeometry(0.12, 0.15, 2.8, 8);
                 const topBeamGeo = new THREE.BoxGeometry(3.2, 0.18, 0.24);
                 const capGeo = new THREE.BoxGeometry(3.45, 0.1, 0.3);
                 const subBeamGeo = new THREE.BoxGeometry(2.55, 0.13, 0.14);
                 geos.push(pillarGeo, topBeamGeo, capGeo, subBeamGeo);
                 for (const px of [-1.05, 1.05]) {
-                    const p = new THREE.Mesh(pillarGeo, mainMat);
+                    const p = new THREE.Mesh(pillarGeo, mainMatRef);
                     p.position.set(px, 1.4, 0);
                     p.castShadow = true;
                     p.receiveShadow = true;
                     g.add(p);
                 }
-                const topBeam = new THREE.Mesh(topBeamGeo, mainMat);
+                const topBeam = new THREE.Mesh(topBeamGeo, mainMatRef);
                 topBeam.position.y = 2.75;
                 topBeam.castShadow = true;
                 g.add(topBeam);
-                const cap = new THREE.Mesh(capGeo, capMat);
+                const cap = new THREE.Mesh(capGeo, capMatRef);
                 cap.position.y = 2.88;
                 cap.castShadow = true;
                 g.add(cap);
-                const subBeam = new THREE.Mesh(subBeamGeo, mainMat);
+                const subBeam = new THREE.Mesh(subBeamGeo, mainMatRef);
                 subBeam.position.y = 2.25;
                 subBeam.castShadow = true;
                 g.add(subBeam);
+
+                if (weathered) {
+                    absorbLight = new THREE.PointLight(0xeefaff, 0, 7.5, 1.8);
+                    absorbLight.position.set(0, 2.15, 0);
+                    absorbLight.visible = false;
+                    g.add(absorbLight);
+
+                    const orbGeo = new THREE.SphereGeometry(0.085, 8, 8);
+                    siphonMat = new THREE.MeshBasicMaterial({
+                        color: 0xf4fdff,
+                        transparent: true,
+                        opacity: 0,
+                        depthWrite: false,
+                        blending: THREE.AdditiveBlending,
+                    });
+                    siphonOrbs = new THREE.InstancedMesh(orbGeo, siphonMat, SIPHON_COUNT);
+                    siphonOrbs.frustumCulled = false;
+                    siphonOrbs.renderOrder = 5;
+                    const hideMat = new THREE.Matrix4().makeScale(0, 0, 0);
+                    for (let i = 0; i < SIPHON_COUNT; i++) {
+                        siphonOrbs.setMatrixAt(i, hideMat);
+                        siphonDelays[i] = (i / SIPHON_COUNT) * 0.28;
+                        siphonArc[i] = (i % 2 === 0 ? 1 : -1) * (0.38 + (i % 5) * 0.14);
+                        siphonSizes[i] = 0.65 + (i % 4) * 0.22;
+                    }
+                    siphonOrbs.instanceMatrix.needsUpdate = true;
+                    g.add(siphonOrbs);
+
+                    const ringGeo = new THREE.RingGeometry(0.38, 0.56, 36);
+                    const ringMat = new THREE.MeshBasicMaterial({
+                        color: 0xe8fbff,
+                        transparent: true,
+                        opacity: 0,
+                        side: THREE.DoubleSide,
+                        depthWrite: false,
+                        blending: THREE.AdditiveBlending,
+                    });
+                    departRing = new THREE.Mesh(ringGeo, ringMat);
+                    departRing.rotation.x = -Math.PI / 2;
+                    departRing.renderOrder = 4;
+                    g.add(departRing);
+
+                    geos.push(orbGeo, ringGeo);
+                    mats.push(siphonMat, ringMat);
+                }
             });
             object = built.group;
             let wasUnder = false;
             let chimeCooldown = 0;
+            let absorbTimer = -1;
+            const invWorld = new THREE.Matrix4();
+            const localPlayer = new THREE.Vector3();
+            const orbDummy = new THREE.Object3D();
+
             update = (dt, _t, _tide, _cfg, playerPos) => {
                 if (chimeCooldown > 0) chimeCooldown = Math.max(0, chimeCooldown - dt);
                 const under =
                     Math.hypot(object.position.x - playerPos.x, object.position.z - playerPos.z) <
                     1.15 * object.scale.x;
-                if (under && !wasUnder && chimeCooldown <= 0) {
-                    chimeCooldown = 3.0;
-                    ctx?.playWindChime(0.18, 2);
+                if (under && !wasUnder) {
+                    if (weathered && ctx?.hasWaterWalk()) {
+                        ctx.revokeWaterWalk();
+                        ctx.playWindChime(0.28, 3);
+                        chimeCooldown = 3.0;
+                        absorbTimer = 0;
+                        object.updateMatrixWorld();
+                        invWorld.copy(object.matrixWorld).invert();
+                        localPlayer.copy(playerPos).applyMatrix4(invWorld);
+                        for (let i = 0; i < SIPHON_COUNT; i++) {
+                            const ang = (i / SIPHON_COUNT) * Math.PI * 2;
+                            const rad = 0.24 + (i % 4) * 0.11;
+                            siphonStarts[i * 3] = localPlayer.x + Math.cos(ang) * rad;
+                            siphonStarts[i * 3 + 1] = localPlayer.y + 0.18 + (i % 6) * 0.16;
+                            siphonStarts[i * 3 + 2] = localPlayer.z + Math.sin(ang) * rad;
+                            siphonEnds[i * 3] = (i / (SIPHON_COUNT - 1) - 0.5) * 2.15;
+                            siphonEnds[i * 3 + 1] = 2.15 + (i % 3) * 0.28;
+                            siphonEnds[i * 3 + 2] = 0;
+                        }
+                    } else if (chimeCooldown <= 0) {
+                        chimeCooldown = 3.0;
+                        ctx?.playWindChime(0.18, 2);
+                    }
                 }
                 wasUnder = under;
+
+                if (weathered) {
+                    if (absorbTimer >= 0) {
+                        absorbTimer += dt;
+                        // Stay dark while particles fly from player; glow right when they reach the gate
+                        let boost = 0;
+                        if (absorbTimer >= GLOW_START) {
+                            const receive = Math.min(
+                                1,
+                                (absorbTimer - GLOW_START) / (ABSORB_DURATION - GLOW_START),
+                            );
+                            const riseT = Math.min(1, receive / 0.22);
+                            const rise = riseT * riseT * (3 - 2 * riseT);
+                            const fade =
+                                receive <= 0.22
+                                    ? 1
+                                    : Math.pow(Math.max(0, 1 - (receive - 0.22) / 0.78), 1.4);
+                            boost = rise * fade;
+                        }
+                        mainMatRef.emissiveIntensity = boost * 1.25;
+                        capMatRef.emissiveIntensity = boost * 1.45;
+                        if (absorbLight) {
+                            absorbLight.intensity = boost * 5.6;
+                            absorbLight.visible = boost > 0.005;
+                        }
+
+                        if (siphonOrbs && siphonMat) {
+                            object.updateMatrixWorld();
+                            invWorld.copy(object.matrixWorld).invert();
+                            localPlayer.copy(playerPos).applyMatrix4(invWorld);
+
+                            if (departRing) {
+                                const ringT = Math.min(1, absorbTimer / 0.65);
+                                departRing.position.set(localPlayer.x, localPlayer.y + 0.08 + ringT * 0.35, localPlayer.z);
+                                departRing.scale.setScalar(1.35 - ringT * 0.95);
+                                departRing.material.opacity = Math.sin(ringT * Math.PI) * 0.85;
+                            }
+
+                            let anyVisible = false;
+                            for (let i = 0; i < SIPHON_COUNT; i++) {
+                                const delay = siphonDelays[i]!;
+                                if (absorbTimer < delay) {
+                                    const ang = (i / SIPHON_COUNT) * Math.PI * 2;
+                                    const rad = 0.24 + (i % 4) * 0.11;
+                                    siphonStarts[i * 3] = localPlayer.x + Math.cos(ang) * rad;
+                                    siphonStarts[i * 3 + 1] = localPlayer.y + 0.18 + (i % 6) * 0.16;
+                                    siphonStarts[i * 3 + 2] = localPlayer.z + Math.sin(ang) * rad;
+                                    orbDummy.scale.setScalar(0);
+                                    orbDummy.updateMatrix();
+                                    siphonOrbs.setMatrixAt(i, orbDummy.matrix);
+                                    continue;
+                                }
+                                const p = (absorbTimer - delay) / PARTICLE_TRAVEL;
+                                if (p >= 1) {
+                                    orbDummy.scale.setScalar(0);
+                                    orbDummy.updateMatrix();
+                                    siphonOrbs.setMatrixAt(i, orbDummy.matrix);
+                                    continue;
+                                }
+                                anyVisible = true;
+                                const e = p * p * (3 - 2 * p);
+                                const swirl = Math.sin(p * Math.PI) * siphonArc[i]!;
+                                const sx = siphonStarts[i * 3]!;
+                                const sy = siphonStarts[i * 3 + 1]!;
+                                const sz = siphonStarts[i * 3 + 2]!;
+                                const ex = siphonEnds[i * 3]!;
+                                const ey = siphonEnds[i * 3 + 1]!;
+                                const ez = siphonEnds[i * 3 + 2]!;
+                                orbDummy.position.set(
+                                    THREE.MathUtils.lerp(sx, ex, e) + Math.cos(p * 6 + i) * swirl * 0.38,
+                                    THREE.MathUtils.lerp(sy, ey, e) + Math.sin(p * Math.PI) * 0.42,
+                                    THREE.MathUtils.lerp(sz, ez, e) + Math.sin(p * 6 + i) * swirl * 0.38,
+                                );
+                                const sc = siphonSizes[i]! * Math.sin(p * Math.PI);
+                                orbDummy.scale.setScalar(sc);
+                                orbDummy.updateMatrix();
+                                siphonOrbs.setMatrixAt(i, orbDummy.matrix);
+                            }
+                            siphonOrbs.instanceMatrix.needsUpdate = true;
+                            siphonMat.opacity = anyVisible ? 0.92 : 0;
+                        }
+                        if (absorbTimer >= ABSORB_DURATION) {
+                            absorbTimer = -1;
+                            mainMatRef.emissiveIntensity = 0;
+                            capMatRef.emissiveIntensity = 0;
+                            if (absorbLight) {
+                                absorbLight.intensity = 0;
+                                absorbLight.visible = false;
+                            }
+                            if (siphonMat) siphonMat.opacity = 0;
+                            if (departRing) departRing.material.opacity = 0;
+                        }
+                    } else {
+                        mainMatRef.emissiveIntensity = 0;
+                        capMatRef.emissiveIntensity = 0;
+                        if (absorbLight) {
+                            absorbLight.intensity = 0;
+                            absorbLight.visible = false;
+                        }
+                    }
+                }
             };
             dispose = built.dispose;
             break;
@@ -1124,6 +1337,32 @@ export function createPlacedProp(
             dispose = () => minnows.dispose();
             break;
         }
+        case 'resourceSpot': {
+            const spotKind = variant === 'Starlight' ? 'starlight' : 'sunmotes';
+            resourceSpotMeta = { id: `placed_res_${idSeed}`, kind: spotKind };
+            const built = makeSimpleProp((g, geos, mats) => {
+                const mat = new THREE.MeshBasicMaterial({
+                    color: spotKind === 'starlight' ? 0x5a8eff : 0xffd83b,
+                    transparent: true,
+                    opacity: 0.92,
+                });
+                const gemGeo = new THREE.OctahedronGeometry(0.22, 0);
+                const ringGeo = new THREE.TorusGeometry(0.36, 0.032, 8, 24);
+                ringGeo.rotateX(Math.PI / 2);
+                geos.push(gemGeo, ringGeo);
+                mats.push(mat);
+                const gem = new THREE.Mesh(gemGeo, mat);
+                gem.position.y = 0.58;
+                const ring = new THREE.Mesh(ringGeo, mat);
+                ring.position.y = 0.06;
+                g.add(gem, ring);
+                g.visible = false;
+                g.userData.editorOnlyVisual = true;
+            });
+            object = built.group;
+            dispose = built.dispose;
+            break;
+        }
     }
 
     const finalY = spec.y ?? defaultY;
@@ -1172,7 +1411,7 @@ export function createPlacedProp(
         if (ctx) {
             const ctrl = lanternCtrl;
             interactables.push({
-                id: `placed_lantern_${idSeed}`,
+                id: ctrl.id,
                 x,
                 z,
                 radius: 2.05 * Math.max(0.85, s),
@@ -1180,6 +1419,7 @@ export function createPlacedProp(
                 action: () => {
                     const isNowLit = ctrl.toggle();
                     ctx.playLanternTone(isNowLit);
+                    options?.onLanternToggled?.(ctrl.id, isNowLit);
                 },
             });
         }
@@ -1287,12 +1527,16 @@ export function createPlacedProp(
                 x: front.x,
                 z: front.z,
                 radius: 2.0 * Math.max(0.85, s),
-                getLabel: () => 'Offer quiet prayer',
+                getLabel: () => 'Pray at Forest Shrine',
                 action: () => {
                     shrine.pray();
                     ctx.playWindChime(0.26, 3);
                     ctx.playLanternTone(true);
-                    ctx.showToast('A warm stillness settles around the shrine');
+                    if (ctx.openShrineModal) {
+                        ctx.openShrineModal({ x, y: finalY, z });
+                    } else {
+                        ctx.showToast('A warm stillness settles around the shrine');
+                    }
                 },
             });
         }
@@ -1459,6 +1703,16 @@ export function createPlacedProp(
         variant,
         object,
         yOffset: finalY - groundY,
+        lanternId: lanternCtrl?.id,
+        resourceSpot: resourceSpotMeta
+            ? {
+                  id: resourceSpotMeta.id,
+                  kind: resourceSpotMeta.kind,
+                  x,
+                  y: finalY + 0.58,
+                  z,
+              }
+            : undefined,
         pierMath,
         colliders: colliders.length > 0 ? colliders : undefined,
         interactables: interactables.length > 0 ? interactables : undefined,
@@ -1479,6 +1733,7 @@ export function mountPlacedProps(
     data: PlacedZoneJson,
     getTerrainHeight: (x: number, z: number) => number,
     ctx?: ZoneBuildContext,
+    options?: MountPlacedPropsOptions,
 ) {
     const props: readonly PlacedPropSpec[] = 'props' in data ? data.props : data;
     const overrides = 'props' in data ? data.overrides : undefined;
@@ -1496,11 +1751,76 @@ export function mountPlacedProps(
         }
     }
 
-    const items = props.map((spec, i) => {
-        const inst = createPlacedProp(spec, getTerrainHeight, i + 1, ctx);
+    const batchFoliage = Boolean(ctx?.batchStaticFoliage?.());
+    const batchedGrassSamples: GrassSample[] = [];
+    const batchedFlowerSamples: FlowerSample[] = [];
+    const foliageDummy = new THREE.Object3D();
+    const tmpSampleVec = new THREE.Vector3();
+
+    const items: PlacedPropInstance[] = [];
+    for (let i = 0; i < props.length; i++) {
+        const spec = props[i]!;
+        if (batchFoliage && (spec.type === 'grass' || spec.type === 'flowerPatch')) {
+            const isFlower = spec.type === 'flowerPatch';
+            const bladeCount = isFlower ? 42 : 36;
+            const flCount = isFlower ? 24 : 4;
+            const flColors = isFlower
+                ? (FLOWER_PALETTES[spec.variant ?? 'Meadow'] ?? FLOWER_PALETTES.Meadow!)
+                : [0xf7f2e4, 0xf2c6cc, 0xc7d9ee, 0xf4e095];
+
+            const baseY = spec.y ?? getTerrainHeight(spec.x, spec.z);
+            foliageDummy.position.set(spec.x, baseY, spec.z);
+            if (spec.rotation && spec.rotation.length >= 3) {
+                foliageDummy.rotation.set(spec.rotation[0], spec.rotation[1], spec.rotation[2]);
+            } else {
+                foliageDummy.rotation.set(0, spec.rotationY ?? 0, 0);
+            }
+            foliageDummy.scale.setScalar(spec.scale ?? 1);
+            foliageDummy.updateMatrix();
+
+            for (let k = 0; k < bladeCount; k++) {
+                const a = k * 2.39996;
+                const rad = Math.sqrt(k / bladeCount) * 1.4;
+                tmpSampleVec.set(Math.cos(a) * rad, 0, Math.sin(a) * rad).applyMatrix4(foliageDummy.matrix);
+                batchedGrassSamples.push({ x: tmpSampleVec.x, y: tmpSampleVec.y, z: tmpSampleVec.z });
+            }
+            for (let k = 0; k < flCount; k++) {
+                const idx = Math.floor((k * 17) % bladeCount);
+                const a = idx * 2.39996;
+                const rad = Math.sqrt(idx / bladeCount) * 1.4;
+                tmpSampleVec
+                    .set(Math.cos(a) * rad, 0.3 + Math.random() * 0.12, Math.sin(a) * rad)
+                    .applyMatrix4(foliageDummy.matrix);
+                batchedFlowerSamples.push({
+                    x: tmpSampleVec.x,
+                    y: tmpSampleVec.y,
+                    z: tmpSampleVec.z,
+                    color: flColors[k % flColors.length]!,
+                });
+            }
+            continue;
+        }
+        const inst = createPlacedProp(spec, getTerrainHeight, i + 1, ctx, options);
         root.add(inst.object);
-        return inst;
-    });
+        items.push(inst);
+    }
+
+    const batchedFoliage =
+        batchedGrassSamples.length > 0
+            ? new GrassField({
+                  samples: batchedGrassSamples,
+                  flowerSamples: batchedFlowerSamples,
+              })
+            : null;
+    if (batchedFoliage) {
+        root.add(batchedFoliage.group);
+    }
+    const lanternIds: string[] = items
+        .map((item) => item.lanternId)
+        .filter((id): id is string => id !== undefined);
+    const resourceSpots: PlacedResourceSpot[] = items
+        .map((item) => item.resourceSpot)
+        .filter((s): s is PlacedResourceSpot => s !== undefined);
     const interactables: Interactable[] = items.flatMap((item) => item.interactables ?? []);
     const colliders: WalkableCollider[] = items.flatMap((item) => item.colliders ?? []);
     const piers: PierMath[] = items
@@ -1517,6 +1837,8 @@ export function mountPlacedProps(
         .map((item) => item.object);
 
     return {
+        lanternIds,
+        resourceSpots,
         interactables,
         colliders,
         piers,
@@ -1590,11 +1912,13 @@ export function mountPlacedProps(
             timeCfg: TimeConfig,
             playerPos: THREE.Vector3,
         ): void {
+            batchedFoliage?.update(elapsedTime, playerPos);
             for (const item of items) {
                 item.update?.(dt, elapsedTime, tideY, timeCfg, playerPos);
             }
         },
         dispose(): void {
+            batchedFoliage?.dispose();
             for (const item of items) item.dispose();
         },
     };

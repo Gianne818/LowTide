@@ -1,5 +1,30 @@
 import * as THREE from 'three';
 import { getSharedWillowTextures } from '../textures/foliageTextures';
+import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
+
+let sharedCedarMats: {
+    readonly trunkMat: THREE.MeshStandardMaterial;
+    readonly foliageMat: THREE.MeshStandardMaterial;
+} | null = null;
+
+function getSharedCedarMats() {
+    if (sharedCedarMats) return sharedCedarMats;
+    const barkTex = getSharedWillowTextures().bark;
+    const trunkMat = new THREE.MeshStandardMaterial({
+        map: barkTex,
+        color: 0xb89c82,
+        roughness: 0.9,
+        metalness: 0.02,
+    });
+    const foliageMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.84,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
+    });
+    sharedCedarMats = { trunkMat, foliageMat };
+    return sharedCedarMats;
+}
 
 export type LayeredCedarVariant = 'Tall' | 'Medium' | 'Young';
 
@@ -8,16 +33,6 @@ export interface LayeredCedarOptions {
     readonly seed?: number;
 }
 
-interface TierPivot {
-    readonly pivot: THREE.Group;
-    readonly phase: number;
-    readonly amp: number;
-}
-
-/**
- * Builds a clean indexed ruffled cedar/cypress foliage skirt (open-bottom bell cone)
- * with zero cap tearing, smooth welded normals, and sunlit-top to deep-pine underside shading.
- */
 function buildCedarTierGeometry(
     bottomRadius: number,
     height: number,
@@ -25,8 +40,8 @@ function buildCedarTierGeometry(
     tierFrac: number,
     seed: number,
 ): THREE.BufferGeometry {
-    const uSegs = 28;
-    const vSegs = 6;
+    const uSegs = 18;
+    const vSegs = 4;
     const positions: number[] = [];
     const colors: number[] = [];
     const indices: number[] = [];
@@ -92,58 +107,56 @@ function buildCedarTierGeometry(
 
 export class LayeredCedar {
     public readonly group = new THREE.Group();
-    private readonly tiers: TierPivot[] = [];
+    private readonly crownPivot = new THREE.Group();
+    private readonly phase: number;
     private readonly geos: THREE.BufferGeometry[] = [];
-    private readonly mats: THREE.Material[] = [];
 
     constructor(options: LayeredCedarOptions = {}) {
         const variant = options.variant ?? 'Tall';
         const seed = options.seed ?? 1.0;
+        this.phase = seed * 1.3;
 
         const tierCount = variant === 'Tall' ? 5 : variant === 'Young' ? 3 : 4;
         const totalHeight = variant === 'Tall' ? 5.2 : variant === 'Young' ? 3.05 : 4.15;
         const baseRadius = variant === 'Tall' ? 1.48 : variant === 'Young' ? 1.02 : 1.28;
 
-        const barkTex = getSharedWillowTextures().bark;
-        const trunkMat = new THREE.MeshStandardMaterial({
-            map: barkTex,
-            color: 0xb89c82,
-            roughness: 0.9,
-            metalness: 0.02,
-        });
-        const foliageMat = new THREE.MeshStandardMaterial({
-            vertexColors: true,
-            roughness: 0.84,
-            metalness: 0.0,
-            side: THREE.DoubleSide,
-        });
-        this.mats.push(trunkMat, foliageMat);
+        const { trunkMat, foliageMat } = getSharedCedarMats();
 
-        // 1. Straight slender cedar trunk with flared ground roots
+        // 1. Merge straight slender cedar trunk with flared ground roots into one draw call
         const trunkH = totalHeight * 0.74;
         const trunkGeo = new THREE.CylinderGeometry(0.11, 0.24, trunkH, 9);
         trunkGeo.translate(0, trunkH * 0.5 - 0.1, 0);
-        this.geos.push(trunkGeo);
-        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        const barkParts: MergePartSpec[] = [{ geo: trunkGeo }];
+
+        const rootGeo = new THREE.ConeGeometry(0.11, 0.42, 6);
+        rootGeo.rotateZ(Math.PI * 0.38);
+        for (let r = 0; r < 4; r++) {
+            const ang = (r / 4) * Math.PI * 2 + seed * 0.8;
+            barkParts.push({
+                geo: rootGeo,
+                disposeSource: false,
+                matrix: new THREE.Matrix4().compose(
+                    new THREE.Vector3(Math.cos(ang) * 0.22, 0.05, Math.sin(ang) * 0.22),
+                    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -ang),
+                    new THREE.Vector3(1, 1, 1),
+                ),
+            });
+        }
+        const mergedBark = mergeGeometryParts(barkParts);
+        rootGeo.dispose();
+        this.geos.push(mergedBark);
+        const trunk = new THREE.Mesh(mergedBark, trunkMat);
         trunk.castShadow = true;
         trunk.receiveShadow = true;
         this.group.add(trunk);
 
-        const rootGeo = new THREE.ConeGeometry(0.11, 0.42, 6);
-        rootGeo.rotateZ(Math.PI * 0.38);
-        this.geos.push(rootGeo);
-        for (let r = 0; r < 4; r++) {
-            const ang = (r / 4) * Math.PI * 2 + seed * 0.8;
-            const root = new THREE.Mesh(rootGeo, trunkMat);
-            root.position.set(Math.cos(ang) * 0.22, 0.05, Math.sin(ang) * 0.22);
-            root.rotation.y = -ang;
-            root.castShadow = true;
-            this.group.add(root);
-        }
-
-        // 2. Stacked scalloped conical foliage skirts
+        // 2. Merge stacked scalloped conical foliage skirts into one swaying crown mesh
         const startY = totalHeight * 0.22;
         const spanY = totalHeight - startY;
+        this.crownPivot.position.set(0, startY, 0);
+        this.group.add(this.crownPivot);
+
+        const tierParts: MergePartSpec[] = [];
         for (let i = 0; i < tierCount; i++) {
             const frac = i / Math.max(1, tierCount - 1);
             const y = startY + frac * spanY * 0.78;
@@ -151,36 +164,32 @@ export class LayeredCedar {
             const h = THREE.MathUtils.lerp(spanY * 0.42, spanY * 0.32, frac);
             const lobes = 7 - Math.floor(frac * 2);
 
-            const pivot = new THREE.Group();
-            pivot.position.set(0, y, 0);
-            pivot.rotation.y = seed + i * 1.15;
-            this.group.add(pivot);
-
-            const tierGeo = buildCedarTierGeometry(r, h, lobes, frac, seed + i * 2.3);
-            this.geos.push(tierGeo);
-            const tierMesh = new THREE.Mesh(tierGeo, foliageMat);
-            tierMesh.castShadow = true;
-            tierMesh.receiveShadow = true;
-            pivot.add(tierMesh);
-
-            this.tiers.push({
-                pivot,
-                phase: seed * 1.3 + i * 0.7,
-                amp: 0.014 + frac * 0.026,
+            tierParts.push({
+                geo: buildCedarTierGeometry(r, h, lobes, frac, seed + i * 2.3),
+                matrix: new THREE.Matrix4().compose(
+                    new THREE.Vector3(0, y - startY, 0),
+                    new THREE.Quaternion().setFromAxisAngle(
+                        new THREE.Vector3(0, 1, 0),
+                        seed + i * 1.15,
+                    ),
+                    new THREE.Vector3(1, 1, 1),
+                ),
             });
         }
+        const mergedCrown = mergeGeometryParts(tierParts);
+        this.geos.push(mergedCrown);
+        const crownMesh = new THREE.Mesh(mergedCrown, foliageMat);
+        crownMesh.castShadow = true;
+        crownMesh.receiveShadow = true;
+        this.crownPivot.add(crownMesh);
     }
 
     public update(elapsedTime: number): void {
-        for (let i = 0; i < this.tiers.length; i++) {
-            const t = this.tiers[i]!;
-            t.pivot.rotation.z = Math.sin(elapsedTime * 1.4 + t.phase) * t.amp;
-            t.pivot.rotation.x = Math.cos(elapsedTime * 1.1 + t.phase) * t.amp * 0.7;
-        }
+        this.crownPivot.rotation.z = Math.sin(elapsedTime * 1.4 + this.phase) * 0.022;
+        this.crownPivot.rotation.x = Math.cos(elapsedTime * 1.1 + this.phase) * 0.015;
     }
 
     public dispose(): void {
         for (const g of this.geos) g.dispose();
-        for (const m of this.mats) m.dispose();
     }
 }

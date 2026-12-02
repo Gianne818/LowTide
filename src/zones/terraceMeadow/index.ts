@@ -10,7 +10,7 @@ import { WoodenPier } from '../../assets/prefabs/WoodenPier';
 import type { Interactable } from '../../entities/InteractableManager';
 import { Crane } from '../../entities/wildlife/Crane';
 import { KoiSchool } from '../../entities/wildlife/KoiSchool';
-import type { ZoneBuildContext, ZoneDefinition, ZoneInstance } from '../ZoneTypes';
+import type { LanternProgress, ZoneBuildContext, ZoneDefinition, ZoneInstance } from '../ZoneTypes';
 import {
     createTerrainHooks,
     mountPlacedProps,
@@ -172,7 +172,33 @@ export const terraceMeadowZone: ZoneDefinition = {
         const koiSchool = new KoiSchool({ centerX: koiCenter.x, centerZ: koiCenter.z });
         root.add(koiSchool.group);
 
-        const placedProps = mountPlacedProps(root, zoneData, terrain.getHeight, ctx);
+        const lanternIds: string[] = [...ALL_LANTERN_IDS];
+        const getLanternProgress = (): LanternProgress => {
+            let lit = 0;
+            for (const id of lanternIds) {
+                if (ctx.isLanternLit('terraceMeadow', id)) lit++;
+            }
+            return { lit, total: lanternIds.length };
+        };
+        const onLanternChanged = (isNowLit: boolean): void => {
+            const { lit, total } = getLanternProgress();
+            if (isNowLit) {
+                const newlyUnlocked = ctx.unlockMoment('lantern');
+                if (lit === total && !ctx.hasWaterWalk()) {
+                    ctx.showToast('All lanterns lit — ring the pavilion wind bell');
+                } else if (!newlyUnlocked) {
+                    ctx.showToast(`Stone lantern lit (${lit}/${total})`);
+                }
+            } else {
+                ctx.showToast(`Stone lantern dimmed (${lit}/${total})`);
+            }
+        };
+
+        const placedProps = mountPlacedProps(root, zoneData, terrain.getHeight, ctx, {
+            lanternZoneId: 'terraceMeadow',
+            onLanternToggled: (_id, isNowLit) => onLanternChanged(isNowLit),
+        });
+        lanternIds.push(...placedProps.lanternIds);
 
         // 6. Contextual Interactables
         const interactables: Interactable[] = [];
@@ -188,12 +214,7 @@ export const terraceMeadowZone: ZoneDefinition = {
                 action: () => {
                     const isNowLit = ctx.toggleLantern('terraceMeadow', l.id);
                     ctx.playLanternTone(isNowLit);
-                    if (isNowLit) {
-                        ctx.unlockMoment('lantern');
-                        if (ctx.areAllLanternsLit('terraceMeadow', ALL_LANTERN_IDS) && !ctx.hasWaterWalk()) {
-                            ctx.showToast('All lanterns lit — ring the pavilion wind bell');
-                        }
-                    }
+                    onLanternChanged(isNowLit);
                 },
             });
         }
@@ -204,7 +225,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             z: pavilion.bellWorldPos.z,
             radius: 2.15,
             getLabel: () => {
-                if (ctx.areAllLanternsLit('terraceMeadow', ALL_LANTERN_IDS) && !ctx.hasWaterWalk()) {
+                if (ctx.areAllLanternsLit('terraceMeadow', lanternIds) && !ctx.hasWaterWalk()) {
                     return 'Ring bell to walk on water';
                 }
                 return ctx.isHighTide() ? 'Ring wind bell (Lower tide)' : 'Ring wind bell (Raise tide)';
@@ -214,8 +235,30 @@ export const terraceMeadowZone: ZoneDefinition = {
                 ctx.playWindChime(0.32, 3);
                 ctx.unlockMoment('pavilion');
 
-                if (ctx.areAllLanternsLit('terraceMeadow', ALL_LANTERN_IDS) && !ctx.hasWaterWalk()) {
-                    ctx.unlockWaterWalk();
+                if (ctx.areAllLanternsLit('terraceMeadow', lanternIds) && !ctx.hasWaterWalk()) {
+                    ctx.playCinematic({
+                        duration: 4.2,
+                        peakTime: 0.52,
+                        playerPose: 'blessing',
+                        camera: {
+                            distance: 4.1,
+                            startAngle: 0.72,
+                            orbitDelta: 0.65,
+                            startHeight: 1.5,
+                            peakHeight: 1.92,
+                            lookAtOffsetY: 1.05,
+                            fov: 42,
+                            blendIn: 0.95,
+                            blendOut: 1.05,
+                        },
+                        onStart: () => {
+                            pavilion.ringBell(5.6);
+                        },
+                        onPeak: () => {
+                            ctx.playWindChime(0.4, 5);
+                            ctx.unlockWaterWalk();
+                        },
+                    });
                 } else {
                     const nowHigh = ctx.toggleTide();
                     ctx.showToast(
@@ -327,7 +370,9 @@ export const terraceMeadowZone: ZoneDefinition = {
             raycastTargets: [terrainMesh, pier.group, pavilion.group, ...placedProps.raycastTargets],
             interactables: [...interactables, ...placedProps.interactables],
             moments: [...TERRACE_MOMENTS, ...terrain.moments],
+            resourceSpots: placedProps.resourceSpots,
             terrain,
+            getLanternProgress,
             navigation: {
                 worldSize: WORLD_SIZE,
                 getTerrainHeight: terrain.getHeight,

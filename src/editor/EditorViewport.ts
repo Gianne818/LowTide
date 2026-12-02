@@ -15,7 +15,14 @@ export type ToolMode =
     | 'sandTex'
     | 'grass3d'
     | 'exit'
-    | 'block';
+    | 'block'
+    | 'resource';
+
+const RESOURCE_OVERLAY_COLORS: Record<number, readonly [number, number, number]> = {
+    1: [255, 214, 65],   // Sunmote (yellow)
+    2: [140, 220, 255],  // Starlight (cyan)
+    3: [165, 240, 145],  // Both (warm mint)
+};
 
 const EXIT_COLORS: readonly (readonly [number, number, number])[] = [
     [64, 214, 230],
@@ -73,6 +80,7 @@ export class EditorViewport {
     private overlayMesh: THREE.Mesh | null = null;
     private overlayTex: THREE.DataTexture | null = null;
     private overlayWorldSize = 0;
+    private overlayTool: ToolMode = 'select';
 
     constructor(scene: THREE.Scene, domElement: HTMLElement, getCamera: () => THREE.Camera) {
         this.scene = scene;
@@ -112,12 +120,22 @@ export class EditorViewport {
         scene.add(this.spawnGroup, this.momentGroup);
     }
 
-    public setVisible(active: boolean, isSelectMode: boolean, hasSelection: boolean): void {
+    public setVisible(
+        active: boolean,
+        isSelectMode: boolean,
+        hasSelection: boolean,
+        tool: ToolMode = 'select',
+        showSpawns = false,
+        showMoments = false,
+    ): void {
         this.helper.visible = active && isSelectMode && hasSelection;
         this.brushRing.visible = false;
-        this.spawnGroup.visible = active;
-        this.momentGroup.visible = active;
-        if (this.overlayMesh) this.overlayMesh.visible = active;
+        this.spawnGroup.visible = active && showSpawns;
+        this.momentGroup.visible = active && showMoments;
+        if (this.overlayMesh) {
+            this.overlayMesh.visible =
+                active && (tool === 'exit' || tool === 'block' || tool === 'resource');
+        }
         this.controls.enabled = active && isSelectMode;
         this.orbit.enabled = active;
     }
@@ -190,9 +208,11 @@ export class EditorViewport {
         this.momentMarkers.set(spec.id, m);
     }
 
-    public syncGridOverlay(zone: ZoneInstance | null, active: boolean): void {
+    public syncGridOverlay(zone: ZoneInstance | null, active: boolean, tool: ToolMode = this.overlayTool): void {
+        this.overlayTool = tool;
+        const showOverlay = active && (tool === 'exit' || tool === 'block' || tool === 'resource');
         const terrain = zone?.terrain;
-        if (!zone || !terrain) {
+        if (!zone || !terrain || !showOverlay) {
             if (this.overlayMesh) this.overlayMesh.visible = false;
             return;
         }
@@ -235,27 +255,44 @@ export class EditorViewport {
             const iz = n - 1 - texY;
             for (let ix = 0; ix < n; ix++) {
                 const gridIdx = iz * n + ix;
-                const cell = terrain.transitionCells[gridIdx]!;
-                const blocked = terrain.blockedCells[gridIdx]! > 0;
                 const o = (texY * n + ix) * 4;
-                if (blocked) {
-                    rgba[o] = 240;
-                    rgba[o + 1] = 82;
-                    rgba[o + 2] = 82;
-                    rgba[o + 3] = 135;
-                } else if (cell === 0) {
-                    rgba[o + 3] = 0;
-                } else {
-                    const col = EXIT_COLORS[(cell - 1) % EXIT_COLORS.length]!;
-                    rgba[o] = col[0];
-                    rgba[o + 1] = col[1];
-                    rgba[o + 2] = col[2];
-                    rgba[o + 3] = 128;
+                if (tool === 'block') {
+                    const blocked = terrain.blockedCells[gridIdx]! > 0;
+                    if (blocked) {
+                        rgba[o] = 240;
+                        rgba[o + 1] = 82;
+                        rgba[o + 2] = 82;
+                        rgba[o + 3] = 135;
+                    } else {
+                        rgba[o + 3] = 0;
+                    }
+                } else if (tool === 'exit') {
+                    const cell = terrain.transitionCells[gridIdx]!;
+                    if (cell === 0) {
+                        rgba[o + 3] = 0;
+                    } else {
+                        const col = EXIT_COLORS[(cell - 1) % EXIT_COLORS.length]!;
+                        rgba[o] = col[0];
+                        rgba[o + 1] = col[1];
+                        rgba[o + 2] = col[2];
+                        rgba[o + 3] = 128;
+                    }
+                } else if (tool === 'resource') {
+                    const rc = terrain.resourceCells[gridIdx]!;
+                    const col = RESOURCE_OVERLAY_COLORS[rc];
+                    if (col) {
+                        rgba[o] = col[0];
+                        rgba[o + 1] = col[1];
+                        rgba[o + 2] = col[2];
+                        rgba[o + 3] = 140;
+                    } else {
+                        rgba[o + 3] = 0;
+                    }
                 }
             }
         }
         this.overlayTex!.needsUpdate = true;
-        this.overlayMesh.visible = active;
+        this.overlayMesh.visible = true;
     }
 
     public setRayFromClient(clientX: number, clientY: number): void {
@@ -272,7 +309,7 @@ export class EditorViewport {
         const terrainHit = hits.length ? hits[0]! : null;
 
         if (
-            (tool === 'exit' || tool === 'block') &&
+            (tool === 'exit' || tool === 'block' || tool === 'resource') &&
             this.raycaster.ray.intersectPlane(this.waterPlane, this.waterHit)
         ) {
             const waterDist = this.raycaster.ray.origin.distanceTo(this.waterHit);
@@ -338,10 +375,23 @@ export class EditorViewport {
         erase: boolean;
         flattenTargetY: number;
         exitTargetId: string;
+        resourcePaintValue?: number;
         strokeBefore: Map<number, number> | null;
     }): void {
-        const { zone, tool, layer, buffer, point, radius, strength, erase, flattenTargetY, exitTargetId, strokeBefore } =
-            params;
+        const {
+            zone,
+            tool,
+            layer,
+            buffer,
+            point,
+            radius,
+            strength,
+            erase,
+            flattenTargetY,
+            exitTargetId,
+            resourcePaintValue = 1,
+            strokeBefore,
+        } = params;
         const terrain = zone.terrain;
         if (!terrain) return;
 
@@ -364,6 +414,7 @@ export class EditorViewport {
             exitCode = idx + 1;
         }
 
+        let paintedRegionCell = false;
         for (let iz = minIz; iz <= maxIz; iz++) {
             const wz = (iz / (n - 1) - 0.5) * worldSize;
             for (let ix = minIx; ix <= maxIx; ix++) {
@@ -393,14 +444,34 @@ export class EditorViewport {
                     terrain.grassMask[idx] = Math.max(0, Math.min(1, terrain.grassMask[idx]! + dir * falloff * strength * 2.2));
                 } else if (tool === 'exit') {
                     terrain.transitionCells[idx] = erase ? 0 : exitCode;
+                    paintedRegionCell = true;
                 } else if (tool === 'block') {
                     terrain.blockedCells[idx] = erase ? 0 : 1;
+                    paintedRegionCell = true;
+                } else if (tool === 'resource') {
+                    terrain.resourceCells[idx] = erase ? 0 : resourcePaintValue;
+                    paintedRegionCell = true;
                 }
             }
         }
 
+        // At sub-cell brush sizes (< ~0.7m), ensure the closest cell under the cursor still paints.
+        if (!paintedRegionCell && (tool === 'exit' || tool === 'block' || tool === 'resource')) {
+            const ix = Math.max(0, Math.min(n - 1, Math.round((point.x / worldSize + 0.5) * (n - 1))));
+            const iz = Math.max(0, Math.min(n - 1, Math.round((point.z / worldSize + 0.5) * (n - 1))));
+            const idx = iz * n + ix;
+            if (strokeBefore && !strokeBefore.has(idx)) {
+                strokeBefore.set(idx, buffer[idx]!);
+            }
+            if (tool === 'exit') terrain.transitionCells[idx] = erase ? 0 : exitCode;
+            else if (tool === 'block') terrain.blockedCells[idx] = erase ? 0 : 1;
+            else terrain.resourceCells[idx] = erase ? 0 : resourcePaintValue;
+        }
+
         if (layer === 'delta') terrain.syncVertices();
         else if (layer === 'grassMask') terrain.syncGrass();
-        else if (layer === 'transition' || layer === 'blocked') this.syncGridOverlay(zone, true);
+        else if (layer === 'transition' || layer === 'blocked' || layer === 'resource') {
+            this.syncGridOverlay(zone, true, tool);
+        }
     }
 }

@@ -36,6 +36,10 @@ export interface SceneEditorDeps {
     readonly registerZone: (data: CustomZoneData) => void;
     readonly getSpawnOrigin: () => THREE.Vector3;
     readonly onTerrainPainted?: () => void;
+    readonly getWaterWalk?: () => boolean;
+    readonly setWaterWalk?: (enabled: boolean) => void;
+    readonly getHighTide?: () => boolean;
+    readonly setHighTide?: (high: boolean) => void;
     readonly onBeforeSave?: () => void;
     readonly onSaveError?: () => void;
 }
@@ -116,9 +120,13 @@ export class SceneEditor {
 
     private readonly terrainEraseInput: HTMLInputElement;
     private readonly worldEraseInput: HTMLInputElement;
+    private readonly waterWalkInput: HTMLInputElement;
+    private readonly highTideInput: HTMLInputElement;
     private readonly zoneSelect: HTMLSelectElement;
     private readonly newZoneCard: HTMLDivElement;
     private readonly exitZoneSelect: HTMLSelectElement;
+    private readonly resourceKindSelect: HTMLSelectElement;
+    private readonly spawnToggleBtn: HTMLButtonElement;
     private readonly spawnFromCard: HTMLDivElement;
     private readonly spawnFromSelect: HTMLSelectElement;
     private readonly spawnReadout: HTMLPreElement;
@@ -138,7 +146,9 @@ export class SceneEditor {
     private active = false;
     private activeTab: TabId = 'props';
     private tool: ToolMode = 'select';
+    private showSpawns = false;
     private brushRadius = 2.6;
+    private readonly brushRadiusBindings: { input: HTMLInputElement; val: HTMLSpanElement }[] = [];
     private brushStrength = 0.25;
     private selected: THREE.Object3D | null = null;
     private spawnCounter = 1000;
@@ -268,7 +278,7 @@ export class SceneEditor {
 
         const brushCard = this.el('div', 'lt-card');
         brushCard.append(
-            this.slider('Size', 0.8, 8, 0.2, this.brushRadius, (v) => (this.brushRadius = v)),
+            this.brushSizeSlider(),
             this.slider('Power', 0.05, 0.8, 0.05, this.brushStrength, (v) => (this.brushStrength = v)),
             this.textEl('div', 'lt-hint', 'L-drag paint • R-drag pan • Mid orbit • Esc select'),
         );
@@ -308,11 +318,12 @@ export class SceneEditor {
         this.newZoneCard.append(nameInput, createRow);
         zoneSec.append(zoneRow, this.newZoneCard);
 
-        const regionSec = this.section('Boundaries & Exits');
+        const regionSec = this.section('Boundaries & Brushes');
         const regionGrid = this.el('div', 'lt-grid-2');
         for (const [mode, label] of [
             ['exit', 'Exit Brush'],
             ['block', 'Wall Brush'],
+            ['resource', 'Resource Brush'],
         ] as const) {
             const b = this.btn(label, 'lt-btn', () => this.setTool(mode));
             this.toolButtons.set(mode, b);
@@ -321,12 +332,28 @@ export class SceneEditor {
         const exitRow = this.el('div', 'lt-row');
         this.exitZoneSelect = this.selectEl();
         exitRow.append(this.textEl('span', 'lt-hint', 'Exit to:'), this.exitZoneSelect);
-        const wErase = this.checkbox('Erase Exit / Wall', false);
+        const resRow = this.el('div', 'lt-row');
+        this.resourceKindSelect = this.selectEl();
+        this.resourceKindSelect.add(new Option('Sunmotes', '1'));
+        this.resourceKindSelect.add(new Option('Starlight', '2'));
+        this.resourceKindSelect.add(new Option('Both', '3'));
+        resRow.append(this.textEl('span', 'lt-hint', 'Resource:'), this.resourceKindSelect);
+        const wErase = this.checkbox('Erase Brush', false);
         this.worldEraseInput = wErase.input;
-        regionSec.append(regionGrid, exitRow, wErase.label);
+        regionSec.append(regionGrid, exitRow, resRow, wErase.label, this.brushSizeSlider());
 
         const spSec = this.section('Spawn Points');
-        spSec.append(this.btn('+ Add Entry Spawn', 'lt-btn', () => this.addEntrySpawn()));
+        const spBtnRow = this.el('div', 'lt-grid-2');
+        this.spawnToggleBtn = this.btn('Spawn Brush', 'lt-btn', () => {
+            this.showSpawns = !this.showSpawns;
+            if (this.showSpawns) this.setTool('select');
+            else this.syncOverlayVisibility();
+        });
+        spBtnRow.append(
+            this.spawnToggleBtn,
+            this.btn('+ Entry Spawn', 'lt-btn', () => this.addEntrySpawn()),
+        );
+        spSec.append(spBtnRow);
         this.spawnFromCard = this.el('div', 'lt-card');
         this.spawnFromCard.style.display = 'none';
         const spFromRow = this.el('div', 'lt-row');
@@ -338,7 +365,20 @@ export class SceneEditor {
         this.spawnFromCard.append(spFromRow, this.spawnReadout, delSpawnBtn);
         spSec.append(this.spawnFromCard);
 
-        worldPane.append(zoneSec, regionSec, spSec);
+        const previewSec = this.section('Preview State');
+        const walkRow = this.checkbox('Walk on Water', Boolean(this.deps.getWaterWalk?.()));
+        this.waterWalkInput = walkRow.input;
+        this.waterWalkInput.addEventListener('change', () => {
+            this.deps.setWaterWalk?.(this.waterWalkInput.checked);
+        });
+        const tideRow = this.checkbox('High Tide (off = Low Tide)', this.deps.getHighTide?.() ?? true);
+        this.highTideInput = tideRow.input;
+        this.highTideInput.addEventListener('change', () => {
+            this.deps.setHighTide?.(this.highTideInput.checked);
+        });
+        previewSec.append(walkRow.label, tideRow.label);
+
+        worldPane.append(zoneSec, previewSec, regionSec, spSec);
         this.tabPanes.set('world', worldPane);
 
         // ---- Tab 4: Moments ----
@@ -423,15 +463,17 @@ export class SceneEditor {
         if (this.active === next) return;
         this.active = next;
         this.panel.classList.toggle('is-open', next);
-        this.viewport.setVisible(next, this.tool === 'select', this.selected !== null);
+        if (!next) {
+            this.showSpawns = false;
+            this.painting = false;
+            this.select(null);
+        }
+        this.syncOverlayVisibility();
         if (next) {
             this.viewport.orbit.object = this.deps.getCamera();
             this.viewport.orbit.target.copy(this.deps.getSpawnOrigin());
             this.viewport.orbit.update();
             this.refreshAll();
-        } else {
-            this.painting = false;
-            this.select(null);
         }
     }
 
@@ -461,13 +503,36 @@ export class SceneEditor {
 
     private refreshAll(): void {
         const zone = this.deps.getZone();
+        this.waterWalkInput.checked = Boolean(this.deps.getWaterWalk?.());
+        this.highTideInput.checked = this.deps.getHighTide?.() ?? true;
         this.hydrateZoneProps();
         this.syncZoneDropdowns();
-        this.viewport.syncSpawnMarkers(zone, this.active);
-        this.viewport.syncMomentMarkers(zone, this.active);
-        this.viewport.syncGridOverlay(zone, this.active);
+        this.viewport.syncSpawnMarkers(zone, this.active && this.showSpawns);
+        this.viewport.syncMomentMarkers(zone, this.active && this.activeTab === 'moments');
+        this.syncOverlayVisibility();
         this.renderMomentList();
         this.syncHistoryButtons();
+    }
+
+    private syncOverlayVisibility(): void {
+        const zone = this.deps.getZone();
+        const showSpawns = this.active && this.showSpawns && this.tool === 'select';
+        const showMoments = this.active && this.activeTab === 'moments' && this.tool === 'select';
+        this.viewport.setVisible(
+            this.active,
+            this.tool === 'select',
+            this.selected !== null,
+            this.tool,
+            showSpawns,
+            showMoments,
+        );
+        this.viewport.syncGridOverlay(zone, this.active, this.tool);
+        this.spawnToggleBtn.classList.toggle('active', showSpawns);
+        if (zone) {
+            zone.root.traverse((obj) => {
+                if (obj.userData.editorOnlyVisual) obj.visible = this.active;
+            });
+        }
     }
 
     private setDirty(dirty: boolean): void {
@@ -483,21 +548,28 @@ export class SceneEditor {
         for (const [id, p] of this.tabPanes) {
             p.classList.toggle('active', id === tab);
         }
+        if (tab !== 'world') this.showSpawns = false;
         if (tab === 'props' || tab === 'moments') {
             this.setTool('select');
+        } else {
+            this.syncOverlayVisibility();
         }
     }
 
     private setTool(mode: ToolMode): void {
         this.tool = mode;
         const isBrush = mode !== 'select';
-        if (isBrush) this.select(null);
+        if (isBrush) {
+            this.showSpawns = false;
+            this.select(null);
+        }
         this.viewport.controls.enabled = this.active && !isBrush;
         this.viewport.brushRing.visible = false;
         this.viewport.setMouseButtons(isBrush);
         for (const [m, b] of this.toolButtons) {
             b.classList.toggle('active', m === mode);
         }
+        this.syncOverlayVisibility();
         this.updateReadout();
     }
 
@@ -595,6 +667,9 @@ export class SceneEditor {
             dispose: inst.dispose,
         };
         zone.root.add(inst.object);
+        inst.object.traverse((c) => {
+            if (c.userData.editorOnlyVisual) c.visible = this.active;
+        });
         this.tracked.set(inst.object, entry);
         this.history.push({ type: 'spawn', entry, parent: zone.root });
         this.setDirty(true);
@@ -605,16 +680,18 @@ export class SceneEditor {
     private addEntrySpawn(): void {
         const zone = this.deps.getZone();
         if (!zone?.terrain) return;
+        this.showSpawns = true;
+        this.setTool('select');
         const others = this.deps.getZones().filter((z) => z.id !== zone.id);
         const free = others.find((z) => !zone.terrain!.entrySpawns[z.id]) ?? others[0];
         if (!free) return;
-        this.setTool('select');
         zone.terrain.entrySpawns[free.id] = {
             x: r2(this.viewport.orbit.target.x),
             z: r2(this.viewport.orbit.target.z),
             facing: 0,
         };
-        this.viewport.syncSpawnMarkers(zone, this.active);
+        this.viewport.syncSpawnMarkers(zone, this.active && this.showSpawns);
+        this.syncOverlayVisibility();
         this.setDirty(true);
         this.select(this.viewport.spawnMarkers.get(free.id) ?? null);
     }
@@ -630,7 +707,7 @@ export class SceneEditor {
         if (!sp) return;
         delete terrain.entrySpawns[oldKey];
         terrain.entrySpawns[newKey] = sp;
-        this.viewport.syncSpawnMarkers(zone, this.active);
+        this.viewport.syncSpawnMarkers(zone, this.active && this.showSpawns);
         this.setDirty(true);
         this.select(this.viewport.spawnMarkers.get(newKey) ?? null);
     }
@@ -710,6 +787,7 @@ export class SceneEditor {
         if (this.tool === 'grass3d') return 'grassMask';
         if (this.tool === 'exit') return 'transition';
         if (this.tool === 'block') return 'blocked';
+        if (this.tool === 'resource') return 'resource';
         return 'delta';
     }
 
@@ -720,6 +798,7 @@ export class SceneEditor {
         if (layer === 'grassMask') return terrain.grassMask;
         if (layer === 'transition') return terrain.transitionCells;
         if (layer === 'blocked') return terrain.blockedCells;
+        if (layer === 'resource') return terrain.resourceCells;
         return terrain.delta;
     }
 
@@ -731,16 +810,16 @@ export class SceneEditor {
             terrain.syncVertices();
             terrain.repaint?.();
             terrain.syncGrass();
-            this.viewport.syncSpawnMarkers(zone, this.active);
-            this.viewport.syncMomentMarkers(zone, this.active);
-            this.viewport.syncGridOverlay(zone, this.active);
+            this.viewport.syncSpawnMarkers(zone, this.active && this.showSpawns);
+            this.viewport.syncMomentMarkers(zone, this.active && this.activeTab === 'moments');
+            this.viewport.syncGridOverlay(zone, this.active, this.tool);
             this.deps.onTerrainPainted?.();
         } else if (layer === 'surfacePaint') {
             terrain.repaint?.();
         } else if (layer === 'grassMask') {
             terrain.syncGrass();
         } else {
-            this.viewport.syncGridOverlay(zone, this.active);
+            this.viewport.syncGridOverlay(zone, this.active, this.tool);
         }
     }
 
@@ -763,6 +842,7 @@ export class SceneEditor {
             erase,
             flattenTargetY: this.flattenTargetY,
             exitTargetId: this.exitZoneSelect.value,
+            resourcePaintValue: Number(this.resourceKindSelect.value) || 1,
             strokeBefore: this.strokeBefore,
         });
         if (this.tool === 'grass3d' && erase) {
@@ -823,7 +903,7 @@ export class SceneEditor {
         const hit = this.viewport.raycastTerrain(zone, this.tool, e.clientX, e.clientY);
         if (hit && zone) {
             const ringY =
-                this.tool === 'exit' || this.tool === 'block'
+                this.tool === 'exit' || this.tool === 'block' || this.tool === 'resource'
                     ? Math.max(hit.y, HIGH_TIDE_Y) + 0.08
                     : hit.y + 0.05;
             this.viewport.brushRing.position.set(hit.x, ringY, hit.z);
@@ -1154,6 +1234,7 @@ export class SceneEditor {
                 grassMask: terrain?.exportGrassMask(),
                 transitions: terrain?.exportTransitions(),
                 blockedCells: terrain?.exportBlocked(),
+                resourceCells: terrain?.exportResources(),
                 spawnPoint: terrain?.spawnPoint,
                 entrySpawns: terrain?.exportEntrySpawns(),
                 moments: terrain?.exportMoments(),
@@ -1196,6 +1277,8 @@ export class SceneEditor {
         if (k === 'g') this.viewport.controls.setMode('translate');
         else if (k === 'r') this.viewport.controls.setMode('rotate');
         else if (k === 's') this.viewport.controls.setMode('scale');
+        else if (k === '[' && this.tool !== 'select') this.setBrushRadius(this.brushRadius - 0.4);
+        else if (k === ']' && this.tool !== 'select') this.setBrushRadius(this.brushRadius + 0.4);
         else if (k === 'escape') {
             if (this.tool !== 'select') this.setTool('select');
             else this.select(null);
@@ -1244,6 +1327,24 @@ export class SceneEditor {
         input.checked = checked;
         wrap.append(input, document.createTextNode(label));
         return { label: wrap, input };
+    }
+
+    private setBrushRadius(next: number): void {
+        const clamped = Math.round(Math.max(0.4, Math.min(8, next)) * 10) / 10;
+        this.brushRadius = clamped;
+        this.viewport.brushRing.scale.setScalar(clamped);
+        for (const { input, val } of this.brushRadiusBindings) {
+            input.value = String(clamped);
+            val.textContent = clamped.toFixed(1);
+        }
+    }
+
+    private brushSizeSlider(): HTMLLabelElement {
+        const row = this.slider('Size', 0.4, 8, 0.2, this.brushRadius, (v) => this.setBrushRadius(v));
+        const input = row.querySelector('input');
+        const val = row.querySelector<HTMLSpanElement>('.lt-slider-val');
+        if (input && val) this.brushRadiusBindings.push({ input, val });
+        return row;
     }
 
     private slider(

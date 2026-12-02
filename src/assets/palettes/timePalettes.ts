@@ -2,6 +2,12 @@ export const TIME_MODES = ['morning', 'golden', 'dusk', 'night', 'drizzle'] as c
 
 export type TimeMode = (typeof TIME_MODES)[number];
 
+export const DIURNAL_PHASES = ['morning', 'golden', 'dusk', 'night'] as const;
+
+export type DiurnalPhase = (typeof DIURNAL_PHASES)[number];
+
+export const PHASE_DURATION_SECONDS = 240;
+
 export type Vec3Tuple = readonly [x: number, y: number, z: number];
 
 export interface TimeConfig {
@@ -143,6 +149,36 @@ export function isTimeMode(value: unknown): value is TimeMode {
 export function getNextTimeMode(current: TimeMode): TimeMode {
     const idx = TIME_MODES.indexOf(current);
     return TIME_MODES[(idx + 1) % TIME_MODES.length]!;
+}
+
+export function getNextDiurnalPhase(current: DiurnalPhase): DiurnalPhase {
+    const idx = DIURNAL_PHASES.indexOf(current);
+    return DIURNAL_PHASES[(idx + 1) % DIURNAL_PHASES.length]!;
+}
+
+export interface DiurnalCyclePosition {
+    readonly from: DiurnalPhase;
+    readonly to: DiurnalPhase;
+    readonly blend: number;
+    readonly displayPhase: DiurnalPhase;
+}
+
+export function getDiurnalCyclePosition(cycleSeconds: number): DiurnalCyclePosition {
+    const total = PHASE_DURATION_SECONDS * DIURNAL_PHASES.length;
+    const wrapped = ((cycleSeconds % total) + total) % total;
+    const idx = Math.floor(wrapped / PHASE_DURATION_SECONDS);
+    const localT = (wrapped - idx * PHASE_DURATION_SECONDS) / PHASE_DURATION_SECONDS;
+    // Hold core mood for ~2.2 min, then crossfade slowly over the remaining ~1.8 min
+    const raw = Math.max(0, Math.min(1, (localT - 0.55) / 0.45));
+    const blend = raw * raw * (3 - 2 * raw);
+    const from = DIURNAL_PHASES[idx]!;
+    const to = DIURNAL_PHASES[(idx + 1) % DIURNAL_PHASES.length]!;
+    return {
+        from,
+        to,
+        blend,
+        displayPhase: blend >= 0.72 ? to : from,
+    };
 }
 
 export function resolveTimeConfig(

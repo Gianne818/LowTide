@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ActiveCinematicPose } from '../core/CinematicDirector';
 import { type CloakId, type HairId } from '../assets/palettes/cosmetics';
 import type { CircleCollider } from '../assets/prefabs/WeepingWillow';
 import type { PierMath } from '../assets/prefabs/WoodenPier';
@@ -103,6 +104,7 @@ export class Wanderer {
     public readonly speed = 3.15;
     public sitting = false;
     public sitSpot: SitSpot | null = null;
+    public praying = false;
     public onPier = false;
     public waterWalkUnlocked = false;
 
@@ -119,6 +121,7 @@ export class Wanderer {
     private currentResistance = 0;
     private jumpArc: JumpArcState | null = null;
     private wasElevated = false;
+    private cinematicPose: ActiveCinematicPose | null = null;
 
     private readonly desiredDir = new THREE.Vector3();
 
@@ -139,9 +142,20 @@ export class Wanderer {
         this.waterWalkUnlocked = unlocked;
     }
 
+    public setCinematicPose(pose: ActiveCinematicPose | null): void {
+        if (pose && !this.cinematicPose) {
+            this.clearPath();
+            this.sitting = false;
+            this.sitSpot = null;
+            this.praying = false;
+        }
+        this.cinematicPose = pose;
+    }
+
     public spawnAt(x: number, z: number, surfaceY: number, facing = 0.45, onPier = false): void {
         this.sitting = false;
         this.sitSpot = null;
+        this.praying = false;
         this.onPier = onPier;
         this.jumpArc = null;
         this.currentBoost = 0;
@@ -191,6 +205,22 @@ export class Wanderer {
     public standUp(): void {
         this.sitting = false;
         this.sitSpot = null;
+    }
+
+    public startPraying(shrineX: number, shrineZ: number): void {
+        this.clearPath();
+        this.sitting = false;
+        this.sitSpot = null;
+        this.praying = true;
+        const dx = shrineX - this.position.x;
+        const dz = shrineZ - this.position.z;
+        if (dx * dx + dz * dz > 0.001) {
+            this.facing = Math.atan2(dx, dz);
+        }
+    }
+
+    public stopPraying(): void {
+        this.praying = false;
     }
 
     public toggleSit(spot: SitSpot): void {
@@ -359,6 +389,28 @@ export class Wanderer {
         nav: ZoneNavigationContext,
         callbacks: WandererCallbacks,
     ): void {
+        // 0. Active cinematic pose (locks normal walk/sit animation while sequence runs)
+        if (this.cinematicPose) {
+            const { pose, progress, peakTime } = this.cinematicPose;
+            if (pose === 'blessing') {
+                this.rig.updateBlessingPose(dt, elapsedTime, progress);
+                this.effects.updateBlessingAura(
+                    dt,
+                    elapsedTime,
+                    true,
+                    progress,
+                    peakTime,
+                    this.position.x,
+                    this.position.y,
+                    this.position.z,
+                );
+                this.effects.updateWaterHalo(dt, elapsedTime, progress >= peakTime, 0.45);
+            }
+            this.group.position.copy(this.position);
+            this.group.rotation.y = this.facing;
+            return;
+        }
+
         // 1. Vertical jump physics (Bell Jellyfish bounce: zero default X/Z shove, optional WASD air steering)
         if (this.jumpArc) {
             const jump = this.jumpArc;
@@ -450,6 +502,25 @@ export class Wanderer {
         // 2. Sitting state
         if (this.sitting) {
             this.rig.updateSitPose(dt, elapsedTime);
+            this.effects.updateWaterHalo(dt, elapsedTime, false, 0);
+            this.effects.updateTrailMotes(
+                dt,
+                false,
+                this.position.x,
+                this.position.y,
+                this.position.z,
+                0,
+                0,
+            );
+            this.group.position.lerp(this.position, dt * 8);
+            this.group.rotation.y = this.facing;
+            return;
+        }
+
+        // 2b. Praying at Forest Shrine state
+        if (this.praying) {
+            this.rig.updatePrayPose(dt, elapsedTime);
+            this.handleElevationChange(dt, tideY, nav, callbacks, 12.0);
             this.effects.updateWaterHalo(dt, elapsedTime, false, 0);
             this.effects.updateTrailMotes(
                 dt,
@@ -687,6 +758,16 @@ export class Wanderer {
             !this.onPier &&
             terrainHere < tideY - 0.08 &&
             this.position.y < tideY + 0.35;
+        this.effects.updateBlessingAura(
+            dt,
+            elapsedTime,
+            false,
+            0,
+            0.52,
+            this.position.x,
+            this.position.y,
+            this.position.z,
+        );
         this.effects.updateWaterHalo(dt, elapsedTime, showWaterHalo, this.currentBoost);
 
         this.effects.updateTrailMotes(

@@ -5,6 +5,7 @@ import { TIME_CONFIGS } from '../assets/palettes/timePalettes';
 
 const MAX_RIPPLES = 10;
 const HMAP_SIZE = 256;
+const NOISE_SIZE = 128;
 
 export interface WaterHeightMapConfig {
     readonly worldSize: number;
@@ -18,6 +19,8 @@ export interface WaterUniforms {
     uTideY: THREE.IUniform<number>;
     uWorldSize: THREE.IUniform<number>;
     uHeightMap: THREE.IUniform<THREE.DataTexture>;
+    uNoiseTex: THREE.IUniform<THREE.DataTexture>;
+    uHasRipples: THREE.IUniform<number>;
     uDeepColor: THREE.IUniform<THREE.Color>;
     uShallowColor: THREE.IUniform<THREE.Color>;
     uDappleColor: THREE.IUniform<THREE.Color>;
@@ -35,6 +38,7 @@ export class WaterSystem {
     private nextRippleIdx = 0;
     private elapsedTime = 0;
     private heightMapTex: THREE.DataTexture;
+    private readonly noiseTex: THREE.DataTexture;
 
     constructor(scene: THREE.Scene, initialConfig?: WaterHeightMapConfig) {
         for (let i = 0; i < MAX_RIPPLES; i++) {
@@ -42,6 +46,7 @@ export class WaterSystem {
         }
 
         this.heightMapTex = this.createEmptyHeightMap();
+        this.noiseTex = this.createNoiseTexture();
 
         const init = TIME_CONFIGS.morning;
         this.uniforms = {
@@ -49,6 +54,8 @@ export class WaterSystem {
             uTideY: { value: 0 },
             uWorldSize: { value: initialConfig?.worldSize ?? 44 },
             uHeightMap: { value: this.heightMapTex },
+            uNoiseTex: { value: this.noiseTex },
+            uHasRipples: { value: 0 },
             uDeepColor: { value: new THREE.Color(init.waterDeep) },
             uShallowColor: { value: new THREE.Color(init.waterShallow) },
             uDappleColor: { value: new THREE.Color(init.dappleColor) },
@@ -85,6 +92,28 @@ export class WaterSystem {
         tex.magFilter = THREE.LinearFilter;
         tex.minFilter = THREE.LinearFilter;
         tex.flipY = false;
+        tex.needsUpdate = true;
+        return tex;
+    }
+
+    private createNoiseTexture(): THREE.DataTexture {
+        const count = NOISE_SIZE * NOISE_SIZE;
+        const data = new Uint8Array(count * 4);
+        let seed = 1337;
+        for (let i = 0; i < count; i++) {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            const v = (seed >>> 24) & 0xff;
+            const idx = i * 4;
+            data[idx] = v;
+            data[idx + 1] = v;
+            data[idx + 2] = v;
+            data[idx + 3] = 255;
+        }
+        const tex = new THREE.DataTexture(data, NOISE_SIZE, NOISE_SIZE, THREE.RGBAFormat);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.magFilter = THREE.LinearFilter;
+        tex.minFilter = THREE.LinearFilter;
         tex.needsUpdate = true;
         return tex;
     }
@@ -139,6 +168,16 @@ export class WaterSystem {
         this.mesh.position.y = tideY;
         this.uniforms.uTideY.value = tideY;
         this.uniforms.uTime.value = elapsedTime;
+        let hasRipples = false;
+        for (let i = 0; i < MAX_RIPPLES; i++) {
+            const rp = this.ripples[i]!;
+            const age = elapsedTime - rp.z;
+            if (age > 0 && age < 2.6 && rp.w > 0) {
+                hasRipples = true;
+                break;
+            }
+        }
+        this.uniforms.uHasRipples.value = hasRipples ? 1 : 0;
     }
 
     public dispose(scene: THREE.Scene): void {
@@ -146,5 +185,6 @@ export class WaterSystem {
         this.mesh.geometry.dispose();
         this.mesh.material.dispose();
         this.heightMapTex.dispose();
+        this.noiseTex.dispose();
     }
 }

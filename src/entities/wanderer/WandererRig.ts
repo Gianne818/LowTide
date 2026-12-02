@@ -620,6 +620,54 @@ export class WandererRig {
         );
     }
 
+    public updatePrayPose(dt: number, elapsedTime: number): void {
+        const breathe = Math.sin(elapsedTime * 1.5) * 0.008;
+        const rate = Math.min(1, dt * 7);
+
+        // Serene kneel with slightly bowed torso and head
+        this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, -0.13 + breathe, rate);
+        this.bodyGroup.position.z = THREE.MathUtils.lerp(this.bodyGroup.position.z, 0.02, rate);
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, 0.2, rate);
+
+        this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, -0.14, rate);
+        this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(this.rightHipPivot.rotation.x, -0.14, rate);
+        this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(this.leftKneePivot.rotation.x, 1.52, rate);
+        this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(this.rightKneePivot.rotation.x, 1.52, rate);
+
+        // Arms raised forward and inward with hands pressed together in front of chest
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, -0.98, rate);
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, -0.98, rate);
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, 0.56, rate);
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, -0.56, rate);
+
+        this.cloakPivot.rotation.x = THREE.MathUtils.lerp(
+            this.cloakPivot.rotation.x,
+            0.26 + Math.sin(elapsedTime * 1.9) * 0.025,
+            rate,
+        );
+        this.cloakPivot.scale.y = THREE.MathUtils.lerp(this.cloakPivot.scale.y, 0.88, rate);
+
+        this.headPivot.rotation.y = THREE.MathUtils.lerp(this.headPivot.rotation.y, 0, rate);
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(
+            this.headPivot.rotation.x,
+            0.24 + Math.sin(elapsedTime * 1.4) * 0.02,
+            rate,
+        );
+
+        this.updateEyes(dt, true);
+        this.hairGroup.rotation.z = Math.sin(elapsedTime * 1.5) * 0.006;
+        this.scarfTailL.rotation.x = THREE.MathUtils.lerp(
+            this.scarfTailL.rotation.x,
+            0.22 + Math.sin(elapsedTime * 2.1) * 0.04,
+            rate,
+        );
+        this.scarfTailR.rotation.x = THREE.MathUtils.lerp(
+            this.scarfTailR.rotation.x,
+            0.26 + Math.cos(elapsedTime * 1.9 + 0.6) * 0.04,
+            rate,
+        );
+    }
+
     public resetStandingNeutral(dt: number): void {
         this.bodyGroup.position.z = THREE.MathUtils.lerp(this.bodyGroup.position.z, 0, dt * 8);
         this.cloakPivot.scale.y = THREE.MathUtils.lerp(this.cloakPivot.scale.y, 1.0, dt * 8);
@@ -652,6 +700,44 @@ export class WandererRig {
         this.bodyGroup.position.y = Math.abs(swing) * 0.052;
         this.cloakPivot.rotation.x =
             0.16 + currentBoost * 0.3 + Math.sin(walkPhase * 2) * 0.04;
+    }
+
+    public updateBlessingPose(dt: number, elapsedTime: number, progress: number): void {
+        const lift = Math.sin(Math.max(0, Math.min(1, progress)) * Math.PI);
+        const hover = lift * 0.36 + Math.sin(elapsedTime * 3.2) * 0.025 * lift;
+        const rate = Math.min(1, dt * 7);
+
+        this.bodyGroup.position.y = THREE.MathUtils.lerp(this.bodyGroup.position.y, hover, rate);
+        this.bodyGroup.position.z = THREE.MathUtils.lerp(this.bodyGroup.position.z, 0, rate);
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, -0.1 * lift, rate);
+
+        this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, -0.22 * lift, rate);
+        this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(this.rightHipPivot.rotation.x, 0.14 * lift, rate);
+        this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(this.leftKneePivot.rotation.x, 0.34 * lift, rate);
+        this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(this.rightKneePivot.rotation.x, 0.24 * lift, rate);
+
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, -0.32 * lift, rate);
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, -0.32 * lift, rate);
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(
+            this.leftArmPivot.rotation.z,
+            -(0.18 + 0.72 * lift),
+            rate,
+        );
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(
+            this.rightArmPivot.rotation.z,
+            0.18 + 0.72 * lift,
+            rate,
+        );
+
+        this.cloakPivot.rotation.x = THREE.MathUtils.lerp(
+            this.cloakPivot.rotation.x,
+            0.12 + 0.34 * lift + Math.sin(elapsedTime * 4.5) * 0.06 * lift,
+            rate,
+        );
+        this.cloakPivot.scale.y = THREE.MathUtils.lerp(this.cloakPivot.scale.y, 1.0, rate);
+        this.headPivot.rotation.y = THREE.MathUtils.lerp(this.headPivot.rotation.y, 0, rate);
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, -0.28 * lift, rate);
+        this.updateBlinkAndScarf(dt, elapsedTime, 0.35 + lift * 1.15);
     }
 
     public updateIdlePose(dt: number, elapsedTime: number): void {
