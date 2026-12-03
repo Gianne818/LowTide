@@ -19,11 +19,9 @@ export interface CustomizationDrawerCallbacks {
     readonly onToggleHat: () => boolean;
     readonly onTogglePlayInstrument: (id: InstrumentId) => void;
     readonly onChangeInstrumentScale: (scale: number) => void;
-    readonly onClose: () => void;
 }
 
 export class CustomizationDrawer {
-    private readonly elDrawer = document.getElementById('customize-drawer');
     private readonly elToggleHat = document.getElementById('toggle-hat');
     private readonly elHairOptions = document.getElementById('hair-options');
     private readonly elHairActiveLabel = document.getElementById('hair-active-label');
@@ -41,7 +39,6 @@ export class CustomizationDrawer {
 
     constructor(callbacks: CustomizationDrawerCallbacks) {
         this.callbacks = callbacks;
-        document.getElementById('btn-close-customize')?.addEventListener('click', callbacks.onClose);
 
         for (const btn of this.swatchBtns) {
             btn.addEventListener('click', () => {
@@ -88,15 +85,8 @@ export class CustomizationDrawer {
         this.renderInstruments();
     }
 
-    public isOpen(): boolean {
-        return this.elDrawer?.classList.contains('panel-visible') ?? false;
-    }
-
-    public setOpen(open: boolean): void {
-        if (!this.elDrawer) return;
-        this.elDrawer.classList.toggle('panel-visible', open);
-        this.elDrawer.classList.toggle('panel-hidden', !open);
-        if (open) this.renderInstruments();
+    public refresh(): void {
+        this.renderInstruments();
     }
 
     public syncCloak(cloak: CloakId): void {

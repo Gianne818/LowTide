@@ -1,0 +1,343 @@
+import type {
+    LanternProgress,
+    ZoneId,
+    ZoneInstance,
+    ZoneLanternPoint,
+    ZoneTerrainHooks,
+} from '../zones/ZoneTypes';
+import { CORAL_WOODS_ZONES } from '../zones/customZone';
+import { LANTERN_PLACEMENTS } from '../zones/terraceMeadow/layout';
+import { PIER_CONFIG, PIER_MATH } from '../zones/terraceMeadow/terrain';
+
+export interface QuestContext {
+    readonly activeZoneId: ZoneId;
+    readonly activeZone: ZoneInstance | null;
+    readonly isHighTide: boolean;
+    readonly waterWalkUnlocked: boolean;
+    readonly coralTeleportUnlocked: boolean;
+    readonly coralIsleReached: boolean;
+    readonly woodsFogClearActive: boolean;
+    readonly playerX: number;
+    readonly playerZ: number;
+    readonly isLanternLit: (zoneId: ZoneId, lanternId: string) => boolean;
+    readonly getCoralLanternProgress: () => LanternProgress;
+    readonly getZoneLanternProgress: (zoneId: ZoneId) => LanternProgress;
+    readonly getTransitionPointTo: (targetZone: ZoneId) => { readonly x: number; readonly z: number } | null;
+}
+
+export interface QuestTarget {
+    readonly x: number;
+    readonly y?: number;
+    readonly z: number;
+}
+
+export interface QuestSnapshot {
+    readonly id: string;
+    readonly title: string;
+    readonly poeticHint: string;
+    readonly guidedMilestone: string;
+    readonly detail?: string;
+    readonly progress?: { readonly current: number; readonly total: number };
+    readonly canGuide: boolean;
+    readonly resolveTarget: (ctx: QuestContext) => QuestTarget | null;
+}
+
+export interface QuestDefinition {
+    readonly id: string;
+    evaluate(ctx: QuestContext): QuestSnapshot | null;
+}
+
+const TERRACE_ZONE_ID = 'terraceMeadow';
+const CORAL_BEACH_ZONE_ID = 'coral_isle_beach';
+const ISLET_LANTERN_ID = 'islet';
+
+const TERRACE_MAIN_LANTERNS = LANTERN_PLACEMENTS.filter((l) => l.id !== ISLET_LANTERN_ID);
+const TERRACE_ISLET_LANTERN = LANTERN_PLACEMENTS.find((l) => l.id === ISLET_LANTERN_ID);
+
+const TERRACE_LANTERN_LOOKUPS = new Map<string, ZoneLanternPoint>(
+    LANTERN_PLACEMENTS.map((l) => [l.id, { id: l.id, x: l.x, z: l.z }]),
+);
+
+export function findTransitionCentroid(
+    terrain: ZoneTerrainHooks | undefined,
+    worldSize: number,
+    targetZone: ZoneId,
+): { readonly x: number; readonly z: number } | null {
+    if (!terrain) return null;
+    const n = Math.round(Math.sqrt(terrain.transitionCells.length));
+    if (n < 2) return null;
+
+    let sumX = 0;
+    let sumZ = 0;
+    let count = 0;
+    for (let iz = 0; iz < n; iz++) {
+        for (let ix = 0; ix < n; ix++) {
+            const cell = terrain.transitionCells[iz * n + ix]!;
+            if (cell === 0) continue;
+            if (terrain.transitionTargets[cell - 1] !== targetZone) continue;
+            sumX += (ix / (n - 1) - 0.5) * worldSize;
+            sumZ += (iz / (n - 1) - 0.5) * worldSize;
+            count++;
+        }
+    }
+    if (count === 0) return null;
+    return { x: sumX / count, z: sumZ / count };
+}
+
+function nearestLantern(
+    points: readonly ZoneLanternPoint[],
+    x: number,
+    z: number,
+): ZoneLanternPoint | null {
+    let best: ZoneLanternPoint | null = null;
+    let bestDistSq = Infinity;
+    for (const point of points) {
+        const dx = point.x - x;
+        const dz = point.z - z;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < bestDistSq) {
+            best = point;
+            bestDistSq = distSq;
+        }
+    }
+    return best;
+}
+
+function lanternPointFor(ctx: QuestContext, lanternId: string): ZoneLanternPoint | null {
+    const activePoint = ctx.activeZone?.lanternPoints?.find((p) => p.id === lanternId);
+    return activePoint ?? TERRACE_LANTERN_LOOKUPS.get(lanternId) ?? null;
+}
+
+function pointTarget(ctx: QuestContext, point: ZoneLanternPoint, hover = 1.15): QuestTarget | null {
+    if (ctx.activeZoneId !== TERRACE_ZONE_ID && !ctx.activeZone?.lanternPoints?.includes(point)) {
+        return null;
+    }
+    const groundY = ctx.activeZone?.navigation.getSurfaceHeight(point.x, point.z, false) ?? 0;
+    return { x: point.x, y: groundY + hover, z: point.z };
+}
+
+function transitionTarget(ctx: QuestContext, targetZone: ZoneId): QuestTarget | null {
+    const point = ctx.getTransitionPointTo(targetZone);
+    if (!point) return null;
+    const groundY = ctx.activeZone?.navigation.getSurfaceHeight(point.x, point.z, false) ?? 0;
+    return { x: point.x, y: groundY + 1.3, z: point.z };
+}
+
+function bellTarget(ctx: QuestContext): QuestTarget | null {
+    if (ctx.activeZoneId === TERRACE_ZONE_ID && ctx.activeZone?.bellPoint) {
+        const bell = ctx.activeZone.bellPoint;
+        return { x: bell.x, y: bell.y + 0.55, z: bell.z };
+    }
+    return transitionTarget(ctx, TERRACE_ZONE_ID);
+}
+
+function pierCrossingTarget(ctx: QuestContext): QuestTarget | null {
+    if (ctx.activeZoneId !== TERRACE_ZONE_ID) {
+        return transitionTarget(ctx, TERRACE_ZONE_ID);
+    }
+    const crossing = PIER_MATH.localToWorld(PIER_CONFIG.length + 1.5, 0);
+    return {
+        x: crossing.x,
+        y: PIER_MATH.getDeckY(PIER_CONFIG.length) + 1.35,
+        z: crossing.z,
+    };
+}
+
+function terraceLanternLit(ctx: QuestContext, lanternId: string): boolean {
+    return ctx.isLanternLit(TERRACE_ZONE_ID, lanternId);
+}
+
+function terraceMainProgress(ctx: QuestContext): LanternProgress {
+    let lit = 0;
+    for (const lantern of TERRACE_MAIN_LANTERNS) {
+        if (terraceLanternLit(ctx, lantern.id)) lit++;
+    }
+    return { lit, total: TERRACE_MAIN_LANTERNS.length };
+}
+
+function allTerraceLanternsLit(ctx: QuestContext): boolean {
+    return LANTERN_PLACEMENTS.every((lantern) => terraceLanternLit(ctx, lantern.id));
+}
+
+const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
+    {
+        id: 'terrace_main_lanterns',
+        evaluate(ctx) {
+            const unlit = TERRACE_MAIN_LANTERNS.filter(
+                (lantern) => !terraceLanternLit(ctx, lantern.id),
+            );
+            if (unlit.length === 0) return null;
+            const progress = terraceMainProgress(ctx);
+            return {
+                id: 'terrace_main_lanterns',
+                title: 'Wake the Sleeping Lanterns',
+                poeticHint: 'Wake the sleeping lanterns',
+                guidedMilestone:
+                    'Light the stone lanterns along the Terrace Meadow path.',
+                detail: `Main-island lanterns: ${progress.lit} / ${progress.total}`,
+                progress: { current: progress.lit, total: progress.total },
+                canGuide: true,
+                resolveTarget(context) {
+                    if (context.activeZoneId !== TERRACE_ZONE_ID) {
+                        return transitionTarget(context, TERRACE_ZONE_ID);
+                    }
+                    const mainPoints = unlit
+                        .map((lantern) => TERRACE_LANTERN_LOOKUPS.get(lantern.id))
+                        .filter((point): point is ZoneLanternPoint => Boolean(point));
+                    const nearest = nearestLantern(mainPoints, context.playerX, context.playerZ);
+                    return nearest ? pointTarget(context, nearest) : null;
+                },
+            };
+        },
+    },
+    {
+        id: 'terrace_lower_tide',
+        evaluate(ctx) {
+            const main = terraceMainProgress(ctx);
+            if (main.lit < main.total) return null;
+            if (terraceLanternLit(ctx, ISLET_LANTERN_ID)) return null;
+            if (!ctx.isHighTide || ctx.waterWalkUnlocked) return null;
+            return {
+                id: 'terrace_lower_tide',
+                title: 'Call the Tide to Ebb',
+                poeticHint: 'Call the tide to ebb',
+                guidedMilestone:
+                    'Ring the Tea Pavilion wind bell on the hilltop to lower the tide and reveal the stepping stones.',
+                canGuide: true,
+                resolveTarget: bellTarget,
+            };
+        },
+    },
+    {
+        id: 'terrace_islet_lantern',
+        evaluate(ctx) {
+            if (terraceLanternLit(ctx, ISLET_LANTERN_ID)) return null;
+            if (ctx.isHighTide && !ctx.waterWalkUnlocked) return null;
+            return {
+                id: 'terrace_islet_lantern',
+                title: 'Cross to the Willow Islet',
+                poeticHint: 'Cross to the willow islet',
+                guidedMilestone:
+                    'Cross the stepping stones to the willow islet and light its stone lantern.',
+                detail: 'Islet lantern: unlit',
+                progress: { current: 0, total: 1 },
+                canGuide: true,
+                resolveTarget(context) {
+                    if (context.activeZoneId !== TERRACE_ZONE_ID) {
+                        return transitionTarget(context, TERRACE_ZONE_ID);
+                    }
+                    const point = lanternPointFor(context, ISLET_LANTERN_ID) ??
+                        (TERRACE_ISLET_LANTERN
+                            ? { id: ISLET_LANTERN_ID, x: TERRACE_ISLET_LANTERN.x, z: TERRACE_ISLET_LANTERN.z }
+                            : null);
+                    return point ? pointTarget(context, point) : null;
+                },
+            };
+        },
+    },
+    {
+        id: 'terrace_awaken_bell',
+        evaluate(ctx) {
+            if (
+                ctx.waterWalkUnlocked ||
+                ctx.coralTeleportUnlocked ||
+                ctx.activeZoneId === CORAL_BEACH_ZONE_ID ||
+                CORAL_WOODS_ZONES.includes(ctx.activeZoneId) ||
+                !allTerraceLanternsLit(ctx)
+            ) {
+                return null;
+            }
+            if (ctx.coralIsleReached && ctx.activeZoneId !== TERRACE_ZONE_ID) return null;
+            return {
+                id: 'terrace_awaken_bell',
+                title: 'Ring the Hilltop Wind Bell',
+                poeticHint: 'Ring the hilltop wind bell',
+                guidedMilestone:
+                    'Return to the Tea Pavilion and ring the wind bell to awaken the Blessing of Water Walk.',
+                canGuide: true,
+                resolveTarget: bellTarget,
+            };
+        },
+    },
+    {
+        id: 'cross_to_coral_isle',
+        evaluate(ctx) {
+            if (ctx.coralTeleportUnlocked || ctx.coralIsleReached) return null;
+
+            if (ctx.activeZoneId === CORAL_BEACH_ZONE_ID) {
+                return {
+                    id: 'cross_to_coral_isle',
+                    title: 'Coral Isle Shore',
+                    poeticHint: 'Wander the coral shore',
+                    guidedMilestone:
+                        'Explore the shoreline and look for a path leading deeper inland.',
+                    canGuide: false,
+                    resolveTarget: () => null,
+                };
+            }
+
+            if (!ctx.waterWalkUnlocked) return null;
+
+            if (ctx.activeZoneId === TERRACE_ZONE_ID) {
+                return {
+                    id: 'cross_to_coral_isle',
+                    title: 'Step Beyond the Pier',
+                    poeticHint: 'Step beyond the pier',
+                    guidedMilestone:
+                        'Walk across the water past the wooden pier to reach Open Shallows.',
+                    canGuide: true,
+                    resolveTarget: pierCrossingTarget,
+                };
+            }
+
+            if (ctx.activeZoneId === 'openShallows') {
+                return {
+                    id: 'cross_to_coral_isle',
+                    title: 'Follow the Sunlit Shallows',
+                    poeticHint: 'Follow the sunlit shallows',
+                    guidedMilestone: 'Cross the Open Shallows toward Coral Isle Beach.',
+                    canGuide: true,
+                    resolveTarget: (context) => transitionTarget(context, CORAL_BEACH_ZONE_ID),
+                };
+            }
+
+            return null;
+        },
+    },
+    {
+        id: 'coral_woods_lanterns',
+        evaluate(ctx) {
+            if (ctx.coralTeleportUnlocked) return null;
+            const progress = ctx.getCoralLanternProgress();
+            if (progress.total <= 0 || progress.lit >= progress.total) return null;
+
+            return {
+                id: 'coral_woods_lanterns',
+                title: 'Slumbering Light in the Mist',
+                poeticHint: 'Seek slumbering light',
+                guidedMilestone:
+                    'Unlit lanterns rest along the misted trails of Coral Isle Woods. Explore the groves and kindle what you discover.',
+                detail: `Coral Woods lanterns: ${progress.lit} / ${progress.total}`,
+                progress: { current: progress.lit, total: progress.total },
+                canGuide: false,
+                resolveTarget: () => null,
+            };
+        },
+    },
+];
+
+export class QuestSystem {
+    private readonly definitions: readonly QuestDefinition[];
+
+    constructor(definitions: readonly QuestDefinition[] = TERRAIN_QUEST_DEFINITIONS) {
+        this.definitions = definitions;
+    }
+
+    public evaluate(ctx: QuestContext): QuestSnapshot | null {
+        for (const definition of this.definitions) {
+            const snapshot = definition.evaluate(ctx);
+            if (snapshot) return snapshot;
+        }
+        return null;
+    }
+}

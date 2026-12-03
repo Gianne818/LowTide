@@ -189,16 +189,8 @@ export const terraceMeadowZone: ZoneDefinition = {
             return { lit, total: lanternIds.length };
         };
         const onLanternChanged = (isNowLit: boolean): void => {
-            const { lit, total } = getLanternProgress();
             if (isNowLit) {
-                const newlyUnlocked = ctx.unlockMoment('lantern');
-                if (lit === total && !ctx.hasWaterWalk()) {
-                    ctx.showToast('All lanterns lit — ring the pavilion wind bell');
-                } else if (!newlyUnlocked) {
-                    ctx.showToast(`Stone lantern lit (${lit}/${total})`);
-                }
-            } else {
-                ctx.showToast(`Stone lantern dimmed (${lit}/${total})`);
+                ctx.unlockMoment('lantern');
             }
         };
 
@@ -406,6 +398,11 @@ export const terraceMeadowZone: ZoneDefinition = {
             ...placedProps.warmLights,
         ];
 
+        const lanternPoints = [
+            ...lanterns.map((l) => ({ id: l.id, x: l.x, z: l.z })),
+            ...placedProps.lanternPoints,
+        ];
+
         return {
             id: 'terraceMeadow',
             root,
@@ -422,6 +419,12 @@ export const terraceMeadowZone: ZoneDefinition = {
             resourceSpots: placedProps.resourceSpots,
             terrain,
             warmLights,
+            lanternPoints,
+            bellPoint: {
+                x: pavilion.bellWorldPos.x,
+                y: PAVILION_BASE_Y + 2.42,
+                z: pavilion.bellWorldPos.z,
+            },
             getLanternProgress,
             getPavilionAnchor(px: number, pz: number) {
                 if (Math.hypot(px - PAVILION_POS.x, pz - PAVILION_POS.z) <= 2.65) {

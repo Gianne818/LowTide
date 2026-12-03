@@ -117,6 +117,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                 resourceSpots: placedProps.resourceSpots,
                 terrain,
                 warmLights: placedProps.warmLights,
+                lanternPoints: placedProps.lanternPoints,
                 atmosphereOverride: WOODS_ATMOSPHERE_OVERRIDES[data.id],
                 getLanternProgress: isCoralWoods
                     ? () => ctx.getCoralLanternProgress?.() ?? { lit: 0, total: 0 }

@@ -56,7 +56,7 @@ function drawNameplate(
     const label = displayName.trim().slice(0, 24) || 'Wanderer';
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    ctx.font = '500 22px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.font = '500 22px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif';
     const textW = Math.min(200, ctx.measureText(label).width);
     const pillW = Math.max(76, textW + 28);
     const pillH = 38;

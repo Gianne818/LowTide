@@ -1,6 +1,11 @@
+import { animate, type AnimationPlaybackControls } from 'motion';
 import { TIME_CONFIGS, type TimeMode } from '../assets/palettes/timePalettes';
 import { formatCountdown, type ResourceKind } from '../assets/palettes/cosmetics';
 import type { LanternProgress } from '../zones/ZoneTypes';
+
+const REDUCED_MOTION = () =>
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const TIME_ICONS: Record<TimeMode, string> = {
     morning:
@@ -25,15 +30,22 @@ const FULLSCREEN_ICONS = {
     exit: '<svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>',
 };
 
+export interface ToastOptions {
+    readonly priority?: 'normal' | 'high';
+    readonly clearOnZoneChange?: boolean;
+}
+
 export interface HudCallbacks {
     readonly onToggleAudio: () => void;
     readonly onToggleFullscreen: () => void;
-    readonly onToggleCustomize: () => void;
-    readonly onToggleSettings: () => void;
-    readonly onToggleJournal: () => void;
+    readonly onToggleMenu: () => void;
+    readonly onOpenJourney: () => void;
+    readonly onSummonGuide: () => void;
     readonly onTriggerAction: () => void;
     readonly onToggleSprint: () => boolean;
 }
+
+const ZONE_BANNER_VISIBLE_MS = 2300;
 
 export class HudController {
     private readonly elSubtitle = document.getElementById('hud-subtitle');
@@ -49,11 +61,24 @@ export class HudController {
     private readonly elToast = document.getElementById('moment-toast');
     private readonly elToastText = document.getElementById('toast-text');
     private readonly elZoneFade = document.getElementById('zone-fade');
+    private readonly elZoneBanner = document.getElementById('zone-banner');
+    private readonly elZoneBannerText = document.getElementById('zone-banner-text');
+    private readonly elQuestPill = document.getElementById('quest-pill');
+    private readonly elQuestHint = document.getElementById('quest-pill-hint');
+    private readonly elQuestLine = document.getElementById('quest-pill-line');
+    private readonly elQuestBody = document.getElementById('quest-pill-body');
+    private readonly elMoonGuideBtn = document.getElementById('btn-moon-guide');
+    private readonly elQuestStaticMoon = document.getElementById('quest-pill-moon-static');
+    private readonly elQuestPopup = document.getElementById('quest-popup');
+    private readonly elQuestPopupMoon = document.getElementById('quest-popup-moon');
+    private readonly elQuestPopupLineL = document.getElementById('quest-popup-line-l');
+    private readonly elQuestPopupText = document.getElementById('quest-popup-text');
+    private readonly elQuestPopupLineR = document.getElementById('quest-popup-line-r');
     private readonly elLanternTracker = document.getElementById('lantern-tracker');
-    private readonly elLanternsLabel = document.getElementById('lanterns-label');
     private readonly elLanternsDots = document.getElementById('lanterns-dots');
     private readonly elFogClearTracker = document.getElementById('fog-clear-tracker');
     private readonly elFogClearLabel = document.getElementById('fog-clear-label');
+    private readonly elResourceTracker = document.getElementById('resource-tracker');
     private readonly elHeader = document.querySelector('header');
     private readonly elNav = document.querySelector('nav');
     private readonly elFullscreenBtn = document.getElementById('btn-fullscreen');
@@ -65,6 +90,20 @@ export class HudController {
     private readonly elStarlightCount = document.getElementById('starlight-count');
 
     private toastTimeout: number | null = null;
+    private toastActive = false;
+    private readonly toastQueue: Array<{ readonly text: string; readonly clearOnZoneChange: boolean }> = [];
+    private activeToast: { readonly text: string; readonly clearOnZoneChange: boolean; readonly startedAt: number } | null = null;
+    private lanternHideTimeout: number | null = null;
+    private lanternCleanupTimeout: number | null = null;
+    private zoneBannerTimeout: number | null = null;
+    private zoneBannerExitTimeout: number | null = null;
+    private zoneBannerSeq = 0;
+    private questPopupTimeout: number | null = null;
+    private questSequenceId = 0;
+    private questPopupActive = false;
+    private pendingSideQuest: { readonly poeticHint: string; readonly canGuide: boolean } | null = null;
+    private questPopupAnims: AnimationPlaybackControls[] = [];
+    private questPillAnims: AnimationPlaybackControls[] = [];
     private resourcePulseTimer: number | null = null;
     private lastFogClearLabel = '';
     private hasMoved = false;
@@ -75,9 +114,9 @@ export class HudController {
     constructor(callbacks: HudCallbacks) {
         document.getElementById('btn-audio')?.addEventListener('click', callbacks.onToggleAudio);
         this.elFullscreenBtn?.addEventListener('click', callbacks.onToggleFullscreen);
-        document.getElementById('btn-customize')?.addEventListener('click', callbacks.onToggleCustomize);
-        document.getElementById('btn-settings')?.addEventListener('click', callbacks.onToggleSettings);
-        document.getElementById('btn-journal')?.addEventListener('click', callbacks.onToggleJournal);
+        document.getElementById('btn-menu')?.addEventListener('click', callbacks.onToggleMenu);
+        document.getElementById('quest-pill-body')?.addEventListener('click', callbacks.onOpenJourney);
+        document.getElementById('btn-moon-guide')?.addEventListener('click', callbacks.onSummonGuide);
         this.elPrompt?.addEventListener('click', callbacks.onTriggerAction);
         this.elSprintBtn?.addEventListener('click', () => {
             this.syncSprint(callbacks.onToggleSprint());
@@ -106,14 +145,307 @@ export class HudController {
         if (this.elTimeLabel) this.elTimeLabel.textContent = isRaining ? `${cfg.label} · Rain` : cfg.label;
         if (this.elTimeIcon) this.elTimeIcon.innerHTML = isRaining ? TIME_ICONS.drizzle : TIME_ICONS[mode];
         if (this.elTideLabel) this.elTideLabel.textContent = highTide ? 'High Tide' : 'Low Tide';
-        if (this.elSubtitle) {
-            const rainPart = isRaining ? ' &bull; RAIN' : '';
-            this.elSubtitle.innerHTML = `${cfg.label.toUpperCase()}${rainPart} &bull; ${highTide ? 'HIGH TIDE' : 'LOW TIDE'}`;
-        }
         if (this.elAudioIcon) {
             this.elAudioIcon.innerHTML = audioEnabled ? AUDIO_ICONS.on : AUDIO_ICONS.off;
         }
     }
+
+    public setZoneName(name: string): void {
+        if (this.elSubtitle) this.elSubtitle.textContent = name.toUpperCase();
+    }
+
+    public cancelZoneBanner(): void {
+        this.zoneBannerSeq++;
+        if (this.zoneBannerTimeout !== null) {
+            window.clearTimeout(this.zoneBannerTimeout);
+            this.zoneBannerTimeout = null;
+        }
+        if (this.zoneBannerExitTimeout !== null) {
+            window.clearTimeout(this.zoneBannerExitTimeout);
+            this.zoneBannerExitTimeout = null;
+        }
+        this.elZoneBanner?.classList.remove('zone-banner-visible');
+    }
+
+    public showZoneBanner(name: string, onComplete?: () => void): void {
+        if (!this.elZoneBanner) {
+            onComplete?.();
+            return;
+        }
+        const seq = ++this.zoneBannerSeq;
+        if (this.zoneBannerTimeout !== null) {
+            window.clearTimeout(this.zoneBannerTimeout);
+            this.zoneBannerTimeout = null;
+        }
+        if (this.zoneBannerExitTimeout !== null) {
+            window.clearTimeout(this.zoneBannerExitTimeout);
+            this.zoneBannerExitTimeout = null;
+        }
+        if (this.elZoneBannerText) this.elZoneBannerText.textContent = name;
+        this.elZoneBanner.classList.remove('zone-banner-visible');
+        void this.elZoneBanner.offsetWidth;
+        this.elZoneBanner.classList.add('zone-banner-visible');
+        this.zoneBannerTimeout = window.setTimeout(() => {
+            if (seq !== this.zoneBannerSeq) return;
+            this.elZoneBanner?.classList.remove('zone-banner-visible');
+            if (!onComplete) return;
+            const exitWaitMs = REDUCED_MOTION() ? 20 : 560;
+            this.zoneBannerExitTimeout = window.setTimeout(() => {
+                if (seq !== this.zoneBannerSeq) return;
+                onComplete();
+            }, exitWaitMs);
+        }, ZONE_BANNER_VISIBLE_MS);
+    }
+
+    private clearQuestAnimations(): void {
+        if (this.questPopupTimeout !== null) {
+            window.clearTimeout(this.questPopupTimeout);
+            this.questPopupTimeout = null;
+        }
+        for (const anim of this.questPopupAnims) anim.stop();
+        this.questPopupAnims = [];
+        for (const anim of this.questPillAnims) anim.stop();
+        this.questPillAnims = [];
+
+        if (this.elQuestPopup) {
+            this.elQuestPopup.style.filter = 'none';
+        }
+        if (this.elQuestPopupText) {
+            this.elQuestPopupText.style.filter = 'none';
+            this.elQuestPopupText.style.transform = 'none';
+        }
+        if (this.elQuestPopupMoon) {
+            this.elQuestPopupMoon.style.filter = 'none';
+            this.elQuestPopupMoon.style.transform = 'none';
+        }
+    }
+
+    private setSideQuestVisible(
+        quest: { readonly poeticHint: string; readonly canGuide: boolean } | null,
+    ): void {
+        if (!this.elQuestPill) return;
+        const show = quest !== null;
+        this.elQuestPill.classList.toggle('hidden', !show);
+        this.elQuestPill.classList.toggle('flex', show);
+        if (!quest) return;
+
+        if (this.elQuestHint) this.elQuestHint.textContent = quest.poeticHint;
+        this.elMoonGuideBtn?.classList.toggle('hidden', !quest.canGuide);
+        this.elMoonGuideBtn?.classList.toggle('flex', quest.canGuide);
+        this.elQuestStaticMoon?.classList.toggle('hidden', quest.canGuide);
+    }
+
+    private animateSideQuestIn(quest: { readonly poeticHint: string; readonly canGuide: boolean }): void {
+        this.setSideQuestVisible(quest);
+        if (!this.elQuestPill) return;
+
+        for (const anim of this.questPillAnims) anim.stop();
+        this.questPillAnims = [];
+
+        const moonEl = quest.canGuide ? this.elMoonGuideBtn : this.elQuestStaticMoon;
+        if (REDUCED_MOTION()) {
+            if (moonEl) {
+                moonEl.style.opacity = '1';
+                moonEl.style.transform = 'none';
+            }
+            if (this.elQuestLine) {
+                this.elQuestLine.style.opacity = '0.85';
+                this.elQuestLine.style.transform = 'none';
+            }
+            if (this.elQuestBody) {
+                this.elQuestBody.style.opacity = '1';
+                this.elQuestBody.style.transform = 'none';
+            }
+            return;
+        }
+
+        if (moonEl) moonEl.style.opacity = '0';
+        if (this.elQuestLine) this.elQuestLine.style.opacity = '0';
+        if (this.elQuestBody) this.elQuestBody.style.opacity = '0';
+
+        if (moonEl) {
+            this.questPillAnims.push(
+                animate(
+                    moonEl,
+                    { opacity: [0, 1], scale: [0.9, 1] },
+                    { duration: 0.36, ease: [0.22, 1, 0.36, 1] },
+                ),
+            );
+        }
+
+        if (this.elQuestLine) {
+            this.questPillAnims.push(
+                animate(
+                    this.elQuestLine,
+                    { opacity: [0, 0.85], scaleX: [0.08, 1] },
+                    { duration: 0.42, delay: 0.06, ease: [0.22, 1, 0.36, 1] },
+                ),
+            );
+        }
+
+        if (this.elQuestBody) {
+            this.questPillAnims.push(
+                animate(
+                    this.elQuestBody,
+                    { opacity: [0, 1], y: [4, 0] },
+                    { duration: 0.42, delay: 0.1, ease: [0.22, 1, 0.36, 1] },
+                ),
+            );
+        }
+    }
+
+    public showQuest(
+        quest: { readonly poeticHint: string; readonly canGuide: boolean } | null,
+    ): void {
+        if (quest !== null && this.pendingSideQuest !== null) {
+            this.pendingSideQuest = quest;
+            return;
+        }
+        const wasPopupActive = this.questPopupActive;
+        this.questSequenceId++;
+        this.questPopupActive = false;
+        this.pendingSideQuest = null;
+        this.clearQuestAnimations();
+        if (this.elQuestPopup) {
+            this.elQuestPopup.style.opacity = '0';
+            this.elQuestPopup.setAttribute('aria-hidden', 'true');
+        }
+        this.setSideQuestVisible(quest);
+        if (wasPopupActive && !this.toastActive && this.toastQueue.length > 0) {
+            this.playNextToast();
+        }
+    }
+
+    public revealQuestWithPopup(quest: { readonly poeticHint: string; readonly canGuide: boolean }): void {
+        const seq = ++this.questSequenceId;
+        this.questPopupActive = true;
+        this.pendingSideQuest = quest;
+        this.clearQuestAnimations();
+        this.hideLanternProgress();
+        this.hideActiveNormalToastForQuest();
+        // Wait for the center popup to finish before showing the side quest indicator
+        this.setSideQuestVisible(null);
+
+        const finishPopup = (): void => {
+            if (seq !== this.questSequenceId) return;
+            this.questPopupActive = false;
+            if (this.elQuestPopup) {
+                this.elQuestPopup.style.opacity = '0';
+                this.elQuestPopup.style.filter = 'none';
+                this.elQuestPopup.setAttribute('aria-hidden', 'true');
+            }
+            const target = this.pendingSideQuest ?? quest;
+            this.pendingSideQuest = null;
+            this.animateSideQuestIn(target);
+            if (!this.toastActive && this.toastQueue.length > 0) {
+                this.playNextToast();
+            }
+        };
+
+        if (!this.elQuestPopup || !this.elQuestPopupText) {
+            finishPopup();
+            return;
+        }
+
+        this.elQuestPopupText.textContent = quest.poeticHint;
+        this.elQuestPopup.setAttribute('aria-hidden', 'false');
+
+        if (REDUCED_MOTION()) {
+            this.elQuestPopup.style.opacity = '1';
+            if (this.elQuestPopupMoon) {
+                this.elQuestPopupMoon.style.opacity = '1';
+                this.elQuestPopupMoon.style.transform = 'none';
+                this.elQuestPopupMoon.style.filter = 'none';
+            }
+            if (this.elQuestPopupLineL) {
+                this.elQuestPopupLineL.style.opacity = '0.85';
+                this.elQuestPopupLineL.style.transform = 'none';
+            }
+            if (this.elQuestPopupLineR) {
+                this.elQuestPopupLineR.style.opacity = '0.85';
+                this.elQuestPopupLineR.style.transform = 'none';
+            }
+            this.elQuestPopupText.style.opacity = '1';
+            this.elQuestPopupText.style.transform = 'none';
+            this.elQuestPopupText.style.filter = 'none';
+
+            this.questPopupTimeout = window.setTimeout(finishPopup, 2200);
+            return;
+        }
+
+        this.elQuestPopup.style.opacity = '1';
+        this.elQuestPopup.style.filter = 'none';
+        if (this.elQuestPopupMoon) this.elQuestPopupMoon.style.opacity = '0';
+        if (this.elQuestPopupLineL) this.elQuestPopupLineL.style.opacity = '0';
+        if (this.elQuestPopupLineR) this.elQuestPopupLineR.style.opacity = '0';
+        this.elQuestPopupText.style.opacity = '0';
+
+        if (this.elQuestPopupMoon) {
+            this.questPopupAnims.push(
+                animate(
+                    this.elQuestPopupMoon,
+                    { opacity: [0, 1], scale: [0.9, 1] },
+                    { duration: 0.38, ease: [0.22, 1, 0.36, 1] },
+                ),
+            );
+        }
+
+        this.questPopupAnims.push(
+            animate(
+                this.elQuestPopupText,
+                { opacity: [0, 1], y: [5, 0] },
+                { duration: 0.46, delay: 0.06, ease: [0.22, 1, 0.36, 1] },
+            ),
+        );
+
+        if (this.elQuestPopupLineL) {
+            this.questPopupAnims.push(
+                animate(
+                    this.elQuestPopupLineL,
+                    { opacity: [0, 0.85], scaleX: [0.08, 1] },
+                    { duration: 0.46, delay: 0.1, ease: [0.22, 1, 0.36, 1] },
+                ),
+            );
+        }
+
+        if (this.elQuestPopupLineR) {
+            this.questPopupAnims.push(
+                animate(
+                    this.elQuestPopupLineR,
+                    { opacity: [0, 0.85], scaleX: [0.08, 1] },
+                    { duration: 0.46, delay: 0.1, ease: [0.22, 1, 0.36, 1] },
+                ),
+            );
+        }
+
+        this.questPopupTimeout = window.setTimeout(() => {
+            if (seq !== this.questSequenceId || !this.elQuestPopup) return;
+            const exitAnim = animate(
+                this.elQuestPopup,
+                { opacity: [1, 0] },
+                { duration: 0.34, ease: [0.4, 0, 1, 1] },
+            );
+            this.questPopupAnims.push(exitAnim);
+            if (this.elQuestPopupText) {
+                this.questPopupAnims.push(
+                    animate(
+                        this.elQuestPopupText,
+                        { y: [0, -6] },
+                        { duration: 0.34, ease: [0.4, 0, 1, 1] },
+                    ),
+                );
+            }
+            let finished = false;
+            const completeExit = (): void => {
+                if (finished) return;
+                finished = true;
+                finishPopup();
+            };
+            void exitAnim.finished.then(completeExit);
+            this.questPopupTimeout = window.setTimeout(completeExit, 380);
+        }, 2200);
+    }
+
 
     public setActionPrompt(label: string | null): void {
         if (!this.elPrompt || !this.elPromptText) return;
@@ -133,9 +465,94 @@ export class HudController {
         if (this.elMoveHint) this.elMoveHint.style.opacity = '0';
     }
 
-    public showToast(text: string): void {
+    private hideActiveNormalToastForQuest(): void {
+        if (!this.toastActive || !this.activeToast || this.activeToast.clearOnZoneChange) return;
+        if (this.toastTimeout !== null) {
+            window.clearTimeout(this.toastTimeout);
+            this.toastTimeout = null;
+        }
+        if (performance.now() - this.activeToast.startedAt < 900) {
+            this.toastQueue.unshift({
+                text: this.activeToast.text,
+                clearOnZoneChange: this.activeToast.clearOnZoneChange,
+            });
+        }
+        this.toastActive = false;
+        this.activeToast = null;
+        this.elToast?.classList.remove('toast-visible');
+        this.elToast?.classList.add('toast-hidden');
+    }
+
+    private cancelQuestPopupForOverride(): void {
+        if (!this.questPopupActive) return;
+        this.questSequenceId++;
+        this.questPopupActive = false;
+        this.clearQuestAnimations();
+        if (this.elQuestPopup) {
+            this.elQuestPopup.style.opacity = '0';
+            this.elQuestPopup.style.filter = 'none';
+            this.elQuestPopup.setAttribute('aria-hidden', 'true');
+        }
+        const pending = this.pendingSideQuest;
+        this.pendingSideQuest = null;
+        if (pending) {
+            this.setSideQuestVisible(pending);
+        }
+    }
+
+    public showToast(text: string, options?: ToastOptions): void {
         if (!this.elToast || !this.elToastText) return;
-        this.elToastText.textContent = text;
+        const clearOnZoneChange = Boolean(options?.clearOnZoneChange);
+
+        if (options?.priority === 'high') {
+            this.cancelQuestPopupForOverride();
+            this.cancelZoneBanner();
+            this.hideLanternProgress();
+            this.toastQueue.length = 0;
+            if (this.toastTimeout !== null) {
+                window.clearTimeout(this.toastTimeout);
+                this.toastTimeout = null;
+            }
+            this.playToastItem({ text, clearOnZoneChange });
+            return;
+        }
+
+        this.toastQueue.push({ text, clearOnZoneChange });
+        if (!this.toastActive && !this.questPopupActive) {
+            this.playNextToast();
+        }
+    }
+
+    public onZoneChanged(): void {
+        for (let i = this.toastQueue.length - 1; i >= 0; i--) {
+            if (this.toastQueue[i]!.clearOnZoneChange) {
+                this.toastQueue.splice(i, 1);
+            }
+        }
+        if (this.toastActive && this.activeToast?.clearOnZoneChange) {
+            if (this.toastTimeout !== null) {
+                window.clearTimeout(this.toastTimeout);
+                this.toastTimeout = null;
+            }
+            this.toastActive = false;
+            this.activeToast = null;
+            this.elToast?.classList.remove('toast-visible');
+            this.elToast?.classList.add('toast-hidden');
+            if (!this.questPopupActive && this.toastQueue.length > 0) {
+                this.playNextToast();
+            }
+        }
+    }
+
+    private playToastItem(item: { readonly text: string; readonly clearOnZoneChange: boolean }): void {
+        if (!this.elToast || !this.elToastText) return;
+        this.toastActive = true;
+        this.activeToast = {
+            text: item.text,
+            clearOnZoneChange: item.clearOnZoneChange,
+            startedAt: performance.now(),
+        };
+        this.elToastText.textContent = item.text;
         this.elToast.classList.remove('toast-hidden');
         this.elToast.classList.add('toast-visible');
 
@@ -143,21 +560,52 @@ export class HudController {
         this.toastTimeout = window.setTimeout(() => {
             this.elToast?.classList.remove('toast-visible');
             this.elToast?.classList.add('toast-hidden');
-        }, 3200);
+            this.toastTimeout = window.setTimeout(() => {
+                this.activeToast = null;
+                this.playNextToast();
+            }, 420);
+        }, 3000);
     }
 
-    public syncLanternProgress(progress: LanternProgress | null): void {
-        if (!this.elLanternTracker) return;
-        if (!progress || progress.total <= 0) {
-            this.elLanternTracker.classList.add('hidden');
-            this.elLanternTracker.classList.remove('flex');
+    private playNextToast(): void {
+        if (!this.elToast || !this.elToastText) return;
+        if (this.questPopupActive) {
+            this.toastActive = false;
             return;
         }
+        const next = this.toastQueue.shift();
+        if (next === undefined) {
+            this.toastActive = false;
+            this.activeToast = null;
+            return;
+        }
+        this.playToastItem(next);
+    }
+
+    public hideLanternProgress(): void {
+        if (this.lanternHideTimeout !== null) {
+            window.clearTimeout(this.lanternHideTimeout);
+            this.lanternHideTimeout = null;
+        }
+        if (this.lanternCleanupTimeout !== null) {
+            window.clearTimeout(this.lanternCleanupTimeout);
+            this.lanternCleanupTimeout = null;
+        }
+        this.elLanternTracker?.classList.remove('lantern-flash-visible');
+        this.elLanternTracker?.classList.add('hidden');
+        this.elLanternTracker?.classList.remove('flex');
+    }
+
+    public flashLanternProgress(progress: LanternProgress | null): void {
+        if (this.questPopupActive) return;
+        if (!this.elLanternTracker || !progress || progress.total <= 0) return;
+
+        if (this.lanternHideTimeout !== null) window.clearTimeout(this.lanternHideTimeout);
+        if (this.lanternCleanupTimeout !== null) window.clearTimeout(this.lanternCleanupTimeout);
+
         this.elLanternTracker.classList.remove('hidden');
         this.elLanternTracker.classList.add('flex');
-        if (this.elLanternsLabel) {
-            this.elLanternsLabel.textContent = `Lanterns ${progress.lit}/${progress.total}`;
-        }
+
         if (this.elLanternsDots) {
             const dotCount = Math.min(4, progress.total);
             const perDot = progress.total / dotCount;
@@ -169,6 +617,17 @@ export class HudController {
                 return `<span class="moment-dot" style="background:conic-gradient(var(--warm-gold) 0deg ${deg}deg,rgba(255,255,255,0.28) ${deg}deg);box-shadow:0 0 6px rgba(233,201,131,0.45)"></span>`;
             }).join('');
         }
+
+        void this.elLanternTracker.offsetWidth;
+        this.elLanternTracker.classList.add('lantern-flash-visible');
+
+        this.lanternHideTimeout = window.setTimeout(() => {
+            this.elLanternTracker?.classList.remove('lantern-flash-visible');
+            this.lanternCleanupTimeout = window.setTimeout(() => {
+                this.elLanternTracker?.classList.add('hidden');
+                this.elLanternTracker?.classList.remove('flex');
+            }, 420);
+        }, 3400);
     }
 
     public syncFogClear(remainingMs: number): void {
@@ -226,6 +685,9 @@ export class HudController {
     public setCinematicMode(active: boolean): void {
         this.elHeader?.classList.toggle('hud-cinematic-hidden', active);
         this.elNav?.classList.toggle('hud-cinematic-hidden', active);
+        this.elResourceTracker?.classList.toggle('hud-cinematic-hidden', active);
+        this.elZoneBanner?.classList.toggle('hud-cinematic-hidden', active);
+        this.elQuestPopup?.classList.toggle('hud-cinematic-hidden', active);
         this.elMoveHint?.classList.toggle('hud-cinematic-hidden', active);
         this.elMobileStick?.classList.toggle('hud-cinematic-hidden', active);
         this.elSprintBtn?.classList.toggle('hud-cinematic-hidden', active);
@@ -236,6 +698,9 @@ export class HudController {
     public setInterfaceOpen(open: boolean, hideJoystick = true): void {
         this.elHeader?.classList.toggle('hud-interface-hidden', open);
         this.elNav?.classList.toggle('hud-interface-hidden', open);
+        this.elResourceTracker?.classList.toggle('hud-interface-hidden', open);
+        this.elZoneBanner?.classList.toggle('hud-interface-hidden', open);
+        this.elQuestPopup?.classList.toggle('hud-interface-hidden', open);
         this.elMoveHint?.classList.toggle('hud-interface-hidden', open);
         this.elMobileStick?.classList.toggle('hud-interface-hidden', open && hideJoystick);
         this.elSprintBtn?.classList.toggle('hud-interface-hidden', open);
@@ -264,6 +729,7 @@ export class HudController {
     private setMobileHudHidden(hidden: boolean): void {
         this.elHeader?.classList.toggle('hud-mobile-hidden', hidden);
         this.elNav?.classList.toggle('hud-mobile-hidden', hidden);
+        this.elResourceTracker?.classList.toggle('hud-mobile-hidden', hidden);
         this.elMobileStickRing?.classList.toggle('hud-mobile-hidden', hidden);
     }
 

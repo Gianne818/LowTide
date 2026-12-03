@@ -46,6 +46,7 @@ import type {
     WarmLightSource,
     ZoneBuildContext,
     ZoneId,
+    ZoneLanternPoint,
     ZoneTerrainHooks,
 } from './ZoneTypes';
 
@@ -1255,13 +1256,14 @@ export function createPlacedProp(
                     const drainedWalk = weathered && Boolean(ctx?.hasWaterWalk());
                     const raisedTide = weathered && Boolean(ctx && !ctx.isHighTide());
                     if ((drainedWalk || raisedTide) && ctx) {
-                        if (drainedWalk) ctx.revokeWaterWalk();
+                        if (drainedWalk) ctx.revokeWaterWalk(raisedTide);
                         if (raisedTide) {
                             ctx.toggleTide();
                             ctx.showToast(
                                 drainedWalk
                                     ? 'The dark torii absorbs your blessing and summons high tide'
                                     : 'The dark torii summons the high tide',
+                                { priority: 'high', clearOnZoneChange: true },
                             );
                         }
                         ctx.playWindChime(0.28, 3);
@@ -2191,6 +2193,13 @@ export function mountPlacedProps(
         .map((item) => item.lanternId)
         .filter((id): id is string => id !== undefined);
     const lanternItems = items.filter((item) => item.isLanternLit !== undefined);
+    const lanternPoints: ZoneLanternPoint[] = items
+        .filter((item) => item.lanternId !== undefined)
+        .map((item) => ({
+            id: item.lanternId!,
+            x: item.object.position.x,
+            z: item.object.position.z,
+        }));
     const warmLights: WarmLightSource[] = items
         .map((item) => item.warmLight)
         .filter((w): w is WarmLightSource => w !== undefined);
@@ -2220,6 +2229,7 @@ export function mountPlacedProps(
 
     return {
         lanternIds,
+        lanternPoints,
         warmLights,
         resourceSpots,
         interactables,

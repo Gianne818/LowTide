@@ -82,7 +82,7 @@ export class FloatingBubble {
         ctx.clearRect(0, 0, width, height);
 
         const display = text.length > 42 ? `${text.slice(0, 39)}...` : text;
-        ctx.font = '500 24px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.font = '500 24px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif';
         const textW = Math.min(width - 64, ctx.measureText(display).width);
         const pillW = Math.max(112, textW + 44);
         const pillH = 54;

@@ -12,11 +12,9 @@ export interface SettingsDrawerCallbacks {
     readonly onChangeMix: (channel: keyof SoundscapeMix, value: number) => void;
     readonly onAccountAction: () => void;
     readonly onResetProgress: () => void;
-    readonly onClose: () => void;
 }
 
 export class SettingsDrawer {
-    private readonly elDrawer = document.getElementById('settings-drawer');
     private readonly elToggleFollow = document.getElementById('toggle-follow');
     private readonly elSliderZoom = document.getElementById('slider-zoom') as HTMLInputElement | null;
     private readonly elZoomVal = document.getElementById('zoom-val');
@@ -32,8 +30,6 @@ export class SettingsDrawer {
     );
 
     constructor(callbacks: SettingsDrawerCallbacks) {
-        document.getElementById('btn-close-settings')?.addEventListener('click', callbacks.onClose);
-
         this.elToggleFollow?.addEventListener('click', () => {
             const active = callbacks.onToggleFollow();
             this.syncFollow(active);
@@ -108,16 +104,6 @@ export class SettingsDrawer {
             onChange(key, val);
             if (lbl) lbl.textContent = `${Math.round(val * 100)}%`;
         });
-    }
-
-    public isOpen(): boolean {
-        return this.elDrawer?.classList.contains('panel-visible') ?? false;
-    }
-
-    public setOpen(open: boolean): void {
-        if (!this.elDrawer) return;
-        this.elDrawer.classList.toggle('panel-visible', open);
-        this.elDrawer.classList.toggle('panel-hidden', !open);
     }
 
     public syncFollow(follow: boolean): void {

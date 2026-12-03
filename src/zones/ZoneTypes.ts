@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ToastOptions } from '../ui/HudController';
 import type { InstrumentId } from '../assets/palettes/cosmetics';
 import type { CinematicSequenceSpec } from '../core/CinematicDirector';
 import type { TimeConfig, TimePaletteOverride } from '../assets/palettes/timePalettes';
@@ -43,6 +44,12 @@ export interface LanternProgress {
     readonly total: number;
 }
 
+export interface ZoneLanternPoint {
+    readonly id: string;
+    readonly x: number;
+    readonly z: number;
+}
+
 export interface PlacedResourceSpot {
     readonly id: string;
     readonly kind: 'sunmotes' | 'starlight';
@@ -69,8 +76,8 @@ export interface ZoneBuildContext {
     toggleTide(onCameraReady?: () => void): boolean;
     hasWaterWalk(): boolean;
     unlockWaterWalk(): void;
-    revokeWaterWalk(): void;
-    showToast(message: string): void;
+    revokeWaterWalk(silent?: boolean): void;
+    showToast(message: string, options?: ToastOptions): void;
     playCinematic(spec: CinematicSequenceSpec): void;
     requestZoneTransition(targetZone: ZoneId, spawnOverride?: SpawnPoint): void;
     unlockMoment(momentId: string): boolean;
@@ -147,6 +154,8 @@ export interface ZoneInstance {
     readonly worldSize: number;
     readonly atmosphereOverride?: TimePaletteOverride;
     readonly terrain?: ZoneTerrainHooks;
+    readonly lanternPoints?: readonly ZoneLanternPoint[];
+    readonly bellPoint?: { readonly x: number; readonly y: number; readonly z: number };
     getLanternProgress?: () => LanternProgress;
     getPavilionAnchor?: (
         px: number,

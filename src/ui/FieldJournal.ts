@@ -1,28 +1,8 @@
 import type { MomentEntry } from '../zones/ZoneTypes';
 
-export interface FieldJournalCallbacks {
-    readonly onClose: () => void;
-}
-
 export class FieldJournal {
-    private readonly elModal = document.getElementById('journal-modal');
     private readonly elList = document.getElementById('journal-list');
-    private readonly elMomentsLabel = document.getElementById('moments-label');
-    private readonly elDotsWrap = document.getElementById('moments-dots');
-
-    constructor(callbacks: FieldJournalCallbacks) {
-        document.getElementById('btn-close-journal')?.addEventListener('click', callbacks.onClose);
-    }
-
-    public isOpen(): boolean {
-        return this.elModal?.classList.contains('panel-visible') ?? false;
-    }
-
-    public setOpen(open: boolean): void {
-        if (!this.elModal) return;
-        this.elModal.classList.toggle('panel-visible', open);
-        this.elModal.classList.toggle('panel-hidden', !open);
-    }
+    private readonly elMomentsSummary = document.getElementById('moments-summary');
 
     public render(moments: readonly MomentEntry[], unlockedIds: ReadonlySet<string>): void {
         let foundCount = 0;
@@ -30,17 +10,8 @@ export class FieldJournal {
             if (unlockedIds.has(m.id)) foundCount++;
         }
 
-        if (this.elMomentsLabel) {
-            this.elMomentsLabel.textContent = `Moments ${foundCount}/${moments.length}`;
-        }
-
-        if (this.elDotsWrap) {
-            this.elDotsWrap.innerHTML = moments
-                .map(
-                    (m, idx) =>
-                        `<span class="moment-dot ${unlockedIds.has(m.id) ? 'found' : ''}" data-dot="${idx}"></span>`,
-                )
-                .join('');
+        if (this.elMomentsSummary) {
+            this.elMomentsSummary.textContent = `${foundCount} / ${moments.length}`;
         }
 
         if (this.elList) {

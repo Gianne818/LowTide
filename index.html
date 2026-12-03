@@ -3,7 +3,8 @@
 
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#5f7a74" />
@@ -23,13 +24,15 @@
             justify-content: center;
             gap: 14px;
             background: radial-gradient(circle at 50% 42%, #76958e 0%, #56706a 100%);
-            font-family: 'Inter', sans-serif;
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
             transition: opacity 0.65s ease;
         }
+
         #loading-screen.is-done {
             opacity: 0;
             pointer-events: none;
         }
+
         .loading-bar {
             width: 110px;
             height: 2px;
@@ -37,6 +40,7 @@
             background: rgba(255, 255, 255, 0.2);
             overflow: hidden;
         }
+
         .loading-bar-fill {
             width: 45%;
             height: 100%;
@@ -44,28 +48,40 @@
             border-radius: 999px;
             animation: lt-load 1.2s ease-in-out infinite;
         }
+
         @keyframes lt-load {
-            0% { transform: translateX(-110%); }
-            100% { transform: translateX(250%); }
+            0% {
+                transform: translateX(-110%);
+            }
+
+            100% {
+                transform: translateX(250%);
+            }
         }
     </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@300;400;500;600&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600&display=swap"
         rel="stylesheet" />
 </head>
 
 <body>
     <div id="loading-screen" role="status" aria-live="polite">
         <div class="flex flex-col items-center gap-1.5">
-            <div class="serif-title" style="font-size:2.1rem;letter-spacing:0.28em;color:#fcfaf5;font-weight:500;padding-left:0.28em;">LOWTIDE</div>
+            <div class="serif-title"
+                style="font-size:2.1rem;letter-spacing:0.28em;color:#fcfaf5;font-weight:500;padding-left:0.28em;">
+                LOWTIDE</div>
             <svg width="108" height="8" viewBox="0 0 108 8" fill="none" aria-hidden="true">
-                <path d="M2 4.5C15 1.5 27 1.5 40 4.5C53 7.5 65 7.5 78 4.5C89 2 98 2 106 4.5" stroke="rgba(252,250,245,0.55)" stroke-width="1.2" stroke-linecap="round" />
+                <path d="M2 4.5C15 1.5 27 1.5 40 4.5C53 7.5 65 7.5 78 4.5C89 2 98 2 106 4.5"
+                    stroke="rgba(252,250,245,0.55)" stroke-width="1.2" stroke-linecap="round" />
             </svg>
         </div>
-        <div class="loading-bar"><div class="loading-bar-fill"></div></div>
-        <div style="font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:rgba(244,241,232,0.78);">Entering the valley</div>
+        <div class="loading-bar">
+            <div class="loading-bar-fill"></div>
+        </div>
+        <div style="font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:rgba(244,241,232,0.78);">
+            Entering the valley</div>
     </div>
     <div id="canvas-container"></div>
 
@@ -75,26 +91,37 @@
             <h1 class="serif-title text-2xl sm:text-3xl font-medium text-[#fcfaf5] leading-none">LOWTIDE</h1>
             <p id="hud-subtitle"
                 class="subtitle-track text-[10px] sm:text-[11px] font-medium uppercase text-[#f4f1e8]/85 mt-1.5">
-                MORNING &bull; HIGH TIDE
+                TERRACE MEADOW
             </p>
         </div>
 
-        <button id="btn-journal" type="button"
-            class="pointer-events-auto glass-pill rounded-full px-3.5 py-1.5 flex items-center gap-2.5 text-xs text-[#f5f2eb] cursor-pointer"
-            title="Open Field Journal">
-            <span id="moments-label" class="font-medium tracking-wide">Moments 0/4</span>
-            <span class="flex items-center gap-1.5" id="moments-dots">
-                <span class="moment-dot" data-dot="0"></span>
-                <span class="moment-dot" data-dot="1"></span>
-                <span class="moment-dot" data-dot="2"></span>
-                <span class="moment-dot" data-dot="3"></span>
-            </span>
-        </button>
+        <div id="quest-pill" class="hidden items-center gap-2 text-xs text-[#f5f2eb] pointer-events-auto">
+            <button id="btn-moon-guide" type="button"
+                class="w-6 h-6 -ml-1 rounded-full flex items-center justify-center text-[#f8e7be] hover:bg-white/12 transition cursor-pointer shrink-0"
+                title="Summon Moon Guide (G)" aria-label="Summon Moon Guide">
+                <svg class="w-4 h-4 drop-shadow-[0_0_6px_rgba(233,201,131,0.75)]" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"
+                    aria-hidden="true">
+                    <path d="M20.2 14.1A8.4 8.4 0 1 1 9.9 3.8a6.6 6.6 0 0 0 10.3 10.3z" />
+                </svg>
+            </button>
+            <svg id="quest-pill-moon-static"
+                class="hidden w-3.5 h-3.5 text-[#f8e7be]/90 shrink-0 drop-shadow-[0_0_5px_rgba(233,201,131,0.55)]"
+                viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                stroke-linejoin="round" aria-hidden="true">
+                <path d="M20.2 14.1A8.4 8.4 0 1 1 9.9 3.8a6.6 6.6 0 0 0 10.3 10.3z" />
+            </svg>
+            <span id="quest-pill-line" class="quest-side-line" aria-hidden="true"></span>
+            <button id="quest-pill-body" type="button"
+                class="text-left font-medium tracking-wide text-[#f6f1e5]/90 hover:text-[#fff8e7] transition cursor-pointer truncate max-w-[13rem] sm:max-w-[16rem] quest-side-text"
+                title="Open Journey in the Menu">
+                <span id="quest-pill-hint" class="truncate">Wake the sleeping lanterns</span>
+            </button>
+        </div>
 
         <div id="lantern-tracker"
-            class="glass-pill glass-status rounded-full px-3.5 py-1.5 hidden items-center gap-2.5 text-xs text-[#f5f2eb]"
-            title="Light all stone lanterns in Terrace Meadow, then ring the pavilion wind bell">
-            <span id="lanterns-label" class="font-medium tracking-wide">Lanterns 0/0</span>
+            class="glass-pill glass-status rounded-full px-3 py-1.5 hidden items-center gap-1.5 text-xs text-[#f5f2eb]"
+            title="Stone lanterns lit in this area">
             <span class="flex items-center gap-1.5" id="lanterns-dots"></span>
         </div>
 
@@ -104,48 +131,50 @@
             <span class="w-1.5 h-1.5 rounded-full bg-[#89b8ff] shadow-[0_0_6px_rgba(137,184,255,0.95)]"></span>
             <span id="fog-clear-label" class="font-medium tracking-wide tabular-nums">Clear Woods 15:00</span>
         </div>
-
-        <div id="resource-tracker"
-            class="glass-pill glass-status rounded-full px-3.5 py-1.5 flex items-center gap-3 text-xs text-[#f5f2eb]"
-            title="Sunmotes gathered by light • Starlight found at night">
-            <span class="flex items-center gap-1.5 font-medium tabular-nums">
-                <svg class="w-4 h-4 shrink-0 drop-shadow-[0_0_5px_rgba(255,216,59,0.9)]" viewBox="0 0 24 24" aria-hidden="true">
-                    <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
-                    <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
-                    <circle cx="12" cy="12" r="2.2" fill="#fffbe0" />
-                </svg>
-                <span id="sunmote-count" class="transition-transform duration-200">0</span>
-            </span>
-            <span class="w-px h-3 bg-white/20"></span>
-            <span class="flex items-center gap-1.5 font-medium tabular-nums">
-                <svg class="w-[18px] h-[18px] shrink-0 drop-shadow-[0_0_6px_rgba(82,126,255,0.95)]" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 1.5L15.1 8.9L22.5 12L15.1 15.1L12 22.5L8.9 15.1L1.5 12L8.9 8.9Z" fill="#547eff" />
-                    <path d="M12 1.5L15.1 8.9L22.5 12L12 12Z" fill="#89b8ff" />
-                    <path d="M12 5.6L13.5 10.5L18.4 12L13.5 13.5L12 18.4L10.5 13.5L5.6 12L10.5 10.5Z" fill="#bddaff" />
-                    <circle cx="12" cy="12" r="2" fill="#e6f2ff" />
-                </svg>
-                <span id="starlight-count" class="transition-transform duration-200">0</span>
-            </span>
-        </div>
     </header>
 
-    <nav class="fixed top-4 right-4 sm:top-6 sm:right-6 z-20 flex items-center gap-2 sm:gap-2.5">
-        <div id="time-indicator"
-            class="glass-pill glass-status rounded-full px-3 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] select-none cursor-default"
-            title="Shared valley time & weather">
-            <span id="time-icon" class="w-4 h-4 flex items-center justify-center"></span>
-            <span id="time-label" class="hidden sm:inline">Morning</span>
-        </div>
-
-        <div id="tide-indicator"
-            class="glass-pill glass-status rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 hidden sm:flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] select-none cursor-default"
-            title="Ring the pavilion wind bell to shift the tide">
-            <svg class="w-4 h-4 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                stroke-linecap="round" stroke-linejoin="round">
-                <path d="M2 10c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
-                <path d="M2 15.5c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
+    <div id="resource-tracker"
+        class="fixed bottom-5 left-4 sm:bottom-6 sm:left-6 z-20 pointer-events-none select-none flex items-center gap-3.5 text-xs sm:text-[13px] text-[#f6f4ee] env-readout"
+        title="Sunmotes gathered by light • Starlight found at night">
+        <span class="flex items-center gap-1.5 font-medium tabular-nums">
+            <svg class="w-4 h-4 shrink-0 drop-shadow-[0_0_6px_rgba(255,216,59,0.9)]" viewBox="0 0 24 24"
+                aria-hidden="true">
+                <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
+                <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
+                <circle cx="12" cy="12" r="2.2" fill="#fffbe0" />
             </svg>
-            <span id="tide-label">High Tide</span>
+            <span id="sunmote-count" class="transition-transform duration-200">0</span>
+        </span>
+        <span class="w-px h-3 bg-white/25"></span>
+        <span class="flex items-center gap-1.5 font-medium tabular-nums">
+            <svg class="w-[18px] h-[18px] shrink-0 drop-shadow-[0_0_6px_rgba(82,126,255,0.95)]" viewBox="0 0 24 24"
+                aria-hidden="true">
+                <path d="M12 1.5L15.1 8.9L22.5 12L15.1 15.1L12 22.5L8.9 15.1L1.5 12L8.9 8.9Z" fill="#547eff" />
+                <path d="M12 1.5L15.1 8.9L22.5 12L12 12Z" fill="#89b8ff" />
+                <path d="M12 5.6L13.5 10.5L18.4 12L13.5 13.5L12 18.4L10.5 13.5L5.6 12L10.5 10.5Z" fill="#bddaff" />
+                <circle cx="12" cy="12" r="2" fill="#e6f2ff" />
+            </svg>
+            <span id="starlight-count" class="transition-transform duration-200">0</span>
+        </span>
+    </div>
+
+    <nav class="fixed top-4 right-4 sm:top-6 sm:right-6 z-20 flex items-center gap-2 sm:gap-2.5">
+        <div id="env-status"
+            class="env-readout flex items-center gap-2 sm:gap-2.5 pr-1 sm:pr-1.5 text-[11px] sm:text-[13px] font-medium text-[#f8f6f0]/92 select-none cursor-default whitespace-nowrap"
+            title="Shared valley time, weather &amp; tide">
+            <span class="flex items-center gap-1.5">
+                <span id="time-icon" class="w-4 h-4 flex items-center justify-center opacity-90"></span>
+                <span id="time-label" class="hidden sm:inline">Morning</span>
+            </span>
+            <span class="w-px h-3 bg-white/25"></span>
+            <span class="flex items-center gap-1.5">
+                <svg class="w-4 h-4 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 10c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
+                    <path d="M2 15.5c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
+                </svg>
+                <span id="tide-label">High Tide</span>
+            </span>
         </div>
 
         <button id="btn-audio" type="button"
@@ -160,32 +189,36 @@
             <span id="fullscreen-icon"></span>
         </button>
 
-        <button id="btn-customize" type="button"
+        <button id="btn-menu" type="button"
             class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
-            title="Wanderer Wardrobe & Instruments" aria-label="Open Customization">
+            title="Open Menu" aria-label="Open Menu">
             <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round">
-                <path d="M9 18V5l12-2v13" />
-                <circle cx="6" cy="18" r="3" />
-                <circle cx="18" cy="16" r="3" />
-            </svg>
-        </button>
-
-        <button id="btn-settings" type="button"
-            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
-            title="Camera, Graphics & Sound Settings" aria-label="Open Settings">
-            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="3"></circle>
-                <path
-                    d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z">
-                </path>
+                <path d="M4 7h16M4 12h16M4 17h10" />
             </svg>
         </button>
     </nav>
 
+    <div id="zone-banner" aria-live="polite">
+        <span class="zone-banner-kicker">Entering</span>
+        <span id="zone-banner-text" class="serif-title zone-banner-title">Terrace Meadow</span>
+        <span class="zone-banner-rule"></span>
+    </div>
+
+    <div id="quest-popup" class="quest-popup" aria-live="polite" aria-hidden="true">
+        <span id="quest-popup-moon" class="quest-popup-moon" aria-hidden="true">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20.2 14.1A8.4 8.4 0 1 1 9.9 3.8a6.6 6.6 0 0 0 10.3 10.3z" />
+            </svg>
+        </span>
+        <span id="quest-popup-line-l" class="quest-popup-line quest-popup-line-left" aria-hidden="true"></span>
+        <span id="quest-popup-text" class="serif-title quest-popup-text">Wake the sleeping lanterns</span>
+        <span id="quest-popup-line-r" class="quest-popup-line quest-popup-line-right" aria-hidden="true"></span>
+    </div>
+
     <div id="moment-toast"
-        class="fixed top-20 sm:top-6 left-1/2 z-30 glass-pill rounded-full px-5 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm text-[#fcf8ee] transition-all duration-500 toast-hidden">
+        class="fixed top-20 sm:top-6 left-1/2 z-30 glass-pill rounded-full px-5 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm text-[#fcf8ee] toast-hidden">
         <span class="w-2 h-2 rounded-full bg-[#e9c983] shadow-[0_0_8px_#e9c983]"></span>
         <span id="toast-text" class="tracking-wide font-medium">Moment Recorded</span>
     </div>
@@ -193,7 +226,8 @@
     <button id="btn-bench-friends" type="button"
         class="fixed bottom-20 sm:bottom-22 left-1/2 -translate-x-1/2 z-20 glass-pill rounded-full px-4 py-2 hidden items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f9f6ee] cursor-pointer whitespace-nowrap"
         title="Open Friends List">
-        <svg class="w-4 h-4 text-[#e9c983]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <svg class="w-4 h-4 text-[#e9c983]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            aria-hidden="true">
             <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
             <circle cx="9" cy="7" r="4" />
             <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
@@ -220,12 +254,14 @@
         <button id="btn-friends-chat" type="button" aria-expanded="false"
             class="glass-pill rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 hidden items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer select-none"
             title="Friends Chat (Enter)">
-            <svg class="w-4 h-4 shrink-0 text-[#e9c983]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+            <svg class="w-4 h-4 shrink-0 text-[#e9c983]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path
+                    d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
             </svg>
             <span>Chat</span>
-            <span id="friends-chat-unread" class="hidden w-2 h-2 rounded-full bg-[#e9c983] shadow-[0_0_6px_#e9c983]"></span>
+            <span id="friends-chat-unread"
+                class="hidden w-2 h-2 rounded-full bg-[#e9c983] shadow-[0_0_6px_#e9c983]"></span>
         </button>
 
         <button id="btn-sprint" type="button" aria-pressed="false"
@@ -244,7 +280,8 @@
         <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-white/12">
             <div class="min-w-0">
                 <div class="text-xs font-semibold tracking-wider uppercase text-[#fbf8f1]">Friends Chat</div>
-                <div id="friends-chat-subtitle" class="text-[10.5px] text-white/60 truncate">Visible only to your friends</div>
+                <div id="friends-chat-subtitle" class="text-[10.5px] text-white/60 truncate">Visible only to your
+                    friends</div>
             </div>
             <button id="btn-close-friends-chat" type="button" aria-label="Close Friends Chat"
                 class="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition shrink-0">
@@ -254,10 +291,11 @@
             </button>
         </div>
         <div id="friends-chat-log"
-            class="max-h-[150px] overflow-y-auto cozy-scroll rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-1.5 text-xs mb-2.5"></div>
+            class="max-h-[150px] overflow-y-auto cozy-scroll rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-1.5 text-xs mb-2.5">
+        </div>
         <form id="friends-chat-form" class="flex items-center gap-2">
-            <input id="friends-chat-input" type="text" maxlength="240"
-                placeholder="Say something to friends..." class="entry-input text-xs py-2 min-h-[36px]" />
+            <input id="friends-chat-input" type="text" maxlength="240" placeholder="Say something to friends..."
+                class="entry-input text-xs py-2 min-h-[36px]" />
             <button type="submit" class="hair-btn selected shrink-0 min-h-[36px] cursor-pointer">Send</button>
         </form>
     </aside>
@@ -283,205 +321,285 @@
         </div>
     </div>
 
-    <aside id="settings-drawer"
-        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[330px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
+    <aside id="unified-menu" aria-hidden="true"
+        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/12">
             <div>
-                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Settings</h2>
-                <p class="text-[11px] text-white/60 mt-0.5">Diorama view, graphics &amp; ambience</p>
+                <h2 id="menu-title"
+                    class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Customize</h2>
+                <p id="menu-subtitle" class="text-[11px] text-white/60 mt-0.5">Keepsakes, wardrobe &amp; instruments</p>
             </div>
-            <button id="btn-close-settings" type="button"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
+            <button id="btn-close-menu" type="button" aria-label="Close Menu"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition shrink-0">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
         </div>
 
-        <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
-            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Camera &amp; Perspective
-            </h3>
-            <div class="flex items-center justify-between gap-3">
-                <div>
-                    <div class="text-xs font-medium text-[#f8f5ee]">Follow Character</div>
-                    <div class="text-[11px] text-white/55">Off keeps the steady diorama view</div>
-                </div>
-                <button id="toggle-follow" type="button" class="toggle-track" role="switch" aria-checked="false">
-                    <span class="toggle-thumb"></span>
-                </button>
-            </div>
-
-            <div class="space-y-1.5">
-                <div class="flex items-center justify-between text-xs">
-                    <span class="font-medium text-[#f8f5ee]">Camera Zoom</span>
-                    <span id="zoom-val" class="text-white/75 tabular-nums font-medium">1.0x</span>
-                </div>
-                <div class="flex items-center gap-2.5">
-                    <button id="btn-zoom-out" type="button"
-                        class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm flex items-center justify-center cursor-pointer transition">&minus;</button>
-                    <input id="slider-zoom" type="range" min="0.8" max="2.2" step="0.05" value="1.0"
-                        class="cozy-slider flex-1" />
-                    <button id="btn-zoom-in" type="button"
-                        class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm flex items-center justify-center cursor-pointer transition">+</button>
-                </div>
-            </div>
-
-            <button id="btn-reset-view" type="button"
-                class="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 text-xs text-[#f6f3eb] font-medium transition cursor-pointer">
-                Reset Diorama View
-            </button>
-        </section>
-
-        <section class="space-y-3 pb-4 mb-4 border-b border-white/12">
-            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Graphics &amp; Performance</h3>
-            <div class="space-y-1.5">
-                <div class="text-xs font-medium text-[#f8f5ee]">Graphics Quality</div>
-                <div id="quality-options" class="grid grid-cols-3 gap-1.5">
-                    <button type="button" class="hair-btn" data-quality="low">Low</button>
-                    <button type="button" class="hair-btn" data-quality="medium">Medium</button>
-                    <button type="button" class="hair-btn" data-quality="high">High</button>
-                </div>
-            </div>
-            <div class="space-y-1.5">
-                <div class="text-xs font-medium text-[#f8f5ee]">FPS Cap</div>
-                <div id="fps-options" class="grid grid-cols-3 gap-1.5">
-                    <button type="button" class="hair-btn" data-fps="30">30</button>
-                    <button type="button" class="hair-btn" data-fps="45">45</button>
-                    <button type="button" class="hair-btn" data-fps="60">60</button>
-                </div>
-            </div>
-        </section>
-
-        <section class="space-y-3">
-            <div class="flex items-center justify-between">
-                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Soundscape Mixer</h3>
-                <span id="audio-status-tag"
-                    class="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/70">Gentle</span>
-            </div>
-            <div class="space-y-2.5 text-xs">
-                <div>
-                    <div class="flex justify-between text-white/80 mb-1"><span>Tide Waves</span><span id="mix-waves-v"
-                            class="tabular-nums text-white/55">70%</span></div>
-                    <input id="mix-waves" type="range" min="0" max="1" step="0.05" value="0.7" class="cozy-slider" />
-                </div>
-                <div>
-                    <div class="flex justify-between text-white/80 mb-1"><span>Breeze &amp; Willow Leaves</span><span
-                            id="mix-breeze-v" class="tabular-nums text-white/55">55%</span></div>
-                    <input id="mix-breeze" type="range" min="0" max="1" step="0.05" value="0.55" class="cozy-slider" />
-                </div>
-                <div>
-                    <div class="flex justify-between text-white/80 mb-1"><span>Wind Chimes</span><span id="mix-chimes-v"
-                            class="tabular-nums text-white/55">60%</span></div>
-                    <input id="mix-chimes" type="range" min="0" max="1" step="0.05" value="0.6" class="cozy-slider" />
-                </div>
-                <div>
-                    <div class="flex justify-between text-white/80 mb-1"><span>Wildlife / Rain</span><span
-                            id="mix-nature-v" class="tabular-nums text-white/55">65%</span></div>
-                    <input id="mix-nature" type="range" min="0" max="1" step="0.05" value="0.65" class="cozy-slider" />
-                </div>
-                <div>
-                    <div class="flex justify-between text-white/80 mb-1"><span>Effects &amp; Foley</span><span
-                            id="mix-sfx-v" class="tabular-nums text-white/55">75%</span></div>
-                    <input id="mix-sfx" type="range" min="0" max="1" step="0.05" value="0.75" class="cozy-slider" />
-                </div>
-            </div>
-        </section>
-
-        <section class="pt-4 mt-4 border-t border-white/12 space-y-2.5">
-            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Controls &amp; Instrument Guide</h3>
-            <div class="space-y-1.5 text-[11px] leading-snug text-white/78">
-                <div class="flex justify-between gap-2"><span class="text-white/55">Move</span><span class="text-right">WASD, Arrows, Click, Stick</span></div>
-                <div class="flex justify-between gap-2"><span class="text-white/55">Interact / Sit</span><span class="text-right">Space, E, Tap Prompt</span></div>
-                <div class="flex justify-between gap-2"><span class="text-white/55">Orbit / Zoom</span><span class="text-right">Right-Drag, Scroll / Pinch</span></div>
-                <div class="flex justify-between gap-2"><span class="text-white/55">Ukulele (Scale)</span><span class="text-right">6–0, 1–5, Q–T, A–G, Z–B, Y–P</span></div>
-                <div class="flex justify-between gap-2"><span class="text-white/55">Ukulele (12-Tone)</span><span class="text-right">Q–U + 2 3 5 6 7 / Z–M + S D G H J</span></div>
-                <div class="flex justify-between gap-2"><span class="text-white/55">Octave Shift</span><span class="text-right">Shift (+1 Oct), [ / ] Range, Esc Close</span></div>
-            </div>
-        </section>
-
-        <section class="pt-4 mt-4 border-t border-white/12 space-y-2">
-            <div class="flex items-center justify-between gap-2">
-                <div>
-                    <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Wanderer Account</h3>
-                    <p id="settings-account-label" class="text-xs text-[#f8f5ee]/85 mt-0.5">Solo Offline</p>
-                </div>
-                <button id="btn-account-action" type="button"
-                    class="hair-btn shrink-0 cursor-pointer">
-                    Sign In
-                </button>
-            </div>
-        </section>
-
-        <section class="pt-4 mt-4 border-t border-white/12">
-            <button id="btn-reset-progress" type="button"
-                class="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 text-xs text-[#f6f3eb]/90 font-medium transition cursor-pointer">
-                Reset Journey Progress
-            </button>
-        </section>
-    </aside>
-
-    <aside id="customize-drawer"
-        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[330px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
-            <div>
-                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Customize</h2>
-                <p class="text-[11px] text-white/60 mt-0.5">Keepsakes, wardrobe &amp; instruments</p>
-            </div>
-            <button id="btn-close-customize" type="button"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M18 6L6 18M6 6l12 12" />
-                </svg>
-            </button>
+        <div id="menu-tabs" class="grid grid-cols-4 gap-1.5 mb-4" role="tablist" aria-label="Menu sections">
+            <button type="button" class="menu-tab selected" data-menu-tab="customize" role="tab"
+                aria-selected="true">Customize</button>
+            <button type="button" class="menu-tab" data-menu-tab="journey" role="tab"
+                aria-selected="false">Journey</button>
+            <button type="button" class="menu-tab" data-menu-tab="moments" role="tab"
+                aria-selected="false">Moments</button>
+            <button type="button" class="menu-tab" data-menu-tab="settings" role="tab"
+                aria-selected="false">Settings</button>
         </div>
 
-        <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
-            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Appearance</h3>
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-[#f8f5ee]">Cloak Dye</span>
-                <div class="flex items-center gap-2" id="cloak-swatches">
-                    <button type="button" class="swatch-btn selected" data-cloak="terracotta" style="background:#d96f49"
-                        title="Terracotta"></button>
-                    <button type="button" class="swatch-btn" data-cloak="sage" style="background:#6d947c"
-                        title="Sage"></button>
-                    <button type="button" class="swatch-btn" data-cloak="indigo" style="background:#465f82"
-                        title="Indigo"></button>
-                    <button type="button" class="swatch-btn" data-cloak="ochre" style="background:#cfa04c"
-                        title="Ochre"></button>
-                </div>
-            </div>
-
-            <div class="space-y-1.5">
+        <!-- Customize -->
+        <div id="menu-panel-customize" class="menu-panel">
+            <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
+                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Appearance</h3>
                 <div class="flex items-center justify-between">
-                    <span class="text-xs font-medium text-[#f8f5ee]">Hair Style</span>
-                    <span id="hair-active-label" class="text-[11px] text-white/55">Two-Block</span>
+                    <span class="text-xs font-medium text-[#f8f5ee]">Cloak Dye</span>
+                    <div class="flex items-center gap-2" id="cloak-swatches">
+                        <button type="button" class="swatch-btn selected" data-cloak="terracotta"
+                            style="background:#d96f49" title="Terracotta"></button>
+                        <button type="button" class="swatch-btn" data-cloak="sage" style="background:#6d947c"
+                            title="Sage"></button>
+                        <button type="button" class="swatch-btn" data-cloak="indigo" style="background:#465f82"
+                            title="Indigo"></button>
+                        <button type="button" class="swatch-btn" data-cloak="ochre" style="background:#cfa04c"
+                            title="Ochre"></button>
+                    </div>
                 </div>
-                <div id="hair-options" class="grid grid-cols-2 gap-1.5"></div>
+
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-medium text-[#f8f5ee]">Hair Style</span>
+                        <span id="hair-active-label" class="text-[11px] text-white/55">Two-Block</span>
+                    </div>
+                    <div id="hair-options" class="grid grid-cols-2 gap-1.5"></div>
+                </div>
+
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <div class="text-xs font-medium text-[#f8f5ee]">Woven Straw Hat</div>
+                        <div class="text-[11px] text-white/55">Traditional coastal kasa</div>
+                    </div>
+                    <button id="toggle-hat" type="button" class="toggle-track active" role="switch" aria-checked="true">
+                        <span class="toggle-thumb"></span>
+                    </button>
+                </div>
+            </section>
+
+            <section class="space-y-2.5">
+                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Instruments</h3>
+                <div id="instrument-list" class="space-y-2"></div>
+                <div class="space-y-1.5 pt-1">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="font-medium text-[#f8f5ee]">Instrument Pad Size</span>
+                        <span id="inst-scale-val" class="text-white/75 tabular-nums font-medium">1.00x</span>
+                    </div>
+                    <input id="slider-inst-scale" type="range" min="0.72" max="1.45" step="0.01" value="1.00"
+                        class="cozy-slider" />
+                </div>
+            </section>
+        </div>
+
+        <!-- Journey -->
+        <div id="menu-panel-journey" class="menu-panel hidden">
+            <div id="journey-active" class="space-y-3">
+                <div class="rounded-xl p-3.5 bg-white/6 border border-[#e9c983]/20">
+                    <div class="flex items-center gap-2">
+                        <span
+                            class="w-1.5 h-1.5 rounded-full bg-[#e9c983] shadow-[0_0_8px_rgba(233,201,131,0.9)]"></span>
+                        <h3 id="journey-title" class="serif-title text-base tracking-[0.08em] text-[#fbf8f1]">Wake the
+                            Sleeping Lanterns</h3>
+                    </div>
+                    <p id="journey-hint" class="text-xs italic text-[#f5dfaa]/85 mt-1.5">Wake the sleeping lanterns</p>
+                    <p id="journey-milestone" class="text-[11.5px] leading-relaxed text-white/78 mt-2">Light the stone
+                        lanterns along the Terrace Meadow path.</p>
+                    <p id="journey-detail" class="text-[11px] text-white/55 mt-2"></p>
+
+                    <div id="journey-progress-wrap" class="mt-3 space-y-1.5">
+                        <div class="flex items-center justify-between text-[10px] uppercase tracking-[0.14em]">
+                            <span class="text-white/55">Progress</span>
+                            <span id="journey-progress-label" class="text-[#f5dfaa] tabular-nums font-semibold">0 /
+                                3</span>
+                        </div>
+                        <div class="journey-progress">
+                            <div id="journey-progress-fill"></div>
+                        </div>
+                    </div>
+
+                    <button id="btn-summon-guide" type="button"
+                        class="mt-3.5 w-full flex items-center justify-center gap-2 rounded-xl py-2.5 bg-[#e9c983]/18 hover:bg-[#e9c983]/28 border border-[#e9c983]/40 text-xs font-semibold tracking-wide text-[#fff3cf] transition cursor-pointer">
+                        <svg class="w-4 h-4 text-[#f8e7be]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M20.2 14.1A8.4 8.4 0 1 1 9.9 3.8a6.6 6.6 0 0 0 10.3 10.3z" />
+                        </svg>
+                        <span>Summon Moon Guide</span>
+                        <span
+                            class="ml-1 px-1.5 py-0.5 rounded-md bg-white/10 border border-white/15 text-[10px] font-medium text-white/70">G</span>
+                    </button>
+                </div>
             </div>
 
-            <div class="flex items-center justify-between gap-3">
-                <div>
-                    <div class="text-xs font-medium text-[#f8f5ee]">Woven Straw Hat</div>
-                    <div class="text-[11px] text-white/55">Traditional coastal kasa</div>
+            <div id="journey-empty" class="hidden rounded-xl p-4 bg-white/5 border border-white/10 text-center">
+                <p class="serif-title text-sm tracking-[0.12em] text-[#fbf8f1]">The valley rests</p>
+                <p class="text-[11px] leading-relaxed text-white/55 mt-1.5">No path is calling just yet. Wander, listen
+                    to the tide, and new journeys will find you.</p>
+            </div>
+
+            <section class="pt-4 mt-4 border-t border-white/12 space-y-2">
+                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Blessings Gathered
+                </h3>
+                <ul id="journey-blessings" class="space-y-2"></ul>
+                <p id="journey-blessings-empty" class="text-[11px] leading-relaxed text-white/45 italic">No blessings
+                    gathered yet. Light the valley's lanterns and ring its wind bells.</p>
+            </section>
+        </div>
+
+        <!-- Moments -->
+        <div id="menu-panel-moments" class="menu-panel hidden">
+            <div class="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-white/10">
+                <span class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Field Journal</span>
+                <span id="moments-summary" class="text-[11px] text-[#f5dfaa]/85 tabular-nums font-medium">0 / 0</span>
+            </div>
+            <div id="journal-list" class="space-y-2.5"></div>
+        </div>
+
+        <!-- Settings -->
+        <div id="menu-panel-settings" class="menu-panel hidden">
+            <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
+                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Camera &amp;
+                    Perspective</h3>
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <div class="text-xs font-medium text-[#f8f5ee]">Follow Character</div>
+                        <div class="text-[11px] text-white/55">Off keeps the steady diorama view</div>
+                    </div>
+                    <button id="toggle-follow" type="button" class="toggle-track" role="switch" aria-checked="false">
+                        <span class="toggle-thumb"></span>
+                    </button>
                 </div>
-                <button id="toggle-hat" type="button" class="toggle-track active" role="switch" aria-checked="true">
-                    <span class="toggle-thumb"></span>
+
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="font-medium text-[#f8f5ee]">Camera Zoom</span>
+                        <span id="zoom-val" class="text-white/75 tabular-nums font-medium">1.0x</span>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <button id="btn-zoom-out" type="button"
+                            class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm flex items-center justify-center cursor-pointer transition">&minus;</button>
+                        <input id="slider-zoom" type="range" min="0.8" max="2.2" step="0.05" value="1.0"
+                            class="cozy-slider flex-1" />
+                        <button id="btn-zoom-in" type="button"
+                            class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm flex items-center justify-center cursor-pointer transition">+</button>
+                    </div>
+                </div>
+
+                <button id="btn-reset-view" type="button"
+                    class="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 text-xs text-[#f6f3eb] font-medium transition cursor-pointer">
+                    Reset Diorama View
                 </button>
-            </div>
-        </section>
+            </section>
 
-        <section class="space-y-2.5">
-            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Instruments</h3>
-            <div id="instrument-list" class="space-y-2"></div>
-            <div class="space-y-1.5 pt-1">
-                <div class="flex items-center justify-between text-xs">
-                    <span class="font-medium text-[#f8f5ee]">Instrument Pad Size</span>
-                    <span id="inst-scale-val" class="text-white/75 tabular-nums font-medium">1.00x</span>
+            <section class="space-y-3 pb-4 mb-4 border-b border-white/12">
+                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Graphics &amp;
+                    Performance</h3>
+                <div class="space-y-1.5">
+                    <div class="text-xs font-medium text-[#f8f5ee]">Graphics Quality</div>
+                    <div id="quality-options" class="grid grid-cols-3 gap-1.5">
+                        <button type="button" class="hair-btn" data-quality="low">Low</button>
+                        <button type="button" class="hair-btn" data-quality="medium">Medium</button>
+                        <button type="button" class="hair-btn" data-quality="high">High</button>
+                    </div>
                 </div>
-                <input id="slider-inst-scale" type="range" min="0.72" max="1.45" step="0.01" value="1.00"
-                    class="cozy-slider" />
-            </div>
-        </section>
+                <div class="space-y-1.5">
+                    <div class="text-xs font-medium text-[#f8f5ee]">FPS Cap</div>
+                    <div id="fps-options" class="grid grid-cols-3 gap-1.5">
+                        <button type="button" class="hair-btn" data-fps="30">30</button>
+                        <button type="button" class="hair-btn" data-fps="45">45</button>
+                        <button type="button" class="hair-btn" data-fps="60">60</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Soundscape Mixer
+                    </h3>
+                    <span id="audio-status-tag"
+                        class="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/70">Gentle</span>
+                </div>
+                <div class="space-y-2.5 text-xs">
+                    <div>
+                        <div class="flex justify-between text-white/80 mb-1"><span>Tide Waves</span><span
+                                id="mix-waves-v" class="tabular-nums text-white/55">70%</span></div>
+                        <input id="mix-waves" type="range" min="0" max="1" step="0.05" value="0.7"
+                            class="cozy-slider" />
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-white/80 mb-1"><span>Breeze &amp; Willow
+                                Leaves</span><span id="mix-breeze-v" class="tabular-nums text-white/55">55%</span></div>
+                        <input id="mix-breeze" type="range" min="0" max="1" step="0.05" value="0.55"
+                            class="cozy-slider" />
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-white/80 mb-1"><span>Wind Chimes</span><span
+                                id="mix-chimes-v" class="tabular-nums text-white/55">60%</span></div>
+                        <input id="mix-chimes" type="range" min="0" max="1" step="0.05" value="0.6"
+                            class="cozy-slider" />
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-white/80 mb-1"><span>Wildlife / Rain</span><span
+                                id="mix-nature-v" class="tabular-nums text-white/55">65%</span></div>
+                        <input id="mix-nature" type="range" min="0" max="1" step="0.05" value="0.65"
+                            class="cozy-slider" />
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-white/80 mb-1"><span>Effects &amp; Foley</span><span
+                                id="mix-sfx-v" class="tabular-nums text-white/55">75%</span></div>
+                        <input id="mix-sfx" type="range" min="0" max="1" step="0.05" value="0.75" class="cozy-slider" />
+                    </div>
+                </div>
+            </section>
+
+            <section class="pt-4 mt-4 border-t border-white/12 space-y-2.5">
+                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Controls &amp;
+                    Instrument Guide</h3>
+                <div class="space-y-1.5 text-[11px] leading-snug text-white/78">
+                    <div class="flex justify-between gap-2"><span class="text-white/55">Move</span><span
+                            class="text-right">WASD, Arrows, Click, Stick</span></div>
+                    <div class="flex justify-between gap-2"><span class="text-white/55">Interact / Sit</span><span
+                            class="text-right">Space, E, Tap Prompt</span></div>
+                    <div class="flex justify-between gap-2"><span class="text-white/55">Orbit / Zoom</span><span
+                            class="text-right">Right-Drag, Scroll / Pinch</span></div>
+                    <div class="flex justify-between gap-2"><span class="text-white/55">Summon Moon Guide</span><span
+                            class="text-right">G, or the crescent on the quest pill</span></div>
+                    <div class="flex justify-between gap-2"><span class="text-white/55">Ukulele (Scale)</span><span
+                            class="text-right">6–0, 1–5, Q–T, A–G, Z–B, Y–P</span></div>
+                    <div class="flex justify-between gap-2"><span class="text-white/55">Ukulele (12-Tone)</span><span
+                            class="text-right">Q–U + 2 3 5 6 7 / Z–M + S D G H J</span></div>
+                    <div class="flex justify-between gap-2"><span class="text-white/55">Octave Shift</span><span
+                            class="text-right">Shift (+1 Oct), [ / ] Range, Esc Close</span></div>
+                </div>
+            </section>
+
+            <section class="pt-4 mt-4 border-t border-white/12 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Wanderer
+                            Account</h3>
+                        <p id="settings-account-label" class="text-xs text-[#f8f5ee]/85 mt-0.5">Solo Offline</p>
+                    </div>
+                    <button id="btn-account-action" type="button" class="hair-btn shrink-0 cursor-pointer">
+                        Sign In
+                    </button>
+                </div>
+            </section>
+
+            <section class="pt-4 mt-4 border-t border-white/12">
+                <button id="btn-reset-progress" type="button"
+                    class="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 text-xs text-[#f6f3eb]/90 font-medium transition cursor-pointer">
+                    Reset Journey Progress
+                </button>
+            </section>
+        </div>
     </aside>
 
     <section id="instrument-overlay"
@@ -489,14 +607,16 @@
         data-inst-mode="scale" aria-label="Sun-Star Ukulele">
         <button id="inst-resize-handle" type="button" class="inst-resize-handle"
             title="Drag to resize (double-tap to reset)" aria-label="Drag to resize instrument pad">
-            <svg class="w-3 h-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <svg class="w-3 h-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+                stroke-linecap="round">
                 <path d="M5 11L11 5M9.5 11L11 9.5" />
             </svg>
         </button>
         <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-white/12">
             <div class="flex items-center gap-1.5 min-w-0">
                 <span class="w-2 h-2 rounded-full bg-[#ffd83b] shadow-[0_0_8px_rgba(255,216,59,0.85)] shrink-0"></span>
-                <span id="inst-title" class="serif-title text-xs sm:text-sm tracking-[0.14em] text-[#fbf8f1] uppercase truncate">Ukulele</span>
+                <span id="inst-title"
+                    class="serif-title text-xs sm:text-sm tracking-[0.14em] text-[#fbf8f1] uppercase truncate">Ukulele</span>
             </div>
 
             <div class="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -506,14 +626,20 @@
                 </div>
 
                 <div class="inst-ctrl-pill" title="Key Signature (Do)">
-                    <button id="inst-key-prev" type="button" class="inst-step-btn" aria-label="Previous Key">&lsaquo;</button>
-                    <span id="inst-key-label" class="text-[11px] font-semibold text-[#ffe89e] min-w-[1.5rem] text-center tabular-nums">C</span>
-                    <button id="inst-key-next" type="button" class="inst-step-btn" aria-label="Next Key">&rsaquo;</button>
+                    <button id="inst-key-prev" type="button" class="inst-step-btn"
+                        aria-label="Previous Key">&lsaquo;</button>
+                    <span id="inst-key-label"
+                        class="text-[11px] font-semibold text-[#ffe89e] min-w-[1.5rem] text-center tabular-nums">C</span>
+                    <button id="inst-key-next" type="button" class="inst-step-btn"
+                        aria-label="Next Key">&rsaquo;</button>
                 </div>
 
                 <div class="inst-ctrl-pill" title="Adjust Rows / Octaves">
-                    <button id="inst-row-minus" type="button" class="inst-step-btn" aria-label="Decrease">&minus;</button>
-                    <span id="inst-rows-label" class="text-[10.5px] font-medium text-white/85 min-w-[3.1rem] text-center tabular-nums">3&times;5 &middot; 15</span>
+                    <button id="inst-row-minus" type="button" class="inst-step-btn"
+                        aria-label="Decrease">&minus;</button>
+                    <span id="inst-rows-label"
+                        class="text-[10.5px] font-medium text-white/85 min-w-[3.1rem] text-center tabular-nums">3&times;5
+                        &middot; 15</span>
                     <button id="inst-row-plus" type="button" class="inst-step-btn" aria-label="Increase">+</button>
                 </div>
 
@@ -530,30 +656,12 @@
         <div id="instrument-grid" class="inst-grid" data-rows="3"></div>
     </section>
 
-    <aside id="journal-modal"
-        class="fixed top-4 sm:top-6 left-4 sm:left-6 z-30 w-[calc(100vw-2rem)] max-w-[350px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
-            <div>
-                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Field Journal
-                </h2>
-                <p class="text-[11px] text-white/60 mt-0.5">Quiet moments gathered across the valley</p>
-            </div>
-            <button id="btn-close-journal" type="button"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M18 6L6 18M6 6l12 12" />
-                </svg>
-            </button>
-        </div>
-
-        <div id="journal-list" class="space-y-2.5"></div>
-    </aside>
-
     <aside id="shrine-modal"
         class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[340px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
         <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
             <div>
-                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Forest Shrine</h2>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Forest Shrine
+                </h2>
                 <p class="text-[11px] text-white/60 mt-0.5">Offer light gathered along the shore</p>
             </div>
             <button id="btn-close-shrine" type="button"
@@ -564,9 +672,11 @@
             </button>
         </div>
 
-        <div class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white/8 border border-white/10 mb-3.5 text-xs text-[#f8f5ee]">
+        <div
+            class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white/8 border border-white/10 mb-3.5 text-xs text-[#f8f5ee]">
             <span class="flex items-center gap-1.5 tabular-nums font-medium">
-                <svg class="w-4 h-4 shrink-0 drop-shadow-[0_0_5px_rgba(255,216,59,0.9)]" viewBox="0 0 24 24" aria-hidden="true">
+                <svg class="w-4 h-4 shrink-0 drop-shadow-[0_0_5px_rgba(255,216,59,0.9)]" viewBox="0 0 24 24"
+                    aria-hidden="true">
                     <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
                     <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
                     <circle cx="12" cy="12" r="2.2" fill="#fffbe0" />
@@ -575,7 +685,8 @@
                 <span id="shrine-sunmotes" class="text-white/80">0</span>
             </span>
             <span class="flex items-center gap-1.5 tabular-nums font-medium">
-                <svg class="w-[18px] h-[18px] shrink-0 drop-shadow-[0_0_6px_rgba(82,126,255,0.95)]" viewBox="0 0 24 24" aria-hidden="true">
+                <svg class="w-[18px] h-[18px] shrink-0 drop-shadow-[0_0_6px_rgba(82,126,255,0.95)]" viewBox="0 0 24 24"
+                    aria-hidden="true">
                     <path d="M12 1.5L15.1 8.9L22.5 12L15.1 15.1L12 22.5L8.9 15.1L1.5 12L8.9 8.9Z" fill="#547eff" />
                     <path d="M12 1.5L15.1 8.9L22.5 12L12 12Z" fill="#89b8ff" />
                     <path d="M12 5.6L13.5 10.5L18.4 12L13.5 13.5L12 18.4L10.5 13.5L5.6 12L10.5 10.5Z" fill="#bddaff" />
@@ -599,7 +710,8 @@
         class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[330px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
         <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
             <div>
-                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Wayfinder Map</h2>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Wayfinder Map
+                </h2>
                 <p class="text-[11px] text-white/60 mt-0.5">Travel between Tea Pavilions</p>
             </div>
             <button id="btn-close-teleport" type="button"
@@ -617,7 +729,9 @@
         class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
         <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
             <div class="min-w-0">
-                <h2 id="friend-modal-name" class="serif-title text-lg tracking-[0.14em] text-[#fbf8f1] uppercase leading-tight truncate">Wanderer</h2>
+                <h2 id="friend-modal-name"
+                    class="serif-title text-lg tracking-[0.14em] text-[#fbf8f1] uppercase leading-tight truncate">
+                    Wanderer</h2>
                 <p id="friend-modal-level" class="text-[11px] text-[#e9c983]/85 mt-0.5">Not Friends Yet</p>
             </div>
             <button id="btn-close-friendship" type="button" aria-label="Close Friendship Tree"
@@ -628,7 +742,8 @@
             </button>
         </div>
 
-        <div class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white/8 border border-white/10 mb-3.5 text-xs text-[#f8f5ee]">
+        <div
+            class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white/8 border border-white/10 mb-3.5 text-xs text-[#f8f5ee]">
             <span class="flex items-center gap-1.5 tabular-nums font-medium">
                 <span>Sunmotes</span>
                 <span id="friend-sunmotes" class="text-[#ffe14d]">0</span>
@@ -653,10 +768,11 @@
 
             <div id="friendship-chat-box" class="hidden space-y-2">
                 <div id="friendship-chat-log"
-                    class="max-h-[140px] overflow-y-auto cozy-scroll rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-1.5 text-xs"></div>
+                    class="max-h-[140px] overflow-y-auto cozy-scroll rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-1.5 text-xs">
+                </div>
                 <form id="friendship-chat-form" class="flex items-center gap-2">
-                    <input id="friendship-chat-input" type="text" maxlength="240"
-                        placeholder="Say hello..." class="entry-input text-xs py-2 min-h-[38px]" />
+                    <input id="friendship-chat-input" type="text" maxlength="240" placeholder="Say hello..."
+                        class="entry-input text-xs py-2 min-h-[38px]" />
                     <button type="submit" class="hair-btn selected shrink-0 min-h-[38px] cursor-pointer">Send</button>
                 </form>
             </div>
@@ -687,8 +803,8 @@
                 </button>
             </div>
             <form id="friends-join-room-form" class="flex items-center gap-2">
-                <input id="friends-room-input" type="text" maxlength="32"
-                    placeholder="Enter room code..." class="entry-input text-xs py-1.5 min-h-[36px]" />
+                <input id="friends-room-input" type="text" maxlength="32" placeholder="Enter room code..."
+                    class="entry-input text-xs py-1.5 min-h-[36px]" />
                 <button type="submit" class="hair-btn selected shrink-0 min-h-[36px] cursor-pointer">Join</button>
             </form>
         </div>
@@ -699,7 +815,8 @@
     <div id="zone-fade" class="zone-fade-overlay"></div>
 
     <!-- Landing Page + Registration / Login Portal -->
-    <div id="entry-portal" class="entry-portal hidden" role="dialog" aria-modal="true" aria-labelledby="entry-hero-title">
+    <div id="entry-portal" class="entry-portal hidden" role="dialog" aria-modal="true"
+        aria-labelledby="entry-hero-title">
         <!-- 1. Landing Page -->
         <section id="entry-landing" class="w-full max-w-[540px] text-center px-4 py-6 flex flex-col items-center">
             <!-- Minimal Typographic LowTide Wordmark Logo -->
@@ -712,7 +829,8 @@
                     <path d="M2 5.5C22 1.5 41 1.5 61 5.5C81 9.5 101 9.5 121 5.5C136 2.5 150 2.5 162 5.5"
                         stroke="url(#lt-wordmark-wave)" stroke-width="1.35" stroke-linecap="round" />
                     <defs>
-                        <linearGradient id="lt-wordmark-wave" x1="2" y1="5" x2="162" y2="5" gradientUnits="userSpaceOnUse">
+                        <linearGradient id="lt-wordmark-wave" x1="2" y1="5" x2="162" y2="5"
+                            gradientUnits="userSpaceOnUse">
                             <stop offset="0%" stop-color="#fcfaf5" stop-opacity="0.15" />
                             <stop offset="50%" stop-color="#e9c983" stop-opacity="0.85" />
                             <stop offset="100%" stop-color="#89b8ff" stop-opacity="0.25" />
@@ -725,31 +843,37 @@
             </p>
 
             <p class="mt-5 max-w-[430px] text-sm sm:text-[15px] leading-relaxed text-[#f6f4ef]/85 font-light">
-                Wander a tranquil archipelago shaped by the tide. Gather Sunmotes and night Starlight, ring the wind bell, and share the shoreline with up to six friends.
+                Wander a tranquil archipelago shaped by the tide. Gather Sunmotes and night Starlight, ring the wind
+                bell, and share the shoreline with up to six friends.
             </p>
 
             <div class="mt-6 flex flex-wrap items-center justify-center gap-2">
                 <span class="entry-feature-pill">
-                    <svg class="w-3.5 h-3.5 text-[#e9c983]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <svg class="w-3.5 h-3.5 text-[#e9c983]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.8" aria-hidden="true">
                         <path d="M2 12c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
                     </svg>
                     Tide-Shaped Paths
                 </span>
                 <span class="entry-feature-pill">
-                    <svg class="w-3.5 h-3.5 text-[#89b8ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <svg class="w-3.5 h-3.5 text-[#89b8ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.8" aria-hidden="true">
                         <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z" />
                     </svg>
                     Up to 6 Wanderers
                 </span>
                 <span class="entry-feature-pill">
-                    <svg class="w-3.5 h-3.5 text-[#d96f49]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                        <path d="M12 21s-6.5-4.3-8.5-8.2C2 9.9 3.8 6.5 7.2 6.2c2-.2 3.7.9 4.8 2.4 1.1-1.5 2.8-2.6 4.8-2.4 3.4.3 5.2 3.7 3.7 6.6C18.5 16.7 12 21 12 21z" />
+                    <svg class="w-3.5 h-3.5 text-[#d96f49]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.8" aria-hidden="true">
+                        <path
+                            d="M12 21s-6.5-4.3-8.5-8.2C2 9.9 3.8 6.5 7.2 6.2c2-.2 3.7.9 4.8 2.4 1.1-1.5 2.8-2.6 4.8-2.4 3.4.3 5.2 3.7 3.7 6.6C18.5 16.7 12 21 12 21z" />
                     </svg>
                     Shrine Friendships
                 </span>
             </div>
 
-            <div class="mt-8 w-full max-w-[400px] flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
+            <div
+                class="mt-8 w-full max-w-[400px] flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
                 <button id="btn-landing-enter" type="button" class="entry-cta-primary flex-1 whitespace-nowrap">
                     Enter the Valley
                 </button>
@@ -772,7 +896,8 @@
             <div class="flex items-center justify-between gap-3 mb-5">
                 <button id="btn-auth-back" type="button"
                     class="entry-focus-ring min-h-[44px] -ml-2 px-2.5 rounded-full flex items-center gap-1.5 text-xs font-medium text-white/75 hover:text-[#fcfaf5] hover:bg-white/10 transition cursor-pointer">
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        aria-hidden="true">
                         <path d="M15 18l-6-6 6-6" />
                     </svg>
                     <span>Back</span>
@@ -813,18 +938,16 @@
                     <label for="auth-name" class="block text-xs font-medium text-white/80">
                         Wanderer Name
                     </label>
-                    <input id="auth-name" name="displayName" type="text" maxlength="24"
-                        autocomplete="nickname" placeholder="e.g. Coral"
-                        class="entry-input" />
+                    <input id="auth-name" name="displayName" type="text" maxlength="24" autocomplete="nickname"
+                        placeholder="e.g. Coral" class="entry-input" />
                 </div>
 
                 <div class="space-y-1.5">
                     <label for="auth-email" class="block text-xs font-medium text-white/80">
                         Email
                     </label>
-                    <input id="auth-email" name="email" type="email" required
-                        autocomplete="email" placeholder="you@example.com"
-                        class="entry-input" />
+                    <input id="auth-email" name="email" type="email" required autocomplete="email"
+                        placeholder="you@example.com" class="entry-input" />
                 </div>
 
                 <div class="space-y-1.5">
@@ -835,15 +958,17 @@
                         <input id="auth-password" name="password" type="password" required minlength="6"
                             autocomplete="current-password" placeholder="At least 6 characters"
                             class="entry-input pr-11" />
-                        <button id="btn-toggle-password" type="button"
-                            aria-label="Show password" aria-pressed="false"
+                        <button id="btn-toggle-password" type="button" aria-label="Show password" aria-pressed="false"
                             class="entry-focus-ring absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-xl flex items-center justify-center text-white/60 hover:text-white cursor-pointer transition">
-                            <svg id="icon-pw-show" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                            <svg id="icon-pw-show" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="1.8" aria-hidden="true">
                                 <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
                                 <circle cx="12" cy="12" r="3" />
                             </svg>
-                            <svg id="icon-pw-hide" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                                <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-2.88 4.2" />
+                            <svg id="icon-pw-hide" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <path
+                                    d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-2.88 4.2" />
                                 <line x1="1" y1="1" x2="23" y2="23" />
                             </svg>
                         </button>

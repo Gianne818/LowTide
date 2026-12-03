@@ -27,7 +27,7 @@
     border-top-color: var(--ed-border-top);
     box-shadow: 0 20px 54px rgba(10, 18, 20, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     color: var(--ed-text);
-    font-family: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', system-ui, sans-serif;
     font-size: 12.5px;
     line-height: 1.4;
     overflow: hidden;
@@ -368,6 +368,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
     .lt-editor,
     .lt-btn,
     .lt-tab,

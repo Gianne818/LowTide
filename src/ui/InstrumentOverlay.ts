@@ -204,7 +204,7 @@ function buildPadSvg(shape: NotePadShape, label: string): string {
                 <circle cx="24" cy="24" r="14.5" fill="none" stroke="currentColor" stroke-width="1.8" />
                 <text x="24" y="24.5" text-anchor="middle" dominant-baseline="central"
                     fill="currentColor" font-size="${label.length > 1 ? '12.5' : '14.5'}" font-weight="600"
-                    font-family="Inter, -apple-system, sans-serif">${label}</text>
+                    font-family="'Plus Jakarta Sans', -apple-system, sans-serif">${label}</text>
             </svg>
         `;
     }
@@ -551,8 +551,8 @@ export class InstrumentOverlay {
             pad.label
                 ? `Do (${pad.label})`
                 : pad.isAccidental
-                  ? 'Sharp or flat note'
-                  : `Scale note ${pad.index + 1}`,
+                    ? 'Sharp or flat note'
+                    : `Scale note ${pad.index + 1}`,
         );
         btn.innerHTML = buildPadSvg(pad.shape, pad.label);
         return btn;

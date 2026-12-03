@@ -50,6 +50,9 @@ import { CustomizationDrawer } from './ui/CustomizationDrawer';
 import { InstrumentOverlay } from './ui/InstrumentOverlay';
 import { SettingsDrawer, type FpsCap, type GraphicsQuality } from './ui/SettingsDrawer';
 import { FieldJournal } from './ui/FieldJournal';
+import { UnifiedMenu } from './ui/UnifiedMenu';
+import { QuestSystem, findTransitionCentroid, type QuestContext, type QuestSnapshot } from './core/QuestSystem';
+import { MoonGuideWisp } from './entities/MoonGuideWisp';
 import { ShrineModal } from './ui/ShrineModal';
 import { EntryPortal } from './ui/EntryPortal';
 import { FriendshipModal } from './ui/FriendshipModal';
@@ -102,6 +105,7 @@ interface LowtideSave {
     hairStyle: HairId;
     waterWalkUnlocked: boolean;
     coralTeleportUnlocked?: boolean;
+    coralIsleReached?: boolean;
     moments: string[];
     completedMomentZones?: string[];
     litLanterns: Record<string, string[]>;
@@ -150,6 +154,7 @@ function loadSave(): LowtideSave {
         hairStyle: DEFAULT_HAIR_ID,
         waterWalkUnlocked: false,
         coralTeleportUnlocked: false,
+        coralIsleReached: false,
         moments: [],
         completedMomentZones: [],
         litLanterns: getDefaultLitLanterns(),
@@ -207,6 +212,10 @@ function loadSave(): LowtideSave {
                 typeof parsed.coralTeleportUnlocked === 'boolean'
                     ? parsed.coralTeleportUnlocked
                     : fallback.coralTeleportUnlocked,
+            coralIsleReached:
+                typeof parsed.coralIsleReached === 'boolean'
+                    ? parsed.coralIsleReached
+                    : fallback.coralIsleReached,
             moments: Array.isArray(parsed.moments) ? parsed.moments.filter((x) => typeof x === 'string') : [],
             completedMomentZones: Array.isArray(parsed.completedMomentZones)
                 ? parsed.completedMomentZones.filter((x): x is string => typeof x === 'string')
@@ -386,6 +395,7 @@ function buildSavePayload(): LowtideSave {
         hairStyle: saveData.hairStyle,
         waterWalkUnlocked: saveData.waterWalkUnlocked,
         coralTeleportUnlocked: saveData.coralTeleportUnlocked,
+        coralIsleReached: saveData.coralIsleReached,
         moments: Array.from(unlockedMoments),
         completedMomentZones: Array.from(completedMomentZones),
         litLanterns: litObj,
@@ -600,9 +610,7 @@ const renderTeleportList = (): void => {
 
 const hasBlockingModalOpen = (): boolean =>
     entryPortal.isOpen() ||
-    settingsDrawer.isOpen() ||
-    customizeDrawer.isOpen() ||
-    fieldJournal.isOpen() ||
+    unifiedMenu.isOpen() ||
     shrineModal.isOpen() ||
     friendshipModal.isOpen() ||
     friendsDrawer.isOpen() ||
@@ -642,9 +650,7 @@ const openInstrument = (id: InstrumentId): void => {
 
 const closeAllDrawers = () => {
     lastInstrumentTapTime = 0;
-    settingsDrawer.setOpen(false);
-    customizeDrawer.setOpen(false);
-    fieldJournal.setOpen(false);
+    unifiedMenu.close();
     shrineModal.setOpen(false);
     friendshipModal.setOpen(false);
     friendsDrawer.setOpen(false);
@@ -719,26 +725,27 @@ const hud = new HudController({
         audio.init();
         toggleFullscreen();
     },
-    onToggleCustomize: () => {
+    onToggleMenu: () => {
         audio.init();
-        const open = !customizeDrawer.isOpen();
-        closeAllDrawers();
-        customizeDrawer.setOpen(open);
-        syncInterfaceChrome();
+        if (unifiedMenu.isOpen()) {
+            closeAllDrawers();
+        } else {
+            closeAllDrawers();
+            unifiedMenu.open('customize');
+            syncInterfaceChrome();
+            hud.revealMobileHud();
+        }
     },
-    onToggleSettings: () => {
+    onOpenJourney: () => {
         audio.init();
-        const open = !settingsDrawer.isOpen();
         closeAllDrawers();
-        settingsDrawer.setOpen(open);
+        unifiedMenu.open('journey');
         syncInterfaceChrome();
+        hud.revealMobileHud();
     },
-    onToggleJournal: () => {
+    onSummonGuide: () => {
         audio.init();
-        const open = !fieldJournal.isOpen();
-        closeAllDrawers();
-        fieldJournal.setOpen(open);
-        syncInterfaceChrome();
+        summonMoonGuide();
     },
     onTriggerAction: () => {
         audio.init();
@@ -823,6 +830,7 @@ const settingsDrawer = new SettingsDrawer({
         hud.setCinematicMode(false);
         saveData.waterWalkUnlocked = false;
         saveData.coralTeleportUnlocked = false;
+        saveData.coralIsleReached = false;
         wanderer.setWaterWalk(false);
         unlockedMoments.clear();
         completedMomentZones.clear();
@@ -857,7 +865,6 @@ const settingsDrawer = new SettingsDrawer({
         zoneManager.loadZone('terraceMeadow');
         hud.showToast('Journey progress reset — High Tide returns');
     },
-    onClose: closeAllDrawers,
 });
 
 const sendCurrentOutfit = (): void => {
@@ -902,7 +909,6 @@ const customizeDrawer = new CustomizationDrawer({
     onChangeInstrumentScale: (scale) => {
         instrumentOverlay.setScale(scale, false);
     },
-    onClose: closeAllDrawers,
 });
 
 const instrumentOverlay = new InstrumentOverlay({
@@ -919,8 +925,152 @@ const instrumentOverlay = new InstrumentOverlay({
     onClose: closeInstrument,
 });
 
-const fieldJournal = new FieldJournal({
-    onClose: closeAllDrawers,
+const fieldJournal = new FieldJournal();
+
+// ---------------------------------------------------------------------------
+// Guidance: quest milestones, journey view & the Guiding Moon Wisp
+// ---------------------------------------------------------------------------
+const questSystem = new QuestSystem();
+const moonGuideWisp = new MoonGuideWisp(scene);
+let activeQuest: QuestSnapshot | null = null;
+let lastQuestId: string | null = null;
+let lastQuestHint: string | null = null;
+let questInitialized = false;
+let awaitingZoneBanner = false;
+let zoneRevealSeq = 0;
+
+const getZoneDisplayName = (zoneId: ZoneId): string => {
+    const definition = zoneManager.getRegisteredZones().find((z) => z.id === zoneId);
+    return definition?.name ?? zoneId;
+};
+
+function getZoneLanternProgress(zoneId: ZoneId): { lit: number; total: number } {
+    const ids = CORAL_WOODS_LANTERN_IDS[zoneId] ?? [];
+    const litSet = litLanternMap.get(zoneId);
+    let lit = 0;
+    for (const id of ids) {
+        if (litSet?.has(id)) lit++;
+    }
+    return { lit, total: ids.length };
+}
+
+function buildQuestContext(): QuestContext {
+    const currentZone = zoneManager.getCurrent();
+    return {
+        activeZoneId: currentZone?.id ?? 'terraceMeadow',
+        activeZone: currentZone,
+        isHighTide: tide.highTide,
+        waterWalkUnlocked: wanderer.waterWalkUnlocked,
+        coralTeleportUnlocked: Boolean(saveData.coralTeleportUnlocked),
+        coralIsleReached: Boolean(saveData.coralIsleReached),
+        woodsFogClearActive: getWoodsFogClearRemainingMs() > 0,
+        playerX: wanderer.position.x,
+        playerZ: wanderer.position.z,
+        isLanternLit: (zoneId, lanternId) => litLanternMap.get(zoneId)?.has(lanternId) ?? false,
+        getCoralLanternProgress,
+        getZoneLanternProgress,
+        getTransitionPointTo: (targetZone) => {
+            if (!currentZone) return null;
+            return findTransitionCentroid(currentZone.terrain, currentZone.worldSize, targetZone);
+        },
+    };
+}
+
+function refreshJourneyView(): void {
+    const blessings: string[] = [];
+    if (saveData.waterWalkUnlocked) blessings.push('Blessing of Water Walk');
+    if (saveData.coralTeleportUnlocked) blessings.push('Pavilion Wayfinder Map');
+
+    const quest = activeQuest;
+    unifiedMenu.renderJourney({
+        hasQuest: Boolean(quest),
+        canGuide: Boolean(quest?.canGuide),
+        title: quest?.title ?? '',
+        poeticHint: quest?.poeticHint ?? '',
+        guidedMilestone: quest?.guidedMilestone ?? '',
+        detail: quest?.detail ?? '',
+        progress: quest?.progress ?? null,
+        blessings,
+    });
+}
+
+function beginZoneIntroSequence(zoneName: string): void {
+    const seq = ++zoneRevealSeq;
+    awaitingZoneBanner = true;
+    hud.showQuest(null);
+    hud.showZoneBanner(zoneName, () => {
+        if (seq !== zoneRevealSeq || entryPortal.isOpen()) return;
+        awaitingZoneBanner = false;
+        if (activeQuest) {
+            hud.revealQuestWithPopup({
+                poeticHint: activeQuest.poeticHint,
+                canGuide: activeQuest.canGuide,
+            });
+        }
+    });
+}
+
+function refreshQuest(): void {
+    const quest = questSystem.evaluate(buildQuestContext());
+    activeQuest = quest;
+
+    const nextId = quest?.id ?? null;
+    const nextHint = quest?.poeticHint ?? null;
+    const changed =
+        questInitialized && (nextId !== lastQuestId || nextHint !== lastQuestHint);
+    lastQuestId = nextId;
+    lastQuestHint = nextHint;
+
+    if (!questInitialized) {
+        questInitialized = true;
+        hud.showQuest(null);
+    } else if (awaitingZoneBanner || entryPortal.isOpen()) {
+        hud.showQuest(null);
+    } else if (changed) {
+        if (quest) {
+            hud.revealQuestWithPopup({ poeticHint: quest.poeticHint, canGuide: quest.canGuide });
+        } else {
+            hud.showQuest(null);
+        }
+    } else {
+        hud.showQuest(quest ? { poeticHint: quest.poeticHint, canGuide: quest.canGuide } : null);
+    }
+
+    refreshJourneyView();
+}
+
+function summonMoonGuide(): void {
+    if (!activeQuest || !activeQuest.canGuide) return;
+    const target = activeQuest.resolveTarget(buildQuestContext());
+    if (!target) return;
+    const from = new THREE.Vector3(
+        wanderer.position.x,
+        wanderer.position.y + 1.55,
+        wanderer.position.z,
+    );
+    audio.init();
+    audio.playWindChime(0.18, 2);
+    moonGuideWisp.summon(from, target);
+}
+
+const unifiedMenu = new UnifiedMenu({
+    onBeforeOpen: () => {
+        audio.init();
+        closeAllDrawers();
+    },
+    onClose: () => closeAllDrawers(),
+    onOpenChange: (open) => {
+        if (open) customizeDrawer.refresh();
+        syncInterfaceChrome();
+        hud.revealMobileHud();
+    },
+    onSummonGuide: () => {
+        audio.init();
+        summonMoonGuide();
+    },
+    onTabChange: (tab) => {
+        if (tab === 'journey') refreshJourneyView();
+    },
 });
 
 const shrineModal = new ShrineModal({
@@ -986,6 +1136,9 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     if (typeof raw.coralTeleportUnlocked === 'boolean') {
         saveData.coralTeleportUnlocked = raw.coralTeleportUnlocked;
     }
+    if (typeof raw.coralIsleReached === 'boolean') {
+        saveData.coralIsleReached = raw.coralIsleReached;
+    }
     if (Array.isArray(raw.moments)) {
         unlockedMoments.clear();
         for (const m of raw.moments) {
@@ -1041,7 +1194,7 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     const curZone = zoneManager.getCurrent();
     if (curZone) {
         fieldJournal.render(curZone.moments, unlockedMoments);
-        hud.syncLanternProgress(curZone.getLanternProgress?.() ?? null);
+        refreshQuest();
     }
     writeSave(buildSavePayload());
 }
@@ -1672,6 +1825,8 @@ const entryPortal = new EntryPortal({
         } else {
             applyGraphicsQuality(graphicsQuality, false);
             minFrameMs = 1000 / fpsCap;
+            const cur = zoneManager.getCurrent();
+            if (cur) beginZoneIntroSequence(getZoneDisplayName(cur.id));
         }
     },
 });
@@ -1759,7 +1914,8 @@ const zoneManager: ZoneManager = new ZoneManager({
             if (nextLit) set.add(lanternId);
             else set.delete(lanternId);
             persist();
-            hud.syncLanternProgress(zoneManager.getCurrent()?.getLanternProgress?.() ?? null);
+            hud.flashLanternProgress(zoneManager.getCurrent()?.getLanternProgress?.() ?? null);
+            refreshQuest();
             return nextLit;
         },
         areAllLanternsLit: (zoneId: ZoneId, lanternIds: readonly string[]) => {
@@ -1774,6 +1930,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             pendingTideReveal = () => {
                 tide.setHighTide(nextHigh);
                 syncHudWeather();
+                refreshQuest();
                 onCameraReady?.();
             };
             return nextHigh;
@@ -1786,18 +1943,26 @@ const zoneManager: ZoneManager = new ZoneManager({
             persist();
             audio.playMilestoneCue();
             hud.showToast('Blessing Awakened — You can now walk across water');
+            refreshQuest();
         },
-        revokeWaterWalk: () => {
+        revokeWaterWalk: (silent = false) => {
             if (!wanderer.waterWalkUnlocked) return;
             wanderer.setWaterWalk(false);
             saveData.waterWalkUnlocked = false;
             persist();
             audio.playToriiAbsorb();
-            hud.showToast('The dark torii absorbs your water-walking blessing');
+            if (!silent) {
+                hud.showToast('The dark torii absorbs your water-walking blessing', {
+                    priority: 'high',
+                    clearOnZoneChange: true,
+                });
+            }
+            refreshQuest();
         },
-        showToast: (message: string) => hud.showToast(message),
+        showToast: (message: string, options) => hud.showToast(message, options),
         playCinematic: (spec) => {
             closeAllDrawers();
+            moonGuideWisp.cancel();
             tideOverviewTimer = 0;
             pendingTideReveal = null;
             pendingTideTarget = null;
@@ -1917,18 +2082,12 @@ const zoneManager: ZoneManager = new ZoneManager({
         onCoralLanternToggled: (zoneId, _lanternId, isNowLit) => {
             if (!CORAL_WOODS_ZONES.includes(zoneId)) return;
             const prog = getCoralLanternProgress();
-            hud.syncLanternProgress(prog);
             if (isNowLit && prog.total > 0 && prog.lit >= prog.total && !saveData.coralTeleportUnlocked) {
                 saveData.coralTeleportUnlocked = true;
                 persist();
                 audio.playMilestoneCue();
                 hud.showToast('All Coral Isle lanterns lit — Pavilion Wayfinder Map unlocked!');
-            } else {
-                hud.showToast(
-                    isNowLit
-                        ? `Coral Isle lantern lit (${prog.lit}/${prog.total})`
-                        : `Coral Isle lantern dimmed (${prog.lit}/${prog.total})`,
-                );
+                refreshQuest();
             }
         },
         hasInstrument: (id) => unlockedInstruments.has(id),
@@ -1939,7 +2098,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             audio.init();
             audio.playMilestoneCue();
             customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
-            hud.showToast('Found Sun-Star Ukulele — open Customize to play');
+            hud.showToast('Found Sun-Star Ukulele — open Menu › Customize to play');
         },
         isEditorActive: () => Boolean(sceneEditor?.isActive),
     },
@@ -1954,6 +2113,15 @@ const zoneManager: ZoneManager = new ZoneManager({
         pendingTideReveal = null;
         pendingTideTarget = null;
         hud.setCinematicMode(false);
+        hud.onZoneChanged();
+        moonGuideWisp.cancel();
+        const zoneDisplayName = getZoneDisplayName(zone.id);
+        hud.setZoneName(zoneDisplayName);
+        if (!entryPortal.isOpen()) awaitingZoneBanner = true;
+        if (CORAL_WOODS_ZONES.includes(zone.id) && !saveData.coralIsleReached) {
+            saveData.coralIsleReached = true;
+            persist();
+        }
         fixedCamTarget = zone.fixedCameraTarget.clone();
         camTarget.copy(fixedCamTarget);
         syncZoomLimits(zone.worldSize);
@@ -1964,7 +2132,10 @@ const zoneManager: ZoneManager = new ZoneManager({
             shrineModal.syncBalances(resources.sunmotes, resources.starlight);
             hud.showToast(`All ${zone.moments.length} moments complete! (+1 Starlight)`);
         }
-        hud.syncLanternProgress(zone.getLanternProgress?.() ?? null);
+        refreshQuest();
+        if (!entryPortal.isOpen()) {
+            beginZoneIntroSequence(zoneDisplayName);
+        }
         const zoneCleared =
             CORAL_WOODS_ZONES.includes(zone.id) && getWoodsFogClearRemainingMs() > 0;
         woodsFogClearBlend = zoneCleared ? 1 : 0;
@@ -2214,6 +2385,13 @@ window.addEventListener('keydown', (e) => {
     } else if (e.key === 'Enter' && friendsChatOverlay.isAvailable() && !hasOpenInterface()) {
         e.preventDefault();
         friendsChatOverlay.focusInput();
+    } else if (k === 'g' && !instrumentOverlay.isOpen()) {
+        if (!activeQuest?.canGuide) return;
+        if (hasBlockingModalOpen() && !unifiedMenu.isOpen()) return;
+        e.preventDefault();
+        if (unifiedMenu.isOpen()) closeAllDrawers();
+        audio.init();
+        summonMoonGuide();
     } else if (k === 'escape' && (hasBlockingModalOpen() || friendsChatOverlay.isOpen())) {
         if (hasBlockingModalOpen()) closeAllDrawers();
         else friendsChatOverlay.setOpen(false);
@@ -2678,6 +2856,7 @@ function animate(now: number): void {
     const zone = zoneManager.getCurrent();
     const tideY = tide.update(dt);
     water.update(elapsedTime, tideY);
+    moonGuideWisp.update(dt);
     const fogClearRemainingMs = getWoodsFogClearRemainingMs();
     if (woodsFogClearUntilMs > 0 && fogClearRemainingMs === 0) {
         woodsFogClearUntilMs = 0;
