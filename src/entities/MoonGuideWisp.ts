@@ -4,7 +4,8 @@ export interface MoonGuideWispOptions {
     readonly onSummon?: (x: number, y: number, z: number) => void;
 }
 
-const TRAIL_MOTE_COUNT = 9;
+const TRAIL_MOTE_COUNT = 10;
+const HEAD_SPARKLE_COUNT = 3;
 const ACTIVE_DURATION = 6;
 const FADE_START = 4.6;
 const MAX_GLIDE_DISTANCE = 26;
@@ -24,10 +25,10 @@ function createGlowTexture(): THREE.CanvasTexture {
             size / 2,
             size / 2,
         );
-        gradient.addColorStop(0, 'rgba(255, 248, 220, 0.95)');
-        gradient.addColorStop(0.22, 'rgba(255, 238, 184, 0.55)');
-        gradient.addColorStop(0.55, 'rgba(233, 201, 131, 0.18)');
-        gradient.addColorStop(1, 'rgba(233, 201, 131, 0)');
+        gradient.addColorStop(0, 'rgba(255, 250, 235, 1)');
+        gradient.addColorStop(0.2, 'rgba(255, 236, 178, 0.65)');
+        gradient.addColorStop(0.5, 'rgba(215, 185, 120, 0.22)');
+        gradient.addColorStop(1, 'rgba(160, 195, 255, 0)');
         ctx.fillStyle = gradient;
         ctx.fillRect(0, 0, size, size);
     }
@@ -36,26 +37,130 @@ function createGlowTexture(): THREE.CanvasTexture {
     return texture;
 }
 
+function createStarCrystalGeometry(outerR = 0.18, innerR = 0.05, depth = 0.04): THREE.BufferGeometry {
+    const verts: number[] = [];
+    const ring: [number, number][] = [];
+    for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const r = i % 2 === 0 ? outerR : innerR;
+        ring.push([Math.sin(a) * r, Math.cos(a) * r]);
+    }
+    const pushTri = (
+        ax: number, ay: number, az: number,
+        bx: number, by: number, bz: number,
+        cx: number, cy: number, cz: number,
+    ): void => {
+        verts.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    };
+    for (let i = 0; i < 8; i++) {
+        const [x0, y0] = ring[i]!;
+        const [x1, y1] = ring[(i + 1) % 8]!;
+        pushTri(0, 0, depth, x1, y1, 0, x0, y0, 0);
+        pushTri(0, 0, -depth, x0, y0, 0, x1, y1, 0);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.computeVertexNormals();
+    return geo;
+}
+
+function createCrescentCrystalGeometry(
+    outerR = 0.32,
+    midRatio = 0.44,
+    depth = 0.055,
+    segments = 14,
+): THREE.BufferGeometry {
+    const phi = (7 * Math.PI) / 10;
+    const xTip = -outerR * Math.cos(phi);
+    const yTip = outerR * Math.sin(phi);
+    const xBelly = -outerR * (1 - midRatio);
+    const c = (outerR * outerR - xBelly * xBelly) / (2 * (xTip - xBelly));
+    const inR = c - xBelly;
+    const psiTip = Math.atan2(yTip, xTip - c);
+
+    const verts: number[] = [];
+    const pushTri = (
+        ax: number, ay: number, az: number,
+        bx: number, by: number, bz: number,
+        cx: number, cy: number, cz: number,
+    ): void => {
+        verts.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    };
+
+    const oPts: THREE.Vector2[] = [];
+    const iPts: THREE.Vector2[] = [];
+
+    for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const aOut = -phi + t * 2 * phi;
+        oPts.push(new THREE.Vector2(-outerR * Math.cos(aOut), outerR * Math.sin(aOut)));
+        const aIn = -psiTip + t * 2 * psiTip;
+        iPts.push(new THREE.Vector2(c - inR * Math.cos(aIn), inR * Math.sin(aIn)));
+    }
+
+    for (let i = 0; i < segments; i++) {
+        const o0 = oPts[i]!;
+        const o1 = oPts[i + 1]!;
+        const i0 = iPts[i]!;
+        const i1 = iPts[i + 1]!;
+
+        const t0 = i / segments;
+        const t1 = (i + 1) / segments;
+        const d0 = depth * Math.sin(t0 * Math.PI);
+        const d1 = depth * Math.sin(t1 * Math.PI);
+
+        const m0x = (o0.x + i0.x) * 0.5;
+        const m0y = (o0.y + i0.y) * 0.5;
+        const m1x = (o1.x + i1.x) * 0.5;
+        const m1y = (o1.y + i1.y) * 0.5;
+
+        // Front faceted ridge
+        pushTri(o0.x, o0.y, 0, m1x, m1y, d1, m0x, m0y, d0);
+        pushTri(o0.x, o0.y, 0, o1.x, o1.y, 0, m1x, m1y, d1);
+        pushTri(m0x, m0y, d0, m1x, m1y, d1, i1.x, i1.y, 0);
+        pushTri(m0x, m0y, d0, i1.x, i1.y, 0, i0.x, i0.y, 0);
+
+        // Back faceted ridge
+        pushTri(o0.x, o0.y, 0, m0x, m0y, -d0, m1x, m1y, -d1);
+        pushTri(o0.x, o0.y, 0, m1x, m1y, -d1, o1.x, o1.y, 0);
+        pushTri(m0x, m0y, -d0, i1.x, i1.y, 0, m1x, m1y, -d1);
+        pushTri(m0x, m0y, -d0, i0.x, i0.y, 0, i1.x, i1.y, 0);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.computeVertexNormals();
+    return geo;
+}
+
 function easeInOutCubic(t: number): number {
     return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 export class MoonGuideWisp {
     public readonly group = new THREE.Group();
+    private readonly vessel = new THREE.Group();
 
-    private readonly core: THREE.Mesh;
-    private readonly innerCore: THREE.Mesh;
+    private readonly coreStar: THREE.Mesh;
+    private readonly innerOcta: THREE.Mesh;
     private readonly crescent: THREE.Mesh;
+    private readonly crescentAura: THREE.Mesh;
     private readonly halo: THREE.Sprite;
     private readonly light: THREE.PointLight;
+
+    private readonly headSparkles: THREE.Mesh[] = [];
     private readonly motes: THREE.Mesh[] = [];
+
     private readonly glowTexture: THREE.CanvasTexture;
     private readonly geometries: THREE.BufferGeometry[] = [];
     private readonly materials: THREE.Material[] = [];
+
     private readonly start = new THREE.Vector3();
     private readonly end = new THREE.Vector3();
     private readonly control = new THREE.Vector3();
     private readonly scratch = new THREE.Vector3();
+    private readonly tangent = new THREE.Vector3();
+    private readonly currentPos = new THREE.Vector3();
     private readonly options: MoonGuideWispOptions;
 
     private active = false;
@@ -65,84 +170,123 @@ export class MoonGuideWisp {
         this.options = options;
         this.group.visible = false;
         this.group.renderOrder = 8;
+        this.group.add(this.vessel);
         scene.add(this.group);
 
-        const coreGeo = new THREE.SphereGeometry(0.17, 18, 14);
-        const coreMat = new THREE.MeshBasicMaterial({
-            color: 0xfff3cf,
+        // Core 8-point crystal star
+        const starGeo = createStarCrystalGeometry(0.19, 0.052, 0.045);
+        const starMat = new THREE.MeshBasicMaterial({
+            color: 0xfffce8,
             transparent: true,
             opacity: 1,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
         });
-        this.core = new THREE.Mesh(coreGeo, coreMat);
-        this.core.renderOrder = 10;
-        this.group.add(this.core);
-        this.geometries.push(coreGeo);
-        this.materials.push(coreMat);
+        this.coreStar = new THREE.Mesh(starGeo, starMat);
+        this.coreStar.renderOrder = 10;
+        this.vessel.add(this.coreStar);
+        this.geometries.push(starGeo);
+        this.materials.push(starMat);
 
-        const innerGeo = new THREE.SphereGeometry(0.085, 14, 10);
-        const innerMat = new THREE.MeshBasicMaterial({
-            color: 0xfffbe8,
+        // Inner glowing octahedron
+        const octaGeo = new THREE.OctahedronGeometry(0.09, 0);
+        const octaMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
             transparent: true,
             opacity: 1,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
         });
-        this.innerCore = new THREE.Mesh(innerGeo, innerMat);
-        this.innerCore.renderOrder = 11;
-        this.group.add(this.innerCore);
-        this.geometries.push(innerGeo);
-        this.materials.push(innerMat);
+        this.innerOcta = new THREE.Mesh(octaGeo, octaMat);
+        this.innerOcta.renderOrder = 11;
+        this.vessel.add(this.innerOcta);
+        this.geometries.push(octaGeo);
+        this.materials.push(octaMat);
 
-        const crescentGeo = new THREE.TorusGeometry(0.26, 0.018, 8, 28, Math.PI * 1.32);
+        // Faceted crescent crystal
+        const crescentGeo = createCrescentCrystalGeometry(0.32, 0.46, 0.055);
         const crescentMat = new THREE.MeshBasicMaterial({
-            color: 0xe9c983,
+            color: 0xf5df9e,
+            transparent: true,
+            opacity: 0.95,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.crescent = new THREE.Mesh(crescentGeo, crescentMat);
+        this.crescent.renderOrder = 9;
+        this.vessel.add(this.crescent);
+        this.geometries.push(crescentGeo);
+        this.materials.push(crescentMat);
+
+        // Additive crescent aura shell
+        const crescentAuraGeo = createCrescentCrystalGeometry(0.42, 0.52, 0.09);
+        const crescentAuraMat = new THREE.MeshBasicMaterial({
+            color: 0xe8bf69,
+            transparent: true,
+            opacity: 0.38,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.crescentAura = new THREE.Mesh(crescentAuraGeo, crescentAuraMat);
+        this.crescentAura.renderOrder = 8;
+        this.vessel.add(this.crescentAura);
+        this.geometries.push(crescentAuraGeo);
+        this.materials.push(crescentAuraMat);
+
+        // Radial glow sprite
+        this.glowTexture = createGlowTexture();
+        const haloMat = new THREE.SpriteMaterial({
+            map: this.glowTexture,
+            color: 0xffeab3,
             transparent: true,
             opacity: 0.85,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
         });
-        this.crescent = new THREE.Mesh(crescentGeo, crescentMat);
-        this.crescent.rotation.set(Math.PI * 0.5, 0, Math.PI * 0.18);
-        this.crescent.renderOrder = 9;
-        this.group.add(this.crescent);
-        this.geometries.push(crescentGeo);
-        this.materials.push(crescentMat);
-
-        this.glowTexture = createGlowTexture();
-        const haloMat = new THREE.SpriteMaterial({
-            map: this.glowTexture,
-            color: 0xffe7ab,
-            transparent: true,
-            opacity: 0.9,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-        });
         this.halo = new THREE.Sprite(haloMat);
-        this.halo.scale.setScalar(1.7);
-        this.halo.renderOrder = 8;
-        this.group.add(this.halo);
+        this.halo.scale.setScalar(1.85);
+        this.halo.renderOrder = 7;
+        this.vessel.add(this.halo);
         this.materials.push(haloMat);
 
-        for (let i = 0; i < TRAIL_MOTE_COUNT; i++) {
-            const moteGeo = new THREE.SphereGeometry(0.035 + (1 - i / TRAIL_MOTE_COUNT) * 0.022, 6, 5);
-            const moteMat = new THREE.MeshBasicMaterial({
-                color: i % 3 === 0 ? 0xe9c983 : 0xfff1c9,
+        // Orbiting head diamond sparkles
+        for (let i = 0; i < HEAD_SPARKLE_COUNT; i++) {
+            const spGeo = new THREE.OctahedronGeometry(0.042, 0);
+            const spMat = new THREE.MeshBasicMaterial({
+                color: i === 1 ? 0xc8e0ff : 0xfff6cf,
                 transparent: true,
-                opacity: 0.7,
+                opacity: 0.9,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            });
+            const sparkle = new THREE.Mesh(spGeo, spMat);
+            sparkle.renderOrder = 10;
+            this.vessel.add(sparkle);
+            this.headSparkles.push(sparkle);
+            this.geometries.push(spGeo);
+            this.materials.push(spMat);
+        }
+
+        // Diamond trail motes
+        for (let i = 0; i < TRAIL_MOTE_COUNT; i++) {
+            const scaleFactor = 1 - (i / TRAIL_MOTE_COUNT) * 0.55;
+            const moteGeo = new THREE.OctahedronGeometry(0.05 * scaleFactor, 0);
+            const moteMat = new THREE.MeshBasicMaterial({
+                color: i % 2 === 0 ? 0xffea9f : 0xbedaff,
+                transparent: true,
+                opacity: 0.75,
                 blending: THREE.AdditiveBlending,
                 depthWrite: false,
             });
             const mote = new THREE.Mesh(moteGeo, moteMat);
-            mote.renderOrder = 7;
+            mote.renderOrder = 6;
             this.group.add(mote);
             this.motes.push(mote);
             this.geometries.push(moteGeo);
             this.materials.push(moteMat);
         }
 
-        this.light = new THREE.PointLight(0xffe3a3, 0, 5.5, 2);
+        this.light = new THREE.PointLight(0xffdf8d, 0, 6.2, 1.8);
         this.group.add(this.light);
     }
 
@@ -198,60 +342,102 @@ export class MoonGuideWisp {
         const eased = easeInOutCubic(travel);
 
         const inv = 1 - eased;
-        const x =
-            inv * inv * this.start.x +
-            2 * inv * eased * this.control.x +
-            eased * eased * this.end.x;
-        const y =
-            inv * inv * this.start.y +
-            2 * inv * eased * this.control.y +
-            eased * eased * this.end.y;
-        const z =
-            inv * inv * this.start.z +
-            2 * inv * eased * this.control.z +
-            eased * eased * this.end.z;
+        const x = inv * inv * this.start.x + 2 * inv * eased * this.control.x + eased * eased * this.end.x;
+        const y = inv * inv * this.start.y + 2 * inv * eased * this.control.y + eased * eased * this.end.y;
+        const z = inv * inv * this.start.z + 2 * inv * eased * this.control.z + eased * eased * this.end.z;
 
-        const bob = Math.sin(this.elapsed * 2.6) * 0.11;
-        this.group.position.set(x, y + bob, z);
+        const bob = Math.sin(this.elapsed * 2.8) * 0.12;
+        this.currentPos.set(x, y + bob, z);
+        this.group.position.copy(this.currentPos);
 
+        // Curve tangent vector for directional orienting
+        const dtTravel = Math.min(0.999, eased);
+        const tInv = 1 - dtTravel;
+        this.tangent.set(
+            2 * tInv * (this.control.x - this.start.x) + 2 * dtTravel * (this.end.x - this.control.x),
+            2 * tInv * (this.control.y - this.start.y) + 2 * dtTravel * (this.end.y - this.control.y),
+            2 * tInv * (this.control.z - this.start.z) + 2 * dtTravel * (this.end.z - this.control.z),
+        ).normalize();
+
+        if (this.tangent.lengthSq() > 0.001) {
+            this.scratch.copy(this.currentPos).add(this.tangent);
+            this.vessel.lookAt(this.scratch);
+        }
+
+        // Internal oscillations & spin
+        const spin = this.elapsed * 1.6;
+        this.coreStar.rotation.set(spin * 0.7, spin * 1.2, 0);
+        this.innerOcta.rotation.set(-spin * 1.4, 0, spin * 0.9);
+
+        // Gentle cradle rocking of the crescent
+        this.crescent.rotation.set(
+            Math.sin(this.elapsed * 2.1) * 0.18,
+            0,
+            Math.PI * 0.5 + Math.cos(this.elapsed * 1.7) * 0.22,
+        );
+        this.crescentAura.rotation.copy(this.crescent.rotation);
+
+        // Orbiting head sparkles
+        for (let i = 0; i < HEAD_SPARKLE_COUNT; i++) {
+            const sp = this.headSparkles[i]!;
+            const ang = this.elapsed * (2.4 + i * 0.4) + (i * Math.PI * 2) / HEAD_SPARKLE_COUNT;
+            const rad = 0.36 + Math.sin(this.elapsed * 3.5 + i) * 0.04;
+            const tilt = (i - 1) * 0.6;
+            sp.position.set(
+                Math.cos(ang) * rad,
+                Math.sin(ang + tilt) * rad * 0.5,
+                Math.sin(ang) * rad,
+            );
+            sp.rotation.set(ang, ang * 1.5, 0);
+            sp.scale.setScalar(0.85 + 0.3 * Math.sin(this.elapsed * 5.5 + i * 2));
+        }
+
+        // Scale in & fade out transitions
         const fadeT = THREE.MathUtils.clamp(
             (this.elapsed - FADE_START) / (ACTIVE_DURATION - FADE_START),
             0,
             1,
         );
         const opacity = 1 - fadeT;
-        const scaleIn = THREE.MathUtils.clamp(this.elapsed / 0.45, 0, 1);
-        const pulse = 1 + Math.sin(this.elapsed * 3.1) * 0.06;
-        this.group.scale.setScalar(THREE.MathUtils.lerp(0.001, 1, easeInOutCubic(scaleIn)) * (0.8 + 0.2 * opacity) * pulse);
+        const scaleIn = THREE.MathUtils.clamp(this.elapsed / 0.4, 0, 1);
+        const pulse = 1 + Math.sin(this.elapsed * 3.4) * 0.08;
+        this.group.scale.setScalar(
+            THREE.MathUtils.lerp(0.001, 1, easeInOutCubic(scaleIn)) * (0.85 + 0.15 * opacity) * pulse,
+        );
 
-        this.halo.scale.setScalar(1.55 + Math.sin(this.elapsed * 2.4) * 0.18);
-        this.crescent.rotation.z = Math.PI * 0.18 + this.elapsed * 0.4;
-        this.light.intensity = 0.85 * opacity;
+        this.halo.scale.setScalar(1.75 + Math.sin(this.elapsed * 2.6) * 0.2);
+        this.light.intensity = (2.8 + Math.sin(this.elapsed * 4.2) * 0.35) * opacity;
 
-        for (const material of this.materials) {
-            if (material instanceof THREE.MeshBasicMaterial || material instanceof THREE.SpriteMaterial) {
-                const isMote = this.motes.some((m) => m.material === material);
-                material.opacity = (isMote ? 0.62 : 1) * opacity;
+        for (const mat of this.materials) {
+            if (mat instanceof THREE.MeshBasicMaterial || mat instanceof THREE.SpriteMaterial) {
+                const isMote = this.motes.some((m) => m.material === mat);
+                const isAura = mat === this.crescentAura.material;
+                const base = isAura ? 0.38 : isMote ? 0.65 : 0.95;
+                mat.opacity = base * opacity;
             }
         }
 
+        // Trailing wake motes
         for (let i = 0; i < this.motes.length; i++) {
             const mote = this.motes[i]!;
-            const trailT = easeInOutCubic(Math.max(0, travel - (i + 1) * 0.028));
-            const tInv = 1 - trailT;
-            mote.position.set(
-                tInv * tInv * this.start.x +
-                    2 * tInv * trailT * this.control.x +
-                    trailT * trailT * this.end.x - x,
-                tInv * tInv * this.start.y +
-                    2 * tInv * trailT * this.control.y +
-                    trailT * trailT * this.end.y -
-                    y +
-                    Math.sin(this.elapsed * 2.2 + i * 0.8) * 0.05,
-                tInv * tInv * this.start.z +
-                    2 * tInv * trailT * this.control.z +
-                    trailT * trailT * this.end.z - z,
-            );
+            const lag = (i + 1) * 0.024;
+            const trailTravel = easeInOutCubic(Math.max(0, travel - lag));
+            const trailInv = 1 - trailTravel;
+
+            const tx = trailInv * trailInv * this.start.x + 2 * trailInv * trailTravel * this.control.x + trailTravel * trailTravel * this.end.x;
+            const ty = trailInv * trailInv * this.start.y + 2 * trailInv * trailTravel * this.control.y + trailTravel * trailTravel * this.end.y;
+            const tz = trailInv * trailInv * this.start.z + 2 * trailInv * trailTravel * this.control.z + trailTravel * trailTravel * this.end.z;
+
+            // Spiral dispersion away from center path
+            const spiralAngle = this.elapsed * 3.2 + i * 0.75;
+            const spiralRadius = 0.08 + (i / TRAIL_MOTE_COUNT) * 0.14;
+            const ox = Math.cos(spiralAngle) * spiralRadius;
+            const oz = Math.sin(spiralAngle) * spiralRadius;
+
+            mote.position.set(tx - x + ox, ty - y + Math.sin(this.elapsed * 2.5 + i) * 0.06, tz - z + oz);
+            mote.rotation.set(spiralAngle, spiralAngle * 1.3, 0);
+            const moteScale = (1 - (i / TRAIL_MOTE_COUNT) * 0.6) * (0.8 + 0.3 * Math.sin(this.elapsed * 4 + i));
+            mote.scale.setScalar(Math.max(0.01, moteScale));
         }
 
         if (this.elapsed >= ACTIVE_DURATION) {

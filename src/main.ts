@@ -978,7 +978,7 @@ function buildQuestContext(): QuestContext {
 
 function refreshJourneyView(): void {
     const blessings: string[] = [];
-    if (saveData.waterWalkUnlocked) blessings.push('Blessing of Water Walk');
+    if (saveData.waterWalkUnlocked) blessings.push("Tidewalker's Grace");
     if (saveData.coralTeleportUnlocked) blessings.push('Pavilion Wayfinder Map');
 
     const quest = activeQuest;

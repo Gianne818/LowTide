@@ -163,6 +163,9 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
     {
         id: 'terrace_main_lanterns',
         evaluate(ctx) {
+            if (ctx.waterWalkUnlocked || ctx.coralIsleReached || ctx.coralTeleportUnlocked) {
+                return null;
+            }
             const unlit = TERRACE_MAIN_LANTERNS.filter(
                 (lantern) => !terraceLanternLit(ctx, lantern.id),
             );
@@ -193,6 +196,9 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
     {
         id: 'terrace_lower_tide',
         evaluate(ctx) {
+            if (ctx.waterWalkUnlocked || ctx.coralIsleReached || ctx.coralTeleportUnlocked) {
+                return null;
+            }
             const main = terraceMainProgress(ctx);
             if (main.lit < main.total) return null;
             if (terraceLanternLit(ctx, ISLET_LANTERN_ID)) return null;
@@ -211,6 +217,9 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
     {
         id: 'terrace_islet_lantern',
         evaluate(ctx) {
+            if (ctx.waterWalkUnlocked || ctx.coralIsleReached || ctx.coralTeleportUnlocked) {
+                return null;
+            }
             if (terraceLanternLit(ctx, ISLET_LANTERN_ID)) return null;
             if (ctx.isHighTide && !ctx.waterWalkUnlocked) return null;
             return {
@@ -253,7 +262,7 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                 title: 'Ring the Hilltop Wind Bell',
                 poeticHint: 'Ring the hilltop wind bell',
                 guidedMilestone:
-                    'Return to the Tea Pavilion and ring the wind bell to awaken the Blessing of Water Walk.',
+                    "Return to the Tea Pavilion and ring the wind bell to awaken Tidewalker's Grace.",
                 canGuide: true,
                 resolveTarget: bellTarget,
             };
