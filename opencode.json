@@ -1,0 +1,13 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "polyfork": {
+      "type": "remote",
+      "url": "https://polyfork.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer {file:.polyfork-key}"
+      },
+      "enabled": true
+    }
+  }
+}
