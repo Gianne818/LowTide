@@ -142,6 +142,14 @@ export interface ZoneTerrainHooks {
     exportMoments(): PlacedMomentSpec[] | undefined;
 }
 
+export interface PlacedWispSpot {
+    readonly id: string;
+    readonly variant: 'Soul' | 'Ember';
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+}
+
 export interface ZoneInstance {
     readonly id: ZoneId;
     readonly root: THREE.Group;
@@ -150,6 +158,7 @@ export interface ZoneInstance {
     readonly interactables: readonly Interactable[];
     readonly moments: readonly MomentEntry[];
     readonly resourceSpots?: readonly PlacedResourceSpot[];
+    readonly wispSpots?: readonly PlacedWispSpot[];
     readonly spawnPoint: SpawnPoint;
     readonly fixedCameraTarget: THREE.Vector3;
     readonly worldSize: number;
@@ -157,6 +166,7 @@ export interface ZoneInstance {
     readonly terrain?: ZoneTerrainHooks;
     readonly lanternPoints?: readonly ZoneLanternPoint[];
     readonly bellPoint?: { readonly x: number; readonly y: number; readonly z: number };
+
     getLanternProgress?: () => LanternProgress;
     getPavilionAnchor?: (
         px: number,

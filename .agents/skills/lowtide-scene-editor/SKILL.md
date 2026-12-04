@@ -16,7 +16,7 @@ description: >-
 ## Brush & Highlight Conventions
 - All map brush overlays (`transitions`, `blockedCells`, `resourceCells`, `fogMask`, spawn markers) stay **hidden** unless their specific brush/tool is selected.
 - `fogMask` controls painted mist patches (`MistField.ts`), while `fogThickness` controls zone-wide distance haze (`FogExp2`). Erasing painted `fogMask` does not zero `fogThickness`; expose and clear both when removing fog from a zone like `coral_isle_beach.json`.
-- Editor-only prop meshes (`resourceSpot`) use `userData.editorOnlyVisual = true` and are toggled visible only while `SceneEditor.isActive`.
+- Editor-only prop meshes (`resourceSpot`, `wispSpot`) use `userData.editorOnlyVisual = true` and are toggled visible only while `SceneEditor.isActive`.
 
 ## Editing Zone JSONs Safely
 - Custom zones live in `src/zones/custom/*.json` and are auto-loaded via `customZone.ts`.

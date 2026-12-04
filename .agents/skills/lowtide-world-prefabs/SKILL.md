@@ -13,7 +13,7 @@ description: >-
 3. Wire its `case` inside `createPlacedProp`:
    - Set `isRaycastable = true` and `colliders` / `getClimbSurfaceHeight` for walkable boulders, piers, and placeholder islands (`PlaceholderFlatIsland.ts`, `PlaceholderMountainIsland.ts`).
    - Add `Interactable` with optional `cooldown` (seconds) and `isAvailable()` so collected or cooling-down items hide prompts cleanly (`InteractableManager.ts`).
-   - Mark editor-only helpers (`resourceSpot`) with `g.userData.editorOnlyVisual = true`.
+   - Mark editor-only helpers (`resourceSpot`, `wispSpot`) with `g.userData.editorOnlyVisual = true`.
    - Hide collected instrument props outside editor mode via `ctx.hasInstrument?.(id) && !ctx.isEditorActive?.()`.
    - For animated VFX or prop-local lights (`torii` `absorbLight`, `siphonOrbs`, `departRing`), pre-allocate all geometries/typed arrays at build time and keep lights and VFX meshes `visible = true` from mount (dormant via `intensity = 0`, `opacity = 0`, or zero-scale matrices); never toggle `.visible` or set `material.needsUpdate = true` inside `update()`/`action()` (see `lowtide-threejs-perf`).
 4. Wire `applyFogClearingToObject` if the prop should soften fog around lit lanterns/collectibles.

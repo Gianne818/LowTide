@@ -39,6 +39,7 @@ export interface HudCallbacks {
     readonly onToggleAudio: () => void;
     readonly onToggleFullscreen: () => void;
     readonly onToggleMenu: () => void;
+    readonly onToggleMoonMenu?: () => void;
     readonly onOpenJourney: () => void;
     readonly onSummonGuide: () => void;
     readonly onTriggerAction: () => void;
@@ -91,6 +92,7 @@ export class HudController {
     private readonly elSunmoteCount = document.getElementById('sunmote-count');
     private readonly elStarlightCount = document.getElementById('starlight-count');
     private readonly elMoonAbilities = document.getElementById('moon-abilities');
+    private readonly elMoonMenuBtn = document.getElementById('btn-moon-menu');
     private readonly elMoonTideBtn = document.getElementById('btn-moon-tide') as HTMLButtonElement | null;
     private readonly elMoonTideLabel = document.getElementById('moon-tide-label');
     private readonly elMoonWalkBtn = document.getElementById('btn-moon-waterwalk') as HTMLButtonElement | null;
@@ -122,6 +124,7 @@ export class HudController {
         document.getElementById('btn-audio')?.addEventListener('click', callbacks.onToggleAudio);
         this.elFullscreenBtn?.addEventListener('click', callbacks.onToggleFullscreen);
         document.getElementById('btn-menu')?.addEventListener('click', callbacks.onToggleMenu);
+        this.elMoonMenuBtn?.addEventListener('click', () => callbacks.onToggleMoonMenu?.());
         document.getElementById('quest-pill-body')?.addEventListener('click', callbacks.onOpenJourney);
         document.getElementById('btn-moon-guide')?.addEventListener('click', callbacks.onSummonGuide);
         this.elPrompt?.addEventListener('click', callbacks.onTriggerAction);
@@ -171,6 +174,10 @@ export class HudController {
         if (root) {
             root.classList.toggle('hidden', !visible);
             root.classList.toggle('flex', visible);
+        }
+        if (this.elMoonMenuBtn) {
+            this.elMoonMenuBtn.classList.toggle('text-[#7cf7e4]', visible);
+            this.elMoonMenuBtn.classList.toggle('text-[#f8e7be]', !visible);
         }
         if (this.elMoonTideLabel && this.elMoonTideLabel.textContent !== tideLabel) {
             this.elMoonTideLabel.textContent = tideLabel;

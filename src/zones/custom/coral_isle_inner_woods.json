@@ -779,6 +779,27 @@
       "x": -2.8,
       "y": 0.86,
       "z": -10.8
+    },
+    {
+      "type": "wispSpot",
+      "variant": "Soul",
+      "x": 0.47,
+      "y": 1.28,
+      "z": -5.88
+    },
+    {
+      "type": "wispSpot",
+      "variant": "Soul",
+      "x": 3.81,
+      "y": 0.87,
+      "z": 0
+    },
+    {
+      "type": "wispSpot",
+      "variant": "Soul",
+      "x": -9.64,
+      "y": 1.14,
+      "z": 1.65
     }
   ],
   "terrainDelta": [

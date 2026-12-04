@@ -219,6 +219,7 @@ export const openShallowsZone: ZoneDefinition = {
             interactables: [...placedProps.interactables],
             moments: [...terrain.moments],
             resourceSpots: placedProps.resourceSpots,
+            wispSpots: placedProps.wispSpots,
             terrain,
             warmLights: placedProps.warmLights,
             getNearestLitLantern: (px, pz) => placedProps.getNearestLitLantern(px, pz),

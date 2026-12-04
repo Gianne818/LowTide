@@ -234,6 +234,17 @@
     min-height: 28px;
 }
 
+.lt-time-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+}
+
+.lt-time-grid .lt-btn {
+    padding: 4px 3px;
+    font-size: 10.5px;
+}
+
 .lt-select,
 .lt-input,
 .lt-textarea {

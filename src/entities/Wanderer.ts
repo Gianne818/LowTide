@@ -127,6 +127,8 @@ export class Wanderer {
     private sprintBlend = 0;
     private jumpArc: JumpArcState | null = null;
     private wasElevated = false;
+    private drowning = false;
+    private drownElapsed = 0;
     private cinematicPose: ActiveCinematicPose | null = null;
     private instrumentStrum = 0;
     private offeringInteraction: string | null = null;
@@ -214,6 +216,19 @@ export class Wanderer {
         this.waterWalkUnlocked = unlocked;
     }
 
+    public setDrowning(active: boolean): void {
+        if (this.drowning === active) return;
+        this.drowning = active;
+        this.drownElapsed = 0;
+        if (active) {
+            this.clearPath();
+            this.sitting = false;
+            this.sitSpot = null;
+            this.praying = false;
+            this.jumpArc = null;
+        }
+    }
+
     public toggleSprint(): boolean {
         this.sprinting = !this.sprinting;
         return this.sprinting;
@@ -233,6 +248,8 @@ export class Wanderer {
         this.sitting = false;
         this.sitSpot = null;
         this.praying = false;
+        this.drowning = false;
+        this.drownElapsed = 0;
         this.onPier = onPier;
         this.jumpArc = null;
         this.currentBoost = 0;
@@ -408,7 +425,7 @@ export class Wanderer {
         nav: ZoneNavigationContext,
         callbacks: WandererCallbacks,
     ): boolean {
-        if (this.jumpArc || this.playingInstrument) return false;
+        if (this.jumpArc || this.playingInstrument || this.drowning) return false;
 
         const halfBound = nav.worldSize / 2 - 2.0;
         const clampedX = Math.max(-halfBound, Math.min(halfBound, pt.x));
@@ -672,6 +689,31 @@ export class Wanderer {
                 0,
             );
             this.group.position.lerp(this.position, dt * 8);
+            this.group.rotation.y = this.facing;
+            return;
+        }
+
+        // 2c. Drowning / treading in deep water when Lunar Tidewalk expires
+        if (this.drowning) {
+            const prevElapsed = this.drownElapsed;
+            this.drownElapsed += dt;
+            const sinkProgress = Math.min(1, this.drownElapsed / 1.5);
+            this.rig.updateDrownPose(dt, elapsedTime, sinkProgress);
+            this.position.y = THREE.MathUtils.lerp(this.position.y, tideY + 0.03, Math.min(1, dt * 10));
+            if (Math.floor(prevElapsed * 2.4) !== Math.floor(this.drownElapsed * 2.4)) {
+                callbacks.onRipple(this.position.x, this.position.z, 0.85);
+            }
+            this.effects.updateWaterHalo(dt, elapsedTime, false, 0);
+            this.effects.updateTrailMotes(
+                dt,
+                false,
+                this.position.x,
+                this.position.y,
+                this.position.z,
+                0,
+                0,
+            );
+            this.group.position.lerp(this.position, Math.min(1, dt * 10));
             this.group.rotation.y = this.facing;
             return;
         }

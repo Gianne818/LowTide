@@ -49,6 +49,7 @@ import type { WalkableCollider } from '../entities/Wanderer';
 import type {
     PlacedMomentSpec,
     PlacedResourceSpot,
+    PlacedWispSpot,
     SpawnPoint,
     TransitionGridData,
     WarmLightSource,
@@ -89,7 +90,8 @@ export type PrefabKind =
     | 'jellyfish'
     | 'minnows'
     | 'resourceSpot'
-    | 'ukulele';
+    | 'ukulele'
+    | 'wispSpot';
 
 export interface PrefabDef {
     readonly label: string;
@@ -131,6 +133,7 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
     minnows: { label: 'Minnows' },
     resourceSpot: { label: 'Resource Spot', variants: ['Sunmote', 'Starlight'] },
     ukulele: { label: 'Ukulele', variants: ['Sun-Star'] },
+    wispSpot: { label: 'Wisp Spawner', variants: ['Soul', 'Ember'] },
 };
 
 export interface PlacedPropSpec {
@@ -484,6 +487,7 @@ export interface PlacedPropInstance {
         readonly yaw: number;
         readonly radius: number;
     };
+
     readonly batchedTree?: {
         readonly kind: 'cedar' | 'maple' | 'oak';
         readonly barkGeo: THREE.BufferGeometry;
@@ -492,6 +496,7 @@ export interface PlacedPropInstance {
         readonly oakScale?: number;
     };
     readonly resourceSpot?: PlacedResourceSpot;
+    readonly wispSpot?: PlacedWispSpot;
     readonly pierMath?: PierMath;
     readonly colliders?: readonly WalkableCollider[];
     readonly interactables?: readonly Interactable[];
@@ -641,6 +646,7 @@ export function createPlacedProp(
     let minnowCtrl: CurrentMinnows | undefined;
     let resourceSpotMeta: { id: string; kind: 'sunmotes' | 'starlight' } | undefined;
     let instrumentMeta: 'ukulele' | undefined;
+    let wispSpotMeta: { id: string; variant: 'Soul' | 'Ember' } | undefined;
 
     switch (type) {
         case 'bench': {
@@ -1626,6 +1632,43 @@ export function createPlacedProp(
             };
             break;
         }
+
+        case 'wispSpot': {
+            const wispVariant: 'Soul' | 'Ember' = variant === 'Ember' ? 'Ember' : 'Soul';
+            wispSpotMeta = { id: `placed_wisp_${idSeed}`, variant: wispVariant };
+            const built = makeSimpleProp((g, geos, mats) => {
+                const mat = new THREE.MeshBasicMaterial({
+                    color: wispVariant === 'Ember' ? 0x64ffe4 : 0x3be0c4,
+                    transparent: true,
+                    opacity: 0.9,
+                });
+                // Teardrop soul flame marker + ground ring (visible only in Scene Editor)
+                const profile = [
+                    new THREE.Vector2(0.0, 0.0),
+                    new THREE.Vector2(0.11, 0.04),
+                    new THREE.Vector2(0.14, 0.14),
+                    new THREE.Vector2(0.09, 0.28),
+                    new THREE.Vector2(0.03, 0.42),
+                    new THREE.Vector2(0.0, 0.5),
+                ];
+                const flameGeo = new THREE.LatheGeometry(profile, 10);
+                const ringGeo = new THREE.TorusGeometry(0.34, 0.028, 8, 24);
+                ringGeo.rotateX(Math.PI / 2);
+                geos.push(flameGeo, ringGeo);
+                mats.push(mat);
+
+                const flame = new THREE.Mesh(flameGeo, mat);
+                flame.position.y = 0.48;
+                const ring = new THREE.Mesh(ringGeo, mat);
+                ring.position.y = 0.06;
+                g.add(flame, ring);
+                g.visible = false;
+                g.userData.editorOnlyVisual = true;
+            });
+            object = built.group;
+            dispose = built.dispose;
+            break;
+        }
     }
 
     const finalY = spec.y ?? defaultY;
@@ -1888,6 +1931,7 @@ export function createPlacedProp(
         }
     }
 
+
     if (craneCtrl && ctx) {
         const crane = craneCtrl;
         interactables.push({
@@ -1995,6 +2039,7 @@ export function createPlacedProp(
         }
     }
 
+
     if (instrumentMeta && ctx) {
         const instId = instrumentMeta;
         interactables.push({
@@ -2030,6 +2075,16 @@ export function createPlacedProp(
                 z,
             }
             : undefined,
+
+        wispSpot: wispSpotMeta
+            ? {
+                id: wispSpotMeta.id,
+                variant: wispSpotMeta.variant,
+                x,
+                y: finalY + 0.65,
+                z,
+            }
+            : undefined,
         pierMath,
         colliders: colliders.length > 0 ? colliders : undefined,
         interactables: interactables.length > 0 ? interactables : undefined,
@@ -2050,6 +2105,7 @@ export function mountPlacedProps(
     data: PlacedZoneJson,
     getTerrainHeight: (x: number, z: number) => number,
     ctx?: ZoneBuildContext,
+
     options?: MountPlacedPropsOptions,
 ) {
     const props: readonly PlacedPropSpec[] = 'props' in data ? data.props : data;
@@ -2246,6 +2302,9 @@ export function mountPlacedProps(
     const resourceSpots: PlacedResourceSpot[] = items
         .map((item) => item.resourceSpot)
         .filter((s): s is PlacedResourceSpot => s !== undefined);
+    const wispSpots: PlacedWispSpot[] = items
+        .map((item) => item.wispSpot)
+        .filter((s): s is PlacedWispSpot => s !== undefined);
     const interactables: Interactable[] = items.flatMap((item) => item.interactables ?? []);
     const colliders: WalkableCollider[] = [
         ...batchedColliders,
@@ -2269,6 +2328,7 @@ export function mountPlacedProps(
         lanternPoints,
         warmLights,
         resourceSpots,
+        wispSpots,
         interactables,
         colliders,
         piers,

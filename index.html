@@ -95,6 +95,31 @@
             </p>
         </div>
 
+        <div id="resource-tracker"
+            class="flex items-center gap-3.5 text-xs sm:text-[13px] text-[#f6f4ee] env-readout"
+            title="Sunmotes gathered by light • Starlight found at night">
+            <span class="flex items-center gap-1.5 font-medium tabular-nums">
+                <svg class="w-4 h-4 shrink-0 drop-shadow-[0_0_6px_rgba(255,216,59,0.9)]" viewBox="0 0 24 24"
+                    aria-hidden="true">
+                    <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
+                    <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
+                    <circle cx="12" cy="12" r="2.2" fill="#fffbe0" />
+                </svg>
+                <span id="sunmote-count" class="transition-transform duration-200">0</span>
+            </span>
+            <span class="w-px h-3 bg-white/25"></span>
+            <span class="flex items-center gap-1.5 font-medium tabular-nums">
+                <svg class="w-[18px] h-[18px] shrink-0 drop-shadow-[0_0_6px_rgba(82,126,255,0.95)]" viewBox="0 0 24 24"
+                    aria-hidden="true">
+                    <path d="M12 1.5L15.1 8.9L22.5 12L15.1 15.1L12 22.5L8.9 15.1L1.5 12L8.9 8.9Z" fill="#547eff" />
+                    <path d="M12 1.5L15.1 8.9L22.5 12L12 12Z" fill="#89b8ff" />
+                    <path d="M12 5.6L13.5 10.5L18.4 12L13.5 13.5L12 18.4L10.5 13.5L5.6 12L10.5 10.5Z" fill="#bddaff" />
+                    <circle cx="12" cy="12" r="2" fill="#e6f2ff" />
+                </svg>
+                <span id="starlight-count" class="transition-transform duration-200">0</span>
+            </span>
+        </div>
+
         <div id="quest-pill" class="hidden items-center gap-2 text-xs text-[#f5f2eb] pointer-events-auto">
             <button id="btn-moon-guide" type="button"
                 class="w-6 h-6 -ml-1 rounded-full flex items-center justify-center text-[#f8e7be] hover:bg-white/12 transition cursor-pointer shrink-0"
@@ -132,31 +157,6 @@
             <span id="fog-clear-label" class="font-medium tracking-wide tabular-nums">Clear Woods 15:00</span>
         </div>
     </header>
-
-    <div id="resource-tracker"
-        class="fixed bottom-5 left-4 sm:bottom-6 sm:left-6 z-20 pointer-events-none select-none flex items-center gap-3.5 text-xs sm:text-[13px] text-[#f6f4ee] env-readout"
-        title="Sunmotes gathered by light • Starlight found at night">
-        <span class="flex items-center gap-1.5 font-medium tabular-nums">
-            <svg class="w-4 h-4 shrink-0 drop-shadow-[0_0_6px_rgba(255,216,59,0.9)]" viewBox="0 0 24 24"
-                aria-hidden="true">
-                <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
-                <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
-                <circle cx="12" cy="12" r="2.2" fill="#fffbe0" />
-            </svg>
-            <span id="sunmote-count" class="transition-transform duration-200">0</span>
-        </span>
-        <span class="w-px h-3 bg-white/25"></span>
-        <span class="flex items-center gap-1.5 font-medium tabular-nums">
-            <svg class="w-[18px] h-[18px] shrink-0 drop-shadow-[0_0_6px_rgba(82,126,255,0.95)]" viewBox="0 0 24 24"
-                aria-hidden="true">
-                <path d="M12 1.5L15.1 8.9L22.5 12L15.1 15.1L12 22.5L8.9 15.1L1.5 12L8.9 8.9Z" fill="#547eff" />
-                <path d="M12 1.5L15.1 8.9L22.5 12L12 12Z" fill="#89b8ff" />
-                <path d="M12 5.6L13.5 10.5L18.4 12L13.5 13.5L12 18.4L10.5 13.5L5.6 12L10.5 10.5Z" fill="#bddaff" />
-                <circle cx="12" cy="12" r="2" fill="#e6f2ff" />
-            </svg>
-            <span id="starlight-count" class="transition-transform duration-200">0</span>
-        </span>
-    </div>
 
     <div id="moon-abilities"
         class="fixed bottom-16 right-4 sm:bottom-20 sm:right-6 z-20 hidden items-center gap-1.5 glass-pill rounded-full px-1.5 py-1.5 text-[11px] text-[#eafffb]"
@@ -239,6 +239,15 @@
             class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 hidden items-center justify-center text-[#f8f6f0] cursor-pointer"
             title="Toggle Fullscreen" aria-label="Toggle Fullscreen">
             <span id="fullscreen-icon"></span>
+        </button>
+
+        <button id="btn-moon-menu" type="button"
+            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8e7be] cursor-pointer"
+            title="Moon &amp; Lunar Abilities (M)" aria-label="Open Moon Menu">
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20.2 14.1A8.4 8.4 0 1 1 9.9 3.8a6.6 6.6 0 0 0 10.3 10.3z" />
+            </svg>
         </button>
 
         <button id="btn-menu" type="button"
@@ -707,6 +716,66 @@
 
         <div id="instrument-grid" class="inst-grid" data-rows="3"></div>
     </section>
+
+    <aside id="moon-modal"
+        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[350px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+            <div>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">The Moon</h2>
+                <p id="moon-menu-subtitle" class="text-[11px] text-[#7cf7e4]/85 mt-0.5">Level 1 · Coastal Companion</p>
+            </div>
+            <button id="btn-close-moon" type="button" aria-label="Close Moon Menu"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <div class="space-y-3">
+            <div class="rounded-xl p-3 border border-white/10 bg-white/5 space-y-2">
+                <div class="flex items-center justify-between gap-2 text-xs">
+                    <span class="text-white/65">Water-Walking Grace</span>
+                    <span id="moon-menu-blessing" class="font-medium text-[#eafffb]">Dormant</span>
+                </div>
+                <div class="flex items-center justify-between gap-2 text-xs">
+                    <span class="text-white/65">Carried Forest Wisps</span>
+                    <span id="moon-menu-carried" class="font-medium tabular-nums text-[#7cf7e4]">0</span>
+                </div>
+                <div class="space-y-1 pt-0.5">
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                        <span class="text-white/65">Shrine Offerings</span>
+                        <span id="moon-menu-offered" class="font-medium tabular-nums text-[#eafffb]">0 / 12</span>
+                    </div>
+                    <div class="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div id="moon-menu-progress" class="h-full rounded-full bg-[#7cf7e4]/85 transition-[width] duration-300"
+                            style="width:0%"></div>
+                    </div>
+                    <p id="moon-menu-hint" class="text-[11px] leading-relaxed text-white/55 pt-0.5">
+                        Gather forest wisps in Coral Woods and offer them at a Forest Shrine at night.
+                    </p>
+                </div>
+            </div>
+
+            <div class="rounded-xl p-3 border border-white/10 bg-white/5 space-y-2">
+                <div class="text-[10px] uppercase tracking-[0.16em] text-white/55 font-semibold">Lunar Actions</div>
+                <button id="moon-menu-guide" type="button" class="hair-btn w-full text-xs cursor-pointer">
+                    Summon Moon Guide
+                </button>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="moon-menu-tide" type="button" class="hair-btn text-xs cursor-pointer">
+                        Tide Shift
+                    </button>
+                    <button id="moon-menu-waterwalk" type="button" class="hair-btn text-xs cursor-pointer">
+                        Tidewalk
+                    </button>
+                </div>
+                <p id="moon-menu-ability-note" class="text-[11px] leading-relaxed text-white/55">
+                    Ascend the Moon to Level 2 at a Forest Shrine at night to awaken Lunar Tide Shift and Tidewalk.
+                </p>
+            </div>
+        </div>
+    </aside>
 
     <aside id="shrine-modal"
         class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[340px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">

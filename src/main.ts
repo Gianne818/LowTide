@@ -63,6 +63,7 @@ import { QuestSystem, findTransitionCentroid, type QuestContext, type QuestSnaps
 import { MoonGuideWisp } from './entities/MoonGuideWisp';
 import { KitsuneShrineMaiden } from './entities/KitsuneShrineMaiden';
 import { ShrineModal } from './ui/ShrineModal';
+import { MoonDrawer } from './ui/MoonDrawer';
 import { EntryPortal } from './ui/EntryPortal';
 import { FriendshipModal } from './ui/FriendshipModal';
 import { FriendsDrawer } from './ui/FriendsDrawer';
@@ -388,10 +389,13 @@ let moonLevel: 1 | 2 = saveData.moonLevel ?? 1;
 let moonTideCooldownUntilMs = saveData.moonTideCooldownUntilMs ?? 0;
 let moonWaterWalkUntilMs = saveData.moonWaterWalkUntilMs ?? 0;
 let moonWaterWalkCooldownUntilMs = saveData.moonWaterWalkCooldownUntilMs ?? 0;
+const MOON_DROWN_ANIM_SECONDS = 1.65;
 let wasTimedWaterWalkActive = false;
+let moonDrownTimer = 0;
 let moonReviveDeadlineMs = 0;
 let lastShrinePos: THREE.Vector3 | null = null;
 let kitsuneCinematicActive = false;
+let kitsuneSfxStage = 0;
 const kitsuneAnchor = new THREE.Vector3();
 const moonCinematicTarget = new THREE.Vector3();
 const combinedFogClearPoints: FogClearPoint[] = [];
@@ -436,6 +440,7 @@ function computeMinZoom(worldSize: number): number {
 }
 
 let serverClockOffsetMs = 0;
+let editorCycleSecondsOverride: number | null = null;
 const getSyncedCycleSeconds = (): number => (Date.now() + serverClockOffsetMs) / 1000;
 let timeMode: DiurnalPhase = 'morning';
 let cycleElapsed = getSyncedCycleSeconds();
@@ -622,6 +627,7 @@ const forestWispSystem = new ForestWispSystem(scene, (wispId) => {
     if (collectedForestWisps.has(wispId)) return;
     collectedForestWisps.add(wispId);
     persist();
+    if (moonDrawer.isOpen()) syncMoonDrawer();
     audio.init();
     audio.playWindChime(0.14, 1);
     hud.showToast(`Forest wisp gathered (${getCarriedForestWisps()} carried)`);
@@ -708,13 +714,17 @@ const renderTeleportList = (): void => {
 const hasBlockingModalOpen = (): boolean =>
     entryPortal.isOpen() ||
     unifiedMenu.isOpen() ||
+    moonDrawer.isOpen() ||
     shrineModal.isOpen() ||
     friendshipModal.isOpen() ||
     friendsDrawer.isOpen() ||
     isTeleportOpen();
 
 const hasOpenInterface = (): boolean =>
-    hasBlockingModalOpen() || instrumentOverlay.isOpen() || moonReviveDeadlineMs > 0;
+    hasBlockingModalOpen() ||
+    instrumentOverlay.isOpen() ||
+    moonDrownTimer > 0 ||
+    moonReviveDeadlineMs > 0;
 
 const syncInterfaceChrome = (): void => {
     hud.setInterfaceOpen(hasOpenInterface(), hasOpenInterface());
@@ -749,6 +759,7 @@ const openInstrument = (id: InstrumentId): void => {
 const closeAllDrawers = () => {
     lastInstrumentTapTime = 0;
     unifiedMenu.close();
+    moonDrawer.setOpen(false);
     shrineModal.setOpen(false);
     friendshipModal.setOpen(false);
     friendsDrawer.setOpen(false);
@@ -830,6 +841,18 @@ const hud = new HudController({
         } else {
             closeAllDrawers();
             unifiedMenu.open('customize');
+            syncInterfaceChrome();
+            hud.revealMobileHud();
+        }
+    },
+    onToggleMoonMenu: () => {
+        audio.init();
+        if (moonDrawer.isOpen()) {
+            closeAllDrawers();
+        } else {
+            closeAllDrawers();
+            syncMoonDrawer();
+            moonDrawer.setOpen(true);
             syncInterfaceChrome();
             hud.revealMobileHud();
         }
@@ -951,8 +974,9 @@ const settingsDrawer = new SettingsDrawer({
         moonTideCooldownUntilMs = 0;
         moonWaterWalkUntilMs = 0;
         moonWaterWalkCooldownUntilMs = 0;
-        moonReviveDeadlineMs = 0;
+        moonDrownTimer = 0;
         wasTimedWaterWalkActive = false;
+        wanderer.setDrowning(false);
         closeMoonReviveModal();
         moonGuideWisp.setMoonLevel(1);
         moonGuideWisp.vanish();
@@ -1234,6 +1258,47 @@ const shrineModal = new ShrineModal({
     onAscendMoon: () => ascendMoonAtShrine(),
 });
 
+const moonDrawer = new MoonDrawer({
+    onClose: closeAllDrawers,
+    onSummonGuide: summonMoonGuide,
+    onTideShift: useMoonTide,
+    onTidewalk: activateMoonTidewalk,
+});
+
+function syncMoonDrawer(now = Date.now()): void {
+    const tideRemain = Math.max(0, moonTideCooldownUntilMs - now);
+    const walkRemain = Math.max(0, moonWaterWalkUntilMs - now);
+    const walkCooldown = Math.max(0, moonWaterWalkCooldownUntilMs - now);
+    const tideLabel = tideRemain > 0 ? `Tide ${formatMoonCooldown(tideRemain)}` : 'Tide Shift';
+    const walkLabel =
+        walkRemain > 0
+            ? `Walking ${formatMoonCooldown(walkRemain)}`
+            : walkCooldown > 0
+              ? `Tidewalk ${formatMoonCooldown(walkCooldown)}`
+              : 'Tidewalk';
+    const waterWalkStatus = saveData.waterWalkUnlocked
+        ? "Tidewalker's Grace Active"
+        : walkRemain > 0
+          ? `Lunar Tidewalk (${formatMoonCooldown(walkRemain)})`
+          : moonLevel >= 2
+            ? 'Ready'
+            : 'Dormant';
+    moonDrawer.render({
+        moonLevel,
+        waterWalkStatus,
+        carriedWisps: getCarriedForestWisps(),
+        offeredWisps: offeredForestWisps,
+        requiredWisps: MOON_LV2_WISP_COST,
+        isNight: isNightNow(),
+        canGuide: Boolean(activeQuest?.canGuide),
+        tideLabel,
+        tideDisabled: tideRemain > 0,
+        walkLabel,
+        walkDisabled: walkRemain > 0 || walkCooldown > 0,
+        walkActive: walkRemain > 0,
+    });
+}
+
 function syncMoonShrineState(): void {
     shrineModal.syncMoonState({
         moonLevel,
@@ -1241,6 +1306,7 @@ function syncMoonShrineState(): void {
         requiredWisps: MOON_LV2_WISP_COST,
         isNight: isNightNow(),
     });
+    if (moonDrawer.isOpen()) syncMoonDrawer();
 }
 
 function activateMoonTidewalk(): void {
@@ -1256,6 +1322,7 @@ function activateMoonTidewalk(): void {
     wanderer.setWaterWalk(true);
     moonGuideWisp.setCompanionActive(true, 2);
     persist();
+    if (moonDrawer.isOpen()) syncMoonDrawer(now);
     hud.showToast('Lunar Tidewalk — one minute of water-walking');
 }
 
@@ -1270,6 +1337,7 @@ function useMoonTide(): void {
     refreshQuest();
     audio.playWindChime(0.26, 2);
     persist();
+    if (moonDrawer.isOpen()) syncMoonDrawer(now);
     hud.showToast(high ? 'The Moon raises the tide' : 'The Moon draws the tide low');
 }
 
@@ -1311,12 +1379,11 @@ function updateMoonReviveModal(now: number): void {
 }
 
 function closeMoonReviveModal(): void {
-    const wasOpen = moonReviveDeadlineMs > 0;
     moonReviveDeadlineMs = 0;
     const modal = document.getElementById('moon-revive-modal');
     modal?.classList.add('hidden');
     modal?.classList.remove('flex');
-    if (wasOpen) syncInterfaceChrome();
+    syncInterfaceChrome();
 }
 
 function reviveMoonWith(kind: 'sunmotes' | 'starlight'): void {
@@ -1326,12 +1393,15 @@ function reviveMoonWith(kind: 'sunmotes' | 'starlight'): void {
     if (kind === 'sunmotes') resources.sunmotes -= MOON_REVIVE_COST_SUNMOTES;
     else resources.starlight -= MOON_REVIVE_COST_STARLIGHT;
     const now = Date.now();
+    moonDrownTimer = 0;
+    wanderer.setDrowning(false);
     closeMoonReviveModal();
     moonWaterWalkUntilMs = now + MOON_WATERWALK_DURATION_MS;
     moonWaterWalkCooldownUntilMs = now + MOON_WATERWALK_COOLDOWN_MS;
     wasTimedWaterWalkActive = true;
     wanderer.setWaterWalk(true);
     moonGuideWisp.setCompanionActive(true, 2);
+    water.spawnRipple(wanderer.position.x, wanderer.position.z, 1.15);
     persist();
     audio.init();
     audio.playResourceChime(kind);
@@ -1341,7 +1411,8 @@ function reviveMoonWith(kind: 'sunmotes' | 'starlight'): void {
 }
 
 function failMoonRevive(): void {
-    moonReviveDeadlineMs = 0;
+    moonDrownTimer = 0;
+    wanderer.setDrowning(false);
     closeMoonReviveModal();
     moonLevel = 1;
     saveData.waterWalkUnlocked = false;
@@ -1376,9 +1447,9 @@ function ascendMoonAtShrine(): void {
 
     closeAllDrawers();
     audio.init();
-    audio.playShrinePrayer(shrinePos.x, shrinePos.z);
     const maidenX = shrinePos.x + 1.15;
     const maidenZ = shrinePos.z + 0.55;
+    audio.playKitsuneAppear(maidenX, maidenZ);
     kitsuneMaiden.showAt(
         maidenX,
         shrinePos.y,
@@ -1387,9 +1458,10 @@ function ascendMoonAtShrine(): void {
     );
     kitsuneAnchor.set(shrinePos.x, shrinePos.y + 0.15, shrinePos.z);
     kitsuneCinematicActive = true;
+    kitsuneSfxStage = 0;
 
     cinematic.play({
-        duration: 6.8,
+        duration: 7.4,
         peakTime: 0.58,
         playerPose: 'blessing',
         camera: {
@@ -1412,9 +1484,9 @@ function ascendMoonAtShrine(): void {
             moonGuideWisp.setMoonLevel(2);
             syncMoonShrineState();
             persist();
-            audio.playMilestoneCue();
             const burst = new THREE.Vector3();
             const mp = moonGuideWisp.getWorldPosition(burst) ?? shrinePos;
+            audio.playMoonAscensionPeak(mp.x, mp.z);
             sparkBursts.spawn(mp.x, mp.y, mp.z, 0x7cf7e4);
             hud.showToast('Moon ascended to Level 2 — Lunar Tide & Tidewalk awakened!', {
                 priority: 'high',
@@ -1422,6 +1494,7 @@ function ascendMoonAtShrine(): void {
         },
         onComplete: () => {
             kitsuneCinematicActive = false;
+            kitsuneSfxStage = 0;
             kitsuneMaiden.hide();
             wanderer.setCinematicPose(null);
             hud.setCinematicMode(false);
@@ -1451,20 +1524,73 @@ function updateMoonCinematicDriver(elapsed: number): void {
         return;
     }
     if (kitsuneCinematicActive && cinematic.isPlaying) {
-        kitsuneMaiden.updateAnimation(elapsed, cinematic.progress);
         const p = cinematic.progress;
+        kitsuneMaiden.updateAnimation(elapsed, p);
         const maiden = kitsuneMaiden.group.position;
-        moonCinematicTarget.set(
-            THREE.MathUtils.lerp(maiden.x, wanderer.position.x, 0.45),
-            THREE.MathUtils.lerp(maiden.y + 1.75, wanderer.position.y + 1.5, 0.4) +
-                Math.sin(p * Math.PI) * 0.45,
-            THREE.MathUtils.lerp(maiden.z, wanderer.position.z, 0.45),
-        );
-        moonGuideWisp.setCinematicTarget(
-            moonCinematicTarget,
-            THREE.MathUtils.lerp(0.7, 1.05, Math.sin(p * Math.PI)),
-            1 + Math.sin(p * Math.PI) * 0.9,
-        );
+
+        if (p >= 0.24 && kitsuneSfxStage < 1) {
+            kitsuneSfxStage = 1;
+            audio.playKaguraBells(maiden.x, maiden.z);
+        }
+        if (p >= 0.40 && kitsuneSfxStage < 2) {
+            kitsuneSfxStage = 2;
+            audio.playKaguraBells(maiden.x, maiden.z);
+        }
+        if (p >= 0.80 && kitsuneSfxStage < 3) {
+            kitsuneSfxStage = 3;
+            audio.playKitsuneDissolve(maiden.x, maiden.z);
+        }
+
+        const midX = (maiden.x + wanderer.position.x) * 0.5;
+        const midZ = (maiden.z + wanderer.position.z) * 0.5;
+        const shoulderX = wanderer.position.x + Math.cos(elapsed * 0.95) * 0.95;
+        const shoulderZ = wanderer.position.z + Math.sin(elapsed * 0.95) * 0.95;
+        const handX = THREE.MathUtils.lerp(maiden.x, wanderer.position.x, 0.32);
+        const handZ = THREE.MathUtils.lerp(maiden.z, wanderer.position.z, 0.32);
+
+        if (p < 0.24) {
+            const t = THREE.MathUtils.smoothstep(p, 0, 0.24);
+            moonCinematicTarget.set(
+                THREE.MathUtils.lerp(midX, handX, t),
+                THREE.MathUtils.lerp(wanderer.position.y + 2.2, maiden.y + 1.55, t),
+                THREE.MathUtils.lerp(midZ, handZ, t),
+            );
+            moonGuideWisp.setCinematicTarget(
+                moonCinematicTarget,
+                THREE.MathUtils.lerp(0.65, 0.78, t),
+                THREE.MathUtils.lerp(0.9, 1.15, t),
+            );
+        } else if (p <= 0.58) {
+            const t = THREE.MathUtils.smoothstep(p, 0.24, 0.58);
+            const spiralR = THREE.MathUtils.lerp(0.28, 0.08, t);
+            const spiralA = elapsed * 2.4 + t * Math.PI * 2;
+            moonCinematicTarget.set(
+                THREE.MathUtils.lerp(handX, midX, t) + Math.cos(spiralA) * spiralR,
+                THREE.MathUtils.lerp(maiden.y + 1.55, Math.max(maiden.y, wanderer.position.y) + 2.05, t),
+                THREE.MathUtils.lerp(handZ, midZ, t) + Math.sin(spiralA) * spiralR,
+            );
+            moonGuideWisp.setCinematicTarget(
+                moonCinematicTarget,
+                THREE.MathUtils.lerp(0.78, 1.12, t),
+                THREE.MathUtils.lerp(1.15, 2.05, t),
+            );
+        } else {
+            const t = THREE.MathUtils.smoothstep(p, 0.58, 1.0);
+            moonCinematicTarget.set(
+                THREE.MathUtils.lerp(midX, shoulderX, t),
+                THREE.MathUtils.lerp(
+                    Math.max(maiden.y, wanderer.position.y) + 2.05,
+                    wanderer.position.y + 1.42,
+                    t,
+                ),
+                THREE.MathUtils.lerp(midZ, shoulderZ, t),
+            );
+            moonGuideWisp.setCinematicTarget(
+                moonCinematicTarget,
+                THREE.MathUtils.lerp(1.12, 0.78, t),
+                THREE.MathUtils.lerp(2.05, 1.0, t),
+            );
+        }
         return;
     }
     if (moonGuideWisp.isCinematic()) {
@@ -1481,7 +1607,7 @@ function formatMoonCooldown(ms: number): string {
     return minutes > 0 ? `${minutes}:${String(seconds).padStart(2, '0')}` : `${seconds}s`;
 }
 
-function updateMoonFrame(): void {
+function updateMoonFrame(dt: number): void {
     const now = Date.now();
     const timedActive = isTimedWaterWalkActive(now);
 
@@ -1509,12 +1635,28 @@ function updateMoonFrame(): void {
                     wanderer.position.y < tide.currentY + 0.35,
             );
         if (overDeepWater) {
-            if (moonReviveDeadlineMs <= 0) openMoonReviveModal(now);
+            if (moonDrownTimer <= 0 && moonReviveDeadlineMs <= 0) {
+                moonDrownTimer = MOON_DROWN_ANIM_SECONDS;
+                wanderer.setDrowning(true);
+                joystick.reset();
+                for (const key of Object.keys(keys)) keys[key] = false;
+                syncInterfaceChrome();
+                water.spawnRipple(wanderer.position.x, wanderer.position.z, 1.4);
+                audio.init();
+                audio.playWaterPlop(0.75, 0.22, wanderer.position.x, wanderer.position.z);
+            }
         } else {
             const keepWalk = hasActiveWaterWalk(now);
             wanderer.setWaterWalk(keepWalk);
             moonGuideWisp.setCompanionActive(keepWalk, moonLevel);
             hud.showToast('Lunar Tidewalk faded');
+        }
+    }
+
+    if (moonDrownTimer > 0) {
+        moonDrownTimer = Math.max(0, moonDrownTimer - dt);
+        if (moonDrownTimer <= 0 && moonReviveDeadlineMs <= 0) {
+            openMoonReviveModal(now);
         }
     }
 
@@ -1547,6 +1689,7 @@ function updateMoonFrame(): void {
             walkRemain > 0 || walkCooldown > 0,
             walkRemain > 0,
         );
+        if (moonDrawer.isOpen()) syncMoonDrawer(now);
     }
 }
 
@@ -2608,11 +2751,15 @@ const zoneManager: ZoneManager = new ZoneManager({
         hud.setCinematicMode(false);
         hud.onZoneChanged();
         moonGuideWisp.cancel();
+        moonDrownTimer = 0;
+        wanderer.setDrowning(false);
         closeMoonReviveModal();
         kitsuneCinematicActive = false;
+        kitsuneSfxStage = 0;
         kitsuneMaiden.hide();
         moonGuideWisp.setMoonLevel(moonLevel);
         syncWaterWalkBlessing();
+        syncInterfaceChrome();
         const zoneDisplayName = getZoneDisplayName(zone.id);
         hud.setZoneName(zoneDisplayName);
         if (!entryPortal.isOpen()) awaitingZoneBanner = true;
@@ -2709,6 +2856,16 @@ if (import.meta.env.DEV) {
                     setHighTide: (high) => {
                         tide.setHighTide(high);
                         syncHudWeather();
+                    },
+                    getTimeOfDaySeconds: () => editorCycleSecondsOverride,
+                    getLiveCycleSeconds: () => getSyncedCycleSeconds(),
+                    setTimeOfDaySeconds: (seconds) => {
+                        editorCycleSecondsOverride = seconds;
+                        cycleElapsed =
+                            seconds !== null ? seconds : getSyncedCycleSeconds();
+                        timeMode = atmosphere.getCurrentPhase(cycleElapsed);
+                        syncHudWeather();
+                        syncMoonShrineState();
                     },
                     onBeforeSave: () => {
                         const z = zoneManager.getCurrent();
@@ -2862,7 +3019,7 @@ window.addEventListener('keydown', (e) => {
         return;
     }
     const k = e.key.toLowerCase();
-    if (moonReviveDeadlineMs > 0) return;
+    if (moonDrownTimer > 0 || moonReviveDeadlineMs > 0) return;
     if (cinematic.isPlaying) {
         if (e.code === 'Space' || k === 'escape') {
             e.preventDefault();
@@ -2886,6 +3043,18 @@ window.addEventListener('keydown', (e) => {
     } else if (e.key === 'Enter' && friendsChatOverlay.isAvailable() && !hasOpenInterface()) {
         e.preventDefault();
         friendsChatOverlay.focusInput();
+    } else if (k === 'm' && !instrumentOverlay.isOpen()) {
+        e.preventDefault();
+        audio.init();
+        if (moonDrawer.isOpen()) {
+            closeAllDrawers();
+        } else {
+            closeAllDrawers();
+            syncMoonDrawer();
+            moonDrawer.setOpen(true);
+            syncInterfaceChrome();
+            hud.revealMobileHud();
+        }
     } else if (k === 'g' && !instrumentOverlay.isOpen()) {
         if (!activeQuest?.canGuide) return;
         if (hasBlockingModalOpen() && !unifiedMenu.isOpen()) return;
@@ -3016,6 +3185,7 @@ function handleGroundTap(clientX: number, clientY: number): void {
         sceneEditor?.isActive ||
         zoneManager.isTransitioning ||
         entryPortal.isOpen() ||
+        moonDrownTimer > 0 ||
         moonReviveDeadlineMs > 0
     ) {
         return;
@@ -3359,7 +3529,9 @@ function animate(now: number): void {
     const dt = Math.min(0.05, frameMs / 1000);
     lastTime = now;
     elapsedTime += dt;
-    cycleElapsed = getSyncedCycleSeconds();
+    const liveCycleSeconds = getSyncedCycleSeconds();
+    cycleElapsed =
+        editorCycleSecondsOverride !== null ? editorCycleSecondsOverride : liveCycleSeconds;
 
     const zone = zoneManager.getCurrent();
     const tideY = tide.update(dt);
@@ -3423,6 +3595,7 @@ function animate(now: number): void {
             !cinematic.isPlaying &&
             !instrumentOverlay.isOpen() &&
             !entryPortal.isOpen() &&
+            moonDrownTimer <= 0 &&
             moonReviveDeadlineMs <= 0
         ) {
             if (keys['w']) manualDir.add(camForward);
@@ -3458,7 +3631,7 @@ function animate(now: number): void {
             wanderer.position,
             timeCfg,
             !cinematic.isPlaying && !wanderer.sitting,
-            Math.floor(cycleElapsed / FULL_DAY_CYCLE_SECONDS),
+            Math.floor(liveCycleSeconds / FULL_DAY_CYCLE_SECONDS),
             collectedSpotMap.get(zone.id),
         );
         forestWispSystem.update(
@@ -3772,7 +3945,7 @@ function animate(now: number): void {
     }
 
     sceneEditor?.syncCamera(activeCamera);
-    updateMoonFrame();
+    updateMoonFrame(dt);
     audioRightVec.set(1, 0, 0).applyQuaternion(activeCamera.quaternion);
     audio.update(dt, timeMode, tide.highTide, atmosphere.getRainFactor(), {
         x: wanderer.position.x,

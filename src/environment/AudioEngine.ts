@@ -903,6 +903,203 @@ export class AudioEngine {
         this.trackOneShot(1.9);
     }
 
+    /** Airy spirit wind swell + mystical In-sen pentatonic pluck cascade when the Kitsune Maiden appears. */
+    public playKitsuneAppear(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const sfxOut = this.createSpatialSend(this.buses.sfx, x, z, 28, 0.42);
+        const chimeOut = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.52);
+
+        if (this.pinkBuf) {
+            const breeze = ctx.createBufferSource();
+            breeze.buffer = this.pinkBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.Q.value = 1.6;
+            bp.frequency.setValueAtTime(260, now);
+            bp.frequency.exponentialRampToValueAtTime(980, now + 0.65);
+            bp.frequency.exponentialRampToValueAtTime(420, now + 1.45);
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.0005, now);
+            g.gain.exponentialRampToValueAtTime(0.22, now + 0.35);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 1.5);
+            breeze.connect(bp);
+            bp.connect(g);
+            g.connect(sfxOut);
+            breeze.start(now, Math.random() * 1.5, 1.55);
+        }
+
+        // In-sen pentatonic cascade (D4, Eb4, G4, A4, C5, D5)
+        [293.66, 311.13, 392.0, 440.0, 523.25, 587.33].forEach((freq, idx) => {
+            const t = now + 0.14 + idx * 0.11;
+            const osc = ctx.createOscillator();
+            const harm = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            harm.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            harm.frequency.setValueAtTime(freq * 2, t);
+            const harmGain = ctx.createGain();
+            harmGain.gain.value = 0.25;
+            g.gain.setValueAtTime(0.0005, t);
+            g.gain.exponentialRampToValueAtTime(0.075, t + 0.025);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 1.25);
+            osc.connect(g);
+            harm.connect(harmGain);
+            harmGain.connect(g);
+            g.connect(chimeOut);
+            osc.start(t);
+            harm.start(t);
+            osc.stop(t + 1.3);
+            harm.stop(t + 1.3);
+        });
+        this.trackOneShot(2.0);
+    }
+
+    /** Delicate 3-shake shrine maiden Kagura Suzu bell cluster. */
+    public playKaguraBells(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.48);
+        const partials = [2349.32, 2959.96, 3729.31, 4698.64];
+
+        for (let shake = 0; shake < 3; shake++) {
+            const t = now + shake * 0.14;
+            const amp = shake === 1 ? 0.042 : 0.032;
+            for (const baseFreq of partials) {
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(baseFreq * (0.985 + Math.random() * 0.03), t);
+                g.gain.setValueAtTime(0.0005, t);
+                g.gain.exponentialRampToValueAtTime(amp, t + 0.006);
+                g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+                osc.connect(g);
+                g.connect(out);
+                osc.start(t);
+                osc.stop(t + 0.36);
+            }
+            if (this.whiteBuf) {
+                const shimmer = ctx.createBufferSource();
+                shimmer.buffer = this.whiteBuf;
+                const hp = ctx.createBiquadFilter();
+                hp.type = 'highpass';
+                hp.frequency.value = 6500;
+                const sg = ctx.createGain();
+                sg.gain.setValueAtTime(0.001, t);
+                sg.gain.exponentialRampToValueAtTime(0.045, t + 0.008);
+                sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+                shimmer.connect(hp);
+                hp.connect(sg);
+                sg.connect(out);
+                shimmer.start(t, Math.random() * 0.4, 0.13);
+            }
+        }
+        this.trackOneShot(0.8);
+    }
+
+    /** Deep shrine bell + radiant celestial chord swell at Moon Level 2 ascension peak. */
+    public playMoonAscensionPeak(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 34, 0.56);
+
+        // Deep resonant temple bell / singing-bowl fundamental (D3 + D4)
+        [146.83, 293.66].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = idx === 0 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(freq, now);
+            g.gain.setValueAtTime(0.0008, now);
+            g.gain.exponentialRampToValueAtTime(idx === 0 ? 0.14 : 0.095, now + 0.045);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 2.8);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(now);
+            osc.stop(now + 2.85);
+        });
+
+        // Radiant ascending D-major/open-fifth shimmer (D5, A5, D6, F#6, A6)
+        [587.33, 880.0, 1174.66, 1479.98, 1760.0].forEach((freq, idx) => {
+            const t = now + 0.04 + idx * 0.08;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            g.gain.setValueAtTime(0.0005, t);
+            g.gain.exponentialRampToValueAtTime(0.085 / (1 + idx * 0.14), t + 0.03);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(t);
+            osc.stop(t + 2.25);
+        });
+
+        if (this.pinkBuf) {
+            const bloom = ctx.createBufferSource();
+            bloom.buffer = this.pinkBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.Q.value = 1.2;
+            bp.frequency.setValueAtTime(700, now);
+            bp.frequency.exponentialRampToValueAtTime(1800, now + 0.55);
+            const bg = ctx.createGain();
+            bg.gain.setValueAtTime(0.0005, now);
+            bg.gain.exponentialRampToValueAtTime(0.14, now + 0.18);
+            bg.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
+            bloom.connect(bp);
+            bp.connect(bg);
+            bg.connect(out);
+            bloom.start(now, Math.random() * 1.2, 1.5);
+        }
+        this.trackOneShot(2.9);
+    }
+
+    /** Soft descending chime whisper & fading breeze as the Kitsune Maiden dissolves into wisps. */
+    public playKitsuneDissolve(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.45);
+
+        [880.0, 783.99, 587.33].forEach((freq, idx) => {
+            const t = now + idx * 0.14;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            g.gain.setValueAtTime(0.0005, t);
+            g.gain.exponentialRampToValueAtTime(0.065, t + 0.03);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(t);
+            osc.stop(t + 1.35);
+        });
+
+        if (this.pinkBuf) {
+            const fadeBreeze = ctx.createBufferSource();
+            fadeBreeze.buffer = this.pinkBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.Q.value = 1.8;
+            bp.frequency.setValueAtTime(900, now);
+            bp.frequency.exponentialRampToValueAtTime(360, now + 1.2);
+            const bg = ctx.createGain();
+            bg.gain.setValueAtTime(0.0005, now);
+            bg.gain.exponentialRampToValueAtTime(0.12, now + 0.15);
+            bg.gain.exponentialRampToValueAtTime(0.0001, now + 1.25);
+            fadeBreeze.connect(bp);
+            bp.connect(bg);
+            bg.connect(out);
+            fadeBreeze.start(now, Math.random() * 1.2, 1.3);
+        }
+        this.trackOneShot(1.5);
+    }
+
     /** Hollow descending wind/resonance when the dark torii absorbs the water-walking blessing. */
     public playToriiAbsorb(x?: number, z?: number): void {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;

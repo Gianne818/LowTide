@@ -417,6 +417,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             interactables: [...interactables, ...placedProps.interactables],
             moments: [...TERRACE_MOMENTS, ...terrain.moments],
             resourceSpots: placedProps.resourceSpots,
+            wispSpots: placedProps.wispSpots,
             terrain,
             warmLights,
             lanternPoints,

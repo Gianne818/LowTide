@@ -700,6 +700,110 @@ export class WandererRig {
         this.headPivot.rotation.z = THREE.MathUtils.lerp(this.headPivot.rotation.z, 0, dt * 6);
     }
 
+    public updateDrownPose(dt: number, elapsedTime: number, sinkProgress: number): void {
+        const p = THREE.MathUtils.clamp(sinkProgress, 0, 1);
+        const sink = p * p * (3 - 2 * p);
+        const flailAmp = Math.sin(p * Math.PI * 0.85) * 0.65 + 0.35;
+        const rate = Math.min(1, dt * 10);
+        const bob = Math.sin(elapsedTime * (4.5 + flailAmp * 3.5)) * (0.025 + flailAmp * 0.025);
+
+        this.bodyGroup.position.y = THREE.MathUtils.lerp(
+            this.bodyGroup.position.y,
+            -0.44 * sink + bob,
+            rate,
+        );
+        this.bodyGroup.position.z = THREE.MathUtils.lerp(
+            this.bodyGroup.position.z,
+            -0.04 * sink,
+            rate,
+        );
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(
+            this.torsoGroup.rotation.x,
+            -0.18 * sink + Math.sin(elapsedTime * 5.2) * 0.07 * flailAmp,
+            rate,
+        );
+
+        const armWave = Math.sin(elapsedTime * (5.0 + flailAmp * 5.0));
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(
+            this.leftArmPivot.rotation.x,
+            -1.65 + armWave * 0.55 * flailAmp,
+            rate,
+        );
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(
+            this.rightArmPivot.rotation.x,
+            -1.65 - armWave * 0.55 * flailAmp,
+            rate,
+        );
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(
+            this.leftArmPivot.rotation.z,
+            -0.48 - Math.abs(armWave) * 0.25 * flailAmp,
+            rate,
+        );
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(
+            this.rightArmPivot.rotation.z,
+            0.48 + Math.abs(armWave) * 0.25 * flailAmp,
+            rate,
+        );
+
+        const kick = Math.sin(elapsedTime * 7.5);
+        this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(
+            this.leftHipPivot.rotation.x,
+            kick * 0.42 * flailAmp - 0.18,
+            rate,
+        );
+        this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(
+            this.rightHipPivot.rotation.x,
+            -kick * 0.42 * flailAmp - 0.18,
+            rate,
+        );
+        this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(
+            this.leftKneePivot.rotation.x,
+            0.55 + Math.max(0, -kick) * 0.45,
+            rate,
+        );
+        this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(
+            this.rightKneePivot.rotation.x,
+            0.55 + Math.max(0, kick) * 0.45,
+            rate,
+        );
+
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(
+            this.headPivot.rotation.x,
+            -0.32 * sink + Math.sin(elapsedTime * 6.0) * 0.06,
+            rate,
+        );
+        this.headPivot.rotation.y = THREE.MathUtils.lerp(
+            this.headPivot.rotation.y,
+            Math.sin(elapsedTime * 4.2) * 0.18 * flailAmp,
+            rate,
+        );
+        this.headPivot.rotation.z = THREE.MathUtils.lerp(
+            this.headPivot.rotation.z,
+            Math.cos(elapsedTime * 4.6) * 0.1 * flailAmp,
+            rate,
+        );
+
+        this.cloakPivot.rotation.x = THREE.MathUtils.lerp(
+            this.cloakPivot.rotation.x,
+            0.52 * sink,
+            rate,
+        );
+        this.cloakPivot.scale.y = THREE.MathUtils.lerp(this.cloakPivot.scale.y, 0.9, rate);
+
+        this.updateEyes(dt, true);
+        this.hairGroup.rotation.z = Math.sin(elapsedTime * 4.8) * 0.018;
+        this.scarfTailL.rotation.x = THREE.MathUtils.lerp(
+            this.scarfTailL.rotation.x,
+            0.35 + Math.sin(elapsedTime * 5.2) * 0.12,
+            rate,
+        );
+        this.scarfTailR.rotation.x = THREE.MathUtils.lerp(
+            this.scarfTailR.rotation.x,
+            0.35 + Math.cos(elapsedTime * 4.9 + 0.6) * 0.12,
+            rate,
+        );
+    }
+
     public updateWalkPose(
         dt: number,
         walkPhase: number,

@@ -1,5 +1,11 @@
 import './editor.css';
 import * as THREE from 'three';
+import {
+    DIURNAL_PHASES,
+    getDiurnalCyclePosition,
+    PHASE_DURATION_SECONDS,
+    TIME_CONFIGS,
+} from '../assets/palettes/timePalettes';
 import { HIGH_TIDE_Y } from '../environment/TideSystem';
 import type { CustomZoneData } from '../zones/customZone';
 import {
@@ -40,6 +46,9 @@ export interface SceneEditorDeps {
     readonly setWaterWalk?: (enabled: boolean) => void;
     readonly getHighTide?: () => boolean;
     readonly setHighTide?: (high: boolean) => void;
+    readonly getTimeOfDaySeconds?: () => number | null;
+    readonly getLiveCycleSeconds?: () => number;
+    readonly setTimeOfDaySeconds?: (seconds: number | null) => void;
     readonly onBeforeSave?: () => void;
     readonly onSaveError?: () => void;
 }
@@ -124,6 +133,9 @@ export class SceneEditor {
     private readonly worldEraseInput: HTMLInputElement;
     private readonly waterWalkInput: HTMLInputElement;
     private readonly highTideInput: HTMLInputElement;
+    private readonly timeSliderInput: HTMLInputElement;
+    private readonly timeSliderVal: HTMLSpanElement;
+    private readonly timePresetButtons = new Map<'live' | number, HTMLButtonElement>();
     private readonly zoneSelect: HTMLSelectElement;
     private readonly newZoneCard: HTMLDivElement;
     private readonly exitZoneSelect: HTMLSelectElement;
@@ -404,7 +416,56 @@ export class SceneEditor {
         this.highTideInput.addEventListener('change', () => {
             this.deps.setHighTide?.(this.highTideInput.checked);
         });
-        previewSec.append(walkRow.label, tideRow.label);
+
+        const cycleTotal = PHASE_DURATION_SECONDS * DIURNAL_PHASES.length;
+        const timeCard = this.el('div', 'lt-card');
+        const timeHeader = this.el('div', 'lt-row');
+        timeHeader.style.justifyContent = 'space-between';
+        this.timeSliderVal = this.textEl('span', 'lt-hint', 'Live');
+        timeHeader.append(this.textEl('span', 'lt-label', 'Time of Day'), this.timeSliderVal);
+
+        this.timeSliderInput = document.createElement('input');
+        this.timeSliderInput.type = 'range';
+        this.timeSliderInput.min = '0';
+        this.timeSliderInput.max = String(cycleTotal);
+        this.timeSliderInput.step = '2';
+        this.timeSliderInput.value = '0';
+        this.timeSliderInput.className = 'lt-range';
+        this.timeSliderInput.addEventListener('input', () => {
+            const sec = Number(this.timeSliderInput.value);
+            this.deps.setTimeOfDaySeconds?.(sec);
+            this.syncTimeOfDayUi();
+        });
+        const timeSliderRow = this.el('div', 'lt-slider-row');
+        timeSliderRow.append(this.timeSliderInput);
+
+        const timePresets = this.el('div', 'lt-time-grid');
+        const liveBtn = this.btn('Live', 'lt-btn', () => {
+            this.deps.setTimeOfDaySeconds?.(null);
+            this.syncTimeOfDayUi();
+        });
+        this.timePresetButtons.set('live', liveBtn);
+        timePresets.append(liveBtn);
+        DIURNAL_PHASES.forEach((phase, idx) => {
+            const startSec = idx * PHASE_DURATION_SECONDS;
+            const shortLabel =
+                phase === 'morning'
+                    ? 'Morn'
+                    : phase === 'golden'
+                      ? 'Gold'
+                      : phase === 'dusk'
+                        ? 'Dusk'
+                        : 'Night';
+            const b = this.btn(shortLabel, 'lt-btn', () => {
+                this.deps.setTimeOfDaySeconds?.(startSec);
+                this.syncTimeOfDayUi();
+            });
+            b.title = `Jump to ${TIME_CONFIGS[phase].label}`;
+            this.timePresetButtons.set(startSec, b);
+            timePresets.append(b);
+        });
+        timeCard.append(timeHeader, timeSliderRow, timePresets);
+        previewSec.append(walkRow.label, tideRow.label, timeCard);
 
         worldPane.append(zoneSec, previewSec, regionSec, spSec);
         this.tabPanes.set('world', worldPane);
@@ -533,6 +594,7 @@ export class SceneEditor {
         const zone = this.deps.getZone();
         this.waterWalkInput.checked = Boolean(this.deps.getWaterWalk?.());
         this.highTideInput.checked = this.deps.getHighTide?.() ?? true;
+        this.syncTimeOfDayUi();
         this.hydrateZoneProps();
         this.syncZoneDropdowns();
         this.viewport.syncSpawnMarkers(zone, this.active && this.showSpawns);
@@ -645,6 +707,27 @@ export class SceneEditor {
         }
         this.zoneSelect.value = curId;
         this.syncFogThicknessUi(this.deps.getZone()?.terrain?.fogThickness ?? 0);
+    }
+
+    private syncTimeOfDayUi(): void {
+        const total = PHASE_DURATION_SECONDS * DIURNAL_PHASES.length;
+        const override = this.deps.getTimeOfDaySeconds?.() ?? null;
+        const effective =
+            override !== null ? override : (this.deps.getLiveCycleSeconds?.() ?? 0);
+        const wrapped = ((effective % total) + total) % total;
+        const pos = getDiurnalCyclePosition(wrapped);
+        const phaseLabel = TIME_CONFIGS[pos.displayPhase].label;
+        this.timeSliderInput.value = String(Math.round(wrapped));
+        this.timeSliderVal.textContent =
+            override === null ? `Live · ${phaseLabel}` : `${phaseLabel} (${Math.round(wrapped)}s)`;
+        for (const [key, btn] of this.timePresetButtons) {
+            const active =
+                key === 'live'
+                    ? override === null
+                    : override !== null &&
+                      Math.floor(wrapped / PHASE_DURATION_SECONDS) * PHASE_DURATION_SECONDS === key;
+            btn.classList.toggle('active', active);
+        }
     }
 
     private syncFogThicknessUi(v: number): void {

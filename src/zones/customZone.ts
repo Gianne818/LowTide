@@ -115,6 +115,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                 interactables: [...placedProps.interactables],
                 moments: [...terrain.moments],
                 resourceSpots: placedProps.resourceSpots,
+                wispSpots: placedProps.wispSpots,
                 terrain,
                 warmLights: placedProps.warmLights,
                 lanternPoints: placedProps.lanternPoints,
