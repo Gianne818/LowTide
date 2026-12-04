@@ -1002,11 +1002,11 @@ export class WandererRig {
     public updateMoonAbilityPose(
         dt: number,
         progress: number,
-        kind: 'tide' | 'tidewalk',
+        kind: 'tide' | 'tidewalk' | 'glide',
     ): void {
         const rate = Math.min(1, dt * 14);
         const env = Math.sin(Math.max(0, Math.min(1, progress)) * Math.PI);
-        if (kind === 'tide') {
+        if (kind === 'tide' || kind === 'glide') {
             this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, -1.5 * env, rate);
             this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, -0.65 * env, rate);
             this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, -1.5 * env, rate);

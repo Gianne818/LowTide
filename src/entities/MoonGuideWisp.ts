@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type MoonAbilityKind = 'tide' | 'tidewalk';
+export type MoonAbilityKind = 'tide' | 'tidewalk' | 'glide';
 
 export interface MoonGuideWispOptions {
     readonly onSummon?: (x: number, y: number, z: number) => void;
@@ -151,6 +151,7 @@ export class MoonGuideWisp {
     private readonly halo: THREE.Sprite;
     private readonly light: THREE.PointLight;
     private readonly lv2Ring: THREE.Mesh;
+    private readonly lv3Ring: THREE.Mesh;
 
     private readonly headSparkles: THREE.Mesh[] = [];
     private readonly motes: THREE.Mesh[] = [];
@@ -170,10 +171,18 @@ export class MoonGuideWisp {
     private readonly emergeMat: THREE.MeshBasicMaterial;
     private readonly emergeMotes: THREE.Mesh[] = [];
     private readonly emergeRing: THREE.Mesh;
+    private readonly glideGroup = new THREE.Group();
+    private readonly glideRing: THREE.Mesh;
+    private readonly glideRingMat: THREE.MeshBasicMaterial;
+    private readonly glideMotes: THREE.InstancedMesh;
+    private readonly glideMoteMat: THREE.MeshBasicMaterial;
+    private readonly glideDummy = new THREE.Object3D();
+    private readonly glideSeeds: Array<{ angle: number; radius: number; speed: number }> = [];
     private emergeAge = -1;
     private abilityWaveAge = -1;
     private abilityWaveStartY = 0;
     private showerAge = -1;
+    private glideAge = -1;
     private readonly abilityOrigin = new THREE.Vector3();
     private readonly showerOrigin = new THREE.Vector3();
     private readonly showerTarget = new THREE.Vector3();
@@ -190,7 +199,7 @@ export class MoonGuideWisp {
     private elapsed = 0;
     private mode: 'hidden' | 'guide' | 'companion' | 'cinematic' | 'ability' = 'hidden';
     private companionEnabled = false;
-    private moonLevel: 1 | 2 = 1;
+    private moonLevel: 1 | 2 | 3 = 1;
     private vanishTimer = -1;
     private vanishBaseScale = 0.78;
     private skipGuideScaleIn = false;
@@ -299,6 +308,31 @@ export class MoonGuideWisp {
         this.vessel.add(this.lv2Ring);
         this.geometries.push(lv2Geo);
         this.materials.push(lv2Mat);
+
+        // Level 3 outer celestial halo ring + twin orbital prism shards (always visible = true)
+        const lv3Geo = new THREE.TorusGeometry(0.62, 0.011, 8, 42);
+        const lv3Mat = new THREE.MeshBasicMaterial({
+            color: 0xb6e8ff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.lv3Ring = new THREE.Mesh(lv3Geo, lv3Mat);
+        this.lv3Ring.rotation.set(-0.52, -0.35, 0);
+        this.lv3Ring.visible = true;
+        this.lv3Ring.scale.setScalar(0.0001);
+
+        const lv3ShardGeo = new THREE.OctahedronGeometry(0.042, 0);
+        for (const sx of [-0.62, 0.62] as const) {
+            const shard = new THREE.Mesh(lv3ShardGeo, lv3Mat);
+            shard.position.set(sx, 0, 0);
+            shard.scale.set(0.75, 1.35, 0.75);
+            this.lv3Ring.add(shard);
+        }
+        this.vessel.add(this.lv3Ring);
+        this.geometries.push(lv3Geo, lv3ShardGeo);
+        this.materials.push(lv3Mat);
 
         // Orbiting head diamond sparkles
         for (let i = 0; i < HEAD_SPARKLE_COUNT; i++) {
@@ -416,6 +450,51 @@ export class MoonGuideWisp {
         this.emergeRing.renderOrder = 8;
         this.emergeGroup.add(this.emergeRing);
         scene.add(this.emergeGroup);
+
+        // Pre-allocated Lunar Glide upward crescent-wind burst & 16 rising feather-motes
+        const glideRingGeo = new THREE.RingGeometry(0.42, 0.56, 48);
+        glideRingGeo.rotateX(-Math.PI / 2);
+        this.glideRingMat = new THREE.MeshBasicMaterial({
+            color: 0xa6ecff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+        });
+        this.glideRing = new THREE.Mesh(glideRingGeo, this.glideRingMat);
+        this.glideRing.visible = true;
+        this.glideRing.scale.setScalar(0.001);
+        this.glideRing.renderOrder = 8;
+        this.glideGroup.add(this.glideRing);
+
+        const glideMoteGeo = new THREE.OctahedronGeometry(0.048, 0);
+        this.glideMoteMat = new THREE.MeshBasicMaterial({
+            color: 0xd6f7ff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        const GLIDE_MOTE_COUNT = 16;
+        this.glideMotes = new THREE.InstancedMesh(glideMoteGeo, this.glideMoteMat, GLIDE_MOTE_COUNT);
+        this.glideMotes.visible = true;
+        this.glideMotes.frustumCulled = false;
+        this.glideDummy.scale.setScalar(0);
+        this.glideDummy.updateMatrix();
+        for (let i = 0; i < GLIDE_MOTE_COUNT; i++) {
+            this.glideMotes.setMatrixAt(i, this.glideDummy.matrix);
+            this.glideSeeds.push({
+                angle: (i / GLIDE_MOTE_COUNT) * Math.PI * 2,
+                radius: 0.35 + (i % 4) * 0.14,
+                speed: 2.2 + (i % 3) * 0.65,
+            });
+        }
+        this.glideMotes.instanceMatrix.needsUpdate = true;
+        this.glideGroup.add(this.glideMotes);
+        scene.add(this.glideGroup);
+        this.geometries.push(glideRingGeo, glideMoteGeo);
+        this.abilityMaterials.push(this.glideRingMat, this.glideMoteMat);
     }
 
     private syncLightPosition(): void {
@@ -434,10 +513,12 @@ export class MoonGuideWisp {
         return this.mode === 'cinematic';
     }
 
-    public setMoonLevel(level: 1 | 2): void {
+    public setMoonLevel(level: 1 | 2 | 3): void {
         this.moonLevel = level;
         this.lv2Ring.scale.setScalar(level >= 2 ? 1 : 0.0001);
         (this.lv2Ring.material as THREE.MeshBasicMaterial).opacity = level >= 2 ? 0.72 : 0;
+        this.lv3Ring.scale.setScalar(level >= 3 ? 1 : 0.0001);
+        (this.lv3Ring.material as THREE.MeshBasicMaterial).opacity = level >= 3 ? 0.68 : 0;
     }
 
     private isCurrentlyVisible(): boolean {
@@ -449,7 +530,7 @@ export class MoonGuideWisp {
         this.emergeGroup.position.copy(origin);
     }
 
-    public setCompanionActive(active: boolean, level?: 1 | 2): void {
+    public setCompanionActive(active: boolean, level?: 1 | 2 | 3): void {
         if (level) this.setMoonLevel(level);
         this.companionEnabled = active;
         if (active && this.mode === 'hidden') {
@@ -516,15 +597,20 @@ export class MoonGuideWisp {
                 const isMote = this.motes.some((m) => m.material === mat);
                 const isAura = mat === this.crescentAura.material;
                 const isRing = mat === this.lv2Ring.material;
-                mat.opacity = isRing
-                    ? this.moonLevel >= 2
-                        ? 0.72
+                const isLv3Ring = mat === this.lv3Ring.material;
+                mat.opacity = isLv3Ring
+                    ? this.moonLevel >= 3
+                        ? 0.68
                         : 0
-                    : isAura
-                      ? 0.38
-                      : isMote
-                        ? 0.65
-                        : 0.95;
+                    : isRing
+                      ? this.moonLevel >= 2
+                          ? 0.72
+                          : 0
+                      : isAura
+                        ? 0.38
+                        : isMote
+                          ? 0.65
+                          : 0.95;
             }
         }
     }
@@ -556,6 +642,10 @@ export class MoonGuideWisp {
         if (this.moonLevel >= 2) {
             this.lv2Ring.rotation.z = t * 0.9;
             this.lv2Ring.rotation.x = 0.65 + Math.sin(t * 1.1) * 0.2;
+        }
+        if (this.moonLevel >= 3) {
+            this.lv3Ring.rotation.z = -t * 0.7;
+            this.lv3Ring.rotation.y = -0.35 + Math.cos(t * 0.9) * 0.25;
         }
     }
 
@@ -672,6 +762,9 @@ export class MoonGuideWisp {
             this.showerAge = 0;
             this.showerOrigin.copy(this.abilityOrigin);
             this.showerTarget.copy(targetPos);
+        } else if (kind === 'glide') {
+            this.glideAge = 0;
+            this.glideGroup.position.copy(targetPos);
         }
     }
 
@@ -757,6 +850,43 @@ export class MoonGuideWisp {
                     mote.rotation.set(ang, ang * 1.4, 0);
                     mote.scale.setScalar(Math.max(0.0001, Math.sin(localT * Math.PI) * 1.15));
                 }
+            }
+        }
+
+        if (this.glideAge >= 0) {
+            this.glideAge += dt;
+            const duration = 1.25;
+            const t = this.glideAge / duration;
+            if (playerPos) this.glideGroup.position.set(playerPos.x, playerPos.y, playerPos.z);
+            if (t >= 1) {
+                this.glideAge = -1;
+                this.glideRingMat.opacity = 0;
+                this.glideRing.scale.setScalar(0.001);
+                this.glideMoteMat.opacity = 0;
+                this.glideDummy.scale.setScalar(0);
+                this.glideDummy.updateMatrix();
+                for (let i = 0; i < this.glideSeeds.length; i++) {
+                    this.glideMotes.setMatrixAt(i, this.glideDummy.matrix);
+                }
+                this.glideMotes.instanceMatrix.needsUpdate = true;
+            } else {
+                const ease = 1 - Math.pow(1 - t, 2.2);
+                this.glideRing.position.y = 0.08 + ease * 1.45;
+                this.glideRing.scale.setScalar(0.55 + ease * 2.6);
+                this.glideRingMat.opacity = Math.sin(t * Math.PI) * 0.72;
+                this.glideMoteMat.opacity = Math.sin(t * Math.PI) * 0.9;
+                for (let i = 0; i < this.glideSeeds.length; i++) {
+                    const seed = this.glideSeeds[i]!;
+                    const ang = seed.angle + t * seed.speed * 1.6;
+                    const r = seed.radius + ease * 0.85;
+                    const y = 0.1 + ease * (1.8 + (i % 3) * 0.35);
+                    this.glideDummy.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
+                    this.glideDummy.rotation.set(ang, t * 4, i);
+                    this.glideDummy.scale.setScalar(Math.max(0.0001, Math.sin(t * Math.PI) * 1.1));
+                    this.glideDummy.updateMatrix();
+                    this.glideMotes.setMatrixAt(i, this.glideDummy.matrix);
+                }
+                this.glideMotes.instanceMatrix.needsUpdate = true;
             }
         }
     }
@@ -890,15 +1020,20 @@ export class MoonGuideWisp {
                 const isMote = this.motes.some((m) => m.material === mat);
                 const isAura = mat === this.crescentAura.material;
                 const isRing = mat === this.lv2Ring.material;
-                const base = isRing
-                    ? this.moonLevel >= 2
-                        ? 0.72
+                const isLv3Ring = mat === this.lv3Ring.material;
+                const base = isLv3Ring
+                    ? this.moonLevel >= 3
+                        ? 0.68
                         : 0
-                    : isAura
-                      ? 0.38
-                      : isMote
-                        ? 0.65
-                        : 0.95;
+                    : isRing
+                      ? this.moonLevel >= 2
+                          ? 0.72
+                          : 0
+                      : isAura
+                        ? 0.38
+                        : isMote
+                          ? 0.65
+                          : 0.95;
                 mat.opacity = base * opacity;
             }
         }
@@ -945,6 +1080,7 @@ export class MoonGuideWisp {
         this.abilityWaveMesh.removeFromParent();
         this.showerGroup.removeFromParent();
         this.emergeGroup.removeFromParent();
+        this.glideGroup.removeFromParent();
         for (const geometry of this.geometries) geometry.dispose();
         for (const material of this.materials) material.dispose();
         for (const material of this.abilityMaterials) material.dispose();

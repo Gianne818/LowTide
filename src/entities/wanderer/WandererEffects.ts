@@ -14,6 +14,7 @@ interface SlipstreamMote {
 
 const TRAIL_MOTE_COUNT = 32;
 const BLESSING_MOTE_COUNT = 24;
+const GLIDE_MOTE_COUNT = 14;
 
 export class WandererEffects {
     private readonly scene: THREE.Scene;
@@ -38,6 +39,11 @@ export class WandererEffects {
 
     private readonly baseHaloColor = new THREE.Color(0xffffff);
     private readonly boostHaloColor = new THREE.Color(0x88dcff);
+    private readonly glideRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+    private readonly glideMotes: THREE.InstancedMesh;
+    private readonly glideMoteMat: THREE.MeshBasicMaterial;
+    private readonly glideDummy = new THREE.Object3D();
+    private glideBlend = 0;
     private readonly geos: THREE.BufferGeometry[] = [];
     private readonly mats: THREE.Material[] = [];
 
@@ -132,6 +138,44 @@ export class WandererEffects {
         this.mats.push(haloMat, this.trailMat, ringMat, blessRingMat, this.blessingMat);
 
         this.scene.add(this.waypointRing, this.trailPoints, this.blessingRing, this.blessingPoints);
+
+        // Lunar Glide under-foot ring & pre-allocated InstancedMesh star-motes
+        const glideRingGeo = new THREE.RingGeometry(0.32, 0.44, 28);
+        glideRingGeo.rotateX(-Math.PI / 2);
+        const glideRingMat = new THREE.MeshBasicMaterial({
+            color: 0x9cecff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+        });
+        this.glideRing = new THREE.Mesh(glideRingGeo, glideRingMat);
+        this.glideRing.position.y = 0.045;
+        this.glideRing.visible = true;
+        this.glideRing.renderOrder = 3;
+        characterGroup.add(this.glideRing);
+
+        const glideMoteGeo = new THREE.OctahedronGeometry(0.036, 0);
+        this.glideMoteMat = new THREE.MeshBasicMaterial({
+            color: 0xcff6ff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.glideMotes = new THREE.InstancedMesh(glideMoteGeo, this.glideMoteMat, GLIDE_MOTE_COUNT);
+        this.glideMotes.visible = true;
+        this.glideMotes.frustumCulled = false;
+        this.glideDummy.scale.setScalar(0);
+        this.glideDummy.updateMatrix();
+        for (let i = 0; i < GLIDE_MOTE_COUNT; i++) {
+            this.glideMotes.setMatrixAt(i, this.glideDummy.matrix);
+        }
+        this.glideMotes.instanceMatrix.needsUpdate = true;
+        scene.add(this.glideMotes);
+        this.geos.push(glideRingGeo, glideMoteGeo);
+        this.mats.push(glideRingMat, this.glideMoteMat);
     }
 
     public showWaypoint(x: number, y: number, z: number): void {
@@ -290,8 +334,52 @@ export class WandererEffects {
         }
     }
 
+    public setLunarGlideActive(
+        active: boolean,
+        dt: number,
+        elapsedTime: number,
+        originX: number,
+        originY: number,
+        originZ: number,
+    ): void {
+        const target = active ? 1 : 0;
+        this.glideBlend = THREE.MathUtils.lerp(this.glideBlend, target, Math.min(1, dt * 6));
+        if (!active && this.glideBlend < 0.005) this.glideBlend = 0;
+
+        const shimmer = 0.88 + 0.12 * Math.sin(elapsedTime * 3.6);
+        this.glideRing.material.opacity = this.glideBlend * 0.56 * shimmer;
+        this.glideRing.scale.setScalar(0.92 + Math.sin(elapsedTime * 2.8) * 0.08);
+        this.glideRing.rotation.z = elapsedTime * 0.85;
+        this.glideMoteMat.opacity = this.glideBlend * 0.85;
+
+        for (let i = 0; i < GLIDE_MOTE_COUNT; i++) {
+            if (this.glideBlend <= 0.01) {
+                this.glideDummy.scale.setScalar(0);
+                this.glideDummy.updateMatrix();
+                this.glideMotes.setMatrixAt(i, this.glideDummy.matrix);
+                continue;
+            }
+            const cycle = (elapsedTime * 0.65 + i / GLIDE_MOTE_COUNT) % 1;
+            const ang = (i / GLIDE_MOTE_COUNT) * Math.PI * 2 + elapsedTime * 1.4;
+            const r = 0.38 + Math.sin(cycle * Math.PI) * 0.22;
+            const y = originY + 0.06 + cycle * 0.68;
+            this.glideDummy.position.set(originX + Math.cos(ang) * r, y, originZ + Math.sin(ang) * r);
+            this.glideDummy.rotation.set(elapsedTime * 1.8, ang, i);
+            this.glideDummy.scale.setScalar(Math.sin(cycle * Math.PI) * this.glideBlend);
+            this.glideDummy.updateMatrix();
+            this.glideMotes.setMatrixAt(i, this.glideDummy.matrix);
+        }
+        this.glideMotes.instanceMatrix.needsUpdate = true;
+    }
+
     public dispose(): void {
-        this.scene.remove(this.waypointRing, this.trailPoints, this.blessingRing, this.blessingPoints);
+        this.scene.remove(
+            this.waypointRing,
+            this.trailPoints,
+            this.blessingRing,
+            this.blessingPoints,
+            this.glideMotes,
+        );
         this.waterHaloTex.dispose();
         for (const g of this.geos) g.dispose();
         for (const m of this.mats) m.dispose();

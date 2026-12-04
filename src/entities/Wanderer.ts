@@ -110,6 +110,7 @@ export class Wanderer {
     public playingInstrument: InstrumentId | null = null;
     public onPier = false;
     public waterWalkUnlocked = false;
+    public lunarGlideActive = false;
     public sprinting = false;
     public noClip = false;
     public speedMultiplier = 1;
@@ -134,7 +135,7 @@ export class Wanderer {
     private cinematicPose: ActiveCinematicPose | null = null;
     private instrumentStrum = 0;
     private offeringInteraction: string | null = null;
-    private moonAbilityAnim: { kind: 'tide' | 'tidewalk'; elapsed: number; duration: number } | null = null;
+    private moonAbilityAnim: { kind: 'tide' | 'tidewalk' | 'glide'; elapsed: number; duration: number } | null = null;
     private activeCoopEmote: {
         readonly interactionId: string;
         elapsed: number;
@@ -173,8 +174,37 @@ export class Wanderer {
         this.bubble.setOfferBadge(interactionId ? `${label ?? interactionId}?` : null);
     }
 
-    public triggerMoonAbilityPulse(kind: 'tide' | 'tidewalk'): void {
+    public triggerMoonAbilityPulse(kind: 'tide' | 'tidewalk' | 'glide'): void {
         this.moonAbilityAnim = { kind, elapsed: 0, duration: 1.05 };
+    }
+
+    public setLunarGlide(active: boolean): void {
+        this.lunarGlideActive = active;
+    }
+
+    public triggerMoonHop(tideY: number, nav: ZoneNavigationContext): boolean {
+        if (
+            !this.lunarGlideActive ||
+            this.jumpArc ||
+            this.sitting ||
+            this.praying ||
+            this.drowning ||
+            this.playingInstrument ||
+            this.cinematicPose
+        ) {
+            return false;
+        }
+        const groundY = this.computeTargetY(this.position.x, this.position.z, this.onPier, tideY, nav);
+        if (this.position.y > groundY + 0.16) return false;
+        this.onPier = false;
+        this.targetQueue = [];
+        this.jumpArc = {
+            velY: 4.1,
+            riseGravity: 11.5,
+            fallGravity: 15.0,
+            elapsed: 0,
+        };
+        return true;
     }
 
     public startCoopEmote(
@@ -582,9 +612,10 @@ export class Wanderer {
 
             if (manualMoveDir.lengthSq() > 0.001) {
                 this.desiredDir.copy(manualMoveDir).normalize();
+                const airGlideMult = this.lunarGlideActive ? 1.22 : 1.0;
                 const resolved = this.resolveCollidersAndBounds(
-                    this.position.x + this.desiredDir.x * this.speed * this.speedMultiplier * dt,
-                    this.position.z + this.desiredDir.z * this.speed * this.speedMultiplier * dt,
+                    this.position.x + this.desiredDir.x * this.speed * this.speedMultiplier * airGlideMult * dt,
+                    this.position.z + this.desiredDir.z * this.speed * this.speedMultiplier * airGlideMult * dt,
                     nav,
                 );
                 this.position.x = resolved.x;
@@ -597,8 +628,12 @@ export class Wanderer {
                 this.facing += facingDiff * Math.min(1, dt * 11);
             }
 
-            const gravity = jump.velY >= 0 ? jump.riseGravity : jump.fallGravity;
-            jump.velY = Math.max(-11.0, jump.velY - gravity * dt);
+            const rawGravity = jump.velY >= 0 ? jump.riseGravity : jump.fallGravity;
+            const gravity = this.lunarGlideActive
+                ? rawGravity * (jump.velY >= 0 ? 0.65 : 0.38)
+                : rawGravity;
+            const maxFall = this.lunarGlideActive ? -3.2 : -11.0;
+            jump.velY = Math.max(maxFall, jump.velY - gravity * dt);
             this.position.y += jump.velY * dt;
 
             if (jump.velY <= 0.4 && jump.elapsed >= 0.2 && nav.checkJumpPad) {
@@ -815,7 +850,7 @@ export class Wanderer {
             0.45,
             1.0 + this.currentBoost * 0.75 + this.sprintBlend * 0.62 - this.currentResistance * 0.42,
         );
-        const effectiveSpeed = this.speed * speedMult * this.speedMultiplier;
+        const effectiveSpeed = this.speed * speedMult * this.speedMultiplier * (this.lunarGlideActive ? 1.22 : 1.0);
         const hasMotion = isMoving || Math.hypot(driftX, driftZ) > 0.05;
         let windIntensity = 0.1 + this.currentBoost * 0.85;
 
@@ -1016,6 +1051,14 @@ export class Wanderer {
             this.position.z,
             current ? current.tangentX : Math.sin(this.facing),
             current ? current.tangentZ : Math.cos(this.facing),
+        );
+        this.effects.setLunarGlideActive(
+            this.lunarGlideActive && !this.sitting && !this.praying && !this.drowning,
+            dt,
+            elapsedTime,
+            this.position.x,
+            this.position.y,
+            this.position.z,
         );
 
         this.group.position.copy(this.position);
