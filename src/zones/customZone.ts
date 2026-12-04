@@ -11,10 +11,19 @@ export const CORAL_WOODS_ZONES: readonly ZoneId[] = [
     'coral_isle_innermost_woods',
 ];
 
+export const GLASS_FLATS_ZONES: readonly ZoneId[] = [
+    'glass_flats_shoal',
+    'glass_flats_basin',
+    'glass_flats_zenith',
+];
+
 const WOODS_ATMOSPHERE_OVERRIDES: Partial<Record<ZoneId, TimePaletteOverride>> = {
     coral_isle_inner_woods: { fireflies: 0, fogDensity: 0.011 },
     coral_isle_woods: { fireflies: 0, fogDensity: 0.014 },
     coral_isle_innermost_woods: { fireflies: 0, fogDensity: 0.0175 },
+    glass_flats_shoal: { fireflies: 0, fogDensity: 0.008 },
+    glass_flats_basin: { fireflies: 0, fogDensity: 0.009 },
+    glass_flats_zenith: { fireflies: 0, fogDensity: 0.007 },
 };
 
 export interface CustomZoneData extends PlacedZoneFile {
@@ -28,6 +37,13 @@ const DEFAULT_WORLD_SIZE = 44;
 
 function makeBaseHeight(theme: TerrainTheme): (x: number, z: number) => number {
     if (theme === 'shallows') return () => -1.2;
+    if (theme === 'saltflats') {
+        return (x: number, z: number): number => {
+            const r = Math.hypot(x / 9.5, z / 9.5);
+            const undulation = 0.025 * Math.sin(x * 0.45) * Math.cos(z * 0.45);
+            return Math.max(-1.05, 0.95 * Math.exp(-r * r * 1.45) - 0.48 + undulation);
+        };
+    }
     const peak = theme === 'sand' ? 1.15 : 1.45;
     const base = theme === 'sand' ? -0.58 : -0.68;
     return (x: number, z: number): number => {
@@ -73,6 +89,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                 }
                 const nextTex = buildTerrainTexture({
                     worldSize,
+                    theme: data.theme,
                     getTerrainHeight: terrain.getHeight,
                     getPathFactor: data.theme === 'sand' ? () => 1 : () => 0,
                     getSurfacePaint: terrain.sampleSurfacePaint,
@@ -98,10 +115,13 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
             paintTerrain();
 
             const isCoralWoods = CORAL_WOODS_ZONES.includes(data.id);
+            const isGlassFlats = GLASS_FLATS_ZONES.includes(data.id);
             const placedProps = mountPlacedProps(root, data, terrain.getHeight, ctx, {
                 lanternZoneId: data.id,
-                onLanternToggled: (lanternId, isNowLit) =>
-                    ctx.onCoralLanternToggled?.(data.id, lanternId, isNowLit),
+                onLanternToggled: (lanternId, isNowLit) => {
+                    ctx.onCoralLanternToggled?.(data.id, lanternId, isNowLit);
+                    ctx.onGlassLanternToggled?.(data.id, lanternId, isNowLit);
+                },
             });
             applyFogClearingToObject(root, 0.42);
 
@@ -120,9 +140,11 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                 warmLights: placedProps.warmLights,
                 lanternPoints: placedProps.lanternPoints,
                 atmosphereOverride: WOODS_ATMOSPHERE_OVERRIDES[data.id],
-                getLanternProgress: isCoralWoods
-                    ? () => ctx.getCoralLanternProgress?.() ?? { lit: 0, total: 0 }
-                    : undefined,
+                getLanternProgress: isGlassFlats
+                    ? () => ctx.getGlassLanternProgress?.() ?? { lit: 0, total: 0 }
+                    : isCoralWoods
+                      ? () => ctx.getCoralLanternProgress?.() ?? { lit: 0, total: 0 }
+                      : undefined,
                 getPavilionAnchor: placedProps.getPavilionAnchor,
                 getNearestLitLantern: (px, pz) => placedProps.getNearestLitLantern(px, pz),
                 navigation: {

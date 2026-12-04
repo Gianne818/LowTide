@@ -16,7 +16,7 @@ export type BuiltinZoneId =
 
 export type ZoneId = BuiltinZoneId | (string & {});
 
-export type TerrainTheme = 'sand' | 'meadow' | 'shallows';
+export type TerrainTheme = 'sand' | 'meadow' | 'shallows' | 'saltflats';
 
 export interface SpawnPoint {
     readonly x: number;
@@ -99,6 +99,14 @@ export interface ZoneBuildContext {
     openTeleportMap?: () => void;
     getCoralLanternProgress?: () => LanternProgress;
     onCoralLanternToggled?: (zoneId: ZoneId, lanternId: string, isNowLit: boolean) => void;
+    resetTidewalkCooldown?: (x?: number, z?: number) => void;
+    getGlassLanternProgress?: () => LanternProgress;
+    onGlassLanternToggled?: (zoneId: ZoneId, lanternId: string, isNowLit: boolean) => void;
+    hasLunarShard?: () => boolean;
+    collectLunarShard?: () => void;
+    isStillMirrorActive?: () => boolean;
+    hasNocturnalResonance?: () => boolean;
+    onScryingCrystalInteract?: (id: string) => void;
     hasInstrument?: (id: InstrumentId) => boolean;
     collectInstrument?: (id: InstrumentId) => void;
     isEditorActive?: () => boolean;

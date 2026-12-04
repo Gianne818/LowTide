@@ -360,6 +360,7 @@ export class SceneEditor {
         themeSel.add(new Option('Sand Land', 'sand'));
         themeSel.add(new Option('Meadow Land', 'meadow'));
         themeSel.add(new Option('Sea Shallows', 'shallows'));
+        themeSel.add(new Option('Glass Salt-Flats', 'saltflats'));
         const createRow = this.el('div', 'lt-row');
         createRow.append(
             themeSel,

@@ -3,9 +3,20 @@ import type { TimeConfig } from '../assets/palettes/timePalettes';
 import { createMossyBoulders, createSkipPebbleCluster } from '../assets/prefabs/Boulders';
 import { CoastalPine, type CoastalPineVariant } from '../assets/prefabs/CoastalPine';
 import { CoconutTree, type CoconutTreeVariant } from '../assets/prefabs/CoconutTree';
+import { buildCrystalSpire, type CrystalSpireVariant } from '../assets/prefabs/CrystalSpire';
 import { ForestShrine, type ForestShrineVariant } from '../assets/prefabs/ForestShrine';
+import { GlassKalimba } from '../assets/prefabs/GlassKalimba';
 import { GrassField, type FlowerSample, type GrassSample } from '../assets/prefabs/GrassField';
+import { MirageBridge } from '../assets/prefabs/MirageBridge';
+import { MirrorGate } from '../assets/prefabs/MirrorGate';
+import { MirrorLantern } from '../assets/prefabs/MirrorLantern';
 import { MistField, type MistSample } from '../assets/prefabs/MistField';
+import { PrismPad } from '../assets/prefabs/PrismPad';
+import { buildSaltFlora, type SaltFloraVariant } from '../assets/prefabs/SaltFlora';
+import { ScryingCrystal } from '../assets/prefabs/ScryingCrystal';
+import { TidepoolMirror } from '../assets/prefabs/TidepoolMirror';
+import { ZenithAltar } from '../assets/prefabs/ZenithAltar';
+import { INSTRUMENTS, type InstrumentId } from '../assets/palettes/cosmetics';
 import {
     getSharedMapleMats,
     JapaneseMaple,
@@ -91,7 +102,17 @@ export type PrefabKind =
     | 'minnows'
     | 'resourceSpot'
     | 'ukulele'
-    | 'wispSpot';
+    | 'wispSpot'
+    | 'mirrorLantern'
+    | 'tidepoolMirror'
+    | 'mirageBridge'
+    | 'crystalSpire'
+    | 'zenithAltar'
+    | 'glassKalimba'
+    | 'scryingCrystal'
+    | 'mirrorGate'
+    | 'saltFlora'
+    | 'prismPad';
 
 export interface PrefabDef {
     readonly label: string;
@@ -134,6 +155,19 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
     resourceSpot: { label: 'Resource Spot', variants: ['Sunmote', 'Starlight'] },
     ukulele: { label: 'Ukulele', variants: ['Sun-Star'] },
     wispSpot: { label: 'Wisp Spawner', variants: ['Soul', 'Ember'] },
+    mirrorLantern: { label: 'Mirror Lantern', variants: ['Unlit', 'Lit'] },
+    tidepoolMirror: { label: 'Tidepool Mirror' },
+    mirageBridge: {
+        label: 'Mirage Bridge',
+        variants: ['High Tide', 'Low Tide', 'High Tide (12m)', 'Low Tide (12m)'],
+    },
+    crystalSpire: { label: 'Crystal Spire', variants: ['Cluster', 'Arch'] },
+    zenithAltar: { label: 'Zenith Altar' },
+    glassKalimba: { label: 'Glass Kalimba' },
+    scryingCrystal: { label: 'Scrying Crystal' },
+    mirrorGate: { label: 'Mirror Gate' },
+    saltFlora: { label: 'Salt Flora', variants: ['CrystalReeds', 'SaltTuft', 'SeaGlass'] },
+    prismPad: { label: 'Prism Pad' },
 };
 
 export interface PlacedPropSpec {
@@ -470,6 +504,8 @@ export type PlacedZoneJson = readonly PlacedPropSpec[] | PlacedZoneFile;
 export interface MountPlacedPropsOptions {
     readonly lanternZoneId?: ZoneId;
     readonly onLanternToggled?: (lanternId: string, isNowLit: boolean) => void;
+    readonly hasAnyLanternNear?: (x: number, z: number, radius: number) => boolean;
+    readonly isLanternLitNear?: (x: number, z: number, radius: number) => boolean;
 }
 
 export interface PlacedPropInstance {
@@ -645,8 +681,16 @@ export function createPlacedProp(
     let jellyCtrl: BellJellyfish | undefined;
     let minnowCtrl: CurrentMinnows | undefined;
     let resourceSpotMeta: { id: string; kind: 'sunmotes' | 'starlight' } | undefined;
-    let instrumentMeta: 'ukulele' | undefined;
+    let instrumentMeta: InstrumentId | undefined;
     let wispSpotMeta: { id: string; variant: 'Soul' | 'Ember' } | undefined;
+    let tidepoolCtrl: TidepoolMirror | undefined;
+    let mirageCtrl: MirageBridge | undefined;
+    let crystalArchMeta: boolean | undefined;
+    let crystalClusterMeta: boolean | undefined;
+    let zenithCtrl: ZenithAltar | undefined;
+    let scryingCtrl: { id: string; crystal: ScryingCrystal } | undefined;
+    let mirrorGateCtrl: MirrorGate | undefined;
+    let prismCtrl: PrismPad | undefined;
 
     switch (type) {
         case 'bench': {
@@ -1669,6 +1713,175 @@ export function createPlacedProp(
             dispose = built.dispose;
             break;
         }
+        case 'mirrorLantern': {
+            const lanternId = `placed_mirror_lantern_${idSeed}`;
+            const lanternZoneId = options?.lanternZoneId;
+            let lit = lanternZoneId && ctx
+                ? ctx.isLanternLit(lanternZoneId, lanternId)
+                : variant === 'Lit';
+            const useOwnLight = !ctx?.batchStaticFoliage?.();
+            const lantern = new MirrorLantern({
+                id: lanternId,
+                x,
+                z,
+                groundY,
+                initialLit: lit,
+                useOwnLight,
+            });
+            lanternCtrl = {
+                id: lanternId,
+                isLit: () => (lanternZoneId && ctx ? ctx.isLanternLit(lanternZoneId, lanternId) : lit),
+                toggle: () => {
+                    if (lanternZoneId && ctx) {
+                        lit = ctx.toggleLantern(lanternZoneId, lanternId);
+                        return lit;
+                    }
+                    lit = !lit;
+                    return lit;
+                },
+            };
+            object = lantern.group;
+            defaultY = groundY - 0.05;
+            warmLight = {
+                getX: () => object.position.x,
+                getY: () => object.position.y + 1.12,
+                getZ: () => object.position.z,
+                color: 0x88f5e8,
+                distance: 7.8,
+                getIntensity: () => lantern.getLightIntensity(),
+            };
+            update = (dt, t) => lantern.update(dt, t, lanternCtrl!.isLit());
+            dispose = () => lantern.dispose();
+            break;
+        }
+        case 'tidepoolMirror': {
+            const mirror = new TidepoolMirror({
+                useOwnLight: !ctx?.batchStaticFoliage?.(),
+            });
+            tidepoolCtrl = mirror;
+            object = mirror.group;
+            defaultY = groundY - 0.04;
+            update = (dt, t) => mirror.update(dt, t);
+            dispose = () => mirror.dispose();
+            break;
+        }
+        case 'mirageBridge': {
+            const bridgeLen = variant?.includes('(12m)') ? 12.0 : 8.0;
+            const reqTide = variant?.startsWith('Low') ? 'low' : 'high';
+            const bridge = new MirageBridge({
+                length: bridgeLen,
+                requiredTide: reqTide,
+            });
+            mirageCtrl = bridge;
+            object = bridge.group;
+            defaultY = surfaceY - 0.02;
+            update = (dt, t) => {
+                const tideAligned = ctx
+                    ? (bridge.requiredTide === 'high') === ctx.isHighTide()
+                    : true;
+                const hasNear =
+                    options?.hasAnyLanternNear?.(object.position.x, object.position.z, 18) ?? false;
+                const nearLit =
+                    !hasNear ||
+                    Boolean(options?.isLanternLitNear?.(object.position.x, object.position.z, 18));
+                bridge.update(
+                    dt,
+                    t,
+                    tideAligned && nearLit,
+                    Boolean(ctx?.isStillMirrorActive?.()),
+                );
+            };
+            dispose = () => bridge.dispose();
+            break;
+        }
+        case 'crystalSpire': {
+            const spireVariant: CrystalSpireVariant = variant === 'Arch' ? 'Arch' : 'Cluster';
+            crystalArchMeta = spireVariant === 'Arch';
+            crystalClusterMeta = spireVariant === 'Cluster';
+            const spire = buildCrystalSpire({ variant: spireVariant, seed: idSeed });
+            object = spire.group;
+            dispose = () => spire.dispose();
+            break;
+        }
+        case 'zenithAltar': {
+            const altar = new ZenithAltar({
+                useOwnLight: !ctx?.batchStaticFoliage?.(),
+            });
+            zenithCtrl = altar;
+            object = altar.group;
+            defaultY = groundY - 0.04;
+            update = (dt, t) => {
+                const prog = ctx?.getGlassLanternProgress?.();
+                const unlocked = Boolean(prog && prog.total > 0 && prog.lit >= prog.total);
+                const collected = Boolean(ctx?.hasLunarShard?.());
+                altar.update(dt, t, { unlocked, collected });
+            };
+            dispose = () => altar.dispose();
+            break;
+        }
+        case 'glassKalimba': {
+            const instId = 'glassKalimba' as InstrumentId;
+            instrumentMeta = instId;
+            const kalimba = new GlassKalimba({
+                useOwnLight: !ctx?.batchStaticFoliage?.(),
+            });
+            object = kalimba.group;
+            update = (dt, t) => {
+                const collected = Boolean(ctx?.hasInstrument?.(instId));
+                object.visible = !collected || Boolean(ctx?.isEditorActive?.());
+                kalimba.update(dt, t, collected);
+            };
+            dispose = () => kalimba.dispose();
+            break;
+        }
+        case 'scryingCrystal': {
+            const crystal = new ScryingCrystal({
+                useOwnLight: !ctx?.batchStaticFoliage?.(),
+            });
+            scryingCtrl = { id: `placed_scrying_${idSeed}`, crystal };
+            object = crystal.group;
+            defaultY = groundY - 0.04;
+            update = (dt, t) => crystal.update(dt, t, false);
+            dispose = () => crystal.dispose();
+            break;
+        }
+        case 'mirrorGate': {
+            const gate = new MirrorGate({
+                useOwnLight: !ctx?.batchStaticFoliage?.(),
+            });
+            mirrorGateCtrl = gate;
+            object = gate.group;
+            defaultY = groundY - 0.04;
+            dispose = () => gate.dispose();
+            break;
+        }
+        case 'saltFlora': {
+            const floraVariant: SaltFloraVariant =
+                variant === 'SaltTuft'
+                    ? 'SaltTuft'
+                    : variant === 'SeaGlass'
+                      ? 'SeaGlass'
+                      : 'CrystalReeds';
+            const flora = buildSaltFlora({ variant: floraVariant, seed: idSeed });
+            object = flora.group;
+            if (flora.update) {
+                const floraUpdate = flora.update;
+                update = (dt, t) => floraUpdate(dt, t);
+            }
+            dispose = () => flora.dispose();
+            break;
+        }
+        case 'prismPad': {
+            const pad = new PrismPad({
+                useOwnLight: !ctx?.batchStaticFoliage?.(),
+            });
+            prismCtrl = pad;
+            object = pad.group;
+            defaultY = surfaceY;
+            update = (dt, t, tideY) => pad.update(dt, t, tideY);
+            dispose = () => pad.dispose();
+            break;
+        }
     }
 
     const finalY = spec.y ?? defaultY;
@@ -2042,18 +2255,137 @@ export function createPlacedProp(
 
     if (instrumentMeta && ctx) {
         const instId = instrumentMeta;
+        const instLabel = INSTRUMENTS[instId]?.label ?? 'Glass Kalimba';
         interactables.push({
             id: `placed_${instId}_${idSeed}`,
             x,
             z,
             radius: 1.85,
             isAvailable: () => !(ctx.hasInstrument?.(instId) ?? false),
-            getLabel: () => 'Gather Sun-Star Ukulele',
+            getLabel: () => `Gather ${instLabel}`,
             action: () => {
                 ctx.collectInstrument?.(instId);
                 object.visible = Boolean(ctx.isEditorActive?.());
             },
         });
+    }
+
+    if (tidepoolCtrl) {
+        const mirror = tidepoolCtrl;
+        colliders.push({ x, z, r: 0.72 * s, topY: finalY + 1.15 * s });
+        if (ctx) {
+            interactables.push({
+                id: `placed_tidepool_mirror_${idSeed}`,
+                x,
+                z,
+                radius: 2.0 * Math.max(0.85, s),
+                cooldown: 1.0,
+                getLabel: () => 'Touch Tidepool Mirror',
+                action: () => {
+                    mirror.triggerRecharge();
+                    ctx.resetTidewalkCooldown?.(x, z);
+                },
+            });
+        }
+    }
+
+    if (mirageCtrl) {
+        const bridge = mirageCtrl;
+        isRaycastable = true;
+        getClimbSurfaceHeight = (px, pz) => bridge.getClimbSurfaceHeight(px, pz);
+    }
+
+    if (crystalClusterMeta) {
+        colliders.push({ x, z, r: 1.05 * s, topY: finalY + 3.6 * s });
+    } else if (crystalArchMeta) {
+        for (const side of [-1, 1] as const) {
+            const p = localToWorldXZ(x, z, yaw, s, side * 2.35, 0);
+            colliders.push({ x: p.x, z: p.z, r: 0.9 * s, topY: finalY + 4.2 * s });
+        }
+    }
+
+    if (zenithCtrl) {
+        const altar = zenithCtrl;
+        colliders.push({ x, z, r: 0.72 * s, topY: finalY + 2.2 * s });
+        if (ctx) {
+            interactables.push({
+                id: `placed_zenith_altar_${idSeed}`,
+                x,
+                z,
+                radius: 2.4 * Math.max(0.85, s),
+                cooldown: 0.8,
+                isAvailable: () => !(ctx.hasLunarShard?.() ?? false),
+                getLabel: () => {
+                    const prog = ctx.getGlassLanternProgress?.();
+                    const unlocked = Boolean(prog && prog.total > 0 && prog.lit >= prog.total);
+                    return unlocked ? 'Claim Lunar Shard' : 'Inspect Zenith Altar';
+                },
+                action: () => {
+                    const prog = ctx.getGlassLanternProgress?.();
+                    const unlocked = Boolean(prog && prog.total > 0 && prog.lit >= prog.total);
+                    if (!unlocked) {
+                        const hint = prog ? ` (${prog.lit}/${prog.total})` : '';
+                        ctx.showToast(
+                            `Light all Glass Flats Mirror Lanterns${hint} to unseal the Zenith Altar`,
+                        );
+                        return;
+                    }
+                    altar.triggerCollectBurst();
+                    ctx.collectLunarShard?.();
+                },
+            });
+        }
+    }
+
+    if (scryingCtrl) {
+        const scrying = scryingCtrl;
+        colliders.push({ x, z, r: 0.9 * s, topY: finalY + 2.4 * s });
+        if (ctx) {
+            interactables.push({
+                id: scrying.id,
+                x,
+                z,
+                radius: 2.35 * Math.max(0.85, s),
+                cooldown: 0.6,
+                getLabel: () => 'Gaze into Scrying Crystal',
+                action: () => {
+                    if (ctx.onScryingCrystalInteract) {
+                        ctx.onScryingCrystalInteract(scrying.id);
+                    } else {
+                        ctx.showToast('Scrying Crystal — room screen sharing coming soon');
+                    }
+                },
+            });
+        }
+    }
+
+    if (mirrorGateCtrl) {
+        const gate = mirrorGateCtrl;
+        for (const side of [-1, 1] as const) {
+            const p = localToWorldXZ(x, z, yaw, s, side * 2.15, 0);
+            colliders.push({ x: p.x, z: p.z, r: 0.82 * s, topY: finalY + 4.2 * s });
+        }
+        const sealColliders: { r: number }[] = [];
+        for (const lx of [-1.05, 0, 1.05] as const) {
+            const p = localToWorldXZ(x, z, yaw, s, lx, 0);
+            const sealCol = { x: p.x, z: p.z, r: 0.88 * s, topY: finalY + 4.0 * s };
+            colliders.push(sealCol);
+            sealColliders.push(sealCol);
+        }
+        update = (dt, t) => {
+            const prog = ctx?.getGlassLanternProgress?.();
+            const unlocked = Boolean(prog && prog.total > 0 && prog.lit >= prog.total);
+            for (const sc of sealColliders) {
+                sc.r = unlocked ? 0 : 0.88 * s;
+            }
+            gate.update(dt, t, unlocked);
+        };
+    }
+
+    if (prismCtrl) {
+        const pad = prismCtrl;
+        isRaycastable = true;
+        checkJumpPad = (px, py, pz, facing, tideY) => pad.checkTrigger(px, py, pz, facing, tideY);
     }
 
     const instance: PlacedPropInstance = {
@@ -2142,6 +2474,32 @@ export function mountPlacedProps(
     const batchedColliders: WalkableCollider[] = [];
 
     const items: PlacedPropInstance[] = [];
+    const mountedOptions: MountPlacedPropsOptions = {
+        ...options,
+        hasAnyLanternNear:
+            options?.hasAnyLanternNear ??
+            ((px, pz, radius) => {
+                const rSq = radius * radius;
+                for (const item of lanternItems) {
+                    const dx = item.object.position.x - px;
+                    const dz = item.object.position.z - pz;
+                    if (dx * dx + dz * dz <= rSq) return true;
+                }
+                return false;
+            }),
+        isLanternLitNear:
+            options?.isLanternLitNear ??
+            ((px, pz, radius) => {
+                const rSq = radius * radius;
+                for (const item of lanternItems) {
+                    if (!item.isLanternLit?.()) continue;
+                    const dx = item.object.position.x - px;
+                    const dz = item.object.position.z - pz;
+                    if (dx * dx + dz * dz <= rSq) return true;
+                }
+                return false;
+            }),
+    };
     for (let i = 0; i < props.length; i++) {
         const spec = props[i]!;
         if (batchFoliage && (spec.type === 'grass' || spec.type === 'flowerPatch')) {
@@ -2184,7 +2542,7 @@ export function mountPlacedProps(
             }
             continue;
         }
-        const inst = createPlacedProp(spec, getTerrainHeight, i + 1, ctx, options);
+        const inst = createPlacedProp(spec, getTerrainHeight, i + 1, ctx, mountedOptions);
         if (batchFoliage && inst.batchedTree) {
             if (inst.colliders) batchedColliders.push(...inst.colliders);
             inst.object.updateMatrix();
