@@ -848,6 +848,45 @@
         <div id="teleport-list" class="space-y-2"></div>
     </aside>
 
+    <!-- Scrying Crystal Modal (Screen Share Viewer / Presenter) -->
+    <aside id="scrying-modal"
+        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-2rem)] max-w-[540px] max-h-[calc(100dvh-2rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+            <div>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Scrying Crystal
+                </h2>
+                <p id="scrying-status" class="text-[11px] text-white/65 mt-0.5">No reflection currently active</p>
+            </div>
+            <button id="btn-close-scrying" type="button"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+        <div class="relative rounded-xl overflow-hidden bg-black/45 border border-white/12 aspect-video mb-3.5 flex items-center justify-center">
+            <video id="scrying-video" playsinline muted autoplay class="w-full h-full object-contain hidden"></video>
+            <div id="scrying-placeholder" class="text-center px-5 py-6">
+                <p class="text-xs text-[#cfe8ff]/80">Cast your screen onto this crystal for wanderers nearby.</p>
+                <p class="text-[11px] text-white/45 mt-1">Desktop browsers can share a window, tab, or screen.</p>
+            </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+            <button id="btn-scrying-fullscreen" type="button"
+                class="hidden px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs text-[#f8f5ee] cursor-pointer transition">
+                Fullscreen
+            </button>
+            <button id="btn-scrying-stop" type="button"
+                class="hidden px-3.5 py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-300/35 text-xs font-medium text-rose-100 cursor-pointer transition">
+                Stop Sharing
+            </button>
+            <button id="btn-scrying-share" type="button"
+                class="px-3.5 py-1.5 rounded-xl bg-[#e9c983]/25 hover:bg-[#e9c983]/35 border border-[#e9c983]/45 text-xs font-medium text-[#fbf2d8] cursor-pointer transition">
+                Share Screen
+            </button>
+        </div>
+    </aside>
+
     <!-- Friendship Tree Modal (Long-press / tap another Wanderer) -->
     <aside id="friendship-modal"
         class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">

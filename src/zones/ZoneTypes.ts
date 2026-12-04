@@ -107,6 +107,7 @@ export interface ZoneBuildContext {
     isStillMirrorActive?: () => boolean;
     hasNocturnalResonance?: () => boolean;
     onScryingCrystalInteract?: (id: string) => void;
+    getScryingState?: () => { readonly texture: THREE.Texture | null; readonly active: boolean };
     hasInstrument?: (id: InstrumentId) => boolean;
     collectInstrument?: (id: InstrumentId) => void;
     isEditorActive?: () => boolean;

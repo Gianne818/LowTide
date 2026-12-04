@@ -1838,10 +1838,19 @@ export function createPlacedProp(
             const crystal = new ScryingCrystal({
                 useOwnLight: !ctx?.batchStaticFoliage?.(),
             });
+            let lastTex: THREE.Texture | null = null;
             scryingCtrl = { id: `placed_scrying_${idSeed}`, crystal };
             object = crystal.group;
             defaultY = groundY - 0.04;
-            update = (dt, t) => crystal.update(dt, t, false);
+            update = (dt, t) => {
+                const st = ctx?.getScryingState?.();
+                const tex = st?.texture ?? null;
+                if (tex !== lastTex) {
+                    lastTex = tex;
+                    crystal.setScreenTexture(tex);
+                }
+                crystal.update(dt, t, Boolean(st?.active));
+            };
             dispose = () => crystal.dispose();
             break;
         }

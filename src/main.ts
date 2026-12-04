@@ -90,6 +90,7 @@ import {
 } from './net/supabaseClient';
 import { isRoomConfigured, RoomClient } from './net/roomClient';
 import { VoiceChatManager } from './net/voiceChat';
+import { isScreenSignal, ScreenShareManager } from './net/screenShare';
 
 const isTouchDevice = (): boolean =>
     window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -850,6 +851,21 @@ const renderTeleportList = (): void => {
     }
 };
 
+const elScryingModal = document.getElementById('scrying-modal');
+const elScryingStatus = document.getElementById('scrying-status');
+const elScryingVideo = document.getElementById('scrying-video') as HTMLVideoElement | null;
+const elScryingPlaceholder = document.getElementById('scrying-placeholder');
+const btnScryingShare = document.getElementById('btn-scrying-share') as HTMLButtonElement | null;
+const btnScryingStop = document.getElementById('btn-scrying-stop') as HTMLButtonElement | null;
+const btnScryingFullscreen = document.getElementById('btn-scrying-fullscreen') as HTMLButtonElement | null;
+const isScryingOpen = (): boolean => elScryingModal?.classList.contains('panel-visible') ?? false;
+const setScryingOpen = (open: boolean): void => {
+    if (!elScryingModal) return;
+    elScryingModal.classList.toggle('panel-visible', open);
+    elScryingModal.classList.toggle('panel-hidden', !open);
+};
+document.getElementById('btn-close-scrying')?.addEventListener('click', () => closeAllDrawers());
+
 const hasBlockingModalOpen = (): boolean =>
     entryPortal.isOpen() ||
     unifiedMenu.isOpen() ||
@@ -857,7 +873,8 @@ const hasBlockingModalOpen = (): boolean =>
     shrineModal.isOpen() ||
     friendshipModal.isOpen() ||
     friendsDrawer.isOpen() ||
-    isTeleportOpen();
+    isTeleportOpen() ||
+    isScryingOpen();
 
 const hasOpenInterface = (): boolean =>
     hasBlockingModalOpen() ||
@@ -904,6 +921,7 @@ const closeAllDrawers = () => {
     friendsDrawer.setOpen(false);
     friendsChatOverlay?.setOpen(false);
     setTeleportOpen(false);
+    setScryingOpen(false);
     instrumentOverlay.setOpen(false);
     wanderer.setPlayingInstrument(null);
     customizeDrawer.syncInstruments(unlockedInstruments, null);
@@ -1074,6 +1092,7 @@ const settingsDrawer = new SettingsDrawer({
                 friendsChatOverlay.clear();
                 syncFriendsChatAvailability();
                 voiceChat.endAll();
+                screenShare.resetAll();
                 roomClient.disconnect();
                 remoteWanderers.disposeAll();
                 settingsDrawer.syncAccount(null);
@@ -2319,6 +2338,70 @@ const voiceChat = new VoiceChatManager({
     onError: (msg) => hud.showToast(msg),
 });
 
+const screenShare = new ScreenShareManager((toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal));
+const syncScryingModal = (): void => {
+    const activeStream = screenShare.getActiveStream();
+    const localSharing = screenShare.isLocalSharing();
+    const presenterId = screenShare.getRemotePresenterId();
+    const presenterName = presenterId
+        ? (remoteWanderers.getPlayer(presenterId)?.displayName ?? 'A wanderer')
+        : null;
+
+    if (elScryingStatus) {
+        if (localSharing) {
+            elScryingStatus.textContent = 'You are sharing your screen';
+        } else if (activeStream && presenterName) {
+            elScryingStatus.textContent = `${presenterName} is sharing their screen`;
+        } else {
+            elScryingStatus.textContent = 'No reflection currently active';
+        }
+    }
+    if (elScryingVideo) {
+        if (activeStream) {
+            if (elScryingVideo.srcObject !== activeStream) {
+                elScryingVideo.srcObject = activeStream;
+                void elScryingVideo.play().catch(() => {});
+            }
+            elScryingVideo.classList.remove('hidden');
+        } else {
+            elScryingVideo.pause();
+            elScryingVideo.srcObject = null;
+            elScryingVideo.classList.add('hidden');
+        }
+    }
+    elScryingPlaceholder?.classList.toggle('hidden', Boolean(activeStream));
+    btnScryingFullscreen?.classList.toggle('hidden', !activeStream);
+    btnScryingStop?.classList.toggle('hidden', !localSharing);
+    if (btnScryingShare) {
+        const supported = screenShare.isCaptureSupported();
+        btnScryingShare.classList.toggle('hidden', localSharing || !supported);
+    }
+};
+screenShare.onStateChange = syncScryingModal;
+
+btnScryingShare?.addEventListener('click', () => {
+    audio.init();
+    if (!screenShare.isCaptureSupported()) {
+        hud.showToast('Screen sharing requires a desktop browser');
+        return;
+    }
+    void screenShare.startSharing(remoteWanderers.getAllPlayerIds()).then((started) => {
+        if (started) {
+            hud.showToast('Crystal projection started');
+        }
+        syncScryingModal();
+    });
+});
+btnScryingStop?.addEventListener('click', () => {
+    audio.init();
+    screenShare.stopSharing(remoteWanderers.getAllPlayerIds());
+    syncScryingModal();
+    hud.showToast('Crystal projection ended');
+});
+btnScryingFullscreen?.addEventListener('click', () => {
+    void elScryingVideo?.requestFullscreen?.().catch(() => {});
+});
+
 const friendshipModal = new FriendshipModal({
     onUnlockNode: async (targetUserId, node) => {
         if (!activeUserId) {
@@ -2491,6 +2574,7 @@ const friendsDrawer = new FriendsDrawer({
         window.history.replaceState({}, '', u.toString());
         if (activeAccessToken && isRoomConfigured()) {
             voiceChat.endAll();
+            screenShare.resetAll();
             remoteWanderers.disposeAll();
             roomClient.connect(clean, activeAccessToken);
             hud.showToast(`Joined island room "${clean}"`);
@@ -2570,6 +2654,7 @@ const roomClient = new RoomClient({
     onPlayerJoin: (player) => {
         remoteWanderers.upsertPlayer(player);
         syncFriendsChatAvailability();
+        void screenShare.connectLatePeer(player.userId);
         hud.showToast(`${player.displayName} arrived on the island`);
     },
     onPlayerLeave: (userId) => {
@@ -2581,6 +2666,7 @@ const roomClient = new RoomClient({
             clearIncomingOffer();
         }
         voiceChat.endCall(userId);
+        screenShare.handlePeerLeave(userId);
         remoteWanderers.removePlayer(userId);
         syncFriendsChatAvailability();
         if (name) hud.showToast(`${name} left the island`);
@@ -2696,6 +2782,10 @@ const roomClient = new RoomClient({
         }, 580);
     },
     onRtcSignal: (fromUserId, signal) => {
+        if (isScreenSignal(signal)) {
+            void screenShare.handleSignal(fromUserId, signal);
+            return;
+        }
         void (async () => {
             let allowed = friendUnlocksMap.get(fromUserId)?.has('friend_voice') ?? false;
             if (!allowed && activeUserId) {
@@ -2787,6 +2877,7 @@ const entryPortal = new EntryPortal({
         friendsChatOverlay.clear();
         syncFriendsChatAvailability();
         voiceChat.endAll();
+        screenShare.resetAll();
         roomClient.disconnect();
         remoteWanderers.disposeAll();
         settingsDrawer.syncAccount(null);
@@ -3149,6 +3240,19 @@ const zoneManager: ZoneManager = new ZoneManager({
         },
         isStillMirrorActive: () => getStillMirrorRemainingMs() > 0,
         hasNocturnalResonance: () => moonLevel >= 3,
+        onScryingCrystalInteract: () => {
+            audio.init();
+            audio.playWindChime(0.24, 2);
+            closeAllDrawers();
+            syncScryingModal();
+            setScryingOpen(true);
+            syncInterfaceChrome();
+            hud.revealMobileHud();
+        },
+        getScryingState: () => ({
+            texture: screenShare.getTexture(),
+            active: screenShare.isActive(),
+        }),
         hasInstrument: (id) => unlockedInstruments.has(id),
         collectInstrument: (id) => {
             if (unlockedInstruments.has(id)) return;
