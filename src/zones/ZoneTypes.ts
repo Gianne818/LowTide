@@ -102,6 +102,7 @@ export interface ZoneBuildContext {
     hasInstrument?: (id: InstrumentId) => boolean;
     collectInstrument?: (id: InstrumentId) => void;
     isEditorActive?: () => boolean;
+    getMoonWorldPosition?: (out: THREE.Vector3) => THREE.Vector3 | null;
 }
 
 export interface TransitionGridData {

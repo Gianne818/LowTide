@@ -9,6 +9,14 @@ import {
 export interface ShrineModalCallbacks {
     readonly onPurchase: (item: UnlockableItemSpec) => boolean;
     readonly onClose: () => void;
+    readonly onAscendMoon?: () => void;
+}
+
+export interface MoonShrineState {
+    readonly moonLevel: 1 | 2;
+    readonly offeredWisps: number;
+    readonly requiredWisps: number;
+    readonly isNight: boolean;
 }
 
 const EMPTY_COPY: Record<ShrineCategory, { title: string; detail: string }> = {
@@ -41,6 +49,12 @@ export class ShrineModal {
     private unlockedItems: ReadonlySet<string> = new Set();
     private woodsFogClearRemainingMs = 0;
     private lastFogClearLabel = '';
+    private moonState: MoonShrineState = {
+        moonLevel: 1,
+        offeredWisps: 0,
+        requiredWisps: 12,
+        isNight: false,
+    };
 
     constructor(callbacks: ShrineModalCallbacks) {
         this.callbacks = callbacks;
@@ -99,6 +113,60 @@ export class ShrineModal {
         }
     }
 
+    public syncMoonState(state: MoonShrineState): void {
+        this.moonState = state;
+        if (this.isOpen() && this.activeTab === 'blessings') {
+            this.render();
+        }
+    }
+
+    private buildMoonCard(): HTMLElement {
+        const { moonLevel, offeredWisps, requiredWisps, isNight } = this.moonState;
+        const card = document.createElement('div');
+        card.className = 'rounded-xl p-3 border border-[#7cf7e4]/25 bg-[#7cf7e4]/8 space-y-2';
+
+        const info = document.createElement('div');
+        info.className = 'min-w-0';
+        const levelLabel = moonLevel >= 2 ? 'Level 2' : 'Level 1';
+        const pct = Math.max(0, Math.min(1, offeredWisps / Math.max(1, requiredWisps)));
+        info.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-medium text-[#eafffb]">The Moon · ${levelLabel}</div>
+                <div class="text-[10px] uppercase tracking-[0.14em] text-[#7cf7e4]/85 tabular-nums">${offeredWisps} / ${requiredWisps} wisps</div>
+            </div>
+            <div class="mt-1.5 h-1 w-full rounded-full bg-white/10 overflow-hidden">
+                <div class="h-full rounded-full bg-[#7cf7e4]/80" style="width:${Math.round(pct * 100)}%"></div>
+            </div>
+        `;
+        card.appendChild(info);
+
+        if (moonLevel >= 2) {
+            const done = document.createElement('div');
+            done.className = 'text-[11px] leading-snug text-[#9efcf0]/85';
+            done.textContent = 'Lunar Tide Shift & Lunar Tidewalk awakened.';
+            card.appendChild(done);
+            return card;
+        }
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        if (offeredWisps < requiredWisps) {
+            btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
+            btn.disabled = true;
+            btn.textContent = 'Offer forest wisps at night';
+        } else if (!isNight) {
+            btn.className = 'hair-btn opacity-55 cursor-not-allowed w-full text-[11px]';
+            btn.disabled = true;
+            btn.textContent = 'Return at night to ascend the Moon';
+        } else {
+            btn.className = 'hair-btn selected w-full text-[11px]';
+            btn.textContent = 'Ascend Moon (Level 2)';
+            btn.addEventListener('click', () => this.callbacks.onAscendMoon?.());
+        }
+        card.appendChild(btn);
+        return card;
+    }
+
     private render(): void {
         if (!this.elList) return;
         const items = SHRINE_CATALOG.filter((i) => i.category === this.activeTab);
@@ -111,6 +179,7 @@ export class ShrineModal {
                     <div class="text-[10px] uppercase tracking-[0.16em] text-[#e9c983]/85 pt-1">Offerings Coming Soon</div>
                 </div>
             `;
+            if (this.activeTab === 'blessings') this.elList.appendChild(this.buildMoonCard());
             return;
         }
         this.elList.innerHTML = '';
@@ -162,6 +231,10 @@ export class ShrineModal {
             card.appendChild(btn);
 
             this.elList.appendChild(card);
+        }
+
+        if (this.activeTab === 'blessings') {
+            this.elList.appendChild(this.buildMoonCard());
         }
     }
 }

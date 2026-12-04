@@ -25,8 +25,8 @@ function createGlowTexture(): THREE.CanvasTexture {
             size / 2,
             size / 2,
         );
-        gradient.addColorStop(0, 'rgba(255, 250, 235, 1)');
-        gradient.addColorStop(0.2, 'rgba(255, 236, 178, 0.65)');
+        gradient.addColorStop(0, 'rgba(255, 250, 235, 0.73)');
+        gradient.addColorStop(0.2, 'rgba(255, 236, 178, 0.43)');
         gradient.addColorStop(0.5, 'rgba(215, 185, 120, 0.22)');
         gradient.addColorStop(1, 'rgba(160, 195, 255, 0)');
         ctx.fillStyle = gradient;
@@ -147,6 +147,7 @@ export class MoonGuideWisp {
     private readonly crescentAura: THREE.Mesh;
     private readonly halo: THREE.Sprite;
     private readonly light: THREE.PointLight;
+    private readonly lv2Ring: THREE.Mesh;
 
     private readonly headSparkles: THREE.Mesh[] = [];
     private readonly motes: THREE.Mesh[] = [];
@@ -165,6 +166,11 @@ export class MoonGuideWisp {
 
     private active = false;
     private elapsed = 0;
+    private mode: 'hidden' | 'guide' | 'companion' | 'cinematic' = 'hidden';
+    private companionEnabled = false;
+    private moonLevel: 1 | 2 = 1;
+    private vanishTimer = -1;
+    private vanishBaseScale = 0.78;
 
     constructor(scene: THREE.Scene, options: MoonGuideWispOptions = {}) {
         this.options = options;
@@ -249,6 +255,25 @@ export class MoonGuideWisp {
         this.vessel.add(this.halo);
         this.materials.push(haloMat);
 
+        // Delicate Level 2 Lunar Halo Ring
+        const lv2Geo = new THREE.TorusGeometry(0.46, 0.012, 8, 36);
+        const lv2Mat = new THREE.MeshBasicMaterial({
+            color: 0x7cf7e4,
+            transparent: true,
+            opacity: 0.72,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.lv2Ring = new THREE.Mesh(lv2Geo, lv2Mat);
+        this.lv2Ring.rotation.set(0.65, 0.3, 0);
+        // Keep visible = true at scale 0.0001 / opacity 0 so ascending to Lv2 never stalls to compile.
+        this.lv2Ring.visible = true;
+        this.lv2Ring.scale.setScalar(0.0001);
+        lv2Mat.opacity = 0;
+        this.vessel.add(this.lv2Ring);
+        this.geometries.push(lv2Geo);
+        this.materials.push(lv2Mat);
+
         // Orbiting head diamond sparkles
         for (let i = 0; i < HEAD_SPARKLE_COUNT; i++) {
             const spGeo = new THREE.OctahedronGeometry(0.042, 0);
@@ -286,12 +311,140 @@ export class MoonGuideWisp {
             this.materials.push(moteMat);
         }
 
+        // Kept on the scene root (not inside the toggled group) so the renderer's
+        // point-light count never changes when the Moon appears or vanishes.
         this.light = new THREE.PointLight(0xffdf8d, 0, 6.2, 1.8);
-        this.group.add(this.light);
+        this.light.position.set(0, 0.1, 0);
+        scene.add(this.light);
+    }
+
+    private syncLightPosition(): void {
+        this.light.position.set(
+            this.group.position.x,
+            this.group.position.y + 0.1,
+            this.group.position.z,
+        );
     }
 
     public isActive(): boolean {
         return this.active;
+    }
+
+    public isCinematic(): boolean {
+        return this.mode === 'cinematic';
+    }
+
+    public setMoonLevel(level: 1 | 2): void {
+        this.moonLevel = level;
+        this.lv2Ring.scale.setScalar(level >= 2 ? 1 : 0.0001);
+        (this.lv2Ring.material as THREE.MeshBasicMaterial).opacity = level >= 2 ? 0.72 : 0;
+    }
+
+    public setCompanionActive(active: boolean, level?: 1 | 2): void {
+        if (level) this.setMoonLevel(level);
+        this.companionEnabled = active;
+        if (active && this.mode === 'hidden') {
+            this.mode = 'companion';
+            this.group.visible = true;
+            this.vanishTimer = -1;
+            this.vanishBaseScale = 0.78;
+            this.group.scale.setScalar(0.001);
+            this.applyFullOpacity();
+        } else if (!active && this.mode === 'companion') {
+            this.vanish();
+        }
+    }
+
+    /** Positions the Moon directly during scripted sequences, or releases it back to its normal mode. */
+    public setCinematicTarget(pos: THREE.Vector3 | null, scale = 1, glowBoost = 1): void {
+        if (!pos) {
+            if (this.mode !== 'cinematic') return;
+            if (this.companionEnabled) {
+                this.mode = 'companion';
+                this.group.visible = true;
+                this.vanishTimer = -1;
+                this.vanishBaseScale = 0.78;
+                this.applyFullOpacity();
+            } else {
+                this.cancel();
+            }
+            return;
+        }
+        this.mode = 'cinematic';
+        this.active = false;
+        this.vanishTimer = -1;
+        this.group.visible = true;
+        this.group.position.copy(pos);
+        this.syncLightPosition();
+        this.vanishBaseScale = scale;
+        this.group.scale.setScalar(scale);
+        this.light.intensity = 2.8 * glowBoost;
+        this.applyFullOpacity();
+    }
+
+    public vanish(): void {
+        this.companionEnabled = false;
+        this.active = false;
+        if (!this.group.visible) {
+            this.mode = 'hidden';
+            return;
+        }
+        this.vanishBaseScale = this.group.scale.x;
+        this.vanishTimer = 0.45;
+    }
+
+    public getWorldPosition(out: THREE.Vector3): THREE.Vector3 | null {
+        if (!this.group.visible) return null;
+        return out.copy(this.group.position);
+    }
+
+    private applyFullOpacity(): void {
+        for (const mat of this.materials) {
+            if (mat instanceof THREE.MeshBasicMaterial || mat instanceof THREE.SpriteMaterial) {
+                const isMote = this.motes.some((m) => m.material === mat);
+                const isAura = mat === this.crescentAura.material;
+                const isRing = mat === this.lv2Ring.material;
+                mat.opacity = isRing
+                    ? this.moonLevel >= 2
+                        ? 0.72
+                        : 0
+                    : isAura
+                      ? 0.38
+                      : isMote
+                        ? 0.65
+                        : 0.95;
+            }
+        }
+    }
+
+    private animateCore(t: number): void {
+        const spin = t * 1.6;
+        this.coreStar.rotation.set(spin * 0.7, spin * 1.2, 0);
+        this.innerOcta.rotation.set(-spin * 1.4, 0, spin * 0.9);
+        this.crescent.rotation.set(
+            Math.sin(t * 2.1) * 0.18,
+            0,
+            Math.PI * 0.5 + Math.cos(t * 1.7) * 0.22,
+        );
+        this.crescentAura.rotation.copy(this.crescent.rotation);
+        for (let i = 0; i < HEAD_SPARKLE_COUNT; i++) {
+            const sp = this.headSparkles[i]!;
+            const ang = t * (2.4 + i * 0.4) + (i * Math.PI * 2) / HEAD_SPARKLE_COUNT;
+            const rad = 0.36 + Math.sin(t * 3.5 + i) * 0.04;
+            const tilt = (i - 1) * 0.6;
+            sp.position.set(
+                Math.cos(ang) * rad,
+                Math.sin(ang + tilt) * rad * 0.5,
+                Math.sin(ang) * rad,
+            );
+            sp.rotation.set(ang, ang * 1.5, 0);
+            sp.scale.setScalar(0.85 + 0.3 * Math.sin(t * 5.5 + i * 2));
+        }
+        this.halo.scale.setScalar(1.75 + Math.sin(t * 2.6) * 0.2);
+        if (this.moonLevel >= 2) {
+            this.lv2Ring.rotation.z = t * 0.9;
+            this.lv2Ring.rotation.x = 0.65 + Math.sin(t * 1.1) * 0.2;
+        }
     }
 
     public summon(from: THREE.Vector3, target: { x: number; y?: number; z: number }): void {
@@ -320,8 +473,11 @@ export class MoonGuideWisp {
 
         this.elapsed = 0;
         this.active = true;
+        this.mode = 'guide';
+        this.vanishTimer = -1;
         this.group.visible = true;
         this.group.position.copy(this.start);
+        this.syncLightPosition();
         this.group.scale.setScalar(0.001);
         this.light.intensity = 0;
         this.options.onSummon?.(this.start.x, this.start.y, this.start.z);
@@ -330,14 +486,69 @@ export class MoonGuideWisp {
     public cancel(): void {
         this.active = false;
         this.elapsed = 0;
+        this.mode = 'hidden';
+        this.vanishTimer = -1;
         this.group.visible = false;
         this.light.intensity = 0;
     }
 
-    public update(dt: number): void {
+    private updateCompanion(dt: number, t: number, playerPos?: THREE.Vector3): void {
+        if (playerPos) {
+            this.scratch.set(
+                playerPos.x + Math.cos(t * 0.95) * 0.95,
+                playerPos.y + 1.42 + Math.sin(t * 2.1) * 0.14,
+                playerPos.z + Math.sin(t * 0.95) * 0.95,
+            );
+            this.group.position.lerp(this.scratch, Math.min(1, dt * 4.5));
+        }
+        const scale = THREE.MathUtils.lerp(this.group.scale.x, 0.78, Math.min(1, dt * 5));
+        this.group.scale.setScalar(Math.max(0.001, scale));
+        this.light.intensity = 1.9 + Math.sin(t * 3.8) * 0.15;
+        this.applyFullOpacity();
+        this.animateCore(t);
+        for (let i = 0; i < this.motes.length; i++) {
+            const mote = this.motes[i]!;
+            const ang = t * 2.6 + i * 0.7;
+            const rad = 0.18 + (i / TRAIL_MOTE_COUNT) * 0.34;
+            mote.position.set(Math.cos(ang) * rad, Math.sin(t * 2 + i) * 0.12, Math.sin(ang) * rad);
+            mote.rotation.set(ang, ang * 1.3, 0);
+            mote.scale.setScalar(Math.max(0.01, 0.7 - (i / TRAIL_MOTE_COUNT) * 0.45));
+        }
+    }
+
+    public update(dt: number, elapsedTime = this.elapsed + dt, playerPos?: THREE.Vector3): void {
+        this.elapsed += dt;
+        const t = elapsedTime;
+
+        if (this.vanishTimer >= 0) {
+            this.vanishTimer -= dt;
+            const k = Math.max(0, this.vanishTimer / 0.45);
+            this.group.scale.setScalar(Math.max(0.001, this.vanishBaseScale * k));
+            this.light.intensity = 1.9 * k;
+            this.syncLightPosition();
+            if (this.vanishTimer <= 0) {
+                this.vanishTimer = -1;
+                this.mode = 'hidden';
+                this.active = false;
+                this.group.visible = false;
+                this.light.intensity = 0;
+            }
+            return;
+        }
+
+        if (this.mode === 'cinematic') {
+            this.animateCore(t);
+            return;
+        }
+
+        if (this.mode === 'companion') {
+            this.updateCompanion(dt, t, playerPos);
+            this.syncLightPosition();
+            return;
+        }
+
         if (!this.active) return;
 
-        this.elapsed += dt;
         const travel = Math.min(1, this.elapsed / (ACTIVE_DURATION * 0.72));
         const eased = easeInOutCubic(travel);
 
@@ -349,6 +560,7 @@ export class MoonGuideWisp {
         const bob = Math.sin(this.elapsed * 2.8) * 0.12;
         this.currentPos.set(x, y + bob, z);
         this.group.position.copy(this.currentPos);
+        this.syncLightPosition();
 
         // Curve tangent vector for directional orienting
         const dtTravel = Math.min(0.999, eased);
@@ -364,33 +576,7 @@ export class MoonGuideWisp {
             this.vessel.lookAt(this.scratch);
         }
 
-        // Internal oscillations & spin
-        const spin = this.elapsed * 1.6;
-        this.coreStar.rotation.set(spin * 0.7, spin * 1.2, 0);
-        this.innerOcta.rotation.set(-spin * 1.4, 0, spin * 0.9);
-
-        // Gentle cradle rocking of the crescent
-        this.crescent.rotation.set(
-            Math.sin(this.elapsed * 2.1) * 0.18,
-            0,
-            Math.PI * 0.5 + Math.cos(this.elapsed * 1.7) * 0.22,
-        );
-        this.crescentAura.rotation.copy(this.crescent.rotation);
-
-        // Orbiting head sparkles
-        for (let i = 0; i < HEAD_SPARKLE_COUNT; i++) {
-            const sp = this.headSparkles[i]!;
-            const ang = this.elapsed * (2.4 + i * 0.4) + (i * Math.PI * 2) / HEAD_SPARKLE_COUNT;
-            const rad = 0.36 + Math.sin(this.elapsed * 3.5 + i) * 0.04;
-            const tilt = (i - 1) * 0.6;
-            sp.position.set(
-                Math.cos(ang) * rad,
-                Math.sin(ang + tilt) * rad * 0.5,
-                Math.sin(ang) * rad,
-            );
-            sp.rotation.set(ang, ang * 1.5, 0);
-            sp.scale.setScalar(0.85 + 0.3 * Math.sin(this.elapsed * 5.5 + i * 2));
-        }
+        this.animateCore(this.elapsed);
 
         // Scale in & fade out transitions
         const fadeT = THREE.MathUtils.clamp(
@@ -405,14 +591,22 @@ export class MoonGuideWisp {
             THREE.MathUtils.lerp(0.001, 1, easeInOutCubic(scaleIn)) * (0.85 + 0.15 * opacity) * pulse,
         );
 
-        this.halo.scale.setScalar(1.75 + Math.sin(this.elapsed * 2.6) * 0.2);
         this.light.intensity = (2.8 + Math.sin(this.elapsed * 4.2) * 0.35) * opacity;
 
         for (const mat of this.materials) {
             if (mat instanceof THREE.MeshBasicMaterial || mat instanceof THREE.SpriteMaterial) {
                 const isMote = this.motes.some((m) => m.material === mat);
                 const isAura = mat === this.crescentAura.material;
-                const base = isAura ? 0.38 : isMote ? 0.65 : 0.95;
+                const isRing = mat === this.lv2Ring.material;
+                const base = isRing
+                    ? this.moonLevel >= 2
+                        ? 0.72
+                        : 0
+                    : isAura
+                      ? 0.38
+                      : isMote
+                        ? 0.65
+                        : 0.95;
                 mat.opacity = base * opacity;
             }
         }
@@ -441,13 +635,21 @@ export class MoonGuideWisp {
         }
 
         if (this.elapsed >= ACTIVE_DURATION) {
-            this.cancel();
+            if (this.companionEnabled) {
+                this.active = false;
+                this.mode = 'companion';
+                this.vanishTimer = -1;
+                this.applyFullOpacity();
+            } else {
+                this.cancel();
+            }
         }
     }
 
     public dispose(): void {
         this.cancel();
         this.group.removeFromParent();
+        this.light.removeFromParent();
         for (const geometry of this.geometries) geometry.dispose();
         for (const material of this.materials) material.dispose();
         this.glowTexture.dispose();

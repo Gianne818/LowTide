@@ -1281,6 +1281,8 @@ export function createPlacedProp(
             let absorbTimer = -1;
             const invWorld = new THREE.Matrix4();
             const localPlayer = new THREE.Vector3();
+            const siphonSourceLocal = new THREE.Vector3();
+            const moonWorld = new THREE.Vector3();
             const orbDummy = new THREE.Object3D();
 
             update = (dt, _t, _tide, _cfg, playerPos) => {
@@ -1292,6 +1294,7 @@ export function createPlacedProp(
                     const drainedWalk = weathered && Boolean(ctx?.hasWaterWalk());
                     const raisedTide = weathered && Boolean(ctx && !ctx.isHighTide());
                     if ((drainedWalk || raisedTide) && ctx) {
+                        const hasMoon = Boolean(ctx.getMoonWorldPosition?.(moonWorld));
                         if (drainedWalk) ctx.revokeWaterWalk(raisedTide);
                         if (raisedTide) {
                             ctx.toggleTide();
@@ -1307,7 +1310,8 @@ export function createPlacedProp(
                         absorbTimer = 0;
                         object.updateMatrixWorld();
                         invWorld.copy(object.matrixWorld).invert();
-                        localPlayer.copy(playerPos).applyMatrix4(invWorld);
+                        localPlayer.copy(hasMoon ? moonWorld : playerPos).applyMatrix4(invWorld);
+                        siphonSourceLocal.copy(localPlayer);
                         for (let i = 0; i < SIPHON_COUNT; i++) {
                             const ang = (i / SIPHON_COUNT) * Math.PI * 2;
                             const rad = 0.24 + (i % 4) * 0.11;
@@ -1350,13 +1354,13 @@ export function createPlacedProp(
                         }
 
                         if (siphonOrbs && siphonMat) {
-                            object.updateMatrixWorld();
-                            invWorld.copy(object.matrixWorld).invert();
-                            localPlayer.copy(playerPos).applyMatrix4(invWorld);
-
                             if (departRing) {
                                 const ringT = Math.min(1, absorbTimer / 0.65);
-                                departRing.position.set(localPlayer.x, localPlayer.y + 0.08 + ringT * 0.35, localPlayer.z);
+                                departRing.position.set(
+                                    siphonSourceLocal.x,
+                                    siphonSourceLocal.y + 0.08 + ringT * 0.35,
+                                    siphonSourceLocal.z,
+                                );
                                 departRing.scale.setScalar(1.35 - ringT * 0.95);
                                 departRing.material.opacity = Math.sin(ringT * Math.PI) * 0.85;
                             }
@@ -1367,9 +1371,9 @@ export function createPlacedProp(
                                 if (absorbTimer < delay) {
                                     const ang = (i / SIPHON_COUNT) * Math.PI * 2;
                                     const rad = 0.24 + (i % 4) * 0.11;
-                                    siphonStarts[i * 3] = localPlayer.x + Math.cos(ang) * rad;
-                                    siphonStarts[i * 3 + 1] = localPlayer.y + 0.18 + (i % 6) * 0.16;
-                                    siphonStarts[i * 3 + 2] = localPlayer.z + Math.sin(ang) * rad;
+                                    siphonStarts[i * 3] = siphonSourceLocal.x + Math.cos(ang) * rad;
+                                    siphonStarts[i * 3 + 1] = siphonSourceLocal.y + 0.18 + (i % 6) * 0.16;
+                                    siphonStarts[i * 3 + 2] = siphonSourceLocal.z + Math.sin(ang) * rad;
                                     orbDummy.scale.setScalar(0);
                                     orbDummy.updateMatrix();
                                     siphonOrbs.setMatrixAt(i, orbDummy.matrix);

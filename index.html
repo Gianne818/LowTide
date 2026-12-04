@@ -158,6 +158,58 @@
         </span>
     </div>
 
+    <div id="moon-abilities"
+        class="fixed bottom-16 right-4 sm:bottom-20 sm:right-6 z-20 hidden items-center gap-1.5 glass-pill rounded-full px-1.5 py-1.5 text-[11px] text-[#eafffb]"
+        title="Lunar abilities of the ascended Moon">
+        <button id="btn-moon-tide" type="button"
+            class="moon-ability-btn flex items-center gap-1.5 rounded-full px-2.5 py-1 transition cursor-pointer hover:bg-white/12">
+            <svg class="w-3.5 h-3.5 text-[#7cf7e4]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 10c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
+                <path d="M2 15.5c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
+            </svg>
+            <span id="moon-tide-label" class="font-medium tracking-wide tabular-nums">Tide Shift</span>
+        </button>
+        <span class="w-px h-3 bg-white/20"></span>
+        <button id="btn-moon-waterwalk" type="button"
+            class="moon-ability-btn flex items-center gap-1.5 rounded-full px-2.5 py-1 transition cursor-pointer hover:bg-white/12">
+            <svg class="w-3.5 h-3.5 text-[#7cf7e4]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 7c1.5 0 1.5 1.5 3 1.5S7.5 7 9 7s1.5 1.5 3 1.5S13.5 7 15 7s1.5 1.5 3 1.5S19.5 7 21 7" />
+                <path d="M12 11v8M8.5 15.5L12 19l3.5-3.5" />
+            </svg>
+            <span id="moon-waterwalk-label" class="font-medium tracking-wide tabular-nums">Tidewalk</span>
+        </button>
+    </div>
+
+    <div id="moon-revive-modal"
+        class="fixed inset-0 z-40 hidden items-center justify-center bg-[#031014]/60 backdrop-blur-sm px-4">
+        <div class="glass-drawer rounded-2xl p-5 w-full max-w-[340px] text-center space-y-3">
+            <div class="text-[10px] uppercase tracking-[0.22em] text-[#7cf7e4]/85">Lunar Tidewalk Fades</div>
+            <h2 class="serif-title text-xl tracking-[0.1em] text-[#fbf8f1] uppercase">The Moon Flickers</h2>
+            <p class="text-[11px] leading-relaxed text-white/65">
+                Deep water waits below. Offer light to renew the Moon's blessing, or let it fade and return to the meadow.
+            </p>
+            <div class="space-y-1">
+                <div id="moon-revive-countdown" class="text-sm font-medium tabular-nums text-[#eafffb]">10s</div>
+                <div class="h-1 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div id="moon-revive-bar" class="h-full rounded-full bg-[#7cf7e4]/85 transition-[width] duration-200"
+                        style="width:100%"></div>
+                </div>
+            </div>
+            <div class="space-y-2 pt-1">
+                <button id="moon-revive-sunmotes" type="button"
+                    class="hair-btn selected w-full text-[11px]">Offer 3 Sunmotes</button>
+                <button id="moon-revive-starlight" type="button"
+                    class="hair-btn w-full text-[11px] bg-white/10">Offer 1 Starlight</button>
+                <button id="moon-revive-decline" type="button"
+                    class="w-full rounded-xl px-3 py-2 text-[11px] text-white/55 hover:text-white/80 hover:bg-white/8 transition cursor-pointer">
+                    Let the Moon Fade
+                </button>
+            </div>
+        </div>
+    </div>
+
     <nav class="fixed top-4 right-4 sm:top-6 sm:right-6 z-20 flex items-center gap-2 sm:gap-2.5">
         <div id="env-status"
             class="env-readout flex items-center gap-2 sm:gap-2.5 pr-1 sm:pr-1.5 text-[11px] sm:text-[13px] font-medium text-[#f8f6f0]/92 select-none cursor-default whitespace-nowrap"

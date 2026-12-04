@@ -43,6 +43,8 @@ export interface HudCallbacks {
     readonly onSummonGuide: () => void;
     readonly onTriggerAction: () => void;
     readonly onToggleSprint: () => boolean;
+    readonly onMoonTide?: () => void;
+    readonly onMoonWaterWalk?: () => void;
 }
 
 const ZONE_BANNER_VISIBLE_MS = 2300;
@@ -88,6 +90,11 @@ export class HudController {
     private readonly elLoading = document.getElementById('loading-screen');
     private readonly elSunmoteCount = document.getElementById('sunmote-count');
     private readonly elStarlightCount = document.getElementById('starlight-count');
+    private readonly elMoonAbilities = document.getElementById('moon-abilities');
+    private readonly elMoonTideBtn = document.getElementById('btn-moon-tide') as HTMLButtonElement | null;
+    private readonly elMoonTideLabel = document.getElementById('moon-tide-label');
+    private readonly elMoonWalkBtn = document.getElementById('btn-moon-waterwalk') as HTMLButtonElement | null;
+    private readonly elMoonWalkLabel = document.getElementById('moon-waterwalk-label');
 
     private toastTimeout: number | null = null;
     private toastActive = false;
@@ -121,6 +128,8 @@ export class HudController {
         this.elSprintBtn?.addEventListener('click', () => {
             this.syncSprint(callbacks.onToggleSprint());
         });
+        this.elMoonTideBtn?.addEventListener('click', () => callbacks.onMoonTide?.());
+        this.elMoonWalkBtn?.addEventListener('click', () => callbacks.onMoonWaterWalk?.());
 
         const bumpHud = (): void => this.revealMobileHud();
         this.elHeader?.addEventListener('click', bumpHud);
@@ -147,6 +156,40 @@ export class HudController {
         if (this.elTideLabel) this.elTideLabel.textContent = highTide ? 'High Tide' : 'Low Tide';
         if (this.elAudioIcon) {
             this.elAudioIcon.innerHTML = audioEnabled ? AUDIO_ICONS.on : AUDIO_ICONS.off;
+        }
+    }
+
+    public syncMoonAbilities(
+        visible: boolean,
+        tideLabel: string,
+        tideDisabled: boolean,
+        walkLabel: string,
+        walkDisabled: boolean,
+        walkActive: boolean,
+    ): void {
+        const root = this.elMoonAbilities;
+        if (root) {
+            root.classList.toggle('hidden', !visible);
+            root.classList.toggle('flex', visible);
+        }
+        if (this.elMoonTideLabel && this.elMoonTideLabel.textContent !== tideLabel) {
+            this.elMoonTideLabel.textContent = tideLabel;
+        }
+        if (this.elMoonWalkLabel && this.elMoonWalkLabel.textContent !== walkLabel) {
+            this.elMoonWalkLabel.textContent = walkLabel;
+        }
+        if (this.elMoonTideBtn) {
+            this.elMoonTideBtn.disabled = tideDisabled;
+            this.elMoonTideBtn.classList.toggle('opacity-40', tideDisabled);
+            this.elMoonTideBtn.classList.toggle('cursor-not-allowed', tideDisabled);
+            this.elMoonTideBtn.classList.toggle('cursor-pointer', !tideDisabled);
+        }
+        if (this.elMoonWalkBtn) {
+            this.elMoonWalkBtn.disabled = walkDisabled;
+            this.elMoonWalkBtn.classList.toggle('opacity-40', walkDisabled);
+            this.elMoonWalkBtn.classList.toggle('cursor-not-allowed', walkDisabled);
+            this.elMoonWalkBtn.classList.toggle('cursor-pointer', !walkDisabled);
+            this.elMoonWalkBtn.classList.toggle('moon-ability-active', walkActive);
         }
     }
 
@@ -692,6 +735,7 @@ export class HudController {
         this.elMobileStick?.classList.toggle('hud-cinematic-hidden', active);
         this.elSprintBtn?.classList.toggle('hud-cinematic-hidden', active);
         this.elFriendsChatBtn?.classList.toggle('hud-cinematic-hidden', active);
+        this.elMoonAbilities?.classList.toggle('hud-cinematic-hidden', active);
         if (active) this.setActionPrompt(null);
     }
 
@@ -705,6 +749,7 @@ export class HudController {
         this.elMobileStick?.classList.toggle('hud-interface-hidden', open && hideJoystick);
         this.elSprintBtn?.classList.toggle('hud-interface-hidden', open);
         this.elFriendsChatBtn?.classList.toggle('hud-interface-hidden', open);
+        this.elMoonAbilities?.classList.toggle('hud-interface-hidden', open);
         if (open) this.setActionPrompt(null);
     }
 

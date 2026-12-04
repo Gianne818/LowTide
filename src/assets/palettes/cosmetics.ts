@@ -10,6 +10,14 @@ export const WOODS_FOG_CLEAR_BLESSING_ID = 'clearWoodsFog';
 export const WOODS_FOG_CLEAR_DURATION_MS = 15 * 60 * 1000;
 export const WOODS_FOG_CLEAR_COST_STARLIGHT = 2;
 
+export const MOON_LV2_WISP_COST = 12;
+export const MOON_TIDE_COOLDOWN_MS = 2 * 60 * 1000; // 2 minutes
+export const MOON_WATERWALK_DURATION_MS = 60 * 1000; // 1 minute
+export const MOON_WATERWALK_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes
+export const MOON_REVIVE_WINDOW_MS = 10 * 1000; // 10 seconds
+export const MOON_REVIVE_COST_SUNMOTES = 3;
+export const MOON_REVIVE_COST_STARLIGHT = 1;
+
 export const OCARINA_ITEM_ID = 'ocarina';
 export const OCARINA_COST_STARLIGHT = 15;
 

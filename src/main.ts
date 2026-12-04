@@ -4,6 +4,13 @@ import { type DiurnalPhase } from './assets/palettes/timePalettes';
 import {
     DEFAULT_HAIR_ID,
     INSTRUMENTS,
+    MOON_LV2_WISP_COST,
+    MOON_REVIVE_COST_STARLIGHT,
+    MOON_REVIVE_COST_SUNMOTES,
+    MOON_REVIVE_WINDOW_MS,
+    MOON_TIDE_COOLDOWN_MS,
+    MOON_WATERWALK_COOLDOWN_MS,
+    MOON_WATERWALK_DURATION_MS,
     SHRINE_APPEARANCE_IDS,
     WOODS_FOG_CLEAR_BLESSING_ID,
     WOODS_FOG_CLEAR_DURATION_MS,
@@ -14,7 +21,7 @@ import {
     type InstrumentId,
 } from './assets/palettes/cosmetics';
 import { isHairId } from './entities/wanderer/hair/HairStyle';
-import { applyFogClearingToObject, updateFogClearLights } from './assets/prefabs/MistField';
+import { applyFogClearingToObject, updateFogClearLights, type FogClearPoint } from './assets/prefabs/MistField';
 import { AtmosphereSystem } from './environment/AtmosphereSystem';
 import {
     AudioEngine,
@@ -23,6 +30,7 @@ import {
     type SoundscapeMix,
 } from './environment/AudioEngine';
 import { FULL_DAY_CYCLE_SECONDS, ResourceSystem } from './environment/ResourceSystem';
+import { ForestWispSystem } from './environment/ForestWispSystem';
 import { TideSystem } from './environment/TideSystem';
 import { WaterSystem } from './environment/WaterSystem';
 import { WeatherParticles } from './environment/WeatherParticles';
@@ -53,6 +61,7 @@ import { FieldJournal } from './ui/FieldJournal';
 import { UnifiedMenu } from './ui/UnifiedMenu';
 import { QuestSystem, findTransitionCentroid, type QuestContext, type QuestSnapshot } from './core/QuestSystem';
 import { MoonGuideWisp } from './entities/MoonGuideWisp';
+import { KitsuneShrineMaiden } from './entities/KitsuneShrineMaiden';
 import { ShrineModal } from './ui/ShrineModal';
 import { EntryPortal } from './ui/EntryPortal';
 import { FriendshipModal } from './ui/FriendshipModal';
@@ -117,6 +126,12 @@ interface LowtideSave {
     woodsFogClearUntilMs?: number;
     graphicsQuality?: GraphicsQuality;
     fpsCap?: FpsCap;
+    moonLevel?: 1 | 2;
+    collectedForestWisps?: string[];
+    offeredForestWisps?: number;
+    moonTideCooldownUntilMs?: number;
+    moonWaterWalkUntilMs?: number;
+    moonWaterWalkCooldownUntilMs?: number;
 }
 
 const customZoneDataList = loadCustomZoneData();
@@ -165,6 +180,12 @@ function loadSave(): LowtideSave {
         woodsFogClearUntilMs: 0,
         graphicsQuality: isTouchDevice() ? 'medium' : 'high',
         fpsCap: 60,
+        moonLevel: 1,
+        collectedForestWisps: [],
+        offeredForestWisps: 0,
+        moonTideCooldownUntilMs: 0,
+        moonWaterWalkUntilMs: 0,
+        moonWaterWalkCooldownUntilMs: 0,
     };
     try {
         const raw = localStorage.getItem(SAVE_KEY);
@@ -241,6 +262,30 @@ function loadSave(): LowtideSave {
                 ? parsed.graphicsQuality
                 : fallback.graphicsQuality,
             fpsCap: isFpsCap(parsed.fpsCap) ? parsed.fpsCap : fallback.fpsCap,
+            moonLevel: parsed.moonLevel === 2 ? 2 : 1,
+            collectedForestWisps: Array.isArray(parsed.collectedForestWisps)
+                ? parsed.collectedForestWisps.filter((x): x is string => typeof x === 'string')
+                : [],
+            offeredForestWisps:
+                typeof parsed.offeredForestWisps === 'number' &&
+                Number.isFinite(parsed.offeredForestWisps)
+                    ? Math.max(0, Math.floor(parsed.offeredForestWisps))
+                    : 0,
+            moonTideCooldownUntilMs:
+                typeof parsed.moonTideCooldownUntilMs === 'number' &&
+                Number.isFinite(parsed.moonTideCooldownUntilMs)
+                    ? Math.max(0, parsed.moonTideCooldownUntilMs)
+                    : 0,
+            moonWaterWalkUntilMs:
+                typeof parsed.moonWaterWalkUntilMs === 'number' &&
+                Number.isFinite(parsed.moonWaterWalkUntilMs)
+                    ? Math.max(0, parsed.moonWaterWalkUntilMs)
+                    : 0,
+            moonWaterWalkCooldownUntilMs:
+                typeof parsed.moonWaterWalkCooldownUntilMs === 'number' &&
+                Number.isFinite(parsed.moonWaterWalkCooldownUntilMs)
+                    ? Math.max(0, parsed.moonWaterWalkCooldownUntilMs)
+                    : 0,
         };
     } catch {
         return fallback;
@@ -337,6 +382,42 @@ const unlockedInstruments = new Set<InstrumentId>(saveData.unlockedInstruments ?
 let woodsFogClearUntilMs = saveData.woodsFogClearUntilMs ?? 0;
 let woodsFogClearBlend = 0;
 
+const collectedForestWisps = new Set<string>(saveData.collectedForestWisps ?? []);
+let offeredForestWisps = saveData.offeredForestWisps ?? 0;
+let moonLevel: 1 | 2 = saveData.moonLevel ?? 1;
+let moonTideCooldownUntilMs = saveData.moonTideCooldownUntilMs ?? 0;
+let moonWaterWalkUntilMs = saveData.moonWaterWalkUntilMs ?? 0;
+let moonWaterWalkCooldownUntilMs = saveData.moonWaterWalkCooldownUntilMs ?? 0;
+let wasTimedWaterWalkActive = false;
+let moonReviveDeadlineMs = 0;
+let lastShrinePos: THREE.Vector3 | null = null;
+let kitsuneCinematicActive = false;
+const kitsuneAnchor = new THREE.Vector3();
+const moonCinematicTarget = new THREE.Vector3();
+const combinedFogClearPoints: FogClearPoint[] = [];
+
+function getCarriedForestWisps(): number {
+    return Math.max(0, collectedForestWisps.size - offeredForestWisps);
+}
+
+function isTimedWaterWalkActive(now = Date.now()): boolean {
+    return moonLevel >= 2 && moonWaterWalkUntilMs > now;
+}
+
+function hasActiveWaterWalk(now = Date.now()): boolean {
+    return saveData.waterWalkUnlocked || isTimedWaterWalkActive(now);
+}
+
+function isNightNow(): boolean {
+    return timeMode === 'night' || atmosphere.getCurrentPhase(cycleElapsed) === 'night';
+}
+
+function syncWaterWalkBlessing(now = Date.now()): void {
+    const active = hasActiveWaterWalk(now);
+    wanderer.setWaterWalk(active);
+    moonGuideWisp.setCompanionActive(active, moonLevel);
+}
+
 function getWoodsFogClearRemainingMs(nowMs = Date.now()): number {
     return Math.max(0, woodsFogClearUntilMs - nowMs);
 }
@@ -406,6 +487,12 @@ function buildSavePayload(): LowtideSave {
         woodsFogClearUntilMs: getWoodsFogClearRemainingMs() > 0 ? woodsFogClearUntilMs : 0,
         graphicsQuality,
         fpsCap,
+        moonLevel,
+        collectedForestWisps: Array.from(collectedForestWisps),
+        offeredForestWisps,
+        moonTideCooldownUntilMs,
+        moonWaterWalkUntilMs,
+        moonWaterWalkCooldownUntilMs,
     };
 }
 
@@ -511,6 +598,7 @@ applyFogClearingToObject(wanderer.group, 0.42);
 wanderer.setWaterWalk(saveData.waterWalkUnlocked);
 const remoteWanderers = new RemoteWandererManager(scene);
 const sparkBursts = new SparkBurstManager(scene);
+const kitsuneMaiden = new KitsuneShrineMaiden(scene);
 const resourceSystem = new ResourceSystem(scene, {
     onCollect: (kind, zoneId, spotId) => {
         resources[kind] += 1;
@@ -528,6 +616,15 @@ const resourceSystem = new ResourceSystem(scene, {
         hud.syncResources(resources.sunmotes, resources.starlight, kind);
         shrineModal.syncBalances(resources.sunmotes, resources.starlight);
     },
+});
+
+const forestWispSystem = new ForestWispSystem(scene, (wispId) => {
+    if (collectedForestWisps.has(wispId)) return;
+    collectedForestWisps.add(wispId);
+    persist();
+    audio.init();
+    audio.playWindChime(0.14, 1);
+    hud.showToast(`Forest wisp gathered (${getCarriedForestWisps()} carried)`);
 });
 
 const projectileCallbacks = {
@@ -616,7 +713,8 @@ const hasBlockingModalOpen = (): boolean =>
     friendsDrawer.isOpen() ||
     isTeleportOpen();
 
-const hasOpenInterface = (): boolean => hasBlockingModalOpen() || instrumentOverlay.isOpen();
+const hasOpenInterface = (): boolean =>
+    hasBlockingModalOpen() || instrumentOverlay.isOpen() || moonReviveDeadlineMs > 0;
 
 const syncInterfaceChrome = (): void => {
     hud.setInterfaceOpen(hasOpenInterface(), hasOpenInterface());
@@ -755,6 +853,8 @@ const hud = new HudController({
         audio.init();
         return wanderer.toggleSprint();
     },
+    onMoonTide: () => useMoonTide(),
+    onMoonWaterWalk: () => activateMoonTidewalk(),
 });
 
 const settingsDrawer = new SettingsDrawer({
@@ -845,6 +945,17 @@ const settingsDrawer = new SettingsDrawer({
         unlockedInstruments.clear();
         woodsFogClearUntilMs = 0;
         woodsFogClearBlend = 0;
+        moonLevel = 1;
+        collectedForestWisps.clear();
+        offeredForestWisps = 0;
+        moonTideCooldownUntilMs = 0;
+        moonWaterWalkUntilMs = 0;
+        moonWaterWalkCooldownUntilMs = 0;
+        moonReviveDeadlineMs = 0;
+        wasTimedWaterWalkActive = false;
+        closeMoonReviveModal();
+        moonGuideWisp.setMoonLevel(1);
+        moonGuideWisp.vanish();
         if (SHRINE_APPEARANCE_IDS.has(saveData.hairStyle)) {
             saveData.hairStyle = DEFAULT_HAIR_ID;
             wanderer.setHairStyle(DEFAULT_HAIR_ID);
@@ -860,6 +971,7 @@ const settingsDrawer = new SettingsDrawer({
         hud.syncFogClear(0);
         shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
         shrineModal.syncFogClearRemaining(0);
+        syncMoonShrineState();
         customizeDrawer.syncUnlockedItems(unlockedItems);
         customizeDrawer.syncInstruments(unlockedInstruments, null);
         zoneManager.loadZone('terraceMeadow');
@@ -932,6 +1044,9 @@ const fieldJournal = new FieldJournal();
 // ---------------------------------------------------------------------------
 const questSystem = new QuestSystem();
 const moonGuideWisp = new MoonGuideWisp(scene);
+moonGuideWisp.setMoonLevel(moonLevel);
+syncWaterWalkBlessing();
+wasTimedWaterWalkActive = isTimedWaterWalkActive(Date.now());
 let activeQuest: QuestSnapshot | null = null;
 let lastQuestId: string | null = null;
 let lastQuestHint: string | null = null;
@@ -1116,6 +1231,333 @@ const shrineModal = new ShrineModal({
         return true;
     },
     onClose: closeAllDrawers,
+    onAscendMoon: () => ascendMoonAtShrine(),
+});
+
+function syncMoonShrineState(): void {
+    shrineModal.syncMoonState({
+        moonLevel,
+        offeredWisps: offeredForestWisps,
+        requiredWisps: MOON_LV2_WISP_COST,
+        isNight: isNightNow(),
+    });
+}
+
+function activateMoonTidewalk(): void {
+    if (moonLevel < 2) return;
+    const now = Date.now();
+    if (isTimedWaterWalkActive(now)) return;
+    if (moonWaterWalkCooldownUntilMs > now) return;
+    moonWaterWalkUntilMs = now + MOON_WATERWALK_DURATION_MS;
+    moonWaterWalkCooldownUntilMs = now + MOON_WATERWALK_COOLDOWN_MS;
+    wasTimedWaterWalkActive = true;
+    audio.init();
+    audio.playWindChime(0.24, 2, wanderer.position.x, wanderer.position.z);
+    wanderer.setWaterWalk(true);
+    moonGuideWisp.setCompanionActive(true, 2);
+    persist();
+    hud.showToast('Lunar Tidewalk — one minute of water-walking');
+}
+
+function useMoonTide(): void {
+    if (moonLevel < 2) return;
+    const now = Date.now();
+    if (moonTideCooldownUntilMs > now) return;
+    audio.init();
+    const high = tide.toggle();
+    moonTideCooldownUntilMs = now + MOON_TIDE_COOLDOWN_MS;
+    syncHudWeather();
+    refreshQuest();
+    audio.playWindChime(0.26, 2);
+    persist();
+    hud.showToast(high ? 'The Moon raises the tide' : 'The Moon draws the tide low');
+}
+
+function openMoonReviveModal(now: number): void {
+    moonReviveDeadlineMs = now + MOON_REVIVE_WINDOW_MS;
+    wanderer.clearPath();
+    joystick.reset();
+    for (const key of Object.keys(keys)) keys[key] = false;
+    syncInterfaceChrome();
+    const modal = document.getElementById('moon-revive-modal');
+    modal?.classList.remove('hidden');
+    modal?.classList.add('flex');
+    const sunBtn = document.getElementById('moon-revive-sunmotes') as HTMLButtonElement | null;
+    const starBtn = document.getElementById('moon-revive-starlight') as HTMLButtonElement | null;
+    if (sunBtn) {
+        const can = resources.sunmotes >= MOON_REVIVE_COST_SUNMOTES;
+        sunBtn.disabled = !can;
+        sunBtn.classList.toggle('opacity-40', !can);
+        sunBtn.classList.toggle('cursor-not-allowed', !can);
+        sunBtn.textContent = `Offer ${MOON_REVIVE_COST_SUNMOTES} Sunmotes`;
+    }
+    if (starBtn) {
+        const can = resources.starlight >= MOON_REVIVE_COST_STARLIGHT;
+        starBtn.disabled = !can;
+        starBtn.classList.toggle('opacity-40', !can);
+        starBtn.classList.toggle('cursor-not-allowed', !can);
+        starBtn.textContent = `Offer ${MOON_REVIVE_COST_STARLIGHT} Starlight`;
+    }
+    updateMoonReviveModal(now);
+}
+
+function updateMoonReviveModal(now: number): void {
+    if (moonReviveDeadlineMs <= 0) return;
+    const remain = Math.max(0, moonReviveDeadlineMs - now);
+    const countdown = document.getElementById('moon-revive-countdown');
+    const bar = document.getElementById('moon-revive-bar');
+    if (countdown) countdown.textContent = `${Math.ceil(remain / 1000)}s`;
+    if (bar) bar.style.width = `${Math.max(0, Math.min(100, (remain / MOON_REVIVE_WINDOW_MS) * 100))}%`;
+}
+
+function closeMoonReviveModal(): void {
+    const wasOpen = moonReviveDeadlineMs > 0;
+    moonReviveDeadlineMs = 0;
+    const modal = document.getElementById('moon-revive-modal');
+    modal?.classList.add('hidden');
+    modal?.classList.remove('flex');
+    if (wasOpen) syncInterfaceChrome();
+}
+
+function reviveMoonWith(kind: 'sunmotes' | 'starlight'): void {
+    if (moonReviveDeadlineMs <= 0) return;
+    if (kind === 'sunmotes' && resources.sunmotes < MOON_REVIVE_COST_SUNMOTES) return;
+    if (kind === 'starlight' && resources.starlight < MOON_REVIVE_COST_STARLIGHT) return;
+    if (kind === 'sunmotes') resources.sunmotes -= MOON_REVIVE_COST_SUNMOTES;
+    else resources.starlight -= MOON_REVIVE_COST_STARLIGHT;
+    const now = Date.now();
+    closeMoonReviveModal();
+    moonWaterWalkUntilMs = now + MOON_WATERWALK_DURATION_MS;
+    moonWaterWalkCooldownUntilMs = now + MOON_WATERWALK_COOLDOWN_MS;
+    wasTimedWaterWalkActive = true;
+    wanderer.setWaterWalk(true);
+    moonGuideWisp.setCompanionActive(true, 2);
+    persist();
+    audio.init();
+    audio.playResourceChime(kind);
+    hud.syncResources(resources.sunmotes, resources.starlight, kind);
+    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+    hud.showToast('The Moon renews your blessing!');
+}
+
+function failMoonRevive(): void {
+    moonReviveDeadlineMs = 0;
+    closeMoonReviveModal();
+    moonLevel = 1;
+    saveData.waterWalkUnlocked = false;
+    moonWaterWalkUntilMs = 0;
+    moonWaterWalkCooldownUntilMs = 0;
+    moonTideCooldownUntilMs = 0;
+    wasTimedWaterWalkActive = false;
+    collectedForestWisps.clear();
+    offeredForestWisps = 0;
+    wanderer.setWaterWalk(false);
+    moonGuideWisp.setMoonLevel(1);
+    moonGuideWisp.vanish();
+    persist();
+    syncMoonShrineState();
+    audio.init();
+    audio.playWindChime(0.12, 1);
+    hud.showToast('The Moon fades to Level 1... the forest wisps scatter once more', {
+        priority: 'high',
+    });
+    zoneManager.transitionTo('terraceMeadow', undefined, (faded) => hud.setZoneFade(faded));
+}
+
+function ascendMoonAtShrine(): void {
+    if (moonLevel >= 2) return;
+    if (offeredForestWisps < MOON_LV2_WISP_COST) return;
+    if (!isNightNow()) {
+        hud.showToast('Return at night to ascend the Moon');
+        return;
+    }
+    const shrinePos = lastShrinePos;
+    if (!shrinePos) return;
+
+    closeAllDrawers();
+    audio.init();
+    audio.playShrinePrayer(shrinePos.x, shrinePos.z);
+    const maidenX = shrinePos.x + 1.15;
+    const maidenZ = shrinePos.z + 0.55;
+    kitsuneMaiden.showAt(
+        maidenX,
+        shrinePos.y,
+        maidenZ,
+        Math.atan2(wanderer.position.x - maidenX, wanderer.position.z - maidenZ),
+    );
+    kitsuneAnchor.set(shrinePos.x, shrinePos.y + 0.15, shrinePos.z);
+    kitsuneCinematicActive = true;
+
+    cinematic.play({
+        duration: 6.8,
+        peakTime: 0.58,
+        playerPose: 'blessing',
+        camera: {
+            anchor: kitsuneAnchor,
+            distance: 4.8,
+            startAngle: 0.4,
+            orbitDelta: 0.55,
+            startHeight: 1.7,
+            peakHeight: 2.1,
+            fov: 44,
+            blendIn: 0.95,
+            blendOut: 1.1,
+        },
+        onStart: () => {
+            hud.setCinematicMode(true);
+        },
+        onPeak: () => {
+            moonLevel = 2;
+            saveData.moonLevel = 2;
+            moonGuideWisp.setMoonLevel(2);
+            syncMoonShrineState();
+            persist();
+            audio.playMilestoneCue();
+            const burst = new THREE.Vector3();
+            const mp = moonGuideWisp.getWorldPosition(burst) ?? shrinePos;
+            sparkBursts.spawn(mp.x, mp.y, mp.z, 0x7cf7e4);
+            hud.showToast('Moon ascended to Level 2 — Lunar Tide & Tidewalk awakened!', {
+                priority: 'high',
+            });
+        },
+        onComplete: () => {
+            kitsuneCinematicActive = false;
+            kitsuneMaiden.hide();
+            wanderer.setCinematicPose(null);
+            hud.setCinematicMode(false);
+            moonGuideWisp.setCompanionActive(hasActiveWaterWalk(), 2);
+            refreshQuest();
+        },
+    });
+}
+
+function updateMoonCinematicDriver(elapsed: number): void {
+    const pose = cinematic.activePose;
+    if (cinematic.isPlaying && pose?.pose === 'blessing' && !kitsuneCinematicActive) {
+        const p = cinematic.progress;
+        const radius = THREE.MathUtils.lerp(1.8, 0.95, p);
+        const angle = elapsed * 1.5 + p * Math.PI * 0.9;
+        moonCinematicTarget.set(
+            wanderer.position.x + Math.cos(angle) * radius,
+            wanderer.position.y + 1.55 + Math.sin(p * Math.PI) * 0.55,
+            wanderer.position.z + Math.sin(angle) * radius,
+        );
+        const scale = THREE.MathUtils.lerp(0.68, 0.9, Math.min(1, p * 1.4));
+        moonGuideWisp.setCinematicTarget(
+            moonCinematicTarget,
+            scale,
+            1 + Math.sin(p * Math.PI) * 0.8,
+        );
+        return;
+    }
+    if (kitsuneCinematicActive && cinematic.isPlaying) {
+        kitsuneMaiden.updateAnimation(elapsed, cinematic.progress);
+        const p = cinematic.progress;
+        const maiden = kitsuneMaiden.group.position;
+        moonCinematicTarget.set(
+            THREE.MathUtils.lerp(maiden.x, wanderer.position.x, 0.45),
+            THREE.MathUtils.lerp(maiden.y + 1.75, wanderer.position.y + 1.5, 0.4) +
+                Math.sin(p * Math.PI) * 0.45,
+            THREE.MathUtils.lerp(maiden.z, wanderer.position.z, 0.45),
+        );
+        moonGuideWisp.setCinematicTarget(
+            moonCinematicTarget,
+            THREE.MathUtils.lerp(0.7, 1.05, Math.sin(p * Math.PI)),
+            1 + Math.sin(p * Math.PI) * 0.9,
+        );
+        return;
+    }
+    if (moonGuideWisp.isCinematic()) {
+        moonGuideWisp.setCinematicTarget(null);
+    }
+}
+
+let lastMoonHudKey = '';
+
+function formatMoonCooldown(ms: number): string {
+    const total = Math.ceil(ms / 1000);
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    return minutes > 0 ? `${minutes}:${String(seconds).padStart(2, '0')}` : `${seconds}s`;
+}
+
+function updateMoonFrame(): void {
+    const now = Date.now();
+    const timedActive = isTimedWaterWalkActive(now);
+
+    if (wasTimedWaterWalkActive && !timedActive) {
+        wasTimedWaterWalkActive = false;
+        const zone = zoneManager.getCurrent();
+        const terrainH = zone
+            ? zone.navigation.getTerrainHeight(wanderer.position.x, wanderer.position.z)
+            : 0;
+        const surfaceH = zone
+            ? zone.navigation.getSurfaceHeight(
+                  wanderer.position.x,
+                  wanderer.position.z,
+                  wanderer.onPier,
+                  wanderer.position.y,
+              )
+            : 0;
+        const overDeepWater =
+            !saveData.waterWalkUnlocked &&
+            Boolean(
+                zone &&
+                    !wanderer.onPier &&
+                    terrainH < tide.currentY - 0.08 &&
+                    surfaceH < tide.currentY - 0.08 &&
+                    wanderer.position.y < tide.currentY + 0.35,
+            );
+        if (overDeepWater) {
+            if (moonReviveDeadlineMs <= 0) openMoonReviveModal(now);
+        } else {
+            const keepWalk = hasActiveWaterWalk(now);
+            wanderer.setWaterWalk(keepWalk);
+            moonGuideWisp.setCompanionActive(keepWalk, moonLevel);
+            hud.showToast('Lunar Tidewalk faded');
+        }
+    }
+
+    if (moonReviveDeadlineMs > 0) {
+        if (now >= moonReviveDeadlineMs) {
+            failMoonRevive();
+        } else {
+            updateMoonReviveModal(now);
+        }
+    }
+
+    const tideRemain = Math.max(0, moonTideCooldownUntilMs - now);
+    const walkRemain = Math.max(0, moonWaterWalkUntilMs - now);
+    const walkCooldown = Math.max(0, moonWaterWalkCooldownUntilMs - now);
+    const tideLabel = tideRemain > 0 ? `Tide ${formatMoonCooldown(tideRemain)}` : 'Tide Shift';
+    const walkLabel =
+        walkRemain > 0
+            ? `Walking ${formatMoonCooldown(walkRemain)}`
+            : walkCooldown > 0
+              ? `Tidewalk ${formatMoonCooldown(walkCooldown)}`
+              : 'Tidewalk';
+    const key = `${moonLevel}|${tideLabel}|${walkLabel}|${walkRemain > 0}`;
+    if (key !== lastMoonHudKey) {
+        lastMoonHudKey = key;
+        hud.syncMoonAbilities(
+            moonLevel >= 2,
+            tideLabel,
+            tideRemain > 0,
+            walkLabel,
+            walkRemain > 0 || walkCooldown > 0,
+            walkRemain > 0,
+        );
+    }
+}
+
+document.getElementById('moon-revive-sunmotes')?.addEventListener('click', () => {
+    reviveMoonWith('sunmotes');
+});
+document.getElementById('moon-revive-starlight')?.addEventListener('click', () => {
+    reviveMoonWith('starlight');
+});
+document.getElementById('moon-revive-decline')?.addEventListener('click', () => {
+    failMoonRevive();
 });
 
 function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: number, cloudStarlight: number): void {
@@ -1183,14 +1625,43 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     if (typeof raw.woodsFogClearUntilMs === 'number' && Number.isFinite(raw.woodsFogClearUntilMs)) {
         woodsFogClearUntilMs = Math.max(0, raw.woodsFogClearUntilMs);
     }
+    if (raw.moonLevel === 1 || raw.moonLevel === 2) {
+        moonLevel = raw.moonLevel;
+        saveData.moonLevel = moonLevel;
+        moonGuideWisp.setMoonLevel(moonLevel);
+    }
+    if (Array.isArray(raw.collectedForestWisps)) {
+        collectedForestWisps.clear();
+        for (const id of raw.collectedForestWisps) {
+            if (typeof id === 'string') collectedForestWisps.add(id);
+        }
+    }
+    if (typeof raw.offeredForestWisps === 'number' && Number.isFinite(raw.offeredForestWisps)) {
+        offeredForestWisps = Math.max(0, Math.floor(raw.offeredForestWisps));
+    }
+    if (typeof raw.moonTideCooldownUntilMs === 'number' && Number.isFinite(raw.moonTideCooldownUntilMs)) {
+        moonTideCooldownUntilMs = Math.max(0, raw.moonTideCooldownUntilMs);
+    }
+    if (typeof raw.moonWaterWalkUntilMs === 'number' && Number.isFinite(raw.moonWaterWalkUntilMs)) {
+        moonWaterWalkUntilMs = Math.max(0, raw.moonWaterWalkUntilMs);
+    }
+    if (
+        typeof raw.moonWaterWalkCooldownUntilMs === 'number' &&
+        Number.isFinite(raw.moonWaterWalkCooldownUntilMs)
+    ) {
+        moonWaterWalkCooldownUntilMs = Math.max(0, raw.moonWaterWalkCooldownUntilMs);
+    }
     resources.sunmotes = Math.max(0, Math.floor(cloudSunmotes));
     resources.starlight = Math.max(0, Math.floor(cloudStarlight));
+    wasTimedWaterWalkActive = isTimedWaterWalkActive();
+    syncWaterWalkBlessing();
 
     const fogRem = getWoodsFogClearRemainingMs();
     hud.syncResources(resources.sunmotes, resources.starlight);
     hud.syncFogClear(fogRem);
     shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
     shrineModal.syncFogClearRemaining(fogRem);
+    syncMoonShrineState();
     const curZone = zoneManager.getCurrent();
     if (curZone) {
         fieldJournal.render(curZone.moments, unlockedMoments);
@@ -1940,6 +2411,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             if (wanderer.waterWalkUnlocked) return;
             wanderer.setWaterWalk(true);
             saveData.waterWalkUnlocked = true;
+            syncWaterWalkBlessing();
             persist();
             audio.playMilestoneCue();
             hud.showToast('Blessing Awakened — You can now walk across water');
@@ -1949,6 +2421,9 @@ const zoneManager: ZoneManager = new ZoneManager({
             if (!wanderer.waterWalkUnlocked) return;
             wanderer.setWaterWalk(false);
             saveData.waterWalkUnlocked = false;
+            moonWaterWalkUntilMs = 0;
+            wasTimedWaterWalkActive = false;
+            moonGuideWisp.vanish();
             persist();
             audio.playToriiAbsorb();
             if (!silent) {
@@ -2059,13 +2534,30 @@ const zoneManager: ZoneManager = new ZoneManager({
         playShrinePrayer: (x, z) => audio.playShrinePrayer(x, z),
         openShrineModal: (shrinePos) => {
             closeAllDrawers();
+            const isNight = isNightNow();
             if (shrinePos) {
                 wanderer.startPraying(shrinePos.x, shrinePos.z);
                 shrineCamAnchor ??= new THREE.Vector3();
                 shrineCamAnchor.set(shrinePos.x, shrinePos.y, shrinePos.z);
+                lastShrinePos = new THREE.Vector3(shrinePos.x, shrinePos.y, shrinePos.z);
+                const carried = getCarriedForestWisps();
+                if (isNight && carried > 0) {
+                    forestWispSystem.launchShrineOffering(
+                        wanderer.position,
+                        new THREE.Vector3(shrinePos.x, shrinePos.y, shrinePos.z),
+                        carried,
+                    );
+                    offeredForestWisps = collectedForestWisps.size;
+                    persist();
+                    audio.playShrinePrayer(shrinePos.x, shrinePos.z);
+                    hud.showToast(
+                        `Offered wisps to the shrine (${offeredForestWisps} / ${MOON_LV2_WISP_COST})`,
+                    );
+                }
             }
             shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
             shrineModal.syncFogClearRemaining(getWoodsFogClearRemainingMs());
+            syncMoonShrineState();
             shrineModal.setOpen(true);
             syncInterfaceChrome();
             hud.revealMobileHud();
@@ -2101,6 +2593,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             hud.showToast('Found Sun-Star Ukulele — open Menu › Customize to play');
         },
         isEditorActive: () => Boolean(sceneEditor?.isActive),
+        getMoonWorldPosition: (out) => moonGuideWisp.getWorldPosition(out),
     },
     onZoneLoaded: (zone) => {
         cinematic.cancel();
@@ -2115,6 +2608,11 @@ const zoneManager: ZoneManager = new ZoneManager({
         hud.setCinematicMode(false);
         hud.onZoneChanged();
         moonGuideWisp.cancel();
+        closeMoonReviveModal();
+        kitsuneCinematicActive = false;
+        kitsuneMaiden.hide();
+        moonGuideWisp.setMoonLevel(moonLevel);
+        syncWaterWalkBlessing();
         const zoneDisplayName = getZoneDisplayName(zone.id);
         hud.setZoneName(zoneDisplayName);
         if (!entryPortal.isOpen()) awaitingZoneBanner = true;
@@ -2149,6 +2647,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             Math.floor(cycleElapsed / FULL_DAY_CYCLE_SECONDS),
             atmosphere.isRaining(),
         );
+        forestWispSystem.loadForZone(zone, collectedForestWisps);
         sceneEditor?.clearOnZoneChange();
     },
 });
@@ -2311,6 +2810,7 @@ const initFogClearRemainingMs = getWoodsFogClearRemainingMs();
 hud.syncFogClear(initFogClearRemainingMs);
 shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
 shrineModal.syncFogClearRemaining(initFogClearRemainingMs);
+syncMoonShrineState();
 settingsDrawer.syncFollow(followCamera);
 syncZoomLimits();
 customizeDrawer.syncCloak(saveData.cloakColor);
@@ -2362,6 +2862,7 @@ window.addEventListener('keydown', (e) => {
         return;
     }
     const k = e.key.toLowerCase();
+    if (moonReviveDeadlineMs > 0) return;
     if (cinematic.isPlaying) {
         if (e.code === 'Space' || k === 'escape') {
             e.preventDefault();
@@ -2511,7 +3012,14 @@ renderer.domElement.addEventListener(
 );
 
 function handleGroundTap(clientX: number, clientY: number): void {
-    if (sceneEditor?.isActive || zoneManager.isTransitioning || entryPortal.isOpen()) return;
+    if (
+        sceneEditor?.isActive ||
+        zoneManager.isTransitioning ||
+        entryPortal.isOpen() ||
+        moonReviveDeadlineMs > 0
+    ) {
+        return;
+    }
     if (cinematic.isPlaying) {
         cinematic.skip();
         return;
@@ -2856,7 +3364,7 @@ function animate(now: number): void {
     const zone = zoneManager.getCurrent();
     const tideY = tide.update(dt);
     water.update(elapsedTime, tideY);
-    moonGuideWisp.update(dt);
+    moonGuideWisp.update(dt, elapsedTime, wanderer.position);
     const fogClearRemainingMs = getWoodsFogClearRemainingMs();
     if (woodsFogClearUntilMs > 0 && fogClearRemainingMs === 0) {
         woodsFogClearUntilMs = 0;
@@ -2897,19 +3405,26 @@ function animate(now: number): void {
         timeMode = nextPhase;
         hudRainState = nextRainHud;
         syncHudWeather();
+        syncMoonShrineState();
     }
     weather.update(dt, elapsedTime, timeCfg, tideY, (x, z, s) => water.spawnRipple(x, z, s));
 
     if (zone && !zoneManager.isTransitioning) {
         cinematic.update(dt);
         wanderer.setCinematicPose(cinematic.activePose);
+        updateMoonCinematicDriver(elapsedTime);
 
         // Camera-aligned WASD / Arrow movement vector
         const yaw = BASE_CAM_YAW + orbitYawOffset;
         camForward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
         camRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
         manualDir.set(0, 0, 0);
-        if (!cinematic.isPlaying && !instrumentOverlay.isOpen() && !entryPortal.isOpen()) {
+        if (
+            !cinematic.isPlaying &&
+            !instrumentOverlay.isOpen() &&
+            !entryPortal.isOpen() &&
+            moonReviveDeadlineMs <= 0
+        ) {
             if (keys['w']) manualDir.add(camForward);
             if (keys['s']) manualDir.sub(camForward);
             if (keys['d']) manualDir.add(camRight);
@@ -2946,6 +3461,12 @@ function animate(now: number): void {
             Math.floor(cycleElapsed / FULL_DAY_CYCLE_SECONDS),
             collectedSpotMap.get(zone.id),
         );
+        forestWispSystem.update(
+            dt,
+            elapsedTime,
+            wanderer.position,
+            !cinematic.isPlaying && !wanderer.sitting,
+        );
         zone.update(dt, elapsedTime, tideY, timeCfg, wanderer.position);
         if (!isEditorMode) {
             updateWarmLightPool(
@@ -2955,11 +3476,20 @@ function animate(now: number): void {
                 effectiveFogThickness,
             );
         }
+        const resClear = resourceSystem.getFogClearPoints();
+        const wispClear = forestWispSystem.getFogClearPoints();
+        let fogClearPoints: readonly FogClearPoint[] = resClear;
+        if (wispClear.length > 0) {
+            combinedFogClearPoints.length = 0;
+            for (let i = 0; i < resClear.length; i++) combinedFogClearPoints.push(resClear[i]!);
+            for (let i = 0; i < wispClear.length; i++) combinedFogClearPoints.push(wispClear[i]!);
+            fogClearPoints = combinedFogClearPoints;
+        }
         updateFogClearLights(
             zone.warmLights,
             wanderer.position.x,
             wanderer.position.z,
-            resourceSystem.getFogClearPoints(),
+            fogClearPoints,
         );
         projectiles.update(dt, tideY, projectileCallbacks, (x, z) =>
             sampleWaterObstacleHeight(zone.navigation, x, z, tideY),
@@ -3242,6 +3772,7 @@ function animate(now: number): void {
     }
 
     sceneEditor?.syncCamera(activeCamera);
+    updateMoonFrame();
     audioRightVec.set(1, 0, 0).applyQuaternion(activeCamera.quaternion);
     audio.update(dt, timeMode, tide.highTide, atmosphere.getRainFactor(), {
         x: wanderer.position.x,
