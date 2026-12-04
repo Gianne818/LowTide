@@ -1233,7 +1233,7 @@ export function createPlacedProp(
                 if (weathered) {
                     absorbLight = new THREE.PointLight(0xeefaff, 0, 7.5, 1.8);
                     absorbLight.position.set(0, 2.15, 0);
-                    absorbLight.visible = false;
+                    // Keep visible = true at intensity 0 so enabling the glow never changes NUM_POINT_LIGHTS mid-frame.
                     g.add(absorbLight);
 
                     const orbGeo = new THREE.SphereGeometry(0.085, 8, 8);
@@ -1347,7 +1347,6 @@ export function createPlacedProp(
                         capMatRef.emissiveIntensity = boost * 1.45;
                         if (absorbLight) {
                             absorbLight.intensity = boost * 5.6;
-                            absorbLight.visible = boost > 0.005;
                         }
 
                         if (siphonOrbs && siphonMat) {
@@ -1411,7 +1410,6 @@ export function createPlacedProp(
                             capMatRef.emissiveIntensity = 0;
                             if (absorbLight) {
                                 absorbLight.intensity = 0;
-                                absorbLight.visible = false;
                             }
                             if (siphonMat) siphonMat.opacity = 0;
                             if (departRing) departRing.material.opacity = 0;
@@ -1421,7 +1419,6 @@ export function createPlacedProp(
                         capMatRef.emissiveIntensity = 0;
                         if (absorbLight) {
                             absorbLight.intensity = 0;
-                            absorbLight.visible = false;
                         }
                     }
                 }
