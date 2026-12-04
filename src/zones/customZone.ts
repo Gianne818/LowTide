@@ -14,6 +14,8 @@ export const CORAL_WOODS_ZONES: readonly ZoneId[] = [
 export const GLASS_FLATS_ZONES: readonly ZoneId[] = [
     'glass_flats_shoal',
     'glass_flats_basin',
+    'glass_flats_west_wing',
+    'glass_flats_east_wing',
     'glass_flats_zenith',
 ];
 
@@ -23,6 +25,8 @@ const WOODS_ATMOSPHERE_OVERRIDES: Partial<Record<ZoneId, TimePaletteOverride>> =
     coral_isle_innermost_woods: { fireflies: 0, fogDensity: 0.0175 },
     glass_flats_shoal: { fireflies: 0, fogDensity: 0.008 },
     glass_flats_basin: { fireflies: 0, fogDensity: 0.009 },
+    glass_flats_west_wing: { fireflies: 0, fogDensity: 0.0085 },
+    glass_flats_east_wing: { fireflies: 0, fogDensity: 0.0085 },
     glass_flats_zenith: { fireflies: 0, fogDensity: 0.007 },
 };
 

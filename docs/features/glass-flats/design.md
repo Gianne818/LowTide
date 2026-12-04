@@ -2,7 +2,7 @@
 
 **Status:** implemented · **Updated:** 2026-12-04 · [GDD](../../GDD.md)
 
-Stage 2 expands LowTide beyond Coral Isle into **Glass Flats**, a three-zone expanse of pearlescent salt-flats, reflective tidepools, and mirage causeways accessible only with **Moon Level 2**, culminating in **Moon Level 3** ascension and **Lunar Glide**. Serves all three GDD pillars while preserving cozy, non-combat traversal.
+Stage 2 expands LowTide beyond Coral Isle into **Glass Flats**, a hub-and-spoke expanse of five compact `saltflats` zones (plus `coral_isle_threshold`, six compact Stage 2 zones total) designed to fit comfortably inside the fixed non-follow camera frame (`±10.5m` at `0.9x`–`1.0x` zoom for motion-sickness safety), accessible via **Moon Level 2** and culminating in **Moon Level 3** ascension and **Lunar Glide**. Serves all three GDD pillars while preserving cozy, non-combat traversal.
 
 Related technical guide for implementing Stage 2's 3D assets: [3D Modeling & Prefab Style Guide](../../3D_MODELING_STYLE_GUIDE.md).
 
@@ -11,20 +11,22 @@ Related technical guide for implementing Stage 2's 3D assets: [3D Modeling & Pre
 ## 1. World Position & Entry Gate
 
 ```text
-coral_isle_inner_woods ("Coral Isle Inner Woods")
+coral_isle_inner_woods ("Coral Isle Inner Woods" — open north-center glade gap)
   │  ⇄
-Coral Isle Threshold Area (new departure zone after Inner Woods)
+coral_isle_threshold ("Coral Isle Threshold Area")
   │  [Weathered Torii Gate] -> strips permanent Water-Walk & raises tide
-  │  (Open deep-water channel — requires Moon Lv2 Lunar Tidewalk to cross)
+  │  (~7.5m deep ocean channel — requires Moon Lv2 Lunar Tidewalk to cross)
   ▼
-1. glass_flats_shoal      ("Salt Shoal Approach")
+1. glass_flats_shoal      ("Salt Shoal Approach" — 2 Lanterns · 2 Wisps · Pavilion)
   │  ⇄
-2. glass_flats_basin      ("Starlight Mirror Basin" — hub + Shrine)
-  │  ⇄  (Capstone Mirror Gate — opens when all Glass Flats Mirror Lanterns are lit)
-3. glass_flats_zenith     ("Lunar Observatory / Zenith Spire" — Lunar Shard altar)
+2. glass_flats_basin      ("Starlight Mirror Basin" — hub · Shrine · ScryingCrystal · Kalimba · 2 Lanterns · 2 Wisps · Pavilion)
+  ├── West  ⇄ 3. glass_flats_west_wing  ("Mirror Basin — West Wing" — High-Tide Mirage Wing · 3 Lanterns · 3 Wisps)
+  ├── East  ⇄ 4. glass_flats_east_wing  ("Mirror Basin — East Wing" — Low-Tide & Prism Wing · 3 Lanterns · 3 Wisps)
+  └── North ⇄ 5. glass_flats_zenith     ("Zenith Spire" — MirrorGate · ZenithAltar + Lunar Shard · 2 Lanterns · 2 Wisps · Pavilion)
 ```
 
-* **Departure from Coral Isle (Torii + Moon Lv2 Gate):** The threshold zone (`coral_isle_threshold`, authored as custom JSON) connects directly off `coral_isle_inner_woods`. Inside this area, players pass through a **Weathered Torii Gate** (`variant: 'Weathered'`, reusing the `placedProps.ts` siphon sequence) to strip any active Water-Walk blessing, requiring **Moon Level 2 (`Lunar Tidewalk`)** to walk across the water channel into `glass_flats_shoal` (the first zone of Glass Flats).
+* **Departure from Coral Isle (Torii + Moon Lv2 Gate):** `coral_isle_threshold` connects directly through an open north-center glade gap in `coral_isle_inner_woods`. Inside this threshold zone, players pass through a **Weathered Torii Gate** (`variant: 'Weathered'`, reusing the `placedProps.ts` siphon sequence) to strip any active Water-Walk blessing, requiring **Moon Level 2 (`Lunar Tidewalk`)** to walk across the water channel into `glass_flats_shoal`.
+* **Fixed-Camera Framing Constraint (Motion-Sickness Safety):** Every Stage 2 zone keeps all landmasses, bridges, props, and transitions inside `|x| <= 11.5`, `|z| <= 11.5` so the entire zone remains visible with **Follow Camera turned off** at `0.9x`–`1.0x` zoom without camera panning.
 * **Terrain Theme (`saltflats`):** `'saltflats'` in `TerrainTheme` (`src/zones/ZoneTypes.ts`), `makeBaseHeight()` (`src/zones/customZone.ts`), and `src/assets/textures/terrainPainter.ts` — pale pearlescent salt-crust terraces, shallow mirror pools, and crisp high-contrast silhouettes for wisps, Sunmotes, and Starlight.
 
 ---
@@ -33,9 +35,12 @@ Coral Isle Threshold Area (new departure zone after Inner Woods)
 
 | Zone ID | Display Name | Role | Key Landmarks & Props |
 |---|---|---|---|
-| `glass_flats_shoal` | Salt Shoal Approach | Entry & tutorial | Arrival landing, first **Mirror Lanterns**, **Tidepool Mirror Brazier** tutorial, introductory **Mirage Bridge**, Field Journal Moments |
-| `glass_flats_basin` | Starlight Mirror Basin | Stage 2 hub | Mirror/Forest Shrine, diverging mirage islets, **Tidepool Mirrors**, **Wisps**, Sunmote & Starlight `resourceSpot`s, world-pickup **Glass Kalimba**, Field Journal Moments |
-| `glass_flats_zenith` | Lunar Observatory / Zenith Spire | Capstone trial | **Capstone Mirror Gate** (locked until all Glass Flats Mirror Lanterns are lit), multi-step Mirage-Tide + Tidepool Mirror crossing, final **Wisps**, peak **Zenith Altar** holding the **1 Lunar Shard** |
+| `coral_isle_threshold` | Coral Isle Threshold | Stage 2 departure gate | `Weathered` Torii Gate, `Mossy Stone` Shrine, ~7.5m deep Lunar Tidewalk channel |
+| `glass_flats_shoal` | Salt Shoal Approach | Entry & tutorial | Arrival landing, `2` **Mirror Lanterns**, **Tidepool Mirrors**, `High Tide` **Mirage Bridge**, Pavilion, `2` Wisps, Moments |
+| `glass_flats_basin` | Starlight Mirror Basin | Stage 2 hub | `ScryingCrystal`, Timber Shrine, Wayfinder Pavilion, **Glass Kalimba**, `2` **Mirror Lanterns**, `2` Wisps, 4-way exits |
+| `glass_flats_west_wing` | Mirror Basin — West Wing | High-Tide wing trial | Arrival **Tidepool Mirror**, `High Tide` **Mirage Bridge**, `3` **Mirror Lanterns**, `3` Wisps, `resourceSpot`s |
+| `glass_flats_east_wing` | Mirror Basin — East Wing | Low-Tide & Prism wing | `Low Tide` **Mirage Bridge**, twin **Prism Pads**, `3` **Mirror Lanterns**, `3` Wisps, Crystal Spires |
+| `glass_flats_zenith` | Zenith Spire | Capstone trial | **Capstone Mirror Gate** (locked until all `12` Mirror Lanterns are lit), **Mirage Bridge** + **Prism Pad**, **Zenith Altar** holding the **1 Lunar Shard**, `2` **Mirror Lanterns**, `2` Wisps |
 
 ---
 
@@ -73,8 +78,8 @@ Coral Isle Threshold Area (new departure zone after Inner Woods)
 | Counter / Resource | Where Tracked | Stage 2 Behavior & Rule |
 |---|---|---|
 | **Sunmotes & Starlight** | Top-right HUD (`#sunmote-count`, `#starlight-count`) | Unchanged on top-right HUD; continue spawning strictly from `resourceCells` and `resourceSpot`s in Glass Flats |
-| **Mirror Lanterns** | Floating `#lantern-tracker` (auto-switches inside Glass Flats) | Shared total across the 3 Glass Flats zones (e.g. `12`: `3 + 5 + 4` or `4 + 4 + 4`). Lighting all opens the **Capstone Mirror Gate** in Zenith Spire and unlocks Glass Flats waypoints on the **Pavilion Wayfinder Map** |
-| **Stage 2 Wisps** | `MoonDrawer` & `ShrineModal` (Stage-aware once `moonLevel >= 2`) | Spirits of the dead (`ForestWispSystem` instances across the 3 Glass Flats zones, e.g. `12` total). Carried and offered at a Shrine at night |
+| **Mirror Lanterns** | Floating `#lantern-tracker` (auto-switches inside Glass Flats) | Shared total across the 5 Glass Flats zones (`12`: `2 + 2 + 3 + 3 + 2`). Lighting all opens the **Capstone Mirror Gate** in Zenith Spire and unlocks Glass Flats waypoints on the **Pavilion Wayfinder Map** |
+| **Stage 2 Wisps** | `MoonDrawer` & `ShrineModal` (Stage-aware once `moonLevel >= 2`) | Spirits of the dead (`ForestWispSystem` instances across the 5 Glass Flats zones, `12` total: `2 + 2 + 3 + 3 + 2`). Carried and offered at a Shrine at night |
 | **Lunar Shard (`0 / 1`)** | `MoonDrawer` & `ShrineModal` Moon card (`0 / 1` slot) | Single unique relic on the **Zenith Altar**, reachable only after lighting all Glass Flats Mirror Lanterns and clearing the Zenith Spire mirage-tide trial |
 | **Field Journal Moments** | `FieldJournal` | `3–4` Moments per Glass Flats zone (`+1` Sunmote each, `+1` Starlight per completed zone) |
 

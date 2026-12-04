@@ -33,7 +33,7 @@ terraceMeadow ⇄ openShallows ⇄ coral_isle_beach ⇄ coral_isle_woods ⇄ cor
                                                  terraceMeadow ◄──── coral_isle_innermost_woods    glass_flats_shoal
                                                                                                          │
                                                                                                          ▼
-                                                                                                  glass_flats_basin
+                                                  glass_flats_west_wing ◄──────────────────────► glass_flats_basin ◄──► glass_flats_east_wing
                                                                                                          │
                                                                                                          ▼
                                                                                                   glass_flats_zenith
