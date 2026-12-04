@@ -379,6 +379,9 @@ const unlockedItems = new Set<string>(saveData.unlockedItems ?? []);
 if (SHRINE_APPEARANCE_IDS.has(saveData.hairStyle) && !unlockedItems.has(saveData.hairStyle)) {
     saveData.hairStyle = DEFAULT_HAIR_ID;
 }
+if (SHRINE_APPEARANCE_IDS.has(saveData.cloakColor) && !unlockedItems.has(saveData.cloakColor)) {
+    saveData.cloakColor = 'terracotta';
+}
 const unlockedInstruments = new Set<InstrumentId>(saveData.unlockedInstruments ?? []);
 let woodsFogClearUntilMs = saveData.woodsFogClearUntilMs ?? 0;
 let woodsFogClearBlend = 0;
@@ -983,6 +986,11 @@ const settingsDrawer = new SettingsDrawer({
             wanderer.setHairStyle(DEFAULT_HAIR_ID);
             customizeDrawer.syncHair(DEFAULT_HAIR_ID);
         }
+        if (SHRINE_APPEARANCE_IDS.has(saveData.cloakColor)) {
+            saveData.cloakColor = 'terracotta';
+            wanderer.setCloak('terracotta');
+            customizeDrawer.syncCloak('terracotta');
+        }
         tide.setHighTide(true);
         tide.currentY = tide.targetY;
         water.update(elapsedTime, tide.currentY);
@@ -1012,6 +1020,7 @@ const sendCurrentOutfit = (): void => {
 
 const customizeDrawer = new CustomizationDrawer({
     onSelectCloak: (cloak) => {
+        if (SHRINE_APPEARANCE_IDS.has(cloak) && !unlockedItems.has(cloak)) return;
         saveData.cloakColor = cloak;
         wanderer.setCloak(cloak);
         persist();
@@ -1235,7 +1244,11 @@ const shrineModal = new ShrineModal({
         resources.sunmotes -= item.costSunmotes;
         resources.starlight -= item.costStarlight;
         unlockedItems.add(item.id);
-        if (item.category === 'appearance' && isHairId(item.id)) {
+        if (item.category === 'appearance' && isCloakId(item.id)) {
+            saveData.cloakColor = item.id;
+            wanderer.setCloak(item.id);
+            customizeDrawer.syncCloak(item.id);
+        } else if (item.category === 'appearance' && isHairId(item.id)) {
             saveData.hairStyle = item.id;
             wanderer.setHairStyle(item.id);
             customizeDrawer.syncHair(item.id);
@@ -1698,7 +1711,7 @@ document.getElementById('moon-revive-decline')?.addEventListener('click', () => 
 });
 
 function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: number, cloudStarlight: number): void {
-    if (isCloakId(raw.cloakColor)) {
+    if (isCloakId(raw.cloakColor) && (!SHRINE_APPEARANCE_IDS.has(raw.cloakColor) || unlockedItems.has(raw.cloakColor))) {
         saveData.cloakColor = raw.cloakColor;
         wanderer.setCloak(raw.cloakColor);
         customizeDrawer.syncCloak(raw.cloakColor);
@@ -2798,7 +2811,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             audio.init();
             audio.playMilestoneCue();
             customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
-            hud.showToast('Found Sun-Star Ukulele — open Menu › Customize to play');
+            hud.showToast(`Found ${INSTRUMENTS[id].label} — open Menu › Customize to play`);
         },
         isEditorActive: () => Boolean(sceneEditor?.isActive),
         getMoonWorldPosition: (out) => moonGuideWisp.getWorldPosition(out),

@@ -41,9 +41,10 @@ export class CustomizationDrawer {
         this.callbacks = callbacks;
 
         for (const btn of this.swatchBtns) {
+            btn.dataset.baseTitle = btn.title;
             btn.addEventListener('click', () => {
                 const key = btn.dataset.cloak;
-                if (isCloakId(key)) {
+                if (isCloakId(key) && !btn.disabled) {
                     callbacks.onSelectCloak(key);
                     this.syncCloak(key);
                 }
@@ -106,6 +107,15 @@ export class CustomizationDrawer {
     }
 
     public syncUnlockedItems(unlocked: ReadonlySet<string>): void {
+        for (const b of this.swatchBtns) {
+            const id = b.dataset.cloak ?? '';
+            const locked = SHRINE_APPEARANCE_IDS.has(id) && !unlocked.has(id);
+            b.disabled = locked;
+            b.classList.toggle('opacity-35', locked);
+            b.classList.toggle('cursor-not-allowed', locked);
+            const base = b.dataset.baseTitle ?? b.title;
+            b.title = locked ? `${base} (Unlock at Shrine)` : base;
+        }
         for (const b of this.hairBtns) {
             const id = b.dataset.hair ?? '';
             const locked = SHRINE_APPEARANCE_IDS.has(id) && !unlocked.has(id);
@@ -113,7 +123,7 @@ export class CustomizationDrawer {
             b.classList.toggle('opacity-45', locked);
             b.classList.toggle('cursor-not-allowed', locked);
             const base = b.dataset.baseDescription ?? '';
-            b.title = locked ? `${base} (Unlock at Forest Shrine for 15 Sunmotes)` : base;
+            b.title = locked ? `${base} (Unlock at Shrine)` : base;
         }
     }
 

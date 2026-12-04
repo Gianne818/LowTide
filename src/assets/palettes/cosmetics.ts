@@ -1,4 +1,4 @@
-export const CLOAK_IDS = ['terracotta', 'sage', 'indigo', 'ochre'] as const;
+export const CLOAK_IDS = ['terracotta', 'sage', 'indigo', 'ochre', 'saltFrost'] as const;
 
 export type CloakId = (typeof CLOAK_IDS)[number];
 
@@ -10,10 +10,18 @@ export const WOODS_FOG_CLEAR_BLESSING_ID = 'clearWoodsFog';
 export const WOODS_FOG_CLEAR_DURATION_MS = 15 * 60 * 1000;
 export const WOODS_FOG_CLEAR_COST_STARLIGHT = 2;
 
+export const STILL_MIRROR_BLESSING_ID = 'stillMirror';
+export const STILL_MIRROR_DURATION_MS = 15 * 60 * 1000;
+export const STILL_MIRROR_COST_STARLIGHT = 2;
+
 export const MOON_LV2_WISP_COST = 12;
+export const MOON_LV3_WISP_COST = 12;
 export const MOON_TIDE_COOLDOWN_MS = 2 * 60 * 1000; // 2 minutes
 export const MOON_WATERWALK_DURATION_MS = 60 * 1000; // 1 minute
 export const MOON_WATERWALK_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes
+export const MOON_LV3_TIDEWALK_COOLDOWN_MS = 150 * 1000; // 2.5 minutes (Tidewalk Mastery)
+export const MOON_GLIDE_DURATION_MS = 45 * 1000; // 45 seconds
+export const MOON_GLIDE_COOLDOWN_MS = 2 * 60 * 1000; // 2 minutes
 export const MOON_REVIVE_WINDOW_MS = 10 * 1000; // 10 seconds
 export const MOON_REVIVE_COST_SUNMOTES = 3;
 export const MOON_REVIVE_COST_STARLIGHT = 1;
@@ -21,7 +29,7 @@ export const MOON_REVIVE_COST_STARLIGHT = 1;
 export const OCARINA_ITEM_ID = 'ocarina';
 export const OCARINA_COST_STARLIGHT = 15;
 
-export const INSTRUMENT_IDS = ['ukulele', 'ocarina'] as const;
+export const INSTRUMENT_IDS = ['ukulele', 'ocarina', 'glassKalimba'] as const;
 
 export type InstrumentId = (typeof INSTRUMENT_IDS)[number];
 
@@ -50,6 +58,15 @@ export const INSTRUMENTS: Record<InstrumentId, InstrumentSpec> = {
         label: 'Coastal Ocarina',
         description: 'Glazed turquoise ceramic ocarina humming with sea breeze',
         lockedHint: 'Obtain at Forest Shrine for 15 Starlight',
+        minRows: 2,
+        maxRows: 6,
+        defaultRows: 3,
+    },
+    glassKalimba: {
+        id: 'glassKalimba',
+        label: 'Glass Kalimba',
+        description: 'Faceted ice-glass thumb piano with seven resonant brass tines',
+        lockedHint: 'Find floating in Starlight Mirror Basin to unlock',
         minRows: 2,
         maxRows: 6,
         defaultRows: 3,
@@ -87,6 +104,22 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         costStarlight: 0,
     },
     {
+        id: 'crescentCrown',
+        category: 'appearance',
+        label: 'Crescent Crown',
+        description: 'Lunar brass circlet and upturned crescent crest cradling a glowing star-prism',
+        costSunmotes: 20,
+        costStarlight: 2,
+    },
+    {
+        id: 'saltFrost',
+        category: 'appearance',
+        label: 'Salt-Frost Cloak',
+        description: 'Pearlescent ice-blue cloak woven from Glass Flats salt mist',
+        costSunmotes: 18,
+        costStarlight: 0,
+    },
+    {
         id: OCARINA_ITEM_ID,
         category: 'instruments',
         label: 'Coastal Ocarina',
@@ -101,6 +134,14 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         description: 'Clears fog in Coral Isle Woods, Inner & Innermost Woods for 15 min',
         costSunmotes: 0,
         costStarlight: WOODS_FOG_CLEAR_COST_STARLIGHT,
+    },
+    {
+        id: STILL_MIRROR_BLESSING_ID,
+        category: 'blessings',
+        label: 'Still Mirror',
+        description: 'Calms Glass Flats glare and reveals starlight tracers on mirage paths for 15 min',
+        costSunmotes: 0,
+        costStarlight: STILL_MIRROR_COST_STARLIGHT,
     },
 ];
 
@@ -144,6 +185,13 @@ export const CLOAK_PALETTES = {
         swatchHex: '#cfa04c',
         main: 0xd19f47,
         lining: 0xf4ead2,
+    },
+    saltFrost: {
+        id: 'saltFrost',
+        label: 'Salt-Frost',
+        swatchHex: '#cfe6f2',
+        main: 0xcfe6f2,
+        lining: 0x6b8da6,
     },
 } as const satisfies Record<CloakId, CloakPalette>;
 

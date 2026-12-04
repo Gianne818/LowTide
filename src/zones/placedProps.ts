@@ -1820,7 +1820,7 @@ export function createPlacedProp(
             break;
         }
         case 'glassKalimba': {
-            const instId = 'glassKalimba' as InstrumentId;
+            const instId: InstrumentId = 'glassKalimba';
             instrumentMeta = instId;
             const kalimba = new GlassKalimba({
                 useOwnLight: !ctx?.batchStaticFoliage?.(),

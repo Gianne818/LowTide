@@ -95,6 +95,7 @@ export class AudioEngine {
     private cracklePan: StereoPannerNode | null = null;
     private ukuleleWave: PeriodicWave | null = null;
     private ocarinaWave: PeriodicWave | null = null;
+    private kalimbaWave: PeriodicWave | null = null;
 
     // Shared pre-allocated noise/impulse buffers (zero per-shot allocation)
     private pinkBuf: AudioBuffer | null = null;
@@ -227,6 +228,7 @@ export class AudioEngine {
             this.buses = { ambience, chimes, sfx, instrument, instrumentIn: instBodyRes, ocarinaIn };
             this.ukuleleWave = this.buildUkuleleWave(ctx);
             this.ocarinaWave = this.buildOcarinaWave(ctx);
+            this.kalimbaWave = this.buildKalimbaWave(ctx);
 
             // Pre-allocate shared noise buffers once
             this.pinkBuf = this.buildPinkNoiseBuffer(ctx, 4.0);
@@ -1125,6 +1127,54 @@ export class AudioEngine {
         this.trackOneShot(1.0);
     }
 
+    /** Airy ascending lunar breeze & shimmer chimes when activating Lunar Glide. */
+    public playLunarGlideCast(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.45);
+
+        [659.25, 880.0, 1174.66].forEach((freq, idx) => {
+            const t = now + idx * 0.075;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            g.gain.setValueAtTime(0.0005, t);
+            g.gain.exponentialRampToValueAtTime(0.07, t + 0.025);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(t);
+            osc.stop(t + 1.0);
+        });
+        this.trackOneShot(1.1);
+    }
+
+    /** Crystalline water-mirror chime when a Tidepool Mirror resets Moon cooldowns. */
+    public playTidepoolMirrorRecharge(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 24, 0.4);
+
+        [587.33, 880.0, 1318.51].forEach((freq, idx) => {
+            const t = now + idx * 0.065;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, t);
+            g.gain.setValueAtTime(0.0005, t);
+            g.gain.exponentialRampToValueAtTime(0.065, t + 0.006);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(t);
+            osc.stop(t + 0.9);
+        });
+        this.trackOneShot(1.0);
+    }
+
     public playResourceChime(kind: ResourceKind, x?: number, z?: number): void {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
@@ -1155,6 +1205,8 @@ export class AudioEngine {
     public playInstrumentNote(id: InstrumentId, midiNote: number, x?: number, z?: number): void {
         if (id === 'ocarina') {
             this.playOcarinaNote(midiNote, x, z);
+        } else if (id === 'glassKalimba') {
+            this.playGlassKalimbaNote(midiNote, x, z);
         } else {
             this.playUkuleleNote(midiNote, x, z);
         }
@@ -1318,6 +1370,39 @@ export class AudioEngine {
         }
     }
 
+    public playGlassKalimbaNote(midiNote: number, x?: number, z?: number): void {
+        if (!this.started || !this.ctx || !this.buses || !this.enabled) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const budget = AUDIO_QUALITY_BUDGET[this.quality];
+        this.prepareInstrumentVoice(now, budget.maxVoices);
+
+        const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
+        const decay = Math.max(0.85, Math.min(1.55, 1.5 - (midiNote - 55) * 0.015));
+
+        const osc = ctx.createOscillator();
+        if (this.kalimbaWave) {
+            osc.setPeriodicWave(this.kalimbaWave);
+        } else {
+            osc.type = 'sine';
+        }
+        osc.frequency.setValueAtTime(freq, now);
+
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.exponentialRampToValueAtTime(0.24, now + 0.0025);
+        env.gain.exponentialRampToValueAtTime(0.08, now + 0.12);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+
+        osc.connect(env);
+        this.connectInstrumentOutput(env, this.buses.ocarinaIn, x, z);
+
+        const endTime = now + decay + 0.04;
+        osc.start(now);
+        osc.stop(endTime);
+        this.ukuleleVoices.push({ osc, env, endTime });
+    }
+
     public dispose(): void {
         if (this.ctx) {
             void this.ctx.close();
@@ -1335,6 +1420,7 @@ export class AudioEngine {
             this.cracklePan = null;
             this.ukuleleWave = null;
             this.ocarinaWave = null;
+            this.kalimbaWave = null;
             this.pinkBuf = null;
             this.whiteBuf = null;
             this.crackleBuf = null;
@@ -1385,6 +1471,16 @@ export class AudioEngine {
         imag[1] = 1.0;
         imag[2] = 0.08;
         imag[3] = 0.025;
+        return ctx.createPeriodicWave(real, imag);
+    }
+
+    private buildKalimbaWave(ctx: AudioContext): PeriodicWave {
+        const real = new Float32Array(8);
+        const imag = new Float32Array(8);
+        imag[1] = 1.0;
+        imag[2] = 0.22;
+        imag[4] = 0.08;
+        imag[6] = 0.03;
         return ctx.createPeriodicWave(real, imag);
     }
 
