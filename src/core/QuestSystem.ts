@@ -262,7 +262,7 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                 title: 'Ring the Hilltop Wind Bell',
                 poeticHint: 'Ring the hilltop wind bell',
                 guidedMilestone:
-                    "Return to the Tea Pavilion and ring the wind bell to awaken Tidewalker's Grace.",
+                    "Return to the Tea Pavilion and ring the wind bell to awaken Tidewalker's Blessing.",
                 canGuide: true,
                 resolveTarget: bellTarget,
             };

@@ -111,6 +111,8 @@ export class Wanderer {
     public onPier = false;
     public waterWalkUnlocked = false;
     public sprinting = false;
+    public noClip = false;
+    public speedMultiplier = 1;
 
     private readonly scene: THREE.Scene;
     private readonly rig: WandererRig;
@@ -132,6 +134,7 @@ export class Wanderer {
     private cinematicPose: ActiveCinematicPose | null = null;
     private instrumentStrum = 0;
     private offeringInteraction: string | null = null;
+    private moonAbilityAnim: { kind: 'tide' | 'tidewalk'; elapsed: number; duration: number } | null = null;
     private activeCoopEmote: {
         readonly interactionId: string;
         elapsed: number;
@@ -166,7 +169,12 @@ export class Wanderer {
 
     public setOfferingInteraction(interactionId: string | null, label?: string): void {
         this.offeringInteraction = interactionId;
+        this.rig.setHeldStarlight(Boolean(interactionId?.startsWith('unlock:')));
         this.bubble.setOfferBadge(interactionId ? `${label ?? interactionId}?` : null);
+    }
+
+    public triggerMoonAbilityPulse(kind: 'tide' | 'tidewalk'): void {
+        this.moonAbilityAnim = { kind, elapsed: 0, duration: 1.05 };
     }
 
     public startCoopEmote(
@@ -367,6 +375,13 @@ export class Wanderer {
     ): { x: number; z: number } {
         let nextX = x;
         let nextZ = z;
+        const halfBound = nav.worldSize / 2 - 2.0;
+        if (this.noClip) {
+            return {
+                x: Math.max(-halfBound, Math.min(halfBound, nextX)),
+                z: Math.max(-halfBound, Math.min(halfBound, nextZ)),
+            };
+        }
         for (let i = 0; i < nav.colliders.length; i++) {
             const tc = nav.colliders[i]!;
             if (tc.topY !== undefined && this.position.y >= tc.topY - 0.08) continue;
@@ -380,7 +395,6 @@ export class Wanderer {
             }
         }
 
-        const halfBound = nav.worldSize / 2 - 2.0;
         const bx = Math.max(-halfBound, Math.min(halfBound, nextX));
         const bz = Math.max(-halfBound, Math.min(halfBound, nextZ));
         if (nav.isBlocked?.(bx, bz)) {
@@ -569,8 +583,8 @@ export class Wanderer {
             if (manualMoveDir.lengthSq() > 0.001) {
                 this.desiredDir.copy(manualMoveDir).normalize();
                 const resolved = this.resolveCollidersAndBounds(
-                    this.position.x + this.desiredDir.x * this.speed * dt,
-                    this.position.z + this.desiredDir.z * this.speed * dt,
+                    this.position.x + this.desiredDir.x * this.speed * this.speedMultiplier * dt,
+                    this.position.z + this.desiredDir.z * this.speed * this.speedMultiplier * dt,
                     nav,
                 );
                 this.position.x = resolved.x;
@@ -801,7 +815,7 @@ export class Wanderer {
             0.45,
             1.0 + this.currentBoost * 0.75 + this.sprintBlend * 0.62 - this.currentResistance * 0.42,
         );
-        const effectiveSpeed = this.speed * speedMult;
+        const effectiveSpeed = this.speed * speedMult * this.speedMultiplier;
         const hasMotion = isMoving || Math.hypot(driftX, driftZ) > 0.05;
         let windIntensity = 0.1 + this.currentBoost * 0.85;
 
@@ -962,6 +976,15 @@ export class Wanderer {
                 this.rig.updateInstrumentPose(dt, elapsedTime, this.instrumentStrum, false);
             } else {
                 this.rig.updateIdlePose(dt, elapsedTime);
+            }
+        }
+
+        if (this.moonAbilityAnim) {
+            this.moonAbilityAnim.elapsed += dt;
+            const p = Math.min(1, this.moonAbilityAnim.elapsed / this.moonAbilityAnim.duration);
+            this.rig.updateMoonAbilityPose(dt, p, this.moonAbilityAnim.kind);
+            if (this.moonAbilityAnim.elapsed >= this.moonAbilityAnim.duration) {
+                this.moonAbilityAnim = null;
             }
         }
 

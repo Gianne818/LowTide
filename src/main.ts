@@ -69,7 +69,7 @@ import { FriendshipModal } from './ui/FriendshipModal';
 import { FriendsDrawer } from './ui/FriendsDrawer';
 import { CoopBanner, FriendsChatOverlay } from './ui/FriendsChatOverlay';
 import { TouchJoystick } from './ui/TouchJoystick';
-import { FRIENDSHIP_NODES_BY_ID } from './assets/palettes/friendships';
+import { FRIENDSHIP_NODES_BY_ID, type FriendshipNodeSpec } from './assets/palettes/friendships';
 import {
     fetchFriendsList,
     fetchFriendshipUnlocks,
@@ -876,8 +876,6 @@ const hud = new HudController({
         audio.init();
         return wanderer.toggleSprint();
     },
-    onMoonTide: () => useMoonTide(),
-    onMoonWaterWalk: () => activateMoonTidewalk(),
 });
 
 const settingsDrawer = new SettingsDrawer({
@@ -1117,7 +1115,7 @@ function buildQuestContext(): QuestContext {
 
 function refreshJourneyView(): void {
     const blessings: string[] = [];
-    if (saveData.waterWalkUnlocked) blessings.push("Tidewalker's Grace");
+    if (saveData.waterWalkUnlocked) blessings.push("Tidewalker's Blessing");
     if (saveData.coralTeleportUnlocked) blessings.push('Pavilion Wayfinder Map');
 
     const quest = activeQuest;
@@ -1277,7 +1275,7 @@ function syncMoonDrawer(now = Date.now()): void {
               ? `Tidewalk ${formatMoonCooldown(walkCooldown)}`
               : 'Tidewalk';
     const waterWalkStatus = saveData.waterWalkUnlocked
-        ? "Tidewalker's Grace Active"
+        ? "Tidewalker's Blessing Active"
         : walkRemain > 0
           ? `Lunar Tidewalk (${formatMoonCooldown(walkRemain)})`
           : moonLevel >= 2
@@ -1320,10 +1318,12 @@ function activateMoonTidewalk(): void {
     audio.init();
     audio.playWindChime(0.24, 2, wanderer.position.x, wanderer.position.z);
     wanderer.setWaterWalk(true);
+    wanderer.triggerMoonAbilityPulse('tidewalk');
     moonGuideWisp.setCompanionActive(true, 2);
+    moonGuideWisp.triggerAbilityEffect('tidewalk', wanderer.position);
     persist();
     if (moonDrawer.isOpen()) syncMoonDrawer(now);
-    hud.showToast('Lunar Tidewalk — one minute of water-walking');
+    hud.showToast("Lunar Tidewalk — Tidewalker's Blessing active (1m)");
 }
 
 function useMoonTide(): void {
@@ -1332,6 +1332,8 @@ function useMoonTide(): void {
     if (moonTideCooldownUntilMs > now) return;
     audio.init();
     const high = tide.toggle();
+    wanderer.triggerMoonAbilityPulse('tide');
+    moonGuideWisp.triggerAbilityEffect('tide', wanderer.position);
     moonTideCooldownUntilMs = now + MOON_TIDE_COOLDOWN_MS;
     syncHudWeather();
     refreshQuest();
@@ -1681,14 +1683,6 @@ function updateMoonFrame(dt: number): void {
     const key = `${moonLevel}|${tideLabel}|${walkLabel}|${walkRemain > 0}`;
     if (key !== lastMoonHudKey) {
         lastMoonHudKey = key;
-        hud.syncMoonAbilities(
-            moonLevel >= 2,
-            tideLabel,
-            tideRemain > 0,
-            walkLabel,
-            walkRemain > 0 || walkCooldown > 0,
-            walkRemain > 0,
-        );
         if (moonDrawer.isOpen()) syncMoonDrawer(now);
     }
 }
@@ -1937,6 +1931,48 @@ const friendsChatOverlay = new FriendsChatOverlay({
     },
 });
 
+const commitFriendshipUnlock = async (
+    targetUserId: string,
+    node: FriendshipNodeSpec,
+): Promise<boolean> => {
+    if (!activeUserId) {
+        hud.showToast('Sign in to unlock friendships');
+        return false;
+    }
+    const payload = buildSavePayload();
+    const saveRes = await upsertPlayerSave(
+        activeUserId,
+        resources.sunmotes,
+        resources.starlight,
+        payload as unknown as Record<string, unknown>,
+    );
+    if (saveRes.error) {
+        hud.showToast(`Cloud save failed: ${saveRes.error}`);
+        return false;
+    }
+    const res = await unlockFriendshipNode(targetUserId, node.id);
+    if (res.error) {
+        hud.showToast(res.error);
+        return false;
+    }
+    if (typeof res.sunmotes === 'number') resources.sunmotes = res.sunmotes;
+    if (typeof res.starlight === 'number') resources.starlight = res.starlight;
+    const unlocked = res.unlockedNodes ?? [];
+    friendUnlocksMap.set(targetUserId, new Set(unlocked));
+    syncFriendsChatAvailability();
+
+    writeSave(buildSavePayload());
+    hud.syncResources(resources.sunmotes, resources.starlight);
+    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+    friendshipModal.syncBalances(resources.sunmotes, resources.starlight);
+    friendshipModal.syncUnlocksFor(targetUserId, unlocked);
+    roomClient.sendFriendshipUnlocked(targetUserId, node.id);
+    audio.init();
+    audio.playResourceChime('starlight');
+    hud.showToast(`Unlocked ${node.label}`);
+    return true;
+};
+
 const coopBanner = new CoopBanner({
     onAccept: () => {
         const offer = incomingCoopOffer;
@@ -1952,13 +1988,17 @@ const coopBanner = new CoopBanner({
             sender.currentPos.z - wanderer.position.z,
         );
         if (dist > 7.5) {
-            const label = FRIENDSHIP_NODES_BY_ID[offer.interactionId]?.label ?? offer.interactionId;
+            const label = offer.interactionId.startsWith('unlock:')
+                ? (FRIENDSHIP_NODES_BY_ID[offer.interactionId.slice(7)]?.label ?? 'Friendship')
+                : (FRIENDSHIP_NODES_BY_ID[offer.interactionId]?.label ?? offer.interactionId);
             hud.showToast(`Walk closer to ${sender.displayName} to ${label}`);
             return;
         }
         clearIncomingOffer();
         roomClient.sendCoopResponse(offer.fromUserId, offer.interactionId, offer.offerId, true);
-        playCoopInteractionPair(offer.fromUserId, offer.interactionId, true);
+        if (!offer.interactionId.startsWith('unlock:')) {
+            playCoopInteractionPair(offer.fromUserId, offer.interactionId, true);
+        }
     },
     onDeclineOrCancel: () => {
         if (incomingCoopOffer) {
@@ -1988,38 +2028,53 @@ const friendshipModal = new FriendshipModal({
             hud.showToast('Sign in to unlock friendships');
             return false;
         }
-        const payload = buildSavePayload();
-        const saveRes = await upsertPlayerSave(
-            activeUserId,
-            resources.sunmotes,
-            resources.starlight,
-            payload as unknown as Record<string, unknown>,
+        if (resources.sunmotes < node.costSunmotes || resources.starlight < node.costStarlight) {
+            hud.showToast('Not enough light to offer');
+            return false;
+        }
+        const targetPlayer = remoteWanderers.getPlayer(targetUserId);
+        const curZoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
+        if (!targetPlayer || targetPlayer.zoneId !== curZoneId) {
+            hud.showToast('Meet in the same area to offer this unlock');
+            return false;
+        }
+        const dist = Math.hypot(
+            targetPlayer.currentPos.x - wanderer.position.x,
+            targetPlayer.currentPos.z - wanderer.position.z,
         );
-        if (saveRes.error) {
-            hud.showToast(`Cloud save failed: ${saveRes.error}`);
+        if (dist > 7.5) {
+            hud.showToast(`Walk closer to ${targetPlayer.displayName} to offer ${node.label}`);
             return false;
         }
-        const res = await unlockFriendshipNode(targetUserId, node.id);
-        if (res.error) {
-            hud.showToast(res.error);
-            return false;
+        clearOutgoingOffer(true);
+        clearIncomingOffer();
+        const offerId =
+            typeof crypto.randomUUID === 'function'
+                ? crypto.randomUUID()
+                : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const interactionId = `unlock:${node.id}`;
+        outgoingCoopOffer = {
+            offerId,
+            targetUserId,
+            interactionId,
+            expiresAt: performance.now() + 22_000,
+        };
+        const dx = targetPlayer.currentPos.x - wanderer.position.x;
+        const dz = targetPlayer.currentPos.z - wanderer.position.z;
+        if (dx * dx + dz * dz > 0.001) {
+            wanderer.facing = Math.atan2(dx, dz);
         }
-        if (typeof res.sunmotes === 'number') resources.sunmotes = res.sunmotes;
-        if (typeof res.starlight === 'number') resources.starlight = res.starlight;
-        const unlocked = res.unlockedNodes ?? [];
-        friendUnlocksMap.set(targetUserId, new Set(unlocked));
-        syncFriendsChatAvailability();
-
-        writeSave(buildSavePayload());
-        hud.syncResources(resources.sunmotes, resources.starlight);
-        shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
-        friendshipModal.syncBalances(resources.sunmotes, resources.starlight);
-        friendshipModal.syncUnlocksFor(targetUserId, unlocked);
-        roomClient.sendFriendshipUnlocked(targetUserId, node.id);
+        wanderer.clearPath();
+        wanderer.standUp();
+        wanderer.stopPraying();
+        wanderer.setOfferingInteraction(interactionId, node.label);
+        closeAllDrawers();
+        coopBanner.showWaiting(targetPlayer.displayName, node.label);
+        roomClient.sendCoopOffer(targetUserId, interactionId, offerId);
         audio.init();
-        audio.playResourceChime('starlight');
-        hud.showToast(`Unlocked ${node.label}`);
-        return true;
+        audio.playLanternTone(true);
+        hud.showToast(`Offering ${node.label} to ${targetPlayer.displayName}`);
+        return false;
     },
     onSendEmote: (targetUserId, emoteId) => {
         const targetPlayer = remoteWanderers.getPlayer(targetUserId);
@@ -2278,16 +2333,21 @@ const roomClient = new RoomClient({
     },
     onCoopOffer: (fromUserId, interactionId, offerId, zoneId) => {
         void (async () => {
-            let allowed = friendUnlocksMap.get(fromUserId)?.has(interactionId) ?? false;
-            if (!allowed && activeUserId) {
-                const nodes = await fetchFriendshipUnlocks(activeUserId, fromUserId);
-                friendUnlocksMap.set(fromUserId, new Set(nodes));
-                syncFriendsChatAvailability();
-                allowed = nodes.includes(interactionId);
+            const isUnlock = interactionId.startsWith('unlock:');
+            if (!isUnlock) {
+                let allowed = friendUnlocksMap.get(fromUserId)?.has(interactionId) ?? false;
+                if (!allowed && activeUserId) {
+                    const nodes = await fetchFriendshipUnlocks(activeUserId, fromUserId);
+                    friendUnlocksMap.set(fromUserId, new Set(nodes));
+                    syncFriendsChatAvailability();
+                    allowed = nodes.includes(interactionId);
+                }
+                if (!allowed) return;
             }
-            if (!allowed) return;
             const senderName = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
-            const label = FRIENDSHIP_NODES_BY_ID[interactionId]?.label ?? interactionId;
+            const label = isUnlock
+                ? (FRIENDSHIP_NODES_BY_ID[interactionId.slice(7)]?.label ?? 'Friendship')
+                : (FRIENDSHIP_NODES_BY_ID[interactionId]?.label ?? interactionId);
             clearIncomingOffer();
             incomingCoopOffer = {
                 offerId,
@@ -2302,7 +2362,7 @@ const roomClient = new RoomClient({
             }
             audio.init();
             audio.playLanternTone(true);
-            hud.showToast(`${senderName} offers a ${label}`);
+            hud.showToast(`${senderName} offers ${label}`);
         })();
     },
     onCoopCancel: (fromUserId, offerId) => {
@@ -2315,7 +2375,12 @@ const roomClient = new RoomClient({
         const senderName = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
         clearOutgoingOffer(false);
         if (accepted) {
-            playCoopInteractionPair(fromUserId, interactionId, false);
+            if (interactionId.startsWith('unlock:')) {
+                const node = FRIENDSHIP_NODES_BY_ID[interactionId.slice(7)];
+                if (node) void commitFriendshipUnlock(fromUserId, node);
+            } else {
+                playCoopInteractionPair(fromUserId, interactionId, false);
+            }
         } else {
             hud.showToast(`${senderName} declined`);
         }
@@ -2570,7 +2635,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             persist();
             audio.playToriiAbsorb();
             if (!silent) {
-                hud.showToast('The dark torii absorbs your water-walking blessing', {
+                hud.showToast("The dark torii absorbs your Tidewalker's Blessing", {
                     priority: 'high',
                     clearOnZoneChange: true,
                 });
@@ -2851,6 +2916,30 @@ if (import.meta.env.DEV) {
                         wanderer.setWaterWalk(enabled);
                         saveData.waterWalkUnlocked = enabled;
                         persist();
+                    },
+                    getNoClip: () => wanderer.noClip,
+                    setNoClip: (enabled) => {
+                        wanderer.noClip = enabled;
+                    },
+                    getSpeedMultiplier: () => wanderer.speedMultiplier,
+                    setSpeedMultiplier: (mult) => {
+                        wanderer.speedMultiplier = mult;
+                    },
+                    getResources: () => ({
+                        sunmotes: resources.sunmotes,
+                        starlight: resources.starlight,
+                    }),
+                    setResources: (sunmotes, starlight) => {
+                        resources.sunmotes = Math.max(0, Math.floor(sunmotes));
+                        resources.starlight = Math.max(0, Math.floor(starlight));
+                        hud.syncResources(resources.sunmotes, resources.starlight);
+                        persist();
+                    },
+                    resetCooldowns: () => {
+                        moonTideCooldownUntilMs = 0;
+                        moonWaterWalkCooldownUntilMs = 0;
+                        persist();
+                        if (moonDrawer.isOpen()) syncMoonDrawer(Date.now());
                     },
                     getHighTide: () => tide.highTide,
                     setHighTide: (high) => {

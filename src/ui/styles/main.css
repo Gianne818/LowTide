@@ -1175,17 +1175,3 @@ textarea {
         transform: none;
     }
 }
-/* Lunar Level 2 ability pill */
-#moon-abilities {
-    box-shadow: 0 0 18px rgba(124, 247, 228, 0.18), inset 0 0 0 1px rgba(124, 247, 228, 0.18);
-}
-
-.moon-ability-btn:disabled {
-    pointer-events: none;
-}
-
-.moon-ability-btn.moon-ability-active {
-    color: #7cf7e4;
-    background: rgba(124, 247, 228, 0.16);
-    box-shadow: 0 0 12px rgba(124, 247, 228, 0.35);
-}

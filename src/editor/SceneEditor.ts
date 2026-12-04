@@ -44,6 +44,13 @@ export interface SceneEditorDeps {
     readonly onTerrainPainted?: () => void;
     readonly getWaterWalk?: () => boolean;
     readonly setWaterWalk?: (enabled: boolean) => void;
+    readonly getNoClip?: () => boolean;
+    readonly setNoClip?: (enabled: boolean) => void;
+    readonly getSpeedMultiplier?: () => number;
+    readonly setSpeedMultiplier?: (mult: number) => void;
+    readonly getResources?: () => { sunmotes: number; starlight: number };
+    readonly setResources?: (sunmotes: number, starlight: number) => void;
+    readonly resetCooldowns?: () => void;
     readonly getHighTide?: () => boolean;
     readonly setHighTide?: (high: boolean) => void;
     readonly getTimeOfDaySeconds?: () => number | null;
@@ -132,6 +139,11 @@ export class SceneEditor {
     private readonly fogThicknessVal: HTMLSpanElement;
     private readonly worldEraseInput: HTMLInputElement;
     private readonly waterWalkInput: HTMLInputElement;
+    private readonly noClipInput: HTMLInputElement;
+    private readonly speedInput: HTMLInputElement;
+    private readonly speedVal: HTMLSpanElement;
+    private readonly sunmoteInput: HTMLInputElement;
+    private readonly starlightInput: HTMLInputElement;
     private readonly highTideInput: HTMLInputElement;
     private readonly timeSliderInput: HTMLInputElement;
     private readonly timeSliderVal: HTMLSpanElement;
@@ -411,10 +423,60 @@ export class SceneEditor {
         this.waterWalkInput.addEventListener('change', () => {
             this.deps.setWaterWalk?.(this.waterWalkInput.checked);
         });
+        const noClipRow = this.checkbox('Walk Through Walls', Boolean(this.deps.getNoClip?.()));
+        this.noClipInput = noClipRow.input;
+        this.noClipInput.addEventListener('change', () => {
+            this.deps.setNoClip?.(this.noClipInput.checked);
+        });
         const tideRow = this.checkbox('High Tide (off = Low Tide)', this.deps.getHighTide?.() ?? true);
         this.highTideInput = tideRow.input;
         this.highTideInput.addEventListener('change', () => {
             this.deps.setHighTide?.(this.highTideInput.checked);
+        });
+
+        const initSpeed = this.deps.getSpeedMultiplier?.() ?? 1;
+        const speedRow = this.slider('Speed', 1, 4, 0.5, initSpeed, (v) => {
+            this.speedVal.textContent = `${v.toFixed(1)}x`;
+            this.deps.setSpeedMultiplier?.(v);
+        });
+        this.speedInput = speedRow.querySelector('input')!;
+        this.speedVal = speedRow.querySelector<HTMLSpanElement>('.lt-slider-val')!;
+        this.speedVal.textContent = `${initSpeed.toFixed(1)}x`;
+
+        const resCard = this.el('div', 'lt-card');
+        resCard.append(this.textEl('span', 'lt-label', 'Resources'));
+        const initRes = this.deps.getResources?.() ?? { sunmotes: 0, starlight: 0 };
+        const makeResRow = (label: string, initial: number): { row: HTMLDivElement; input: HTMLInputElement } => {
+            const row = this.el('div', 'lt-row');
+            const name = this.textEl('span', 'lt-slider-name', label);
+            name.style.width = '58px';
+            const input = this.el('input', 'lt-input');
+            input.type = 'number';
+            input.min = '0';
+            input.step = '1';
+            input.value = String(initial);
+            input.style.flex = '1';
+            const apply = (): void => {
+                const s = Math.max(0, Math.floor(Number(this.sunmoteInput.value) || 0));
+                const st = Math.max(0, Math.floor(Number(this.starlightInput.value) || 0));
+                this.deps.setResources?.(s, st);
+            };
+            input.addEventListener('change', apply);
+            const plusBtn = this.btn('+10', 'lt-btn', () => {
+                input.value = String(Math.max(0, Math.floor(Number(input.value) || 0)) + 10);
+                apply();
+            });
+            row.append(name, input, plusBtn);
+            return { row, input };
+        };
+        const sunRow = makeResRow('Sunmotes', initRes.sunmotes);
+        this.sunmoteInput = sunRow.input;
+        const starRow = makeResRow('Starlight', initRes.starlight);
+        this.starlightInput = starRow.input;
+        resCard.append(sunRow.row, starRow.row);
+
+        const resetCooldownBtn = this.btn('Reset Moon Cooldowns', 'lt-btn', () => {
+            this.deps.resetCooldowns?.();
         });
 
         const cycleTotal = PHASE_DURATION_SECONDS * DIURNAL_PHASES.length;
@@ -465,7 +527,7 @@ export class SceneEditor {
             timePresets.append(b);
         });
         timeCard.append(timeHeader, timeSliderRow, timePresets);
-        previewSec.append(walkRow.label, tideRow.label, timeCard);
+        previewSec.append(walkRow.label, noClipRow.label, tideRow.label, speedRow, resCard, resetCooldownBtn, timeCard);
 
         worldPane.append(zoneSec, previewSec, regionSec, spSec);
         this.tabPanes.set('world', worldPane);
@@ -593,6 +655,15 @@ export class SceneEditor {
     private refreshAll(): void {
         const zone = this.deps.getZone();
         this.waterWalkInput.checked = Boolean(this.deps.getWaterWalk?.());
+        this.noClipInput.checked = Boolean(this.deps.getNoClip?.());
+        const speed = this.deps.getSpeedMultiplier?.() ?? 1;
+        this.speedInput.value = String(speed);
+        this.speedVal.textContent = `${speed.toFixed(1)}x`;
+        const res = this.deps.getResources?.();
+        if (res) {
+            this.sunmoteInput.value = String(res.sunmotes);
+            this.starlightInput.value = String(res.starlight);
+        }
         this.highTideInput.checked = this.deps.getHighTide?.() ?? true;
         this.syncTimeOfDayUi();
         this.hydrateZoneProps();

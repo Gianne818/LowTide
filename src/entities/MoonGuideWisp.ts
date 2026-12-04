@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 
+export type MoonAbilityKind = 'tide' | 'tidewalk';
+
 export interface MoonGuideWispOptions {
     readonly onSummon?: (x: number, y: number, z: number) => void;
 }
 
 const TRAIL_MOTE_COUNT = 10;
 const HEAD_SPARKLE_COUNT = 3;
+const SHOWER_MOTE_COUNT = 24;
 const ACTIVE_DURATION = 6;
 const FADE_START = 4.6;
 const MAX_GLIDE_DISTANCE = 26;
@@ -155,6 +158,25 @@ export class MoonGuideWisp {
     private readonly glowTexture: THREE.CanvasTexture;
     private readonly geometries: THREE.BufferGeometry[] = [];
     private readonly materials: THREE.Material[] = [];
+    private readonly abilityMaterials: THREE.Material[] = [];
+
+    private readonly abilityWaveMat: THREE.MeshBasicMaterial;
+    private readonly abilityWaveMesh: THREE.Mesh;
+    private readonly showerGroup = new THREE.Group();
+    private readonly showerMats: THREE.MeshBasicMaterial[] = [];
+    private readonly showerMotes: THREE.Mesh[] = [];
+    private readonly showerSeeds: Array<{ angle: number; radius: number; delay: number; speed: number }> = [];
+    private readonly emergeGroup = new THREE.Group();
+    private readonly emergeMat: THREE.MeshBasicMaterial;
+    private readonly emergeMotes: THREE.Mesh[] = [];
+    private readonly emergeRing: THREE.Mesh;
+    private emergeAge = -1;
+    private abilityWaveAge = -1;
+    private abilityWaveStartY = 0;
+    private showerAge = -1;
+    private readonly abilityOrigin = new THREE.Vector3();
+    private readonly showerOrigin = new THREE.Vector3();
+    private readonly showerTarget = new THREE.Vector3();
 
     private readonly start = new THREE.Vector3();
     private readonly end = new THREE.Vector3();
@@ -166,11 +188,15 @@ export class MoonGuideWisp {
 
     private active = false;
     private elapsed = 0;
-    private mode: 'hidden' | 'guide' | 'companion' | 'cinematic' = 'hidden';
+    private mode: 'hidden' | 'guide' | 'companion' | 'cinematic' | 'ability' = 'hidden';
     private companionEnabled = false;
     private moonLevel: 1 | 2 = 1;
     private vanishTimer = -1;
     private vanishBaseScale = 0.78;
+    private skipGuideScaleIn = false;
+    private abilityCastTimer = -1;
+    private abilityWaveFired = false;
+    private readonly abilityCastOrigin = new THREE.Vector3();
 
     constructor(scene: THREE.Scene, options: MoonGuideWispOptions = {}) {
         this.options = options;
@@ -316,6 +342,80 @@ export class MoonGuideWisp {
         this.light = new THREE.PointLight(0xffdf8d, 0, 6.2, 1.8);
         this.light.position.set(0, 0.1, 0);
         scene.add(this.light);
+
+        // Pre-allocated Moon-originated ability VFX (kept mounted with 0 opacity/scale when dormant)
+        const waveGeo = new THREE.RingGeometry(0.988, 1.0, 96);
+        waveGeo.rotateX(-Math.PI / 2);
+        this.abilityWaveMat = new THREE.MeshBasicMaterial({
+            color: 0x7cf7e4,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+        });
+        this.abilityWaveMesh = new THREE.Mesh(waveGeo, this.abilityWaveMat);
+        this.abilityWaveMesh.scale.setScalar(0.001);
+        this.abilityWaveMesh.renderOrder = 7;
+        scene.add(this.abilityWaveMesh);
+        this.geometries.push(waveGeo);
+        this.abilityMaterials.push(this.abilityWaveMat);
+
+        const showerGeo = new THREE.OctahedronGeometry(0.052, 0);
+        const showerColors = [0x9efcf0, 0xf5e2a8];
+        for (const color of showerColors) {
+            const mat = new THREE.MeshBasicMaterial({
+                color,
+                transparent: true,
+                opacity: 0,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            });
+            this.showerMats.push(mat);
+            this.abilityMaterials.push(mat);
+        }
+        this.geometries.push(showerGeo);
+        for (let i = 0; i < SHOWER_MOTE_COUNT; i++) {
+            const mote = new THREE.Mesh(showerGeo, this.showerMats[i % this.showerMats.length]!);
+            mote.scale.setScalar(0.0001);
+            mote.renderOrder = 9;
+            this.showerGroup.add(mote);
+            this.showerMotes.push(mote);
+            this.showerSeeds.push({
+                angle: (i / SHOWER_MOTE_COUNT) * Math.PI * 2 + (i % 3) * 0.4,
+                radius: 0.42 + ((i * 7) % 10) * 0.08,
+                delay: (i / SHOWER_MOTE_COUNT) * 0.45,
+                speed: 2.4 + (i % 4) * 0.55,
+            });
+        }
+        scene.add(this.showerGroup);
+
+        // Pre-allocated emerge sparkle burst + thin halo ring
+        this.emergeMat = new THREE.MeshBasicMaterial({
+            color: 0xfff0c2,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+        });
+        this.abilityMaterials.push(this.emergeMat);
+        const emergeMoteGeo = new THREE.OctahedronGeometry(0.045, 0);
+        const emergeRingGeo = new THREE.RingGeometry(0.28, 0.34, 32);
+        emergeRingGeo.rotateX(-Math.PI / 2);
+        this.geometries.push(emergeMoteGeo, emergeRingGeo);
+        for (let i = 0; i < 8; i++) {
+            const m = new THREE.Mesh(emergeMoteGeo, this.emergeMat);
+            m.scale.setScalar(0.0001);
+            m.renderOrder = 9;
+            this.emergeGroup.add(m);
+            this.emergeMotes.push(m);
+        }
+        this.emergeRing = new THREE.Mesh(emergeRingGeo, this.emergeMat);
+        this.emergeRing.scale.setScalar(0.0001);
+        this.emergeRing.renderOrder = 8;
+        this.emergeGroup.add(this.emergeRing);
+        scene.add(this.emergeGroup);
     }
 
     private syncLightPosition(): void {
@@ -340,6 +440,15 @@ export class MoonGuideWisp {
         (this.lv2Ring.material as THREE.MeshBasicMaterial).opacity = level >= 2 ? 0.72 : 0;
     }
 
+    private isCurrentlyVisible(): boolean {
+        return this.group.visible && this.mode !== 'hidden' && this.vanishTimer < 0;
+    }
+
+    private triggerEmergeEffect(origin: THREE.Vector3): void {
+        this.emergeAge = 0;
+        this.emergeGroup.position.copy(origin);
+    }
+
     public setCompanionActive(active: boolean, level?: 1 | 2): void {
         if (level) this.setMoonLevel(level);
         this.companionEnabled = active;
@@ -350,6 +459,9 @@ export class MoonGuideWisp {
             this.vanishBaseScale = 0.78;
             this.group.scale.setScalar(0.001);
             this.applyFullOpacity();
+            if (this.group.position.lengthSq() > 0.001) {
+                this.triggerEmergeEffect(this.group.position);
+            }
         } else if (!active && this.mode === 'companion') {
             this.vanish();
         }
@@ -448,7 +560,14 @@ export class MoonGuideWisp {
     }
 
     public summon(from: THREE.Vector3, target: { x: number; y?: number; z: number }): void {
-        this.start.copy(from);
+        const alreadyOut = this.isCurrentlyVisible();
+        if (alreadyOut) {
+            this.start.copy(this.group.position);
+            this.skipGuideScaleIn = true;
+        } else {
+            this.start.copy(from);
+            this.skipGuideScaleIn = false;
+        }
         this.end.set(
             target.x,
             target.y ?? from.y + 1.1,
@@ -475,11 +594,15 @@ export class MoonGuideWisp {
         this.active = true;
         this.mode = 'guide';
         this.vanishTimer = -1;
+        this.vessel.rotation.set(0, 0, 0);
         this.group.visible = true;
         this.group.position.copy(this.start);
         this.syncLightPosition();
-        this.group.scale.setScalar(0.001);
-        this.light.intensity = 0;
+        if (!alreadyOut) {
+            this.group.scale.setScalar(0.001);
+            this.light.intensity = 0;
+            this.triggerEmergeEffect(this.start);
+        }
         this.options.onSummon?.(this.start.x, this.start.y, this.start.z);
     }
 
@@ -488,6 +611,9 @@ export class MoonGuideWisp {
         this.elapsed = 0;
         this.mode = 'hidden';
         this.vanishTimer = -1;
+        this.abilityCastTimer = -1;
+        this.abilityWaveFired = false;
+        this.vessel.rotation.set(0, 0, 0);
         this.group.visible = false;
         this.light.intensity = 0;
     }
@@ -516,9 +642,129 @@ export class MoonGuideWisp {
         }
     }
 
+    public triggerAbilityEffect(kind: MoonAbilityKind, targetPos: THREE.Vector3): void {
+        if (
+            !this.getWorldPosition(this.abilityOrigin) ||
+            this.abilityOrigin.distanceToSquared(targetPos) > 100
+        ) {
+            this.abilityOrigin.set(targetPos.x, targetPos.y + 2.15, targetPos.z);
+        }
+        if (kind === 'tide') {
+            const alreadyOut = this.isCurrentlyVisible();
+            this.abilityCastOrigin.copy(this.abilityOrigin);
+            this.mode = 'ability';
+            this.active = false;
+            this.vanishTimer = -1;
+            this.abilityCastTimer = alreadyOut ? 0.35 : 0;
+            this.abilityWaveFired = false;
+            this.vessel.rotation.set(0, 0, 0);
+            this.group.visible = true;
+            this.group.position.copy(this.abilityCastOrigin);
+            if (!alreadyOut) {
+                this.group.scale.setScalar(0.001);
+                this.triggerEmergeEffect(this.abilityCastOrigin);
+            }
+            this.applyFullOpacity();
+            this.syncLightPosition();
+            return;
+        }
+        if (kind === 'tidewalk') {
+            this.showerAge = 0;
+            this.showerOrigin.copy(this.abilityOrigin);
+            this.showerTarget.copy(targetPos);
+        }
+    }
+
+    private updateAbilityEffects(dt: number, elapsedTime: number, playerPos?: THREE.Vector3): void {
+        if (this.emergeAge >= 0) {
+            this.emergeAge += dt;
+            const duration = 0.55;
+            const t = this.emergeAge / duration;
+            if (t >= 1) {
+                this.emergeAge = -1;
+                this.emergeMat.opacity = 0;
+                this.emergeRing.scale.setScalar(0.0001);
+                for (const m of this.emergeMotes) m.scale.setScalar(0.0001);
+            } else {
+                const ease = easeInOutCubic(t);
+                this.emergeMat.opacity = Math.sin(t * Math.PI) * 0.85;
+                this.emergeRing.scale.setScalar(THREE.MathUtils.lerp(0.3, 2.1, ease));
+                const r = THREE.MathUtils.lerp(0.1, 0.85, ease);
+                for (let i = 0; i < this.emergeMotes.length; i++) {
+                    const m = this.emergeMotes[i]!;
+                    const ang = (i / this.emergeMotes.length) * Math.PI * 2 + t * 1.8;
+                    m.position.set(
+                        Math.cos(ang) * r,
+                        Math.sin(t * Math.PI + i) * 0.14,
+                        Math.sin(ang) * r,
+                    );
+                    m.rotation.set(ang, ang * 1.3, 0);
+                    m.scale.setScalar(Math.max(0.0001, Math.sin(t * Math.PI) * 0.95));
+                }
+            }
+        }
+
+        if (this.abilityWaveAge >= 0) {
+            this.abilityWaveAge += dt;
+            const duration = 1.85;
+            const t = this.abilityWaveAge / duration;
+            if (t >= 1) {
+                this.abilityWaveAge = -1;
+                this.abilityWaveMat.opacity = 0;
+                this.abilityWaveMesh.scale.setScalar(0.001);
+            } else {
+                const ease = 1 - Math.pow(1 - t, 2.4);
+                this.abilityWaveMesh.scale.setScalar(0.25 + ease * 24.0);
+                this.abilityWaveMesh.position.y = THREE.MathUtils.lerp(
+                    this.abilityWaveStartY,
+                    Math.max(0.55, this.abilityWaveStartY - 1.6),
+                    ease,
+                );
+                this.abilityWaveMat.opacity = Math.sin(t * Math.PI) * 0.36 * (1 - t * 0.35);
+            }
+        }
+
+        if (this.showerAge >= 0) {
+            this.showerAge += dt;
+            const duration = 1.75;
+            const dst = playerPos ?? this.showerTarget;
+            if (this.showerAge >= duration) {
+                this.showerAge = -1;
+                for (const mat of this.showerMats) mat.opacity = 0;
+                for (const mote of this.showerMotes) mote.scale.setScalar(0.0001);
+            } else {
+                const masterOpacity = Math.sin(Math.min(1, this.showerAge / duration) * Math.PI) * 0.92;
+                for (const mat of this.showerMats) mat.opacity = masterOpacity;
+                for (let i = 0; i < this.showerMotes.length; i++) {
+                    const mote = this.showerMotes[i]!;
+                    const seed = this.showerSeeds[i]!;
+                    const localT = (this.showerAge - seed.delay) / 1.25;
+                    if (localT <= 0 || localT >= 1) {
+                        mote.scale.setScalar(0.0001);
+                        continue;
+                    }
+                    const ease = easeInOutCubic(localT);
+                    const ang = seed.angle + elapsedTime * seed.speed + localT * 2.2;
+                    const rad = seed.radius * (0.35 + 0.65 * ease);
+                    const tx = dst.x + Math.cos(ang) * rad;
+                    const tz = dst.z + Math.sin(ang) * rad;
+                    const ty = dst.y + 0.15 + (1 - ease) * 0.95;
+                    mote.position.set(
+                        THREE.MathUtils.lerp(this.showerOrigin.x, tx, ease),
+                        THREE.MathUtils.lerp(this.showerOrigin.y, ty, ease) + Math.sin(localT * Math.PI) * 0.42,
+                        THREE.MathUtils.lerp(this.showerOrigin.z, tz, ease),
+                    );
+                    mote.rotation.set(ang, ang * 1.4, 0);
+                    mote.scale.setScalar(Math.max(0.0001, Math.sin(localT * Math.PI) * 1.15));
+                }
+            }
+        }
+    }
+
     public update(dt: number, elapsedTime = this.elapsed + dt, playerPos?: THREE.Vector3): void {
         this.elapsed += dt;
         const t = elapsedTime;
+        this.updateAbilityEffects(dt, t, playerPos);
 
         if (this.vanishTimer >= 0) {
             this.vanishTimer -= dt;
@@ -533,6 +779,52 @@ export class MoonGuideWisp {
                 this.group.visible = false;
                 this.light.intensity = 0;
             }
+            return;
+        }
+
+        if (this.mode === 'ability') {
+            this.abilityCastTimer += dt;
+            this.animateCore(t);
+
+            if (this.abilityCastTimer < 0.35) {
+                const ease = easeInOutCubic(this.abilityCastTimer / 0.35);
+                this.group.scale.setScalar(THREE.MathUtils.lerp(0.001, 0.92, ease));
+                this.group.position.y = this.abilityCastOrigin.y - 0.25 + ease * 0.25;
+                this.light.intensity = 2.4 * ease;
+            } else {
+                if (!this.abilityWaveFired) {
+                    this.abilityWaveFired = true;
+                    this.abilityWaveAge = 0;
+                    this.abilityWaveStartY = this.group.position.y;
+                    this.abilityWaveMesh.position.copy(this.group.position);
+                    this.abilityWaveMesh.scale.setScalar(0.25);
+                    this.abilityWaveMat.opacity = 0;
+                }
+                const ringT = this.abilityCastTimer - 0.35;
+                const swing = Math.sin(ringT * 14) * Math.exp(-ringT * 2.5) * 0.55;
+                this.vessel.rotation.z = swing;
+                this.vessel.rotation.x = swing * 0.45;
+                this.light.intensity = 2.4 + Math.exp(-ringT * 3.0) * 2.4;
+                this.group.scale.setScalar(0.92 + Math.exp(-ringT * 4.0) * 0.16);
+
+                if (this.abilityCastTimer >= 1.65) {
+                    if (this.companionEnabled) {
+                        this.abilityCastTimer = -1;
+                        this.vessel.rotation.set(0, 0, 0);
+                        this.mode = 'companion';
+                        this.applyFullOpacity();
+                    } else {
+                        const fade = Math.min(1, (this.abilityCastTimer - 1.65) / 0.5);
+                        this.group.scale.setScalar(THREE.MathUtils.lerp(0.92, 0.001, fade));
+                        this.light.intensity = 2.4 * (1 - fade);
+                        if (this.abilityCastTimer >= 2.15) {
+                            this.cancel();
+                        }
+                    }
+                }
+            }
+
+            this.syncLightPosition();
             return;
         }
 
@@ -585,7 +877,7 @@ export class MoonGuideWisp {
             1,
         );
         const opacity = 1 - fadeT;
-        const scaleIn = THREE.MathUtils.clamp(this.elapsed / 0.4, 0, 1);
+        const scaleIn = this.skipGuideScaleIn ? 1 : THREE.MathUtils.clamp(this.elapsed / 0.4, 0, 1);
         const pulse = 1 + Math.sin(this.elapsed * 3.4) * 0.08;
         this.group.scale.setScalar(
             THREE.MathUtils.lerp(0.001, 1, easeInOutCubic(scaleIn)) * (0.85 + 0.15 * opacity) * pulse,
@@ -650,8 +942,12 @@ export class MoonGuideWisp {
         this.cancel();
         this.group.removeFromParent();
         this.light.removeFromParent();
+        this.abilityWaveMesh.removeFromParent();
+        this.showerGroup.removeFromParent();
+        this.emergeGroup.removeFromParent();
         for (const geometry of this.geometries) geometry.dispose();
         for (const material of this.materials) material.dispose();
+        for (const material of this.abilityMaterials) material.dispose();
         this.glowTexture.dispose();
     }
 }

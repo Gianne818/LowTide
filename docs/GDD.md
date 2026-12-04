@@ -45,6 +45,7 @@ Explore zone shoreline & paths → Interact (lanterns, bells, wildlife, benches)
 | Coral Isle inner woods population | in progress | M4 | `coral_isle_inner_woods` and `coral_isle_innermost_woods` have sculpted terrain & transitions but `0` placed props and `0` moments | — |
 | Unified multi-zone lantern tracking | idea | M4 | Shared lantern total across Coral Isle Woods / Woods 2 / Woods 3 (explicitly deferred while single-zone tracking stabilized) | — |
 | Remaining builtin zones (`sunkenMarket`, `rainwoodGrove`, `glassFlats`, `sanctuary`) | cut | later | Original `BuiltinZoneId` stubs superseded by custom JSON Coral Isle zones via Scene Editor (D-002) | — |
+| Glass Flats & Moon Level 3 (Stage 2) | designed | M5 | 3-zone `saltflats` island gated by Lunar Tidewalk, featuring Mirage Bridges, Tidepool Mirror Tidewalk resets, 12 Mirror Lanterns, Wisps + 1 Lunar Shard, and Moon Lv3 (`Lunar Glide`, `Tidewalk Mastery`, `Nocturnal Resonance`) | [design](features/glass-flats/design.md) |
 
 ## Milestones
 *Where we are right now: **M1–M3 are implemented**; the codebase pivoted from TypeScript-only zones to Scene Editor JSON zones (Coral Isle), so **M4** is active now.*

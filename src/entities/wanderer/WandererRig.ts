@@ -55,6 +55,7 @@ export class WandererRig {
     private heldUkulele: SunStarUkuleleBuild | null = null;
     private heldOcarina: CoastalOcarinaBuild | null = null;
     private heldInstrumentId: InstrumentId | null = null;
+    private readonly heldStarlight = new THREE.Group();
 
     private readonly fabricTex: THREE.CanvasTexture;
     private readonly faceTex: THREE.CanvasTexture;
@@ -282,6 +283,23 @@ export class WandererRig {
 
         buildArm(-1, this.leftArmPivot);
         buildArm(1, this.rightArmPivot);
+
+        const starGeo = new THREE.OctahedronGeometry(0.11, 0);
+        const starMat = new THREE.MeshBasicMaterial({ color: 0x89b8ff });
+        const starGlowGeo = new THREE.SphereGeometry(0.17, 10, 10);
+        const starGlowMat = new THREE.MeshBasicMaterial({
+            color: 0xbddaff,
+            transparent: true,
+            opacity: 0.32,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+        });
+        this.geos.push(starGeo, starGlowGeo);
+        this.mats.push(starMat, starGlowMat);
+        this.heldStarlight.add(new THREE.Mesh(starGeo, starMat), new THREE.Mesh(starGlowGeo, starGlowMat));
+        this.heldStarlight.position.set(0, -0.35, 0.04);
+        this.heldStarlight.visible = false;
+        this.rightArmPivot.add(this.heldStarlight);
 
         this.heldUkulele = buildSunStarUkulele();
         this.heldUkulele.group.position.set(0.02, 0.58, 0.245);
@@ -953,12 +971,40 @@ export class WandererRig {
         );
     }
 
+    public setHeldStarlight(visible: boolean): void {
+        this.heldStarlight.visible = visible;
+    }
+
+    public updateMoonAbilityPose(
+        dt: number,
+        progress: number,
+        kind: 'tide' | 'tidewalk',
+    ): void {
+        const rate = Math.min(1, dt * 14);
+        const env = Math.sin(Math.max(0, Math.min(1, progress)) * Math.PI);
+        if (kind === 'tide') {
+            this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, -1.5 * env, rate);
+            this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, -0.65 * env, rate);
+            this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, -1.5 * env, rate);
+            this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, 0.65 * env, rate);
+            this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, -0.18 * env, rate);
+        } else {
+            this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, -2.1 * env, rate);
+            this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, -0.25 * env, rate);
+            this.bodyGroup.position.y += 0.14 * env;
+        }
+    }
+
     public updateEmoteOfferPose(dt: number, elapsedTime: number, interactionId: string): void {
         const rate = Math.min(1, dt * 9);
         const sway = Math.sin(elapsedTime * 2.8) * 0.04;
+        const isUnlock = interactionId.startsWith('unlock:');
         const isHighFive = interactionId === 'emote_high_five';
-        const armX = isHighFive ? -2.28 : -1.28;
-        const armZ = isHighFive ? -0.22 : -0.26;
+        const armX = isUnlock ? -2.35 : isHighFive ? -2.28 : -1.28;
+        const armZ = isUnlock ? -0.15 : isHighFive ? -0.22 : -0.26;
+        if (isUnlock) {
+            this.heldStarlight.rotation.y = elapsedTime * 2.4;
+        }
 
         this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, 0, rate);
         this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(this.rightHipPivot.rotation.x, 0, rate);
@@ -976,7 +1022,7 @@ export class WandererRig {
             Math.sin(elapsedTime * 2.2) * 0.015,
             rate,
         );
-        this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, -0.04, rate);
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, isUnlock ? -0.14 : -0.04, rate);
     }
 
     public updateCoopEmotePose(

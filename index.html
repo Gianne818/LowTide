@@ -158,30 +158,6 @@
         </div>
     </header>
 
-    <div id="moon-abilities"
-        class="fixed bottom-16 right-4 sm:bottom-20 sm:right-6 z-20 hidden items-center gap-1.5 glass-pill rounded-full px-1.5 py-1.5 text-[11px] text-[#eafffb]"
-        title="Lunar abilities of the ascended Moon">
-        <button id="btn-moon-tide" type="button"
-            class="moon-ability-btn flex items-center gap-1.5 rounded-full px-2.5 py-1 transition cursor-pointer hover:bg-white/12">
-            <svg class="w-3.5 h-3.5 text-[#7cf7e4]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2 10c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
-                <path d="M2 15.5c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
-            </svg>
-            <span id="moon-tide-label" class="font-medium tracking-wide tabular-nums">Tide Shift</span>
-        </button>
-        <span class="w-px h-3 bg-white/20"></span>
-        <button id="btn-moon-waterwalk" type="button"
-            class="moon-ability-btn flex items-center gap-1.5 rounded-full px-2.5 py-1 transition cursor-pointer hover:bg-white/12">
-            <svg class="w-3.5 h-3.5 text-[#7cf7e4]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 7c1.5 0 1.5 1.5 3 1.5S7.5 7 9 7s1.5 1.5 3 1.5S13.5 7 15 7s1.5 1.5 3 1.5S19.5 7 21 7" />
-                <path d="M12 11v8M8.5 15.5L12 19l3.5-3.5" />
-            </svg>
-            <span id="moon-waterwalk-label" class="font-medium tracking-wide tabular-nums">Tidewalk</span>
-        </button>
-    </div>
-
     <div id="moon-revive-modal"
         class="fixed inset-0 z-40 hidden items-center justify-center bg-[#031014]/60 backdrop-blur-sm px-4">
         <div class="glass-drawer rounded-2xl p-5 w-full max-w-[340px] text-center space-y-3">
@@ -735,16 +711,16 @@
         <div class="space-y-3">
             <div class="rounded-xl p-3 border border-white/10 bg-white/5 space-y-2">
                 <div class="flex items-center justify-between gap-2 text-xs">
-                    <span class="text-white/65">Water-Walking Grace</span>
+                    <span class="text-white/65">Tidewalker's Blessing</span>
                     <span id="moon-menu-blessing" class="font-medium text-[#eafffb]">Dormant</span>
                 </div>
                 <div class="flex items-center justify-between gap-2 text-xs">
-                    <span class="text-white/65">Carried Forest Wisps</span>
+                    <span class="text-white/65">Moon Light Carried</span>
                     <span id="moon-menu-carried" class="font-medium tabular-nums text-[#7cf7e4]">0</span>
                 </div>
                 <div class="space-y-1 pt-0.5">
                     <div class="flex items-center justify-between gap-2 text-xs">
-                        <span class="text-white/65">Shrine Offerings</span>
+                        <span class="text-white/65">Moon Level Progress</span>
                         <span id="moon-menu-offered" class="font-medium tabular-nums text-[#eafffb]">0 / 12</span>
                     </div>
                     <div class="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
@@ -752,7 +728,7 @@
                             style="width:0%"></div>
                     </div>
                     <p id="moon-menu-hint" class="text-[11px] leading-relaxed text-white/55 pt-0.5">
-                        Gather forest wisps in Coral Woods and offer them at a Forest Shrine at night.
+                        Gather moon light in Coral Woods and offer it at a Forest Shrine at night.
                     </p>
                 </div>
             </div>
@@ -763,16 +739,27 @@
                     Summon Moon Guide
                 </button>
                 <div class="grid grid-cols-2 gap-2">
-                    <button id="moon-menu-tide" type="button" class="hair-btn text-xs cursor-pointer">
-                        Tide Shift
+                    <button id="moon-menu-tide" type="button"
+                        class="hair-btn flex items-center justify-center gap-1.5 text-xs cursor-pointer">
+                        <svg class="w-3.5 h-3.5 text-[#7cf7e4] shrink-0" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M2 10c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
+                            <path d="M2 15.5c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
+                        </svg>
+                        <span id="moon-menu-tide-label">Tide Shift</span>
                     </button>
-                    <button id="moon-menu-waterwalk" type="button" class="hair-btn text-xs cursor-pointer">
-                        Tidewalk
+                    <button id="moon-menu-waterwalk" type="button"
+                        class="hair-btn flex items-center justify-center gap-1.5 text-xs cursor-pointer">
+                        <svg class="w-3.5 h-3.5 text-[#7cf7e4] shrink-0" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M3 7c1.5 0 1.5 1.5 3 1.5S7.5 7 9 7s1.5 1.5 3 1.5S13.5 7 15 7s1.5 1.5 3 1.5S19.5 7 21 7" />
+                            <path d="M12 11v8M8.5 15.5L12 19l3.5-3.5" />
+                        </svg>
+                        <span id="moon-menu-waterwalk-label">Tidewalk</span>
                     </button>
                 </div>
-                <p id="moon-menu-ability-note" class="text-[11px] leading-relaxed text-white/55">
-                    Ascend the Moon to Level 2 at a Forest Shrine at night to awaken Lunar Tide Shift and Tidewalk.
-                </p>
             </div>
         </div>
     </aside>

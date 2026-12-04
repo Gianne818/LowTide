@@ -132,7 +132,7 @@ export class ShrineModal {
         info.innerHTML = `
             <div class="flex items-center justify-between gap-2">
                 <div class="text-xs font-medium text-[#eafffb]">The Moon · ${levelLabel}</div>
-                <div class="text-[10px] uppercase tracking-[0.14em] text-[#7cf7e4]/85 tabular-nums">${offeredWisps} / ${requiredWisps} wisps</div>
+                <div class="text-[10px] uppercase tracking-[0.14em] text-[#7cf7e4]/85 tabular-nums">Moon Progress · ${offeredWisps} / ${requiredWisps}</div>
             </div>
             <div class="mt-1.5 h-1 w-full rounded-full bg-white/10 overflow-hidden">
                 <div class="h-full rounded-full bg-[#7cf7e4]/80" style="width:${Math.round(pct * 100)}%"></div>
@@ -153,7 +153,7 @@ export class ShrineModal {
         if (offeredWisps < requiredWisps) {
             btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
             btn.disabled = true;
-            btn.textContent = 'Offer forest wisps at night';
+            btn.textContent = 'Offer moon light at night';
         } else if (!isNight) {
             btn.className = 'hair-btn opacity-55 cursor-not-allowed w-full text-[11px]';
             btn.disabled = true;

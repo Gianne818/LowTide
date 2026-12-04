@@ -35,6 +35,7 @@ description: >-
 - Restrict explicit `MoonGuideWisp` pathing (`canGuide: true`) to Terrace Meadow onboarding and the crossing to Coral Isle; keep Coral Isle exploration puzzle-driven without spoon-feeding lantern locations.
 - Skip Terrace Meadow lantern quests automatically once `waterWalkUnlocked` is earned.
 - Preserve the zone-entry choreography: `#zone-banner` -> fades -> `#quest-popup` -> fades -> side quest indicator (no other non-priority popups while `#quest-popup` animates; dark torii alerts override everything and clear on zone change).
+- **Moon abilities (`MoonGuideWisp.triggerAbilityEffect`)**: All Moon ability VFX must originate from `MoonGuideWisp` (`getWorldPosition` fallback above player) using pre-allocated scene-space meshes/pools kept dormant via zero opacity/scale (e.g. expanding bell-style wave for `tide`, cascading particle shower onto the player for `tidewalk`); extend `MoonAbilityKind` and `triggerAbilityEffect` when adding new Moon abilities instead of spawning ad-hoc meshes in `main.ts`.
 
 ## Verification
 - Run `npm run build` and the `dist/` editor-exclusion grep check.

@@ -261,6 +261,7 @@ export class RemoteWandererManager {
         const entry = this.entries.get(userId);
         if (!entry) return;
         entry.offeringInteraction = interactionId;
+        entry.rig.setHeldStarlight(Boolean(interactionId?.startsWith('unlock:')));
         entry.bubble.setOfferBadge(interactionId ? `${label ?? interactionId}?` : null);
     }
 
@@ -273,6 +274,7 @@ export class RemoteWandererManager {
         const entry = this.entries.get(userId);
         if (!entry) return;
         entry.offeringInteraction = null;
+        entry.rig.setHeldStarlight(false);
         entry.bubble.setOfferBadge(null);
         entry.activeCoopEmote = {
             interactionId,
