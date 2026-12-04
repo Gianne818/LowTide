@@ -1,6 +1,6 @@
 # Glass Flats & Moon Level 3 (Stage 2)
 
-**Status:** in progress · **Updated:** 2026-12-04 · [GDD](../../GDD.md)
+**Status:** implemented · **Updated:** 2026-12-04 · [GDD](../../GDD.md)
 
 Stage 2 expands LowTide beyond Coral Isle into **Glass Flats**, a three-zone expanse of pearlescent salt-flats, reflective tidepools, and mirage causeways accessible only with **Moon Level 2**, culminating in **Moon Level 3** ascension and **Lunar Glide**. Serves all three GDD pillars while preserving cozy, non-combat traversal.
 
@@ -24,8 +24,8 @@ Coral Isle Threshold Area (new departure zone after Inner Woods)
 3. glass_flats_zenith     ("Lunar Observatory / Zenith Spire" — Lunar Shard altar)
 ```
 
-* **Departure from Coral Isle (Torii + Moon Lv2 Gate):** A new departure/threshold zone (`coral_isle_sea_gate` / `coral_isle_threshold`, authored via `SceneEditor`) connects directly off `coral_isle_inner_woods`. Inside this area, players pass through a **Weathered Torii Gate** (`variant: 'Weathered'`, reusing the `placedProps.ts` siphon sequence) to strip any active Water-Walk blessing, requiring **Moon Level 2 (`Lunar Tidewalk`)** to walk across the water channel into `glass_flats_shoal` (the first zone of Glass Flats).
-* **Terrain Theme (`saltflats`):** Add `'saltflats'` to `TerrainTheme` in `src/zones/ZoneTypes.ts` and `makeBaseHeight()` / `terrainPainter.ts` in `src/zones/customZone.ts` — pale pearlescent salt-crust terraces, shallow mirror pools, and crisp high-contrast silhouettes for wisps, Sunmotes, and Starlight.
+* **Departure from Coral Isle (Torii + Moon Lv2 Gate):** The threshold zone (`coral_isle_threshold`, authored as custom JSON) connects directly off `coral_isle_inner_woods`. Inside this area, players pass through a **Weathered Torii Gate** (`variant: 'Weathered'`, reusing the `placedProps.ts` siphon sequence) to strip any active Water-Walk blessing, requiring **Moon Level 2 (`Lunar Tidewalk`)** to walk across the water channel into `glass_flats_shoal` (the first zone of Glass Flats).
+* **Terrain Theme (`saltflats`):** `'saltflats'` in `TerrainTheme` (`src/zones/ZoneTypes.ts`), `makeBaseHeight()` (`src/zones/customZone.ts`), and `src/assets/textures/terrainPainter.ts` — pale pearlescent salt-crust terraces, shallow mirror pools, and crisp high-contrast silhouettes for wisps, Sunmotes, and Starlight.
 
 ---
 
@@ -63,8 +63,8 @@ Coral Isle Threshold Area (new departure zone after Inner Woods)
 11. `src/entities/wanderer/hair/crescentCrownHair.ts` — Shrine headpiece matching `WandererRig`'s head ellipsoid.
 
 ### 3.4 Multiplayer Screen-Sharing (`ScryingCrystal`)
-* **Transport:** Reuses existing WebRTC `rtc_signal` relay in `src/net/roomClient.ts` and `workers/room/src/index.ts` (tagged with `channel: 'screen'` so it never collides with `VoiceChatManager` in `src/net/voiceChat.ts`).
-* **Behavior:** One presenter per crystal shares via `navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })`; viewers in the same room receive a `THREE.VideoTexture` bound to `ScryingCrystal.setScreenTexture(...)` plus an optional full-screen expand modal. (iOS Safari viewers can watch even where screen-capture broadcast is unavailable.)
+* **Transport:** `ScreenShareManager` (`src/net/screenShare.ts`) reuses the existing WebRTC `rtc_signal` relay in `src/net/roomClient.ts` and `workers/room/src/index.ts` (tagged with `channel: 'screen'` so it never collides with `VoiceChatManager` in `src/net/voiceChat.ts`).
+* **Behavior:** One presenter per crystal shares via `navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 24, max: 30 } }, audio: false })`; viewers in the same room receive a shared `THREE.VideoTexture` bound to `ScryingCrystal.setScreenTexture(...)` plus a modal preview with optional fullscreen expansion. (iOS Safari viewers can watch even where screen-capture broadcast is unavailable.)
 
 ---
 

@@ -1,6 +1,6 @@
 # LowTide — Architecture
 
-**Updated:** 2026-12-02 · [GDD](GDD.md)
+**Updated:** 2026-12-04 · [GDD](GDD.md)
 
 ## 1. Stack
 
@@ -27,10 +27,16 @@ Boot (index.html #loading-screen)
 ## 3. Zone & Progression Topology
 Zones transition seamlessly via grid triggers (`TransitionGridData`) painted in terrain or pier triggers:
 ```
-terraceMeadow ⇄ openShallows ⇄ coral_isle_beach ⇄ coral_isle_woods ⇄ coral_isle_inner_woods
-                                                         │   ▲                     │
-                                                         ▼   │                     ▼
-                                                 terraceMeadow ◄──── coral_isle_innermost_woods
+terraceMeadow ⇄ openShallows ⇄ coral_isle_beach ⇄ coral_isle_woods ⇄ coral_isle_inner_woods ⇄ coral_isle_threshold
+                                                         │   ▲                     │                     │
+                                                         ▼   │                     ▼                     ▼
+                                                 terraceMeadow ◄──── coral_isle_innermost_woods    glass_flats_shoal
+                                                                                                         │
+                                                                                                         ▼
+                                                                                                  glass_flats_basin
+                                                                                                         │
+                                                                                                         ▼
+                                                                                                  glass_flats_zenith
 ```
 - **Scripted zones:** `terraceMeadow` ([index.ts](file:///Users/gianne/Development/Web%20Development/LowTide/src/zones/terraceMeadow/index.ts)) and `openShallows` ([index.ts](file:///Users/gianne/Development/Web%20Development/LowTide/src/zones/openShallows/index.ts)).
 - **Custom JSON zones (`loadCustomZoneDefinitions()`):** Loaded eagerly via `import.meta.glob('./custom/*.json')` in [customZone.ts](file:///Users/gianne/Development/Web%20Development/LowTide/src/zones/customZone.ts) and hydrated with prefabs via [placedProps.ts](file:///Users/gianne/Development/Web%20Development/LowTide/src/zones/placedProps.ts).
@@ -41,7 +47,8 @@ terraceMeadow ⇄ openShallows ⇄ coral_isle_beach ⇄ coral_isle_woods ⇄ cor
 | Module / folder | Responsibility |
 |---|---|
 | `src/main.ts` | Entry point, renderer setup, graphics presets, FPS cap loop, camera/orbit/sit rig, input, save v2 |
-| `src/zones/` | `ZoneManager` (fade transitions), `ZoneTypes`, built-in zones, `customZone.ts`, `placedProps.ts` prefab registry (`27` prop types) |
+| `src/zones/` | `ZoneManager` (fade transitions), `ZoneTypes`, built-in zones, `customZone.ts`, `placedProps.ts` prefab registry (`42` prop types) |
+| `src/net/` | `supabaseClient.ts` (auth, saves, friendships), `roomClient.ts` (WebSocket sync), `voiceChat.ts`, `screenShare.ts` |
 | `src/assets/prefabs/` | Procedural 3D meshes + foliage batching helper (`mergeParts.ts`) |
 | `src/assets/palettes/` | `timePalettes.ts` (4 diurnal phases + drizzle palette + cycle math) and `cosmetics.ts` |
 | `src/assets/shaders/` | Custom GLSL ocean surface (`water.vert.glsl`, `water.frag.glsl`) |
