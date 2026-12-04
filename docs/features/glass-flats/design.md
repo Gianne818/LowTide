@@ -2,7 +2,7 @@
 
 **Status:** implemented · **Updated:** 2026-12-04 · [GDD](../../GDD.md)
 
-Stage 2 expands LowTide beyond Coral Isle into **Glass Flats**, a hub-and-spoke expanse of five compact `saltflats` zones (plus `coral_isle_threshold`, six compact Stage 2 zones total) designed to fit comfortably inside the fixed non-follow camera frame (`±10.5m` at `0.9x`–`1.0x` zoom for motion-sickness safety), accessible via **Moon Level 2** and culminating in **Moon Level 3** ascension and **Lunar Glide**. Serves all three GDD pillars while preserving cozy, non-combat traversal.
+Stage 2 expands LowTide beyond Coral Isle through a natural **Coral Isle Threshold** funnel beach, across **Outer Glass Shallows**, onto **Glass Flats Arrival Beach**, and into **Glass Flats** — a hub-and-spoke expanse of five compact `saltflats` zones (eight compact Stage 2 zones total) designed with organic coastlines, natural continuing exit corridors, and `±11.5m` fixed-camera framing (`0.9x`–`1.0x` zoom, motion-sickness safe), culminating in **Moon Level 3** ascension and **Lunar Glide**. Serves all three GDD pillars while preserving cozy, non-combat traversal.
 
 Related technical guide for implementing Stage 2's 3D assets: [3D Modeling & Prefab Style Guide](../../3D_MODELING_STYLE_GUIDE.md).
 
@@ -13,10 +13,13 @@ Related technical guide for implementing Stage 2's 3D assets: [3D Modeling & Pre
 ```text
 coral_isle_inner_woods ("Coral Isle Inner Woods" — open north-center glade gap)
   │  ⇄
-coral_isle_threshold ("Coral Isle Threshold Area")
+coral_isle_threshold ("Coral Isle Threshold" — crescent beach + rocky funnel wall)
   │  [Weathered Torii Gate] -> strips permanent Water-Walk & raises tide
-  │  (~7.5m deep ocean channel — requires Moon Lv2 Lunar Tidewalk to cross)
-  ▼
+  ▼  (Northern beach into deep sea — requires Moon Lv2 Lunar Tidewalk)
+glass_flats_shallows ("Outer Glass Shallows" — deep water + midway TidepoolMirror reef)
+  │  ⇄  (Distant island on the northern horizon)
+glass_flats_beach ("Glass Flats Arrival Beach" — sandy cove -> framed salt-crystal arch trail)
+  │  ⇄
 1. glass_flats_shoal      ("Salt Shoal Approach" — 2 Lanterns · 2 Wisps · Pavilion)
   │  ⇄
 2. glass_flats_basin      ("Starlight Mirror Basin" — hub · Shrine · ScryingCrystal · Kalimba · 2 Lanterns · 2 Wisps · Pavilion)
@@ -25,8 +28,9 @@ coral_isle_threshold ("Coral Isle Threshold Area")
   └── North ⇄ 5. glass_flats_zenith     ("Zenith Spire" — MirrorGate · ZenithAltar + Lunar Shard · 2 Lanterns · 2 Wisps · Pavilion)
 ```
 
-* **Departure from Coral Isle (Torii + Moon Lv2 Gate):** `coral_isle_threshold` connects directly through an open north-center glade gap in `coral_isle_inner_woods`. Inside this threshold zone, players pass through a **Weathered Torii Gate** (`variant: 'Weathered'`, reusing the `placedProps.ts` siphon sequence) to strip any active Water-Walk blessing, requiring **Moon Level 2 (`Lunar Tidewalk`)** to walk across the water channel into `glass_flats_shoal`.
-* **Fixed-Camera Framing Constraint (Motion-Sickness Safety):** Every Stage 2 zone keeps all landmasses, bridges, props, and transitions inside `|x| <= 11.5`, `|z| <= 11.5` so the entire zone remains visible with **Follow Camera turned off** at `0.9x`–`1.0x` zoom without camera panning.
+* **Departure from Coral Isle (Torii + Moon Lv2 Sea Crossing):** `coral_isle_threshold` connects off the north-center glade opening in `coral_isle_inner_woods` as a curved sandy cove (`sand` theme). Solid boulder/foliage `blockedCells` walls seal both flanks along `z ∈ [3.2, 5.2]`, leaving only the central gap beneath a **Weathered Torii Gate** (`variant: 'Weathered'`, stripping permanent Water-Walk and raising high tide). Beyond the shore lies **Outer Glass Shallows** (`glass_flats_shallows`, `shallows` theme) with a midway Tidepool Mirror reef, leading onto **Glass Flats Arrival Beach** (`glass_flats_beach`, `sand` theme) and through its framed crystal arch into `glass_flats_shoal`.
+* **Organic Coastlines & Natural Continuing Exits:** All Stage 2 islands use warped harmonic coastlines rather than rectangles, and every land exit extends past `±18m` off-screen flanked by boulders, crystal spires, and `blockedCells` funnels so transitions never end abruptly at empty water.
+* **Fixed-Camera Framing Constraint (Motion-Sickness Safety):** Every Stage 2 gameplay prop, landmass, bridge, spawn, and transition cell stays inside `|x| <= 11.5`, `|z| <= 11.5` so the entire zone remains visible with **Follow Camera turned off** at `0.9x`–`1.0x` zoom without camera panning (decorative horizon islands sit at `> 45m`).
 * **Terrain Theme (`saltflats`):** `'saltflats'` in `TerrainTheme` (`src/zones/ZoneTypes.ts`), `makeBaseHeight()` (`src/zones/customZone.ts`), and `src/assets/textures/terrainPainter.ts` — pale pearlescent salt-crust terraces, shallow mirror pools, and crisp high-contrast silhouettes for wisps, Sunmotes, and Starlight.
 
 ---
@@ -35,9 +39,11 @@ coral_isle_threshold ("Coral Isle Threshold Area")
 
 | Zone ID | Display Name | Role | Key Landmarks & Props |
 |---|---|---|---|
-| `coral_isle_threshold` | Coral Isle Threshold | Stage 2 departure gate | `Weathered` Torii Gate, `Mossy Stone` Shrine, ~7.5m deep Lunar Tidewalk channel |
-| `glass_flats_shoal` | Salt Shoal Approach | Entry & tutorial | Arrival landing, `2` **Mirror Lanterns**, **Tidepool Mirrors**, `High Tide` **Mirage Bridge**, Pavilion, `2` Wisps, Moments |
-| `glass_flats_basin` | Starlight Mirror Basin | Stage 2 hub | `ScryingCrystal`, Timber Shrine, Wayfinder Pavilion, **Glass Kalimba**, `2` **Mirror Lanterns**, `2` Wisps, 4-way exits |
+| `coral_isle_threshold` | Coral Isle Threshold | Funnel beach & departure shore | Crescent beach, funnel boulder walls forcing the central `Weathered` Torii Gate, `Mossy Stone` Shrine, northern surf edge |
+| `glass_flats_shallows` | Outer Glass Shallows | Deep-sea crossing | Open ocean (`shallows`), sea boulders, jellyfish, minnows, midway reef with recharge **Tidepool Mirror**, distant island backdrops |
+| `glass_flats_beach` | Glass Flats Arrival Beach | Stage 2 arrival shore | Sandy arrival cove, shells & coastal pines, northern trail through **Crystal Spire** arch into Salt Shoal Approach |
+| `glass_flats_shoal` | Salt Shoal Approach | Entry & tutorial | Curved salt-flat spits, `2` **Mirror Lanterns**, **Tidepool Mirrors**, `High Tide` **Mirage Bridge**, Pavilion, `2` Wisps, Moments |
+| `glass_flats_basin` | Starlight Mirror Basin | Stage 2 hub | `ScryingCrystal`, Timber Shrine, Wayfinder Pavilion, **Glass Kalimba**, `2` **Mirror Lanterns**, `2` Wisps, 4-way framed causeways |
 | `glass_flats_west_wing` | Mirror Basin — West Wing | High-Tide wing trial | Arrival **Tidepool Mirror**, `High Tide` **Mirage Bridge**, `3` **Mirror Lanterns**, `3` Wisps, `resourceSpot`s |
 | `glass_flats_east_wing` | Mirror Basin — East Wing | Low-Tide & Prism wing | `Low Tide` **Mirage Bridge**, twin **Prism Pads**, `3` **Mirror Lanterns**, `3` Wisps, Crystal Spires |
 | `glass_flats_zenith` | Zenith Spire | Capstone trial | **Capstone Mirror Gate** (locked until all `12` Mirror Lanterns are lit), **Mirage Bridge** + **Prism Pad**, **Zenith Altar** holding the **1 Lunar Shard**, `2` **Mirror Lanterns**, `2` Wisps |

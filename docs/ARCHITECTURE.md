@@ -30,7 +30,13 @@ Zones transition seamlessly via grid triggers (`TransitionGridData`) painted in 
 terraceMeadow ⇄ openShallows ⇄ coral_isle_beach ⇄ coral_isle_woods ⇄ coral_isle_inner_woods ⇄ coral_isle_threshold
                                                          │   ▲                     │                     │
                                                          ▼   │                     ▼                     ▼
-                                                 terraceMeadow ◄──── coral_isle_innermost_woods    glass_flats_shoal
+                                                 terraceMeadow ◄──── coral_isle_innermost_woods    glass_flats_shallows
+                                                                                                         │
+                                                                                                         ▼
+                                                                                                   glass_flats_beach
+                                                                                                         │
+                                                                                                         ▼
+                                                                                                   glass_flats_shoal
                                                                                                          │
                                                                                                          ▼
                                                   glass_flats_west_wing ◄──────────────────────► glass_flats_basin ◄──► glass_flats_east_wing
