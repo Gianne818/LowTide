@@ -29,6 +29,14 @@ import { createSteppingStoneCluster, isPointOnSteppingStone, type SteppingStoneS
 import { StoneLantern } from '../assets/prefabs/StoneLantern';
 import { buildSunStarUkulele } from '../assets/prefabs/SunStarUkulele';
 import { PAVILION_RADIUS, TeaPavilion } from '../assets/prefabs/TeaPavilion';
+import {
+    createPlaceholderFlatIsland,
+    type PlaceholderFlatIslandVariant,
+} from '../assets/prefabs/PlaceholderFlatIsland';
+import {
+    createPlaceholderIsland,
+    type PlaceholderIslandVariant,
+} from '../assets/prefabs/PlaceholderMountainIsland';
 import { WeepingWillowGrove } from '../assets/prefabs/WeepingWillow';
 import { createPierGeometryMath, WoodenPier, type PierMath } from '../assets/prefabs/WoodenPier';
 import { BellJellyfish, type JumpPadTrigger } from '../entities/wildlife/BellJellyfish';
@@ -70,6 +78,8 @@ export type PrefabKind =
     | 'reeds'
     | 'lilyPad'
     | 'mooringPost'
+    | 'placeholderIsland'
+    | 'placeholderFlatIsland'
     | 'torii'
     | 'shrine'
     | 'pavilion'
@@ -109,6 +119,8 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
     reeds: { label: 'Reeds', variants: ['Cluster', 'Tall'] },
     lilyPad: { label: 'Lily Pad', variants: ['Blossom', 'Plain'] },
     mooringPost: { label: 'Mooring Post', variants: ['Single', 'Pair'] },
+    placeholderIsland: { label: 'Mountain Island', variants: ['Small', 'Medium', 'Large'] },
+    placeholderFlatIsland: { label: 'Flat Island', variants: ['Small', 'Medium', 'Large'] },
     torii: { label: 'Torii Gate', variants: ['Vermilion', 'Weathered'] },
     shrine: { label: 'Forest Shrine', variants: ['Timber', 'Mossy Stone', 'Vermilion'] },
     pavilion: { label: 'Pavilion' },
@@ -1136,6 +1148,30 @@ export function createPlacedProp(
             dispose = built.dispose;
             break;
         }
+        case 'placeholderIsland': {
+            const islandVariant = (variant as PlaceholderIslandVariant) || 'Medium';
+            const island = createPlaceholderIsland({
+                variant: islandVariant,
+                seed: idSeed * 1.7,
+            });
+            object = island.group;
+            // The prefab's local origin is the waterline, so it stays readable when
+            // placed out past the zone's sculptable terrain grid.
+            defaultY = HIGH_TIDE_Y;
+            dispose = () => island.dispose();
+            break;
+        }
+        case 'placeholderFlatIsland': {
+            const islandVariant = (variant as PlaceholderFlatIslandVariant) || 'Medium';
+            const island = createPlaceholderFlatIsland({
+                variant: islandVariant,
+                seed: idSeed * 1.7,
+            });
+            object = island.group;
+            defaultY = HIGH_TIDE_Y;
+            dispose = () => island.dispose();
+            break;
+        }
         case 'torii': {
             toriiMeta = true;
             const weathered = variant === 'Weathered';
@@ -1986,12 +2022,12 @@ export function createPlacedProp(
         batchedTree,
         resourceSpot: resourceSpotMeta
             ? {
-                  id: resourceSpotMeta.id,
-                  kind: resourceSpotMeta.kind,
-                  x,
-                  y: finalY + 0.58,
-                  z,
-              }
+                id: resourceSpotMeta.id,
+                kind: resourceSpotMeta.kind,
+                x,
+                y: finalY + 0.58,
+                z,
+            }
             : undefined,
         pierMath,
         colliders: colliders.length > 0 ? colliders : undefined,
@@ -2181,10 +2217,10 @@ export function mountPlacedProps(
     const batchedFoliage =
         batchedGrassSamples.length > 0
             ? new GrassField({
-                  samples: batchedGrassSamples,
-                  flowerSamples: batchedFlowerSamples,
-                  lowQuality,
-              })
+                samples: batchedGrassSamples,
+                flowerSamples: batchedFlowerSamples,
+                lowQuality,
+            })
             : null;
     if (batchedFoliage) {
         root.add(batchedFoliage.group);

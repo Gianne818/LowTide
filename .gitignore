@@ -8,3 +8,5 @@ dist/
 
 graphify-out/
 .polyfork-key
+src-changelog.md
+src-code.md

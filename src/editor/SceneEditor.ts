@@ -1129,7 +1129,13 @@ export class SceneEditor {
             const groundY = zone.navigation.getTerrainHeight(this.selected.position.x, this.selected.position.z);
             if (this.viewport.controls.axis?.includes('Y')) {
                 if (entry) entry.yOffset = this.selected.position.y - groundY;
-            } else if (this.snapInput.checked) {
+            } else if (
+                this.snapInput.checked &&
+                entry?.kind !== 'placeholderIsland' &&
+                entry?.kind !== 'placeholderFlatIsland'
+            ) {
+                // Distant islands float on the water, not on terrain, so sliding
+                // them in X/Z must not drag them down to the seabed height.
                 this.selected.position.y = groundY + (entry?.yOffset ?? 0);
             }
         }
