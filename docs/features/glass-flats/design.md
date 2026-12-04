@@ -1,6 +1,6 @@
 # Glass Flats & Moon Level 3 (Stage 2)
 
-**Status:** designed · **Updated:** 2026-12-04 · [GDD](../../GDD.md)
+**Status:** in progress · **Updated:** 2026-12-04 · [GDD](../../GDD.md)
 
 Stage 2 expands LowTide beyond Coral Isle into **Glass Flats**, a three-zone expanse of pearlescent salt-flats, reflective tidepools, and mirage causeways accessible only with **Moon Level 2**, culminating in **Moon Level 3** ascension and **Lunar Glide**. Serves all three GDD pillars while preserving cozy, non-combat traversal.
 
@@ -11,8 +11,11 @@ Related technical guide for implementing Stage 2's 3D assets: [3D Modeling & Pre
 ## 1. World Position & Entry Gate
 
 ```text
-Coral Isle Beach / Innermost Woods
-  │  (Deep-water sea-causeway — requires Moon Lv2 Lunar Tidewalk)
+coral_isle_inner_woods ("Coral Isle Inner Woods")
+  │  ⇄
+Coral Isle Threshold Area (new departure zone after Inner Woods)
+  │  [Weathered Torii Gate] -> strips permanent Water-Walk & raises tide
+  │  (Open deep-water channel — requires Moon Lv2 Lunar Tidewalk to cross)
   ▼
 1. glass_flats_shoal      ("Salt Shoal Approach")
   │  ⇄
@@ -21,7 +24,7 @@ Coral Isle Beach / Innermost Woods
 3. glass_flats_zenith     ("Lunar Observatory / Zenith Spire" — Lunar Shard altar)
 ```
 
-* **Departure from Coral Isle:** A broken sea-causeway / deep channel off `coral_isle_beach` (or `coral_isle_innermost_woods`) bridges to `glass_flats_shoal`. Crossing it requires **Moon Level 2 (`Lunar Tidewalk`)**, giving Coral Isle's 12-wisp Kitsune ascension an immediate progression payoff.
+* **Departure from Coral Isle (Torii + Moon Lv2 Gate):** A new departure/threshold zone (`coral_isle_sea_gate` / `coral_isle_threshold`, authored via `SceneEditor`) connects directly off `coral_isle_inner_woods`. Inside this area, players pass through a **Weathered Torii Gate** (`variant: 'Weathered'`, reusing the `placedProps.ts` siphon sequence) to strip any active Water-Walk blessing, requiring **Moon Level 2 (`Lunar Tidewalk`)** to walk across the water channel into `glass_flats_shoal` (the first zone of Glass Flats).
 * **Terrain Theme (`saltflats`):** Add `'saltflats'` to `TerrainTheme` in `src/zones/ZoneTypes.ts` and `makeBaseHeight()` / `terrainPainter.ts` in `src/zones/customZone.ts` — pale pearlescent salt-crust terraces, shallow mirror pools, and crisp high-contrast silhouettes for wisps, Sunmotes, and Starlight.
 
 ---
@@ -46,14 +49,22 @@ Coral Isle Beach / Innermost Woods
 * Because `MOON_WATERWALK_DURATION_MS` is `60 s` against a `5 min` cooldown (`MOON_WATERWALK_COOLDOWN_MS`), long multi-islet crossings would stall if players had to wait out the full cooldown.
 * **Rule:** Ancient **Tidepool Mirror Braziers** (salt-crystal Moon pedestals) sit on key islets across all three Glass Flats zones. Touching or interacting with one immediately **resets `moonWaterWalkCooldownUntilMs` to `0`** and **restores full `Lunar Tidewalk` duration** (and once Moon Lv3 is unlocked, resets `Lunar Glide` cooldown as well).
 
-### 3.3 New Signature Prefabs (`src/assets/prefabs/`)
-1. `MirrorLantern.ts` — Stage 2 lantern variant (faceted salt-crystal housing + cool lunar/warm core glow, pooled/permanent `PointLight`).
+### 3.3 New Signature Prefabs (`src/assets/prefabs/` — Built)
+1. `MirrorLantern.ts` — Stage 2 lantern variant (faceted salt-crystal housing + lunar core glow, permanent `PointLight`).
 2. `TidepoolMirror.ts` — Salt-crystal basin pedestal with reflective surface & shimmer ring; resets Tidewalk/Glide cooldowns on touch/interact.
 3. `MirageBridge.ts` — Translucent starlight/glass walkway with walkable `getClimbSurfaceHeight` only when its tide + lantern condition is satisfied.
 4. `CrystalSpire.ts` — Clustered salt-crystal spires and natural arches framing cliff drop-offs for **Lunar Glide**.
 5. `ZenithAltar.ts` — Peak sanctuary dais holding the collectible **1 Lunar Shard** (gated behind lighting all Glass Flats Mirror Lanterns).
+6. `MirrorGate.ts` — Capstone archway with dissolving seal veil for `glass_flats_zenith`.
+7. `SaltFlora.ts` — `CrystalReeds`, `SaltTuft`, and `SeaGlass` ground dressing for `saltflats`.
+8. `PrismPad.ts` — Stage 2 crystalline bounce pad (`JumpPadTrigger`-compatible).
+9. `GlassKalimba.ts` — World pickup pedestal + `buildHeldGlassKalimba()` for `WandererRig.ts`.
+10. `ScryingCrystal.ts` — Framed `16:9` screen-sharing monolith with dual-layer `VideoTexture` overlay.
+11. `src/entities/wanderer/hair/crescentCrownHair.ts` — Shrine headpiece matching `WandererRig`'s head ellipsoid.
 
-*(Additional decorative props like salt-flora, reeds, or crystal clusters can be added following the [3D Modeling & Prefab Style Guide](../../3D_MODELING_STYLE_GUIDE.md).)*
+### 3.4 Multiplayer Screen-Sharing (`ScryingCrystal`)
+* **Transport:** Reuses existing WebRTC `rtc_signal` relay in `src/net/roomClient.ts` and `workers/room/src/index.ts` (tagged with `channel: 'screen'` so it never collides with `VoiceChatManager` in `src/net/voiceChat.ts`).
+* **Behavior:** One presenter per crystal shares via `navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })`; viewers in the same room receive a `THREE.VideoTexture` bound to `ScryingCrystal.setScreenTexture(...)` plus an optional full-screen expand modal. (iOS Safari viewers can watch even where screen-capture broadcast is unavailable.)
 
 ---
 
@@ -101,24 +112,6 @@ Extend `INSTRUMENTS` and `SHRINE_CATALOG` in `src/assets/palettes/cosmetics.ts`:
 
 ---
 
-## 7. Implementation Roadmap (for Executing Agent)
+## 7. Phased Implementation Plan
 
-1. **Core State & Save Schema (`src/main.ts`, `src/assets/palettes/cosmetics.ts`):**
-   * Widen `moonLevel` to `1 | 2 | 3`; add `glassFlatsTeleportUnlocked`, `glassFlatsOfferedWisps`, `lunarShardCollected`, `moonGlideUntilMs`, `moonGlideCooldownUntilMs`, `stillMirrorUntilMs`.
-   * Add `MOON_LV3_WISP_COST`, `MOON_GLIDE_DURATION_MS`, `MOON_GLIDE_COOLDOWN_MS`, `MOON_LV3_TIDEWALK_COOLDOWN_MS`, `STILL_MIRROR_BLESSING_ID`, and Stage 2 catalog specs.
-2. **Terrain & Prefabs (`src/zones/ZoneTypes.ts`, `src/zones/customZone.ts`, `src/assets/prefabs/*`, `src/zones/placedProps.ts`):**
-   * Add `'saltflats'` theme to `TerrainTheme`, `makeBaseHeight()`, and `terrainPainter.ts`.
-   * Build `MirrorLantern`, `TidepoolMirror`, `MirageBridge`, `CrystalSpire`, `ZenithAltar` (plus `GlassKalimba`) and register them in `PREFAB_CATALOG` + `createPlacedProp`.
-3. **Movement & Moon VFX (`src/entities/Wanderer.ts`, `src/entities/MoonGuideWisp.ts`, `src/environment/AudioEngine.ts`):**
-   * Add low-gravity `Lunar Glide` state & gentle moon-hop to `Wanderer.ts`.
-   * Extend `MoonAbilityKind` with `'glide'` in `MoonGuideWisp.ts` using pre-allocated dormant VFX pools.
-   * Add Glass Kalimba synth voice & Lunar Glide / Tidepool Mirror SFX in `AudioEngine.ts`.
-4. **UI & Quests (`src/ui/MoonDrawer.ts`, `src/ui/ShrineModal.ts`, `src/ui/HudController.ts`, `src/core/QuestSystem.ts`):**
-   * Make `MoonDrawer` & `ShrineModal` stage-aware (`Lv1 -> Lv2` vs `Lv2 -> Lv3` showing Glass Flats Wisps + `0 / 1` Lunar Shard) and add the `Lunar Glide` button.
-   * Switch `#lantern-tracker` to Glass Flats Mirror Lanterns inside Glass Flats zones and add Stage 2 quest definitions in `QuestSystem.ts`.
-5. **Zone Authoring (`src/zones/custom/glass_flats_*.json` + Coral Isle link):**
-   * Sculpt and populate `glass_flats_shoal`, `glass_flats_basin`, and `glass_flats_zenith` in `SceneEditor`, and paint the Tidewalk crossing transition from Coral Isle.
-6. **Verification Gates:**
-   * `npm run build` (`tsc && vite build`, exit code `0`).
-   * Production editor-exclusion check (`! grep -rnE "lt-editor|SceneEditor|EditorViewport|TransformControls|OrbitControls|__editor/|lowtide_editor_resume" dist/`).
-   * `python3 ~/.gemini/config/skills/game-docs/scripts/check_docs.py docs` (and update statuses to `in progress` / `implemented` as code lands).
+Detailed phase-by-phase breakdown, file list, and verification gates live in [implementation-plan.md](implementation-plan.md).

@@ -766,18 +766,42 @@ const TELEPORT_DESTINATIONS: readonly {
     readonly label: string;
     readonly subtitle: string;
     readonly spawn: { readonly x: number; readonly z: number; readonly facing: number };
+    readonly stage?: 'coral' | 'glass';
 }[] = [
     {
         id: 'terraceMeadow',
         label: 'Terrace Meadow Pavilion',
         subtitle: 'Home valley tea pavilion',
         spawn: { x: -0.65, z: -3.95, facing: 3.0 },
+        stage: 'coral',
     },
     {
         id: 'coral_isle_innermost_woods',
         label: 'Innermost Woods Pavilion',
         subtitle: 'Coral Isle summit tea pavilion',
         spawn: { x: 0.25, z: -5.25, facing: 3.0 },
+        stage: 'coral',
+    },
+    {
+        id: 'glass_flats_shoal',
+        label: 'Salt Shoal Approach',
+        subtitle: 'Glass Flats outer shore',
+        spawn: { x: 0, z: 2.0, facing: 0 },
+        stage: 'glass',
+    },
+    {
+        id: 'glass_flats_basin',
+        label: 'Starlight Mirror Basin',
+        subtitle: 'Glass Flats central shrine basin',
+        spawn: { x: 0, z: 2.0, facing: 0 },
+        stage: 'glass',
+    },
+    {
+        id: 'glass_flats_zenith',
+        label: 'Zenith Spire',
+        subtitle: 'Glass Flats lunar sanctuary',
+        spawn: { x: 0, z: 2.0, facing: 0 },
+        stage: 'glass',
     },
 ];
 const isTeleportOpen = (): boolean => elTeleportModal?.classList.contains('panel-visible') ?? false;
@@ -791,8 +815,11 @@ document.getElementById('btn-close-teleport')?.addEventListener('click', () => c
 const renderTeleportList = (): void => {
     if (!elTeleportList) return;
     const currentId = zoneManager.getCurrent()?.id;
+    const registeredIds = new Set(zoneManager.getRegisteredZones().map((z) => z.id));
     elTeleportList.innerHTML = '';
     for (const dest of TELEPORT_DESTINATIONS) {
+        if (!registeredIds.has(dest.id)) continue;
+        if (dest.stage === 'glass' && !saveData.glassFlatsTeleportUnlocked) continue;
         const isHere = dest.id === currentId;
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1124,6 +1151,7 @@ const settingsDrawer = new SettingsDrawer({
         hud.syncFogClear(0);
         shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
         shrineModal.syncFogClearRemaining(0);
+        shrineModal.syncStillMirrorRemaining(0);
         syncMoonShrineState();
         customizeDrawer.syncUnlockedItems(unlockedItems);
         customizeDrawer.syncInstruments(unlockedInstruments, null);
@@ -1232,12 +1260,16 @@ function buildQuestContext(): QuestContext {
         isHighTide: tide.highTide,
         waterWalkUnlocked: wanderer.waterWalkUnlocked,
         coralTeleportUnlocked: Boolean(saveData.coralTeleportUnlocked),
+        glassFlatsTeleportUnlocked: Boolean(saveData.glassFlatsTeleportUnlocked),
         coralIsleReached: Boolean(saveData.coralIsleReached),
         woodsFogClearActive: getWoodsFogClearRemainingMs() > 0,
+        moonLevel,
+        lunarShardCollected: Boolean(saveData.lunarShardCollected),
         playerX: wanderer.position.x,
         playerZ: wanderer.position.z,
         isLanternLit: (zoneId, lanternId) => litLanternMap.get(zoneId)?.has(lanternId) ?? false,
         getCoralLanternProgress,
+        getGlassLanternProgress,
         getZoneLanternProgress,
         getTransitionPointTo: (targetZone) => {
             if (!currentZone) return null;
@@ -1250,6 +1282,12 @@ function refreshJourneyView(): void {
     const blessings: string[] = [];
     if (saveData.waterWalkUnlocked) blessings.push("Tidewalker's Blessing");
     if (saveData.coralTeleportUnlocked) blessings.push('Pavilion Wayfinder Map');
+    if (saveData.glassFlatsTeleportUnlocked) blessings.push('Glass Flats Wayfinder');
+    if (moonLevel >= 3) {
+        blessings.push('Lunar Glide');
+        blessings.push('Tidewalk Mastery');
+        blessings.push('Nocturnal Resonance');
+    }
 
     const quest = activeQuest;
     unifiedMenu.renderJourney({
@@ -1374,6 +1412,7 @@ const shrineModal = new ShrineModal({
             audio.playResourceChime('starlight');
             hud.syncResources(resources.sunmotes, resources.starlight);
             shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+            shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs());
             hud.showToast('Still Mirror blessing active for 15 minutes');
             return true;
         }
@@ -1411,12 +1450,15 @@ const moonDrawer = new MoonDrawer({
     onSummonGuide: summonMoonGuide,
     onTideShift: useMoonTide,
     onTidewalk: activateMoonTidewalk,
+    onLunarGlide: activateLunarGlide,
 });
 
 function syncMoonDrawer(now = Date.now()): void {
     const tideRemain = Math.max(0, moonTideCooldownUntilMs - now);
     const walkRemain = Math.max(0, moonWaterWalkUntilMs - now);
     const walkCooldown = Math.max(0, moonWaterWalkCooldownUntilMs - now);
+    const glideRemain = Math.max(0, moonGlideUntilMs - now);
+    const glideCooldown = Math.max(0, moonGlideCooldownUntilMs - now);
     const tideLabel = tideRemain > 0 ? `Tide ${formatMoonCooldown(tideRemain)}` : 'Tide Shift';
     const walkLabel =
         walkRemain > 0
@@ -1424,19 +1466,28 @@ function syncMoonDrawer(now = Date.now()): void {
             : walkCooldown > 0
               ? `Tidewalk ${formatMoonCooldown(walkCooldown)}`
               : 'Tidewalk';
+    const glideLabel =
+        glideRemain > 0
+            ? `Gliding ${formatMoonCooldown(glideRemain)}`
+            : glideCooldown > 0
+              ? `Glide ${formatMoonCooldown(glideCooldown)}`
+              : 'Lunar Glide';
     const waterWalkStatus = saveData.waterWalkUnlocked
         ? "Tidewalker's Blessing Active"
         : walkRemain > 0
           ? `Lunar Tidewalk (${formatMoonCooldown(walkRemain)})`
-          : moonLevel >= 2
-            ? 'Ready'
-            : 'Dormant';
+          : glideRemain > 0
+            ? `Lunar Glide (${formatMoonCooldown(glideRemain)})`
+            : moonLevel >= 2
+              ? 'Ready'
+              : 'Dormant';
     moonDrawer.render({
-        moonLevel: moonLevel >= 2 ? 2 : 1,
+        moonLevel,
         waterWalkStatus,
         carriedWisps: getCarriedForestWisps(),
         offeredWisps: moonLevel >= 2 ? glassFlatsOfferedWisps : offeredForestWisps,
         requiredWisps: moonLevel >= 2 ? MOON_LV3_WISP_COST : MOON_LV2_WISP_COST,
+        lunarShardCollected: Boolean(saveData.lunarShardCollected),
         isNight: canUseNightMechanics(),
         canGuide: Boolean(activeQuest?.canGuide),
         tideLabel,
@@ -1444,14 +1495,18 @@ function syncMoonDrawer(now = Date.now()): void {
         walkLabel,
         walkDisabled: walkRemain > 0 || walkCooldown > 0,
         walkActive: walkRemain > 0,
+        glideLabel,
+        glideDisabled: glideRemain > 0 || glideCooldown > 0,
+        glideActive: glideRemain > 0,
     });
 }
 
 function syncMoonShrineState(): void {
     shrineModal.syncMoonState({
-        moonLevel: moonLevel >= 2 ? 2 : 1,
+        moonLevel,
         offeredWisps: moonLevel >= 2 ? glassFlatsOfferedWisps : offeredForestWisps,
         requiredWisps: moonLevel >= 2 ? MOON_LV3_WISP_COST : MOON_LV2_WISP_COST,
+        lunarShardCollected: Boolean(saveData.lunarShardCollected),
         isNight: canUseNightMechanics(),
     });
     if (moonDrawer.isOpen()) syncMoonDrawer();
@@ -1881,6 +1936,8 @@ function updateMoonFrame(dt: number): void {
     const tideRemain = Math.max(0, moonTideCooldownUntilMs - now);
     const walkRemain = Math.max(0, moonWaterWalkUntilMs - now);
     const walkCooldown = Math.max(0, moonWaterWalkCooldownUntilMs - now);
+    const glideRemain = Math.max(0, moonGlideUntilMs - now);
+    const glideCooldown = Math.max(0, moonGlideCooldownUntilMs - now);
     const tideLabel = tideRemain > 0 ? `Tide ${formatMoonCooldown(tideRemain)}` : 'Tide Shift';
     const walkLabel =
         walkRemain > 0
@@ -1888,7 +1945,13 @@ function updateMoonFrame(dt: number): void {
             : walkCooldown > 0
               ? `Tidewalk ${formatMoonCooldown(walkCooldown)}`
               : 'Tidewalk';
-    const key = `${moonLevel}|${tideLabel}|${walkLabel}|${walkRemain > 0}`;
+    const glideLabel =
+        glideRemain > 0
+            ? `Gliding ${formatMoonCooldown(glideRemain)}`
+            : glideCooldown > 0
+              ? `Glide ${formatMoonCooldown(glideCooldown)}`
+              : 'Lunar Glide';
+    const key = `${moonLevel}|${tideLabel}|${walkLabel}|${walkRemain > 0}|${glideLabel}|${glideRemain > 0}`;
     if (key !== lastMoonHudKey) {
         lastMoonHudKey = key;
         if (moonDrawer.isOpen()) syncMoonDrawer(now);
@@ -2031,6 +2094,7 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     hud.syncFogClear(fogRem);
     shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
     shrineModal.syncFogClearRemaining(fogRem);
+    shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs());
     syncMoonShrineState();
     const curZone = zoneManager.getCurrent();
     if (curZone) {
@@ -3022,6 +3086,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             }
             shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
             shrineModal.syncFogClearRemaining(getWoodsFogClearRemainingMs());
+            shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs());
             syncMoonShrineState();
             shrineModal.setOpen(true);
             syncInterfaceChrome();
@@ -3928,6 +3993,14 @@ function animate(now: number): void {
     }
     hud.syncFogClear(fogClearRemainingMs);
     shrineModal.syncFogClearRemaining(fogClearRemainingMs);
+
+    const stillMirrorRemainingMs = getStillMirrorRemainingMs();
+    if (stillMirrorUntilMs > 0 && stillMirrorRemainingMs === 0) {
+        stillMirrorUntilMs = 0;
+        persist();
+        hud.showToast('The Still Mirror blessing fades');
+    }
+    shrineModal.syncStillMirrorRemaining(stillMirrorRemainingMs);
 
     const isCoralWoodsCleared = Boolean(
         zone && CORAL_WOODS_ZONES.includes(zone.id) && fogClearRemainingMs > 0,

@@ -5,7 +5,7 @@ import type {
     ZoneLanternPoint,
     ZoneTerrainHooks,
 } from '../zones/ZoneTypes';
-import { CORAL_WOODS_ZONES } from '../zones/customZone';
+import { CORAL_WOODS_ZONES, GLASS_FLATS_ZONES } from '../zones/customZone';
 import { LANTERN_PLACEMENTS } from '../zones/terraceMeadow/layout';
 import { PIER_CONFIG, PIER_MATH } from '../zones/terraceMeadow/terrain';
 
@@ -15,12 +15,16 @@ export interface QuestContext {
     readonly isHighTide: boolean;
     readonly waterWalkUnlocked: boolean;
     readonly coralTeleportUnlocked: boolean;
+    readonly glassFlatsTeleportUnlocked: boolean;
     readonly coralIsleReached: boolean;
     readonly woodsFogClearActive: boolean;
+    readonly moonLevel: 1 | 2 | 3;
+    readonly lunarShardCollected: boolean;
     readonly playerX: number;
     readonly playerZ: number;
     readonly isLanternLit: (zoneId: ZoneId, lanternId: string) => boolean;
     readonly getCoralLanternProgress: () => LanternProgress;
+    readonly getGlassLanternProgress: () => LanternProgress;
     readonly getZoneLanternProgress: (zoneId: ZoneId) => LanternProgress;
     readonly getTransitionPointTo: (targetZone: ZoneId) => { readonly x: number; readonly z: number } | null;
 }
@@ -328,6 +332,79 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                     'Unlit lanterns rest along the misted trails of Coral Isle Woods. Explore the groves and kindle what you discover.',
                 detail: `Coral Woods lanterns: ${progress.lit} / ${progress.total}`,
                 progress: { current: progress.lit, total: progress.total },
+                canGuide: false,
+                resolveTarget: () => null,
+            };
+        },
+    },
+    {
+        id: 'glass_flats_approach',
+        evaluate(ctx) {
+            if (ctx.moonLevel < 2 || ctx.glassFlatsTeleportUnlocked) return null;
+            if (GLASS_FLATS_ZONES.includes(ctx.activeZoneId)) return null;
+            const glassProg = ctx.getGlassLanternProgress();
+            if (glassProg.lit > 0 || ctx.lunarShardCollected) return null;
+
+            return {
+                id: 'glass_flats_approach',
+                title: 'Beyond the Salt Threshold',
+                poeticHint: 'Cross the deep salt channel',
+                guidedMilestone:
+                    'Pass the weathered torii gate beyond Coral Isle Inner Woods and invoke Lunar Tidewalk to cross into Glass Flats.',
+                canGuide: false,
+                resolveTarget: () => null,
+            };
+        },
+    },
+    {
+        id: 'glass_flats_lanterns',
+        evaluate(ctx) {
+            if (ctx.glassFlatsTeleportUnlocked) return null;
+            const progress = ctx.getGlassLanternProgress();
+            if (progress.total <= 0 || progress.lit >= progress.total) return null;
+
+            return {
+                id: 'glass_flats_lanterns',
+                title: 'Mirrors of the Salt Flats',
+                poeticHint: 'Kindle the mirror lanterns',
+                guidedMilestone:
+                    'Light the Mirror Lanterns across Glass Flats and align Lunar Tide Shift to solidify mirage bridges.',
+                detail: `Mirror lanterns: ${progress.lit} / ${progress.total}`,
+                progress: { current: progress.lit, total: progress.total },
+                canGuide: false,
+                resolveTarget: () => null,
+            };
+        },
+    },
+    {
+        id: 'glass_flats_lunar_shard',
+        evaluate(ctx) {
+            if (ctx.moonLevel !== 2 || ctx.lunarShardCollected) return null;
+            const glassProg = ctx.getGlassLanternProgress();
+            if (glassProg.total > 0 && glassProg.lit < glassProg.total) return null;
+
+            return {
+                id: 'glass_flats_lunar_shard',
+                title: 'Crown of the Zenith Spire',
+                poeticHint: 'Claim the Lunar Shard',
+                guidedMilestone:
+                    'Enter the unsealed Mirror Gate in Zenith Spire and claim the Lunar Shard at its peak altar.',
+                canGuide: false,
+                resolveTarget: () => null,
+            };
+        },
+    },
+    {
+        id: 'moon_level_3_ascension',
+        evaluate(ctx) {
+            if (ctx.moonLevel !== 2 || !ctx.lunarShardCollected) return null;
+
+            return {
+                id: 'moon_level_3_ascension',
+                title: 'Lunar Sovereignty',
+                poeticHint: 'Ascend the Moon at night',
+                guidedMilestone:
+                    'Offer Glass Flats wisps at a Shrine under starlight to awaken Moon Level 3 and Lunar Glide.',
                 canGuide: false,
                 resolveTarget: () => null,
             };

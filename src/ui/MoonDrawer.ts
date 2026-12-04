@@ -3,14 +3,16 @@ export interface MoonDrawerCallbacks {
     readonly onSummonGuide: () => void;
     readonly onTideShift: () => void;
     readonly onTidewalk: () => void;
+    readonly onLunarGlide: () => void;
 }
 
 export interface MoonDrawerView {
-    readonly moonLevel: 1 | 2;
+    readonly moonLevel: 1 | 2 | 3;
     readonly waterWalkStatus: string;
     readonly carriedWisps: number;
     readonly offeredWisps: number;
     readonly requiredWisps: number;
+    readonly lunarShardCollected: boolean;
     readonly isNight: boolean;
     readonly canGuide: boolean;
     readonly tideLabel: string;
@@ -18,6 +20,9 @@ export interface MoonDrawerView {
     readonly walkLabel: string;
     readonly walkDisabled: boolean;
     readonly walkActive: boolean;
+    readonly glideLabel: string;
+    readonly glideDisabled: boolean;
+    readonly glideActive: boolean;
 }
 
 export class MoonDrawer {
@@ -25,6 +30,8 @@ export class MoonDrawer {
     private readonly elSubtitle = document.getElementById('moon-menu-subtitle');
     private readonly elBlessing = document.getElementById('moon-menu-blessing');
     private readonly elCarried = document.getElementById('moon-menu-carried');
+    private readonly elShardRow = document.getElementById('moon-menu-shard-row');
+    private readonly elShard = document.getElementById('moon-menu-shard');
     private readonly elOffered = document.getElementById('moon-menu-offered');
     private readonly elProgress = document.getElementById('moon-menu-progress');
     private readonly elHint = document.getElementById('moon-menu-hint');
@@ -33,6 +40,8 @@ export class MoonDrawer {
     private readonly elTideLabel = document.getElementById('moon-menu-tide-label');
     private readonly elWalkBtn = document.getElementById('moon-menu-waterwalk') as HTMLButtonElement | null;
     private readonly elWalkLabel = document.getElementById('moon-menu-waterwalk-label');
+    private readonly elGlideBtn = document.getElementById('moon-menu-glide') as HTMLButtonElement | null;
+    private readonly elGlideLabel = document.getElementById('moon-menu-glide-label');
 
     constructor(callbacks: MoonDrawerCallbacks) {
         document.getElementById('btn-close-moon')?.addEventListener('click', callbacks.onClose);
@@ -42,6 +51,7 @@ export class MoonDrawer {
         });
         this.elTideBtn?.addEventListener('click', callbacks.onTideShift);
         this.elWalkBtn?.addEventListener('click', callbacks.onTidewalk);
+        this.elGlideBtn?.addEventListener('click', callbacks.onLunarGlide);
     }
 
     public isOpen(): boolean {
@@ -57,7 +67,11 @@ export class MoonDrawer {
     public render(view: MoonDrawerView): void {
         if (this.elSubtitle) {
             this.elSubtitle.textContent =
-                view.moonLevel >= 2 ? 'Level 2 · Ascended Moon' : 'Level 1 · Coastal Companion';
+                view.moonLevel >= 3
+                    ? 'Level 3 · Lunar Sovereign'
+                    : view.moonLevel >= 2
+                      ? 'Level 2 · Ascended Moon'
+                      : 'Level 1 · Coastal Companion';
         }
         if (this.elBlessing) {
             this.elBlessing.textContent = view.waterWalkStatus;
@@ -65,20 +79,50 @@ export class MoonDrawer {
         if (this.elCarried) {
             this.elCarried.textContent = String(view.carriedWisps);
         }
+        if (this.elShardRow) {
+            const showShard = view.moonLevel === 2;
+            this.elShardRow.classList.toggle('hidden', !showShard);
+            this.elShardRow.classList.toggle('flex', showShard);
+        }
+        if (this.elShard) {
+            this.elShard.textContent = view.lunarShardCollected ? '1 / 1' : '0 / 1';
+        }
         if (this.elOffered) {
-            this.elOffered.textContent = `${view.offeredWisps} / ${view.requiredWisps}`;
+            this.elOffered.textContent =
+                view.moonLevel >= 3
+                    ? 'Ascended'
+                    : `${view.offeredWisps} / ${view.requiredWisps}`;
         }
         if (this.elProgress) {
-            const pct = Math.max(
-                0,
-                Math.min(100, Math.round((view.offeredWisps / Math.max(1, view.requiredWisps)) * 100)),
-            );
+            const pct =
+                view.moonLevel >= 3
+                    ? 100
+                    : Math.max(
+                          0,
+                          Math.min(
+                              100,
+                              Math.round((view.offeredWisps / Math.max(1, view.requiredWisps)) * 100),
+                          ),
+                      );
             this.elProgress.style.width = `${pct}%`;
         }
         if (this.elHint) {
-            if (view.moonLevel >= 2) {
+            if (view.moonLevel >= 3) {
                 this.elHint.textContent =
-                    'The Moon is ascended. Keep light close if Lunar Tidewalk expires over deep water.';
+                    'Lunar Glide, Tidewalk Mastery & Nocturnal Resonance are awakened. Touch Tidepool Mirrors to recharge.';
+            } else if (view.moonLevel === 2) {
+                if (view.offeredWisps >= view.requiredWisps && view.lunarShardCollected) {
+                    this.elHint.textContent = view.isNight
+                        ? 'Ready — pray at a Shrine now to ascend the Moon to Level 3.'
+                        : 'Wisps & Lunar Shard ready — return to a Shrine at night to ascend.';
+                } else if (view.carriedWisps > 0) {
+                    this.elHint.textContent = view.isNight
+                        ? 'Pray at a Shrine now to offer Glass Flats moon light.'
+                        : 'Pray at a Shrine at night to offer Glass Flats moon light.';
+                } else {
+                    this.elHint.textContent =
+                        'Gather Glass Flats wisps and claim the Zenith Lunar Shard to ascend to Level 3.';
+                }
             } else if (view.offeredWisps >= view.requiredWisps) {
                 this.elHint.textContent = view.isNight
                     ? 'Ready — pray at a Forest Shrine now to ascend the Moon to Level 2.'
@@ -117,6 +161,17 @@ export class MoonDrawer {
             this.elWalkBtn.classList.toggle('cursor-not-allowed', disabled);
             this.elWalkBtn.classList.toggle('cursor-pointer', !disabled);
             this.elWalkBtn.classList.toggle('selected', lv2 && (view.walkActive || !disabled));
+        }
+
+        const lv3 = view.moonLevel >= 3;
+        if (this.elGlideBtn) {
+            const disabled = !lv3 || view.glideDisabled;
+            this.elGlideBtn.disabled = disabled;
+            if (this.elGlideLabel) this.elGlideLabel.textContent = view.glideLabel;
+            this.elGlideBtn.classList.toggle('opacity-45', disabled);
+            this.elGlideBtn.classList.toggle('cursor-not-allowed', disabled);
+            this.elGlideBtn.classList.toggle('cursor-pointer', !disabled);
+            this.elGlideBtn.classList.toggle('selected', lv3 && (view.glideActive || !disabled));
         }
     }
 }

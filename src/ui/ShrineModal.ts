@@ -1,6 +1,7 @@
 import {
     formatCountdown,
     SHRINE_CATALOG,
+    STILL_MIRROR_BLESSING_ID,
     WOODS_FOG_CLEAR_BLESSING_ID,
     type ShrineCategory,
     type UnlockableItemSpec,
@@ -13,9 +14,10 @@ export interface ShrineModalCallbacks {
 }
 
 export interface MoonShrineState {
-    readonly moonLevel: 1 | 2;
+    readonly moonLevel: 1 | 2 | 3;
     readonly offeredWisps: number;
     readonly requiredWisps: number;
+    readonly lunarShardCollected: boolean;
     readonly isNight: boolean;
 }
 
@@ -48,11 +50,13 @@ export class ShrineModal {
     private starlight = 0;
     private unlockedItems: ReadonlySet<string> = new Set();
     private woodsFogClearRemainingMs = 0;
-    private lastFogClearLabel = '';
+    private stillMirrorRemainingMs = 0;
+    private lastBlessingCountdownKey = '';
     private moonState: MoonShrineState = {
         moonLevel: 1,
         offeredWisps: 0,
         requiredWisps: 12,
+        lunarShardCollected: false,
         isNight: false,
     };
 
@@ -102,12 +106,24 @@ export class ShrineModal {
 
     public syncFogClearRemaining(remainingMs: number): void {
         this.woodsFogClearRemainingMs = Math.max(0, remainingMs);
-        const label =
+        this.refreshBlessingCountdowns();
+    }
+
+    public syncStillMirrorRemaining(remainingMs: number): void {
+        this.stillMirrorRemainingMs = Math.max(0, remainingMs);
+        this.refreshBlessingCountdowns();
+    }
+
+    private refreshBlessingCountdowns(): void {
+        const fogLabel =
             this.woodsFogClearRemainingMs > 0
-                ? `Active · ${formatCountdown(this.woodsFogClearRemainingMs)}`
+                ? formatCountdown(this.woodsFogClearRemainingMs)
                 : '';
-        if (label === this.lastFogClearLabel) return;
-        this.lastFogClearLabel = label;
+        const mirrorLabel =
+            this.stillMirrorRemainingMs > 0 ? formatCountdown(this.stillMirrorRemainingMs) : '';
+        const key = `${fogLabel}|${mirrorLabel}`;
+        if (key === this.lastBlessingCountdownKey) return;
+        this.lastBlessingCountdownKey = key;
         if (this.isOpen() && this.activeTab === 'blessings') {
             this.render();
         }
@@ -121,46 +137,62 @@ export class ShrineModal {
     }
 
     private buildMoonCard(): HTMLElement {
-        const { moonLevel, offeredWisps, requiredWisps, isNight } = this.moonState;
+        const { moonLevel, offeredWisps, requiredWisps, lunarShardCollected, isNight } = this.moonState;
         const card = document.createElement('div');
         card.className = 'rounded-xl p-3 border border-[#7cf7e4]/25 bg-[#7cf7e4]/8 space-y-2';
 
         const info = document.createElement('div');
         info.className = 'min-w-0';
-        const levelLabel = moonLevel >= 2 ? 'Level 2' : 'Level 1';
-        const pct = Math.max(0, Math.min(1, offeredWisps / Math.max(1, requiredWisps)));
+        const levelLabel = moonLevel >= 3 ? 'Level 3' : moonLevel === 2 ? 'Level 2' : 'Level 1';
+        const pct =
+            moonLevel >= 3
+                ? 1
+                : Math.max(0, Math.min(1, offeredWisps / Math.max(1, requiredWisps)));
+        const progressText =
+            moonLevel >= 3 ? 'Lunar Sovereign' : `Moon Progress · ${offeredWisps} / ${requiredWisps}`;
+        const shardRow =
+            moonLevel === 2
+                ? `<div class="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.14em] text-[#b6e8ff]/90 pt-1 tabular-nums"><span>Zenith Lunar Shard</span><span>${lunarShardCollected ? '1 / 1' : '0 / 1'}</span></div>`
+                : '';
         info.innerHTML = `
             <div class="flex items-center justify-between gap-2">
                 <div class="text-xs font-medium text-[#eafffb]">The Moon · ${levelLabel}</div>
-                <div class="text-[10px] uppercase tracking-[0.14em] text-[#7cf7e4]/85 tabular-nums">Moon Progress · ${offeredWisps} / ${requiredWisps}</div>
+                <div class="text-[10px] uppercase tracking-[0.14em] text-[#7cf7e4]/85 tabular-nums">${progressText}</div>
             </div>
             <div class="mt-1.5 h-1 w-full rounded-full bg-white/10 overflow-hidden">
                 <div class="h-full rounded-full bg-[#7cf7e4]/80" style="width:${Math.round(pct * 100)}%"></div>
             </div>
+            ${shardRow}
         `;
         card.appendChild(info);
 
-        if (moonLevel >= 2) {
+        if (moonLevel >= 3) {
             const done = document.createElement('div');
-            done.className = 'text-[11px] leading-snug text-[#9efcf0]/85';
-            done.textContent = 'Lunar Tide Shift & Lunar Tidewalk awakened.';
+            done.className = 'text-[11px] leading-snug text-[#b6e8ff]/90';
+            done.textContent = 'Lunar Glide, Tidewalk Mastery & Nocturnal Resonance awakened.';
             card.appendChild(done);
             return card;
         }
 
         const btn = document.createElement('button');
         btn.type = 'button';
-        if (offeredWisps < requiredWisps) {
+        const readyWisps = offeredWisps >= requiredWisps;
+        const readyShard = moonLevel === 1 || lunarShardCollected;
+        if (!readyWisps) {
             btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
             btn.disabled = true;
             btn.textContent = 'Offer moon light at night';
+        } else if (!readyShard) {
+            btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
+            btn.disabled = true;
+            btn.textContent = 'Claim Zenith Lunar Shard';
         } else if (!isNight) {
             btn.className = 'hair-btn opacity-55 cursor-not-allowed w-full text-[11px]';
             btn.disabled = true;
             btn.textContent = 'Return at night to ascend the Moon';
         } else {
             btn.className = 'hair-btn selected w-full text-[11px]';
-            btn.textContent = 'Ascend Moon (Level 2)';
+            btn.textContent = moonLevel === 2 ? 'Ascend Moon (Level 3)' : 'Ascend Moon (Level 2)';
             btn.addEventListener('click', () => this.callbacks.onAscendMoon?.());
         }
         card.appendChild(btn);
@@ -185,8 +217,14 @@ export class ShrineModal {
         this.elList.innerHTML = '';
         for (const item of items) {
             const isFogBlessing = item.id === WOODS_FOG_CLEAR_BLESSING_ID;
-            const blessingActive = isFogBlessing && this.woodsFogClearRemainingMs > 0;
-            const owned = !isFogBlessing && this.unlockedItems.has(item.id);
+            const isStillMirror = item.id === STILL_MIRROR_BLESSING_ID;
+            const blessingRemainingMs = isFogBlessing
+                ? this.woodsFogClearRemainingMs
+                : isStillMirror
+                  ? this.stillMirrorRemainingMs
+                  : 0;
+            const blessingActive = blessingRemainingMs > 0;
+            const owned = !isFogBlessing && !isStillMirror && this.unlockedItems.has(item.id);
             const canAfford =
                 this.sunmotes >= item.costSunmotes && this.starlight >= item.costStarlight;
             const costParts: string[] = [];
@@ -214,7 +252,7 @@ export class ShrineModal {
             } else if (blessingActive) {
                 btn.className = 'hair-btn opacity-75 cursor-default shrink-0 tabular-nums';
                 btn.disabled = true;
-                btn.textContent = `Active · ${formatCountdown(this.woodsFogClearRemainingMs)}`;
+                btn.textContent = `Active · ${formatCountdown(blessingRemainingMs)}`;
             } else if (canAfford) {
                 btn.className = 'hair-btn selected shrink-0';
                 btn.textContent = costParts.join(' · ');
