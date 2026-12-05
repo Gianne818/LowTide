@@ -180,6 +180,12 @@ export class ScreenShareManager {
         this.onStateChange?.();
     }
 
+    stopRemoteViewer(): void {
+        if (!this.remotePresenterId && !this.remoteStream) return;
+        this.clearRemoteViewer();
+        this.onStateChange?.();
+    }
+
     dispose(): void {
         this.resetAll();
         this.texture?.dispose();

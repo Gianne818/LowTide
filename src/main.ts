@@ -111,6 +111,7 @@ import {
 import { isRoomConfigured, RoomClient, type RoomWorldState } from './net/roomClient';
 import { VoiceChatManager } from './net/voiceChat';
 import { isScreenSignal, ScreenShareManager } from './net/screenShare';
+import { isYouTubeSignal, YouTubeWatchManager } from './net/youtubeWatch';
 
 const isTouchDevice = (): boolean =>
     window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -1107,7 +1108,11 @@ const renderTeleportList = (): void => {
 const elScryingModal = document.getElementById('scrying-modal');
 const elScryingStatus = document.getElementById('scrying-status');
 const elScryingVideo = document.getElementById('scrying-video') as HTMLVideoElement | null;
+const elScryingYoutubeWrap = document.getElementById('scrying-youtube-wrap');
 const elScryingPlaceholder = document.getElementById('scrying-placeholder');
+const elScryingYtForm = document.getElementById('scrying-yt-form') as HTMLFormElement | null;
+const elScryingYtInput = document.getElementById('scrying-yt-input') as HTMLInputElement | null;
+const btnScryingResync = document.getElementById('btn-scrying-resync') as HTMLButtonElement | null;
 const btnScryingShare = document.getElementById('btn-scrying-share') as HTMLButtonElement | null;
 const btnScryingStop = document.getElementById('btn-scrying-stop') as HTMLButtonElement | null;
 const btnScryingFullscreen = document.getElementById('btn-scrying-fullscreen') as HTMLButtonElement | null;
@@ -1429,6 +1434,7 @@ const settingsDrawer = new SettingsDrawer({
                 syncFriendsChatAvailability();
                 voiceChat.endAll();
                 screenShare.resetAll();
+                youtubeWatch.resetAll();
                 roomClient.disconnect();
                 remoteWanderers.disposeAll();
                 settingsDrawer.syncAccount(null);
@@ -3210,22 +3216,41 @@ const voiceChat = new VoiceChatManager({
 });
 
 const screenShare = new ScreenShareManager((toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal));
+const youtubeWatch = new YouTubeWatchManager(
+    elScryingYoutubeWrap,
+    (toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal),
+    () => getOnlineFriendIdsWithScry(),
+);
+youtubeWatch.onError = (msg) => hud.showToast(msg);
+
 const syncScryingModal = (): void => {
     const ownsCrystal = unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID);
     const rawStream = screenShare.getActiveStream();
     const localSharing = screenShare.isLocalSharing();
     const presenterId = screenShare.getRemotePresenterId();
-    const canViewRemote = presenterId !== null && hasScryFriendship(presenterId);
-    const activeStream = localSharing ? rawStream : canViewRemote ? rawStream : null;
-    const presenterName = presenterId
-        ? (remoteWanderers.getPlayer(presenterId)?.displayName ?? 'A wanderer')
+    const canViewRemoteScreen = presenterId !== null && hasScryFriendship(presenterId);
+    const activeStream = localSharing ? rawStream : canViewRemoteScreen ? rawStream : null;
+
+    const localYoutube = youtubeWatch.isLocalHosting();
+    const ytPresenterId = youtubeWatch.getRemotePresenterId();
+    const canViewRemoteYt = ytPresenterId !== null && hasScryFriendship(ytPresenterId);
+    const activeYoutube = !activeStream && (localYoutube || (canViewRemoteYt && youtubeWatch.isActive()));
+
+    const activePresenterId = activeStream ? presenterId : activeYoutube ? ytPresenterId : null;
+    const presenterName = activePresenterId
+        ? (remoteWanderers.getPlayer(activePresenterId)?.displayName ?? 'A wanderer')
         : null;
+    const hasAnyMedia = Boolean(activeStream) || activeYoutube;
 
     if (elScryingStatus) {
         if (localSharing) {
             elScryingStatus.textContent = 'You are sharing your screen';
+        } else if (localYoutube) {
+            elScryingStatus.textContent = 'You are playing a YouTube video';
         } else if (activeStream && presenterName) {
             elScryingStatus.textContent = `${presenterName} is sharing their screen`;
+        } else if (activeYoutube && presenterName) {
+            elScryingStatus.textContent = `${presenterName} is sharing a YouTube video`;
         } else if (!ownsCrystal) {
             elScryingStatus.textContent =
                 'Purchase the Scrying Crystal at a Shrine (20 Starlight) to project';
@@ -3246,16 +3271,53 @@ const syncScryingModal = (): void => {
             elScryingVideo.classList.add('hidden');
         }
     }
-    elScryingPlaceholder?.classList.toggle('hidden', Boolean(activeStream));
-    btnScryingFullscreen?.classList.toggle('hidden', !activeStream);
-    btnScryingStop?.classList.toggle('hidden', !localSharing);
+    elScryingYoutubeWrap?.classList.toggle('hidden', !activeYoutube);
+    elScryingPlaceholder?.classList.toggle('hidden', hasAnyMedia);
+    elScryingYtForm?.classList.toggle('hidden', !ownsCrystal || localSharing);
+    btnScryingResync?.classList.toggle('hidden', !activeYoutube || localYoutube);
+    btnScryingFullscreen?.classList.toggle('hidden', !hasAnyMedia);
+    if (btnScryingStop) {
+        const canStop = localSharing || localYoutube;
+        btnScryingStop.classList.toggle('hidden', !canStop);
+        btnScryingStop.textContent = localYoutube ? 'Stop Video' : 'Stop Sharing';
+    }
     if (btnScryingShare) {
         const supported = screenShare.isCaptureSupported();
         btnScryingShare.classList.toggle('hidden', localSharing || !supported || !ownsCrystal);
     }
 };
 screenShare.onStateChange = syncScryingModal;
+youtubeWatch.onStateChange = syncScryingModal;
 
+elScryingYtForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    audio.init();
+    if (!unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID)) {
+        hud.showToast('Purchase the Scrying Crystal at a Shrine (20 Starlight) to project');
+        return;
+    }
+    const rawLink = elScryingYtInput?.value ?? '';
+    const scryPeers = getOnlineFriendIdsWithScry();
+    if (screenShare.isLocalSharing()) {
+        screenShare.stopSharing(scryPeers);
+    }
+    screenShare.stopRemoteViewer();
+    void youtubeWatch.startHosting(rawLink, scryPeers).then((started) => {
+        if (started) {
+            hud.showToast(
+                scryPeers.length > 0
+                    ? 'YouTube watch-along started for Level 3 friends'
+                    : 'YouTube watch-along started (visible to Level 3 friends)',
+            );
+        }
+        syncScryingModal();
+    });
+});
+btnScryingResync?.addEventListener('click', () => {
+    audio.init();
+    youtubeWatch.resyncToHost();
+    hud.showToast('Synced playback with host');
+});
 btnScryingShare?.addEventListener('click', () => {
     audio.init();
     if (!unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID)) {
@@ -3263,12 +3325,17 @@ btnScryingShare?.addEventListener('click', () => {
         return;
     }
     if (!screenShare.isCaptureSupported()) {
-        hud.showToast('Screen sharing requires a desktop browser');
+        hud.showToast('Screen sharing requires a desktop browser — paste a YouTube link instead');
         return;
     }
     const scryPeers = getOnlineFriendIdsWithScry();
     void screenShare.startSharing(scryPeers).then((started) => {
         if (started) {
+            if (youtubeWatch.isLocalHosting()) {
+                youtubeWatch.stopWatching(scryPeers);
+            } else {
+                youtubeWatch.stopRemoteViewer();
+            }
             hud.showToast(
                 scryPeers.length > 0
                     ? 'Crystal projection started for Level 3 friends'
@@ -3280,11 +3347,22 @@ btnScryingShare?.addEventListener('click', () => {
 });
 btnScryingStop?.addEventListener('click', () => {
     audio.init();
-    screenShare.stopSharing(getOnlineFriendIdsWithScry());
+    const scryPeers = getOnlineFriendIdsWithScry();
+    const stoppedYt = youtubeWatch.isLocalHosting();
+    if (screenShare.isLocalSharing()) {
+        screenShare.stopSharing(scryPeers);
+    }
+    if (stoppedYt) {
+        youtubeWatch.stopWatching(scryPeers);
+    }
     syncScryingModal();
-    hud.showToast('Crystal projection ended');
+    hud.showToast(stoppedYt ? 'YouTube watch-along ended' : 'Crystal projection ended');
 });
 btnScryingFullscreen?.addEventListener('click', () => {
+    if (youtubeWatch.isActive() && !screenShare.isLocalSharing() && !screenShare.getRemotePresenterId()) {
+        void elScryingYoutubeWrap?.requestFullscreen?.().catch(() => {});
+        return;
+    }
     void elScryingVideo?.requestFullscreen?.().catch(() => {});
 });
 
@@ -3393,13 +3471,21 @@ const friendshipModal = new FriendshipModal({
         if (screenShare.isLocalSharing()) {
             void screenShare.connectLatePeer(targetUserId);
             sendInvite();
+        } else if (youtubeWatch.isLocalHosting()) {
+            youtubeWatch.connectLatePeer(targetUserId);
+            sendInvite();
         } else if (screenShare.isCaptureSupported()) {
             void screenShare.startSharing(getOnlineFriendIdsWithScry()).then((started) => {
                 syncScryingModal();
                 if (started) sendInvite();
             });
         } else {
-            hud.showToast('Screen sharing requires a desktop browser');
+            closeAllDrawers();
+            syncScryingModal();
+            setScryingOpen(true);
+            syncInterfaceChrome();
+            hud.revealMobileHud();
+            hud.showToast('Paste a YouTube link on the crystal to watch together');
         }
     },
     onSendChat: (targetUserId, text) => {
@@ -3471,6 +3557,7 @@ const friendsDrawer = new FriendsDrawer({
         if (activeAccessToken && isRoomConfigured()) {
             voiceChat.endAll();
             screenShare.resetAll();
+            youtubeWatch.resetAll();
             remoteWanderers.disposeAll();
             roomClient.connect(clean, activeAccessToken);
             hud.showToast(`Joined island room "${clean}"`);
@@ -3705,6 +3792,7 @@ const roomClient = new RoomClient({
         syncFriendsChatAvailability();
         if (hasScryFriendship(player.userId)) {
             void screenShare.connectLatePeer(player.userId);
+            youtubeWatch.connectLatePeer(player.userId);
         }
         hud.showToast(`${player.displayName} arrived on the island`);
     },
@@ -3723,6 +3811,7 @@ const roomClient = new RoomClient({
         }
         voiceChat.endCall(userId);
         screenShare.handlePeerLeave(userId);
+        youtubeWatch.handlePeerLeave(userId);
         remoteWanderers.removePlayer(userId);
         syncFriendsChatAvailability();
         if (name) hud.showToast(`${name} left the island`);
@@ -3865,7 +3954,7 @@ const roomClient = new RoomClient({
             handleMoonLinkSignal(fromUserId, signal);
             return;
         }
-        if (isScreenSignal(signal)) {
+        if (isScreenSignal(signal) || isYouTubeSignal(signal)) {
             void (async () => {
                 let allowed = hasScryFriendship(fromUserId);
                 if (!allowed && activeUserId) {
@@ -3875,7 +3964,13 @@ const roomClient = new RoomClient({
                     allowed = nodes.includes('friend_scry');
                 }
                 if (!allowed) return;
-                await screenShare.handleSignal(fromUserId, signal);
+                if (isScreenSignal(signal)) {
+                    if (signal.type === 'offer') youtubeWatch.stopRemoteViewer();
+                    await screenShare.handleSignal(fromUserId, signal);
+                } else {
+                    if (signal.type === 'load' || signal.type === 'sync') screenShare.stopRemoteViewer();
+                    await youtubeWatch.handleSignal(fromUserId, signal);
+                }
             })();
             return;
         }
@@ -3983,6 +4078,7 @@ const entryPortal = new EntryPortal({
         syncFriendsChatAvailability();
         voiceChat.endAll();
         screenShare.resetAll();
+        youtubeWatch.resetAll();
         roomClient.disconnect();
         remoteWanderers.disposeAll();
         settingsDrawer.syncAccount(null);
@@ -4364,13 +4460,20 @@ const zoneManager: ZoneManager = new ZoneManager({
             hud.revealMobileHud();
         },
         getScryingState: () => {
-            const local = screenShare.isLocalSharing();
-            const presenterId = screenShare.getRemotePresenterId();
-            const visible = local || (presenterId !== null && hasScryFriendship(presenterId));
-            return {
-                texture: visible ? screenShare.getTexture() : null,
-                active: visible && screenShare.isActive(),
-            };
+            const localScreen = screenShare.isLocalSharing();
+            const screenPresenterId = screenShare.getRemotePresenterId();
+            const screenVisible =
+                localScreen || (screenPresenterId !== null && hasScryFriendship(screenPresenterId));
+            if (screenVisible && screenShare.isActive()) {
+                return { texture: screenShare.getTexture(), active: true };
+            }
+            const localYt = youtubeWatch.isLocalHosting();
+            const ytPresenterId = youtubeWatch.getRemotePresenterId();
+            const ytVisible = localYt || (ytPresenterId !== null && hasScryFriendship(ytPresenterId));
+            if (ytVisible && youtubeWatch.isActive()) {
+                return { texture: youtubeWatch.getTexture(), active: true };
+            }
+            return { texture: null, active: false };
         },
         hasInstrument: (id) => unlockedInstruments.has(id),
         collectInstrument: (id) => {

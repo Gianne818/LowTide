@@ -1131,12 +1131,23 @@
         <div
             class="relative rounded-xl overflow-hidden bg-black/45 border border-white/10 aspect-video mb-4 flex items-center justify-center">
             <video id="scrying-video" playsinline muted autoplay class="w-full h-full object-contain hidden"></video>
+            <div id="scrying-youtube-wrap" class="w-full h-full hidden"></div>
             <div id="scrying-placeholder" class="text-center px-5 py-6">
-                <p class="text-[13px] text-[#f4f1e8]/80">Cast your screen onto this crystal for Level 3 friends.</p>
-                <p class="text-xs text-white/45 mt-1">Desktop browsers can share a window, tab, or screen.</p>
+                <p class="text-[13px] text-[#f4f1e8]/80">Cast your screen or watch YouTube together for Level 3 friends.</p>
+                <p class="text-xs text-white/45 mt-1">Paste a YouTube link below, or share a screen from desktop.</p>
             </div>
         </div>
+        <form id="scrying-yt-form" class="friend-composer flex items-center gap-2 mb-3 hidden">
+            <input id="scrying-yt-input" type="text" maxlength="200" placeholder="Paste YouTube link…"
+                class="friend-composer-input" />
+            <button id="btn-scrying-yt-watch" type="submit" class="menu-action-btn is-accent shrink-0">
+                Watch
+            </button>
+        </form>
         <div class="flex flex-wrap items-center justify-end gap-2">
+            <button id="btn-scrying-resync" type="button" class="hidden menu-action-btn">
+                Re-sync
+            </button>
             <button id="btn-scrying-fullscreen" type="button" class="hidden menu-action-btn">
                 Fullscreen
             </button>
