@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { GraphicsQuality } from '../ui/SettingsDrawer';
+import type { DetailTier as GraphicsQuality } from '../ui/SettingsDrawer';
 
 const ORBIT_WISP_COUNT = 14;
 

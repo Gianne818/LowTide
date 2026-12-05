@@ -1,13 +1,40 @@
 import type { SoundscapeMix } from '../environment/AudioEngine';
 
-export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type DetailTier = 'low' | 'medium' | 'high';
+export type GraphicsQuality = DetailTier | 'custom';
+export type ResolutionTier = 'low' | 'medium' | 'high' | 'native';
+export type ShadowTier = 'off' | 'low' | 'medlow' | 'high';
 export type FpsCap = 30 | 45 | 60;
+
+export interface GraphicsSettings {
+    readonly resolution: ResolutionTier;
+    readonly shadows: ShadowTier;
+    readonly lights: DetailTier;
+    readonly effects: DetailTier;
+}
+
+export const GRAPHICS_PRESET_SETTINGS: Record<DetailTier, GraphicsSettings> = {
+    low: { resolution: 'low', shadows: 'off', lights: 'low', effects: 'low' },
+    medium: { resolution: 'medium', shadows: 'medlow', lights: 'medium', effects: 'medium' },
+    high: { resolution: 'high', shadows: 'high', lights: 'high', effects: 'high' },
+};
+
+export const MOBILE_DEFAULT_GRAPHICS: GraphicsSettings = {
+    resolution: 'low',
+    shadows: 'medlow',
+    lights: 'medium',
+    effects: 'medium',
+};
 
 export interface SettingsDrawerCallbacks {
     readonly onToggleFollow: () => boolean;
     readonly onSetZoom: (zoom: number) => number;
     readonly onResetView: () => void;
     readonly onSelectQuality: (quality: GraphicsQuality) => void;
+    readonly onChangeGraphicsSetting: <K extends keyof GraphicsSettings>(
+        key: K,
+        value: GraphicsSettings[K],
+    ) => void;
     readonly onSelectFps: (fps: FpsCap) => void;
     readonly onChangeMix: (channel: keyof SoundscapeMix, value: number) => void;
     readonly onAccountAction: () => void;
@@ -18,12 +45,25 @@ export class SettingsDrawer {
     private readonly elToggleFollow = document.getElementById('toggle-follow');
     private readonly elSliderZoom = document.getElementById('slider-zoom') as HTMLInputElement | null;
     private readonly elZoomVal = document.getElementById('zoom-val');
+    private readonly elResNote = document.getElementById('graphics-res-note');
     private readonly elAccountLabel = document.getElementById('settings-account-label');
     private readonly btnAccountAction = document.getElementById(
         'btn-account-action',
     ) as HTMLButtonElement | null;
     private readonly qualityBtns = Array.from(
         document.querySelectorAll<HTMLButtonElement>('#quality-options button[data-quality]'),
+    );
+    private readonly resBtns = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('#gfx-res-options button[data-res]'),
+    );
+    private readonly shadowBtns = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('#gfx-shadow-options button[data-shadow]'),
+    );
+    private readonly lightBtns = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('#gfx-light-options button[data-lights]'),
+    );
+    private readonly effectBtns = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('#gfx-effect-options button[data-effects]'),
     );
     private readonly fpsBtns = Array.from(
         document.querySelectorAll<HTMLButtonElement>('#fps-options button[data-fps]'),
@@ -59,10 +99,37 @@ export class SettingsDrawer {
         for (const btn of this.qualityBtns) {
             btn.addEventListener('click', () => {
                 const q = btn.dataset.quality as GraphicsQuality | undefined;
-                if (q === 'low' || q === 'medium' || q === 'high') {
+                if (q === 'low' || q === 'medium' || q === 'high' || q === 'custom') {
                     callbacks.onSelectQuality(q);
-                    this.syncQuality(q);
                 }
+            });
+        }
+
+        for (const btn of this.resBtns) {
+            btn.addEventListener('click', () => {
+                const v = btn.dataset.res as ResolutionTier | undefined;
+                if (v) callbacks.onChangeGraphicsSetting('resolution', v);
+            });
+        }
+
+        for (const btn of this.shadowBtns) {
+            btn.addEventListener('click', () => {
+                const v = btn.dataset.shadow as ShadowTier | undefined;
+                if (v) callbacks.onChangeGraphicsSetting('shadows', v);
+            });
+        }
+
+        for (const btn of this.lightBtns) {
+            btn.addEventListener('click', () => {
+                const v = btn.dataset.lights as DetailTier | undefined;
+                if (v) callbacks.onChangeGraphicsSetting('lights', v);
+            });
+        }
+
+        for (const btn of this.effectBtns) {
+            btn.addEventListener('click', () => {
+                const v = btn.dataset.effects as DetailTier | undefined;
+                if (v) callbacks.onChangeGraphicsSetting('effects', v);
             });
         }
 
@@ -133,19 +200,51 @@ export class SettingsDrawer {
 
     public syncQuality(quality: GraphicsQuality): void {
         for (const b of this.qualityBtns) {
-            b.classList.toggle('selected', b.dataset.quality === quality);
+            const active = b.dataset.quality === quality;
+            b.classList.toggle('selected', active);
+            b.setAttribute('aria-pressed', String(active));
         }
     }
 
     public syncFps(fps: FpsCap): void {
         for (const b of this.fpsBtns) {
-            b.classList.toggle('selected', Number(b.dataset.fps) === fps);
+            const active = Number(b.dataset.fps) === fps;
+            b.classList.toggle('selected', active);
+            b.setAttribute('aria-pressed', String(active));
         }
     }
 
-    public syncGraphics(quality: GraphicsQuality, fps: FpsCap): void {
+    public syncGraphics(
+        quality: GraphicsQuality,
+        fps: FpsCap,
+        settings: GraphicsSettings,
+        effectiveDpr?: number,
+    ): void {
         this.syncQuality(quality);
         this.syncFps(fps);
+        for (const b of this.resBtns) {
+            const active = b.dataset.res === settings.resolution;
+            b.classList.toggle('selected', active);
+            b.setAttribute('aria-pressed', String(active));
+        }
+        for (const b of this.shadowBtns) {
+            const active = b.dataset.shadow === settings.shadows;
+            b.classList.toggle('selected', active);
+            b.setAttribute('aria-pressed', String(active));
+        }
+        for (const b of this.lightBtns) {
+            const active = b.dataset.lights === settings.lights;
+            b.classList.toggle('selected', active);
+            b.setAttribute('aria-pressed', String(active));
+        }
+        for (const b of this.effectBtns) {
+            const active = b.dataset.effects === settings.effects;
+            b.classList.toggle('selected', active);
+            b.setAttribute('aria-pressed', String(active));
+        }
+        if (this.elResNote && effectiveDpr !== undefined) {
+            this.elResNote.textContent = `${effectiveDpr.toFixed(2)}x DPR`;
+        }
     }
 
     public syncAccount(displayName: string | null, friendCode?: string | null): void {

@@ -26,6 +26,7 @@ export interface RoomWorldState {
     readonly lanterns: Record<string, readonly string[]>;
     readonly woodsFogClearRemainingMs: number;
     readonly stillMirrorRemainingMs: number;
+    readonly highTide?: boolean;
 }
 
 export type RoomConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'full' | 'error';
@@ -66,6 +67,7 @@ export interface RoomClientCallbacks {
     readonly onWorldState?: (world: RoomWorldState) => void;
     readonly onWorldLantern?: (fromUserId: string, zoneId: string, lanternId: string, lit: boolean) => void;
     readonly onWorldBlessing?: (fromUserId: string, kind: SharedBlessingKind, remainingMs: number) => void;
+    readonly onWorldTide?: (fromUserId: string, highTide: boolean) => void;
 }
 
 const RAW_WS_URL = (import.meta.env.VITE_ROOM_WS_URL ?? '').trim().replace(/\/+$/, '');
@@ -231,6 +233,10 @@ export class RoomClient {
 
     public sendWorldBlessing(kind: SharedBlessingKind, remainingMs: number): void {
         this.sendRaw({ type: 'world_blessing', kind, remainingMs });
+    }
+
+    public sendWorldTide(highTide: boolean): void {
+        this.sendRaw({ type: 'world_tide', highTide });
     }
 
     private setStatus(next: RoomConnectionStatus): void {
@@ -488,6 +494,12 @@ export class RoomClient {
                     typeof msg.remainingMs === 'number'
                 ) {
                     this.callbacks.onWorldBlessing?.(msg.fromUserId, msg.kind, msg.remainingMs);
+                }
+                break;
+            }
+            case 'world_tide': {
+                if (typeof msg.fromUserId === 'string' && typeof msg.highTide === 'boolean') {
+                    this.callbacks.onWorldTide?.(msg.fromUserId, msg.highTide);
                 }
                 break;
             }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { applyFogLightClearing } from '../assets/prefabs/MistField';
 import type { TimeConfig } from '../assets/palettes/timePalettes';
-import type { GraphicsQuality } from '../ui/SettingsDrawer';
+import type { DetailTier as GraphicsQuality } from '../ui/SettingsDrawer';
 
 const MOTE_COUNT = 64;
 const RAIN_COUNT = 240;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { GraphicsQuality } from '../ui/SettingsDrawer';
+import type { DetailTier as GraphicsQuality } from '../ui/SettingsDrawer';
 
 export type MoonAbilityKind = 'tide' | 'tidewalk' | 'glide';
 

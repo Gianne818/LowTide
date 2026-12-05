@@ -7,7 +7,7 @@ import {
     type TimeConfig,
 } from '../assets/palettes/timePalettes';
 import { TERRAIN_GRID_N } from '../zones/placedProps';
-import type { GraphicsQuality } from '../ui/SettingsDrawer';
+import type { DetailTier as GraphicsQuality } from '../ui/SettingsDrawer';
 import type { PlacedResourceSpot, ZoneInstance } from '../zones/ZoneTypes';
 
 export const FULL_DAY_CYCLE_SECONDS = PHASE_DURATION_SECONDS * DIURNAL_PHASES.length;

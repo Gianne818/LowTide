@@ -50,6 +50,17 @@ export interface HudCallbacks {
 }
 
 const ZONE_BANNER_VISIBLE_MS = 2300;
+const MAX_VISIBLE_TOASTS = 2;
+const TOAST_VISIBLE_MS = 3000;
+
+interface ActiveToastItem {
+    readonly text: string;
+    readonly clearOnZoneChange: boolean;
+    readonly el: HTMLDivElement;
+    readonly startedAt: number;
+    hideTimer: number | null;
+    removeTimer: number | null;
+}
 
 export class HudController {
     private readonly elSubtitle = document.getElementById('hud-subtitle');
@@ -64,7 +75,6 @@ export class HudController {
     private readonly elMobileJumpBtn = document.getElementById('btn-mobile-jump');
     private readonly elFriendsChatBtn = document.getElementById('btn-friends-chat');
     private readonly elToast = document.getElementById('moment-toast');
-    private readonly elToastText = document.getElementById('toast-text');
     private readonly elZoneFade = document.getElementById('zone-fade');
     private readonly elZoneBanner = document.getElementById('zone-banner');
     private readonly elZoneBannerText = document.getElementById('zone-banner-text');
@@ -123,10 +133,8 @@ export class HudController {
     private lastGlideDash = -1;
     private lastActionPrompt: string | null | undefined = undefined;
 
-    private toastTimeout: number | null = null;
-    private toastActive = false;
-    private readonly toastQueue: Array<{ readonly text: string; readonly clearOnZoneChange: boolean }> = [];
-    private activeToast: { readonly text: string; readonly clearOnZoneChange: boolean; readonly startedAt: number } | null = null;
+    private readonly activeToasts: ActiveToastItem[] = [];
+    private readonly pendingToasts: Array<{ readonly text: string; readonly clearOnZoneChange: boolean }> = [];
     private lanternHideTimeout: number | null = null;
     private lanternCleanupTimeout: number | null = null;
     private zoneBannerTimeout: number | null = null;
@@ -245,6 +253,7 @@ export class HudController {
             this.zoneBannerExitTimeout = null;
         }
         if (this.elZoneBannerText) this.elZoneBannerText.textContent = name;
+        this.revealMobileHud();
         this.elZoneBanner.classList.remove('zone-banner-visible');
         void this.elZoneBanner.offsetWidth;
         this.elZoneBanner.classList.add('zone-banner-visible');
@@ -374,8 +383,8 @@ export class HudController {
             this.elQuestPopup.setAttribute('aria-hidden', 'true');
         }
         this.setSideQuestVisible(quest);
-        if (wasPopupActive && !this.toastActive && this.toastQueue.length > 0) {
-            this.playNextToast();
+        if (wasPopupActive && this.pendingToasts.length > 0) {
+            this.flushPendingToasts();
         }
     }
 
@@ -457,8 +466,8 @@ export class HudController {
             this.pendingSideQuest = null;
             this.animateSideQuestIn(target);
             onSettled?.();
-            if (!this.toastActive && this.toastQueue.length > 0) {
-                this.playNextToast();
+            if (this.pendingToasts.length > 0) {
+                this.flushPendingToasts();
             }
         };
 
@@ -588,21 +597,15 @@ export class HudController {
     }
 
     private hideActiveNormalToastForQuest(): void {
-        if (!this.toastActive || !this.activeToast || this.activeToast.clearOnZoneChange) return;
-        if (this.toastTimeout !== null) {
-            window.clearTimeout(this.toastTimeout);
-            this.toastTimeout = null;
+        const now = performance.now();
+        for (let i = this.activeToasts.length - 1; i >= 0; i--) {
+            const toast = this.activeToasts[i]!;
+            if (toast.clearOnZoneChange) continue;
+            if (now - toast.startedAt < 900) {
+                this.enqueuePendingToast(toast.text, toast.clearOnZoneChange);
+            }
+            this.dismissToast(toast, true);
         }
-        if (performance.now() - this.activeToast.startedAt < 900) {
-            this.toastQueue.unshift({
-                text: this.activeToast.text,
-                clearOnZoneChange: this.activeToast.clearOnZoneChange,
-            });
-        }
-        this.toastActive = false;
-        this.activeToast = null;
-        this.elToast?.classList.remove('toast-visible');
-        this.elToast?.classList.add('toast-hidden');
     }
 
     private cancelQuestPopupForOverride(): void {
@@ -623,85 +626,121 @@ export class HudController {
     }
 
     public showToast(text: string, options?: ToastOptions): void {
-        if (!this.elToast || !this.elToastText) return;
+        if (!this.elToast) return;
         const clearOnZoneChange = Boolean(options?.clearOnZoneChange);
 
         if (options?.priority === 'high') {
             this.cancelQuestPopupForOverride();
             this.cancelZoneBanner();
             this.hideLanternProgress();
-            this.toastQueue.length = 0;
-            if (this.toastTimeout !== null) {
-                window.clearTimeout(this.toastTimeout);
-                this.toastTimeout = null;
-            }
-            this.playToastItem({ text, clearOnZoneChange });
+            this.pendingToasts.length = 0;
+            this.dismissAllToasts(true);
+            this.pushToast(text, clearOnZoneChange);
             return;
         }
 
-        this.toastQueue.push({ text, clearOnZoneChange });
-        if (!this.toastActive && !this.questPopupActive) {
-            this.playNextToast();
+        if (this.questPopupActive) {
+            this.enqueuePendingToast(text, clearOnZoneChange);
+            return;
         }
+
+        this.pushToast(text, clearOnZoneChange);
     }
 
     public onZoneChanged(): void {
-        for (let i = this.toastQueue.length - 1; i >= 0; i--) {
-            if (this.toastQueue[i]!.clearOnZoneChange) {
-                this.toastQueue.splice(i, 1);
+        for (let i = this.pendingToasts.length - 1; i >= 0; i--) {
+            if (this.pendingToasts[i]!.clearOnZoneChange) {
+                this.pendingToasts.splice(i, 1);
             }
         }
-        if (this.toastActive && this.activeToast?.clearOnZoneChange) {
-            if (this.toastTimeout !== null) {
-                window.clearTimeout(this.toastTimeout);
-                this.toastTimeout = null;
-            }
-            this.toastActive = false;
-            this.activeToast = null;
-            this.elToast?.classList.remove('toast-visible');
-            this.elToast?.classList.add('toast-hidden');
-            if (!this.questPopupActive && this.toastQueue.length > 0) {
-                this.playNextToast();
+        for (let i = this.activeToasts.length - 1; i >= 0; i--) {
+            const toast = this.activeToasts[i]!;
+            if (toast.clearOnZoneChange) {
+                this.dismissToast(toast, false);
             }
         }
     }
 
-    private playToastItem(item: { readonly text: string; readonly clearOnZoneChange: boolean }): void {
-        if (!this.elToast || !this.elToastText) return;
-        this.toastActive = true;
-        this.activeToast = {
-            text: item.text,
-            clearOnZoneChange: item.clearOnZoneChange,
+    private enqueuePendingToast(text: string, clearOnZoneChange: boolean): void {
+        while (this.pendingToasts.length >= MAX_VISIBLE_TOASTS) {
+            this.pendingToasts.shift();
+        }
+        this.pendingToasts.push({ text, clearOnZoneChange });
+    }
+
+    private flushPendingToasts(): void {
+        if (this.questPopupActive || this.pendingToasts.length === 0) return;
+        const items = this.pendingToasts.splice(0, this.pendingToasts.length);
+        for (const item of items) {
+            this.pushToast(item.text, item.clearOnZoneChange);
+        }
+    }
+
+    private dismissAllToasts(immediate: boolean): void {
+        while (this.activeToasts.length > 0) {
+            this.dismissToast(this.activeToasts[0]!, immediate);
+        }
+    }
+
+    private pushToast(text: string, clearOnZoneChange: boolean): void {
+        if (!this.elToast) return;
+        while (this.activeToasts.length >= MAX_VISIBLE_TOASTS) {
+            this.dismissToast(this.activeToasts[0]!, true);
+        }
+
+        const el = document.createElement('div');
+        el.className =
+            'toast-item glass-pill rounded-full px-5 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm text-[#fcf8ee] toast-hidden';
+        const dot = document.createElement('span');
+        dot.className = 'w-2 h-2 shrink-0 rounded-full bg-[#e9c983] shadow-[0_0_8px_#e9c983]';
+        const label = document.createElement('span');
+        label.className = 'tracking-wide font-medium';
+        label.textContent = text;
+        el.append(dot, label);
+        this.elToast.prepend(el);
+
+        const toast: ActiveToastItem = {
+            text,
+            clearOnZoneChange,
+            el,
             startedAt: performance.now(),
+            hideTimer: null,
+            removeTimer: null,
         };
-        this.elToastText.textContent = item.text;
-        this.elToast.classList.remove('toast-hidden');
-        this.elToast.classList.add('toast-visible');
+        this.activeToasts.push(toast);
 
-        if (this.toastTimeout !== null) window.clearTimeout(this.toastTimeout);
-        this.toastTimeout = window.setTimeout(() => {
-            this.elToast?.classList.remove('toast-visible');
-            this.elToast?.classList.add('toast-hidden');
-            this.toastTimeout = window.setTimeout(() => {
-                this.activeToast = null;
-                this.playNextToast();
-            }, 420);
-        }, 3000);
+        void el.offsetWidth;
+        el.classList.remove('toast-hidden');
+        el.classList.add('toast-visible');
+
+        toast.hideTimer = window.setTimeout(() => {
+            this.dismissToast(toast, false);
+        }, TOAST_VISIBLE_MS);
     }
 
-    private playNextToast(): void {
-        if (!this.elToast || !this.elToastText) return;
-        if (this.questPopupActive) {
-            this.toastActive = false;
+    private dismissToast(toast: ActiveToastItem, immediate: boolean): void {
+        if (toast.hideTimer !== null) {
+            window.clearTimeout(toast.hideTimer);
+            toast.hideTimer = null;
+        }
+        if (toast.removeTimer !== null) {
+            window.clearTimeout(toast.removeTimer);
+            toast.removeTimer = null;
+        }
+        const idx = this.activeToasts.indexOf(toast);
+        if (idx !== -1) this.activeToasts.splice(idx, 1);
+
+        if (immediate) {
+            toast.el.remove();
             return;
         }
-        const next = this.toastQueue.shift();
-        if (next === undefined) {
-            this.toastActive = false;
-            this.activeToast = null;
-            return;
-        }
-        this.playToastItem(next);
+
+        toast.el.classList.remove('toast-visible');
+        toast.el.classList.add('toast-hidden');
+        const exitMs = REDUCED_MOTION() ? 20 : 320;
+        toast.removeTimer = window.setTimeout(() => {
+            toast.el.remove();
+        }, exitMs);
     }
 
     public hideLanternProgress(): void {

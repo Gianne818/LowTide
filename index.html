@@ -95,8 +95,7 @@
             </p>
         </div>
 
-        <div id="resource-tracker"
-            class="flex items-center gap-3.5 text-xs sm:text-[13px] text-[#f6f4ee] env-readout"
+        <div id="resource-tracker" class="flex items-center gap-3.5 text-xs sm:text-[13px] text-[#f6f4ee] env-readout"
             title="Sunmotes gathered by light • Starlight found at night">
             <span class="flex items-center gap-1.5 font-medium tabular-nums">
                 <svg class="w-4 h-4 shrink-0 drop-shadow-[0_0_6px_rgba(255,216,59,0.9)]" viewBox="0 0 24 24"
@@ -149,18 +148,23 @@
             <span id="moon-guide-caret" class="moon-guide-caret" aria-hidden="true"></span>
             <div class="flex items-center justify-between gap-2 mb-1.5">
                 <div class="flex items-center gap-1.5">
-                    <span class="w-1.5 h-1.5 rounded-full bg-[#e9c983] shadow-[0_0_8px_rgba(233,201,131,0.95)] shrink-0"></span>
-                    <span id="moon-guide-hint-title" class="text-[10.5px] font-semibold uppercase tracking-[0.15em] text-[#f8e7be]">Moon Guide</span>
+                    <span
+                        class="w-1.5 h-1.5 rounded-full bg-[#e9c983] shadow-[0_0_8px_rgba(233,201,131,0.95)] shrink-0"></span>
+                    <span id="moon-guide-hint-title"
+                        class="text-[10.5px] font-semibold uppercase tracking-[0.15em] text-[#f8e7be]">Moon Guide</span>
                 </div>
                 <button id="btn-moon-guide-hint-close" type="button" aria-label="Dismiss guide tip"
                     class="w-6 h-6 -mr-1 rounded-full bg-white/8 hover:bg-white/18 active:scale-[0.95] flex items-center justify-center text-white/70 hover:text-white transition cursor-pointer">
-                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        aria-hidden="true">
                         <path d="M18 6L6 18M6 6l12 12" />
                     </svg>
                 </button>
             </div>
             <p id="moon-guide-hint-body" class="text-[12.5px] leading-[1.48] text-[#f6f3eb]/92">
-                Press <kbd class="px-1.5 py-0.5 mx-0.5 rounded-md bg-white/14 border border-white/22 text-[11px] font-semibold text-[#fbf8f1]">G</kbd> or tap the moon icon above to let the Moon light your path.
+                Press <kbd
+                    class="px-1.5 py-0.5 mx-0.5 rounded-md bg-white/14 border border-white/22 text-[11px] font-semibold text-[#fbf8f1]">G</kbd>
+                or tap the moon icon above to let the Moon light your path.
             </p>
             <div class="flex items-center gap-2 mt-2.5">
                 <button id="btn-moon-guide-hint-try" type="button"
@@ -194,20 +198,22 @@
             <div class="text-[10px] uppercase tracking-[0.22em] text-[#7cf7e4]/85">Lunar Tidewalk Fades</div>
             <h2 class="serif-title text-xl tracking-[0.1em] text-[#fbf8f1] uppercase">The Moon Flickers</h2>
             <p class="text-[11px] leading-relaxed text-white/65">
-                Deep water waits below. Offer light to renew the Moon's blessing, or let it fade and return to the meadow.
+                Deep water waits below. Offer light to renew the Moon's blessing, or let it fade and return to the
+                meadow.
             </p>
             <div class="space-y-1">
                 <div id="moon-revive-countdown" class="text-sm font-medium tabular-nums text-[#eafffb]">10s</div>
                 <div class="h-1 w-full rounded-full bg-white/10 overflow-hidden">
-                    <div id="moon-revive-bar" class="h-full rounded-full bg-[#7cf7e4]/85 transition-[width] duration-200"
-                        style="width:100%"></div>
+                    <div id="moon-revive-bar"
+                        class="h-full rounded-full bg-[#7cf7e4]/85 transition-[width] duration-200" style="width:100%">
+                    </div>
                 </div>
             </div>
             <div class="space-y-2 pt-1">
-                <button id="moon-revive-sunmotes" type="button"
-                    class="hair-btn selected w-full text-[11px]">Offer 3 Sunmotes</button>
-                <button id="moon-revive-starlight" type="button"
-                    class="hair-btn w-full text-[11px] bg-white/10">Offer 1 Starlight</button>
+                <button id="moon-revive-sunmotes" type="button" class="hair-btn selected w-full text-[11px]">Offer 3
+                    Sunmotes</button>
+                <button id="moon-revive-starlight" type="button" class="hair-btn w-full text-[11px] bg-white/10">Offer 1
+                    Starlight</button>
                 <button id="moon-revive-decline" type="button"
                     class="w-full rounded-xl px-3 py-2 text-[11px] text-white/55 hover:text-white/80 hover:bg-white/8 transition cursor-pointer">
                     Let the Moon Fade
@@ -300,9 +306,9 @@
                 <circle id="moon-ring-tidewalk-arc" cx="22" cy="22" r="19" fill="none" stroke="#7cf7e4"
                     stroke-width="2.5" stroke-linecap="round" stroke-dasharray="119.38" stroke-dashoffset="0" />
             </svg>
-            <svg class="absolute w-5 h-5 text-[#d8fff8] drop-shadow-[0_0_6px_rgba(124,247,228,0.7)]"
-                viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-                stroke-linejoin="round" aria-hidden="true">
+            <svg class="absolute w-5 h-5 text-[#d8fff8] drop-shadow-[0_0_6px_rgba(124,247,228,0.7)]" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
                 <path d="M12 3.5c2.8 3.6 4.5 6.1 4.5 8.5a4.5 4.5 0 1 1-9 0c0-2.4 1.7-4.9 4.5-8.5z" />
                 <path d="M3 19c2-1.3 4-1.3 6 0s4 1.3 6 0 4-1.3 6 0" />
             </svg>
@@ -314,8 +320,8 @@
             <svg class="w-11 h-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
                 <circle cx="22" cy="22" r="19" fill="rgba(16, 26, 28, 0.44)" stroke="rgba(255,255,255,0.14)"
                     stroke-width="2.2" />
-                <circle id="moon-ring-glide-arc" cx="22" cy="22" r="19" fill="none" stroke="#a6c8ff"
-                    stroke-width="2.5" stroke-linecap="round" stroke-dasharray="119.38" stroke-dashoffset="0" />
+                <circle id="moon-ring-glide-arc" cx="22" cy="22" r="19" fill="none" stroke="#a6c8ff" stroke-width="2.5"
+                    stroke-linecap="round" stroke-dasharray="119.38" stroke-dashoffset="0" />
             </svg>
             <svg class="absolute w-5 h-5 text-[#e6f0ff] drop-shadow-[0_0_6px_rgba(166,200,255,0.75)]"
                 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
@@ -333,9 +339,8 @@
         <div id="water-drown-moon" class="relative w-7 h-7 flex items-center justify-center shrink-0">
             <svg class="absolute inset-0 w-7 h-7 -rotate-90" viewBox="0 0 28 28" aria-hidden="true">
                 <circle cx="14" cy="14" r="12" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1.8" />
-                <circle id="water-drown-arc" cx="14" cy="14" r="12" fill="none" stroke="currentColor"
-                    stroke-width="2" stroke-linecap="round" stroke-dasharray="75.40" stroke-dashoffset="0"
-                    class="water-drown-arc" />
+                <circle id="water-drown-arc" cx="14" cy="14" r="12" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-dasharray="75.40" stroke-dashoffset="0" class="water-drown-arc" />
             </svg>
             <svg class="relative w-3.5 h-3.5 water-drown-crescent" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M19.4 13.8A7.8 7.8 0 1 1 10.2 4.6a6.2 6.2 0 0 0 9.2 9.2z" fill="currentColor" />
@@ -369,10 +374,8 @@
         <span id="quest-popup-line-r" class="quest-popup-line quest-popup-line-right" aria-hidden="true"></span>
     </div>
 
-    <div id="moment-toast"
-        class="fixed top-20 sm:top-6 left-1/2 z-30 glass-pill rounded-full px-5 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm text-[#fcf8ee] toast-hidden">
-        <span class="w-2 h-2 rounded-full bg-[#e9c983] shadow-[0_0_8px_#e9c983]"></span>
-        <span id="toast-text" class="tracking-wide font-medium">Moment Recorded</span>
+    <div id="moment-toast" aria-live="polite"
+        class="fixed top-20 sm:top-6 left-1/2 z-30 flex flex-col items-center gap-2 pointer-events-none max-w-[calc(100vw-2rem)]">
     </div>
 
     <button id="btn-bench-friends" type="button"
@@ -504,8 +507,8 @@
             <div class="flex items-center justify-between">
                 <span class="text-xs font-medium text-[#f8f5ee]">Cloak Dye</span>
                 <div class="flex items-center gap-2" id="cloak-swatches">
-                    <button type="button" class="swatch-btn selected" data-cloak="terracotta"
-                        style="background:#d96f49" title="Terracotta"></button>
+                    <button type="button" class="swatch-btn selected" data-cloak="terracotta" style="background:#d96f49"
+                        title="Terracotta"></button>
                     <button type="button" class="swatch-btn" data-cloak="sage" style="background:#6d947c"
                         title="Sage"></button>
                     <button type="button" class="swatch-btn" data-cloak="indigo" style="background:#465f82"
@@ -582,177 +585,333 @@
         </section>
     </aside>
 
-    <aside id="unified-menu" aria-hidden="true"
-        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/12">
-            <div>
-                <h2 id="menu-title"
-                    class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Settings</h2>
-                <p id="menu-subtitle" class="text-[11px] text-white/60 mt-0.5">Diorama view, graphics &amp; ambience</p>
+    <aside id="unified-menu" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="menu-title"
+        class="menu-sheet fixed z-30 flex flex-col md:flex-row overflow-hidden panel-hidden">
+        <!-- Left Sidebar (Desktop) / Top Section Bar (Mobile) -->
+        <nav class="menu-sidebar shrink-0" role="tablist" aria-label="Settings sections">
+            <div class="hidden md:flex items-center justify-between px-5 pt-6 pb-5">
+                <span class="serif-title text-lg tracking-[0.22em] text-[#fcfaf5] uppercase">Lowtide</span>
             </div>
-            <button id="btn-close-menu" type="button" aria-label="Close Menu"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition shrink-0">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M18 6L6 18M6 6l12 12" />
-                </svg>
-            </button>
-        </div>
-
-        <div id="menu-tabs" class="grid grid-cols-2 gap-1.5 mb-4" role="tablist" aria-label="Menu sections">
-            <button type="button" class="menu-tab selected" data-menu-tab="settings" role="tab"
-                aria-selected="true">Settings</button>
-            <button type="button" class="menu-tab" data-menu-tab="moments" role="tab"
-                aria-selected="false">Moments</button>
-        </div>
-
-        <!-- Moments -->
-        <div id="menu-panel-moments" class="menu-panel hidden">
-            <div class="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-white/10">
-                <span class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Field Journal</span>
-                <span id="moments-summary" class="text-[11px] text-[#f5dfaa]/85 tabular-nums font-medium">0 / 0</span>
+            <div class="menu-nav-list">
+                <button type="button" class="menu-nav-item is-active" data-menu-section="graphics" role="tab"
+                    aria-selected="true">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="12" rx="2" />
+                        <path d="M8 20h8M12 16v4" />
+                    </svg>
+                    <span>Graphics</span>
+                </button>
+                <button type="button" class="menu-nav-item" data-menu-section="audio" role="tab" aria-selected="false">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                    </svg>
+                    <span>Soundscape</span>
+                </button>
+                <button type="button" class="menu-nav-item" data-menu-section="camera" role="tab" aria-selected="false">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3" />
+                        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" />
+                    </svg>
+                    <span>Camera</span>
+                </button>
+                <button type="button" class="menu-nav-item" data-menu-section="controls" role="tab"
+                    aria-selected="false">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2" y="6" width="20" height="12" rx="3" />
+                        <path d="M6 12h4M8 10v4M15 11h.01M18 13h.01" />
+                    </svg>
+                    <span>Controls</span>
+                </button>
+                <button type="button" class="menu-nav-item" data-menu-section="account" role="tab"
+                    aria-selected="false">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="8" r="4" />
+                        <path d="M5 20a7 7 0 0 1 14 0" />
+                    </svg>
+                    <span>Account</span>
+                </button>
+                <span class="menu-nav-divider" aria-hidden="true"></span>
+                <button type="button" class="menu-nav-item" data-menu-section="moments" role="tab"
+                    aria-selected="false">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M20.2 14.1A8.4 8.4 0 1 1 9.9 3.8a6.6 6.6 0 0 0 10.3 10.3z" />
+                    </svg>
+                    <span>Moments</span>
+                </button>
             </div>
-            <div id="journal-list" class="space-y-2.5"></div>
-        </div>
+        </nav>
 
-        <!-- Settings -->
-        <div id="menu-panel-settings" class="menu-panel">
-            <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
-                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Camera &amp;
-                    Perspective</h3>
-                <div class="flex items-center justify-between gap-3">
-                    <div>
-                        <div class="text-xs font-medium text-[#f8f5ee]">Follow Character</div>
-                        <div class="text-[11px] text-white/55">Off keeps the steady diorama view</div>
-                    </div>
-                    <button id="toggle-follow" type="button" class="toggle-track" role="switch" aria-checked="false">
-                        <span class="toggle-thumb"></span>
-                    </button>
+        <!-- Main Content Pane -->
+        <div class="menu-main flex-1 flex flex-col min-w-0 min-h-0">
+            <header class="menu-main-header flex items-start justify-between gap-4 shrink-0">
+                <div class="min-w-0">
+                    <h2 id="menu-title"
+                        class="serif-title text-[26px] sm:text-[30px] font-medium text-[#fcfaf5] leading-tight">
+                        Graphics</h2>
+                    <p id="menu-subtitle" class="text-[13px] text-[#f4f1e8]/58 mt-1">
+                        Resolution, shadows, lighting and frame pacing</p>
                 </div>
-
-                <div class="space-y-1.5">
-                    <div class="flex items-center justify-between text-xs">
-                        <span class="font-medium text-[#f8f5ee]">Camera Zoom</span>
-                        <span id="zoom-val" class="text-white/75 tabular-nums font-medium">1.0x</span>
-                    </div>
-                    <div class="flex items-center gap-2.5">
-                        <button id="btn-zoom-out" type="button"
-                            class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm flex items-center justify-center cursor-pointer transition">&minus;</button>
-                        <input id="slider-zoom" type="range" min="0.8" max="2.2" step="0.05" value="1.0"
-                            class="cozy-slider flex-1" />
-                        <button id="btn-zoom-in" type="button"
-                            class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm flex items-center justify-center cursor-pointer transition">+</button>
-                    </div>
-                </div>
-
-                <button id="btn-reset-view" type="button"
-                    class="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 text-xs text-[#f6f3eb] font-medium transition cursor-pointer">
-                    Reset Diorama View
+                <button id="btn-close-menu" type="button" aria-label="Close Menu"
+                    class="menu-close-btn cursor-pointer shrink-0">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round">
+                        <path d="M18 6L6 18M6 6l12 12" />
+                    </svg>
                 </button>
-            </section>
+            </header>
 
-            <section class="space-y-3 pb-4 mb-4 border-b border-white/12">
-                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Graphics &amp;
-                    Performance</h3>
-                <div class="space-y-1.5">
-                    <div class="text-xs font-medium text-[#f8f5ee]">Graphics Quality</div>
-                    <div id="quality-options" class="grid grid-cols-3 gap-1.5">
-                        <button type="button" class="hair-btn" data-quality="low">Low</button>
-                        <button type="button" class="hair-btn" data-quality="medium">Medium</button>
-                        <button type="button" class="hair-btn" data-quality="high">High</button>
+            <div id="menu-content-scroll" class="flex-1 overflow-y-auto cozy-scroll px-5 sm:px-8 pb-7">
+                <!-- Graphics -->
+                <div id="menu-section-graphics" class="menu-section">
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Quality Preset</span>
+                            <span class="setting-desc">Changing any option below switches to Custom</span>
+                        </div>
+                        <div id="quality-options" class="seg-track" role="group" aria-label="Quality Preset">
+                            <button type="button" class="seg-opt" data-quality="low">Low</button>
+                            <button type="button" class="seg-opt" data-quality="medium">Medium</button>
+                            <button type="button" class="seg-opt" data-quality="high">High</button>
+                            <button type="button" class="seg-opt" data-quality="custom">Custom</button>
+                        </div>
                     </div>
-                </div>
-                <div class="space-y-1.5">
-                    <div class="text-xs font-medium text-[#f8f5ee]">FPS Cap</div>
-                    <div id="fps-options" class="grid grid-cols-3 gap-1.5">
-                        <button type="button" class="hair-btn" data-fps="30">30</button>
-                        <button type="button" class="hair-btn" data-fps="45">45</button>
-                        <button type="button" class="hair-btn" data-fps="60">60</button>
-                    </div>
-                </div>
-            </section>
 
-            <section class="space-y-3">
-                <div class="flex items-center justify-between">
-                    <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Soundscape Mixer
-                    </h3>
-                    <span id="audio-status-tag"
-                        class="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/70">Gentle</span>
-                </div>
-                <div class="space-y-2.5 text-xs">
-                    <div>
-                        <div class="flex justify-between text-white/80 mb-1"><span>Tide Waves</span><span
-                                id="mix-waves-v" class="tabular-nums text-white/55">70%</span></div>
-                        <input id="mix-waves" type="range" min="0" max="1" step="0.05" value="0.7"
-                            class="cozy-slider" />
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Resolution</span>
+                            <span class="setting-desc">Active pixel density: <strong id="graphics-res-note"
+                                    class="font-medium text-[#e9c983] tabular-nums">1.00x DPR</strong></span>
+                        </div>
+                        <div id="gfx-res-options" class="seg-track" role="group" aria-label="Resolution Scale">
+                            <button type="button" class="seg-opt" data-res="low">1.0x</button>
+                            <button type="button" class="seg-opt" data-res="medium">1.35x</button>
+                            <button type="button" class="seg-opt" data-res="high">1.75x</button>
+                            <button type="button" class="seg-opt" data-res="native">Native</button>
+                        </div>
                     </div>
-                    <div>
-                        <div class="flex justify-between text-white/80 mb-1"><span>Breeze &amp; Willow
-                                Leaves</span><span id="mix-breeze-v" class="tabular-nums text-white/55">55%</span></div>
-                        <input id="mix-breeze" type="range" min="0" max="1" step="0.05" value="0.55"
-                            class="cozy-slider" />
-                    </div>
-                    <div>
-                        <div class="flex justify-between text-white/80 mb-1"><span>Wind Chimes</span><span
-                                id="mix-chimes-v" class="tabular-nums text-white/55">60%</span></div>
-                        <input id="mix-chimes" type="range" min="0" max="1" step="0.05" value="0.6"
-                            class="cozy-slider" />
-                    </div>
-                    <div>
-                        <div class="flex justify-between text-white/80 mb-1"><span>Wildlife / Rain</span><span
-                                id="mix-nature-v" class="tabular-nums text-white/55">65%</span></div>
-                        <input id="mix-nature" type="range" min="0" max="1" step="0.05" value="0.65"
-                            class="cozy-slider" />
-                    </div>
-                    <div>
-                        <div class="flex justify-between text-white/80 mb-1"><span>Effects &amp; Foley</span><span
-                                id="mix-sfx-v" class="tabular-nums text-white/55">75%</span></div>
-                        <input id="mix-sfx" type="range" min="0" max="1" step="0.05" value="0.75" class="cozy-slider" />
-                    </div>
-                </div>
-            </section>
 
-            <section class="pt-4 mt-4 border-t border-white/12 space-y-2.5">
-                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Controls &amp;
-                    Instrument Guide</h3>
-                <div class="space-y-1.5 text-[11px] leading-snug text-white/78">
-                    <div class="flex justify-between gap-2"><span class="text-white/55">Move</span><span
-                            class="text-right">WASD, Arrows, Click, Stick</span></div>
-                    <div class="flex justify-between gap-2"><span class="text-white/55">Interact / Sit</span><span
-                            class="text-right">F, Tap Prompt</span></div>
-                    <div class="flex justify-between gap-2"><span class="text-white/55">Jump</span><span
-                            class="text-right">Space, Jump Button</span></div>
-                    <div class="flex justify-between gap-2"><span class="text-white/55">Orbit / Zoom</span><span
-                            class="text-right">Right-Drag, Scroll / Pinch</span></div>
-                    <div class="flex justify-between gap-2"><span class="text-white/55">Summon Moon Guide</span><span
-                            class="text-right">G, or the crescent on the quest pill</span></div>
-                    <div class="flex justify-between gap-2"><span class="text-white/55">Ukulele (Scale)</span><span
-                            class="text-right">6–0, 1–5, Q–T, A–G, Z–B, Y–P</span></div>
-                    <div class="flex justify-between gap-2"><span class="text-white/55">Ukulele (12-Tone)</span><span
-                            class="text-right">Q–U + 2 3 5 6 7 / Z–M + S D G H J</span></div>
-                    <div class="flex justify-between gap-2"><span class="text-white/55">Octave Shift</span><span
-                            class="text-right">Shift (+1 Oct), [ / ] Range, Esc Close</span></div>
-                </div>
-            </section>
-
-            <section class="pt-4 mt-4 border-t border-white/12 space-y-2">
-                <div class="flex items-center justify-between gap-2">
-                    <div>
-                        <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Wanderer
-                            Account</h3>
-                        <p id="settings-account-label" class="text-xs text-[#f8f5ee]/85 mt-0.5">Solo Offline</p>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Shadows</span>
+                            <span class="setting-desc">Sun shadow map sharpness and softness</span>
+                        </div>
+                        <div id="gfx-shadow-options" class="seg-track" role="group" aria-label="Shadow Quality">
+                            <button type="button" class="seg-opt" data-shadow="off">Off</button>
+                            <button type="button" class="seg-opt" data-shadow="low">Low</button>
+                            <button type="button" class="seg-opt" data-shadow="medlow">Medium</button>
+                            <button type="button" class="seg-opt" data-shadow="high">High</button>
+                        </div>
                     </div>
-                    <button id="btn-account-action" type="button" class="hair-btn shrink-0 cursor-pointer">
-                        Sign In
-                    </button>
-                </div>
-            </section>
 
-            <section class="pt-4 mt-4 border-t border-white/12">
-                <button id="btn-reset-progress" type="button"
-                    class="w-full py-1.5 rounded-xl bg-white/10 hover:bg-white/18 border border-white/10 text-xs text-[#f6f3eb]/90 font-medium transition cursor-pointer">
-                    Reset Journey Progress
-                </button>
-            </section>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Dynamic Lights</span>
+                            <span class="setting-desc">Lantern pools, wisps and shrine point lights</span>
+                        </div>
+                        <div id="gfx-light-options" class="seg-track" role="group" aria-label="Dynamic Lights">
+                            <button type="button" class="seg-opt" data-lights="low">Low</button>
+                            <button type="button" class="seg-opt" data-lights="medium">Medium</button>
+                            <button type="button" class="seg-opt" data-lights="high">High</button>
+                        </div>
+                    </div>
+
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Atmosphere &amp; Mist</span>
+                            <span class="setting-desc">Fog layers, rain density and foliage detail</span>
+                        </div>
+                        <div id="gfx-effect-options" class="seg-track" role="group" aria-label="Atmosphere and Mist">
+                            <button type="button" class="seg-opt" data-effects="low">Low</button>
+                            <button type="button" class="seg-opt" data-effects="medium">Medium</button>
+                            <button type="button" class="seg-opt" data-effects="high">High</button>
+                        </div>
+                    </div>
+
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Frame Rate Cap</span>
+                            <span class="setting-desc">Lower caps save mobile battery and heat</span>
+                        </div>
+                        <div id="fps-options" class="seg-track" role="group" aria-label="Frame Rate Cap">
+                            <button type="button" class="seg-opt" data-fps="30">30</button>
+                            <button type="button" class="seg-opt" data-fps="45">45</button>
+                            <button type="button" class="seg-opt" data-fps="60">60</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Soundscape -->
+                <div id="menu-section-audio" class="menu-section hidden">
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Ambience Profile</span>
+                            <span class="setting-desc">Driven automatically by valley time and weather</span>
+                        </div>
+                        <span id="audio-status-tag" class="text-[13px] font-medium text-[#e9c983]">Gentle</span>
+                    </div>
+                    <div class="setting-row setting-row-slider">
+                        <div class="setting-label">
+                            <span class="setting-name">Tide Waves</span>
+                        </div>
+                        <div class="setting-slider-wrap">
+                            <input id="mix-waves" type="range" min="0" max="1" step="0.05" value="0.7"
+                                class="cozy-slider" aria-label="Tide Waves volume" />
+                            <span id="mix-waves-v" class="setting-val tabular-nums">70%</span>
+                        </div>
+                    </div>
+                    <div class="setting-row setting-row-slider">
+                        <div class="setting-label">
+                            <span class="setting-name">Breeze &amp; Willow Leaves</span>
+                        </div>
+                        <div class="setting-slider-wrap">
+                            <input id="mix-breeze" type="range" min="0" max="1" step="0.05" value="0.55"
+                                class="cozy-slider" aria-label="Breeze volume" />
+                            <span id="mix-breeze-v" class="setting-val tabular-nums">55%</span>
+                        </div>
+                    </div>
+                    <div class="setting-row setting-row-slider">
+                        <div class="setting-label">
+                            <span class="setting-name">Wind Chimes</span>
+                        </div>
+                        <div class="setting-slider-wrap">
+                            <input id="mix-chimes" type="range" min="0" max="1" step="0.05" value="0.6"
+                                class="cozy-slider" aria-label="Wind Chimes volume" />
+                            <span id="mix-chimes-v" class="setting-val tabular-nums">60%</span>
+                        </div>
+                    </div>
+                    <div class="setting-row setting-row-slider">
+                        <div class="setting-label">
+                            <span class="setting-name">Wildlife &amp; Rain</span>
+                        </div>
+                        <div class="setting-slider-wrap">
+                            <input id="mix-nature" type="range" min="0" max="1" step="0.05" value="0.65"
+                                class="cozy-slider" aria-label="Wildlife and Rain volume" />
+                            <span id="mix-nature-v" class="setting-val tabular-nums">65%</span>
+                        </div>
+                    </div>
+                    <div class="setting-row setting-row-slider">
+                        <div class="setting-label">
+                            <span class="setting-name">Effects &amp; Foley</span>
+                        </div>
+                        <div class="setting-slider-wrap">
+                            <input id="mix-sfx" type="range" min="0" max="1" step="0.05" value="0.75"
+                                class="cozy-slider" aria-label="Effects and Foley volume" />
+                            <span id="mix-sfx-v" class="setting-val tabular-nums">75%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Camera -->
+                <div id="menu-section-camera" class="menu-section hidden">
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Follow Character</span>
+                            <span class="setting-desc">Off keeps the steady full-island diorama framing</span>
+                        </div>
+                        <button id="toggle-follow" type="button" class="toggle-track" role="switch" aria-checked="false"
+                            aria-label="Follow Character">
+                            <span class="toggle-thumb"></span>
+                        </button>
+                    </div>
+
+                    <div class="setting-row setting-row-slider">
+                        <div class="setting-label">
+                            <span class="setting-name">Camera Zoom</span>
+                            <span class="setting-desc">Scroll wheel or two-finger pinch also zooms</span>
+                        </div>
+                        <div class="setting-slider-wrap">
+                            <button id="btn-zoom-out" type="button" aria-label="Zoom out"
+                                class="menu-step-btn">&minus;</button>
+                            <input id="slider-zoom" type="range" min="0.8" max="2.2" step="0.05" value="1.0"
+                                class="cozy-slider" aria-label="Camera Zoom" />
+                            <button id="btn-zoom-in" type="button" aria-label="Zoom in" class="menu-step-btn">+</button>
+                            <span id="zoom-val" class="setting-val tabular-nums">1.0x</span>
+                        </div>
+                    </div>
+
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Diorama Framing</span>
+                            <span class="setting-desc">Restore default camera angle and zoom level</span>
+                        </div>
+                        <button id="btn-reset-view" type="button" class="menu-action-btn">Reset View</button>
+                    </div>
+                </div>
+
+                <!-- Controls -->
+                <div id="menu-section-controls" class="menu-section hidden">
+                    <div class="setting-row">
+                        <span class="setting-name">Move</span>
+                        <span class="setting-bind">WASD, Arrows, Click, Touch Stick</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Interact &amp; Sit</span>
+                        <span class="setting-bind">F, Tap Prompt</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Jump</span>
+                        <span class="setting-bind">Space, Right-Side Jump Button</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Orbit &amp; Zoom</span>
+                        <span class="setting-bind">Right-Drag, Scroll, Pinch</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Moon Guide</span>
+                        <span class="setting-bind">G, or Quest Crescent</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Instrument (Scale)</span>
+                        <span class="setting-bind">6–0, 1–5, Q–T, A–G, Z–B, Y–P</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Instrument (12-Tone)</span>
+                        <span class="setting-bind">Q–U + 2 3 5 6 7 / Z–M + S D G H J</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Octave &amp; Close</span>
+                        <span class="setting-bind">Shift (+1 Oct), [ / ] Range, Esc</span>
+                    </div>
+                </div>
+
+                <!-- Account -->
+                <div id="menu-section-account" class="menu-section hidden">
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Wanderer Profile</span>
+                            <span id="settings-account-label" class="setting-desc">Solo Offline</span>
+                        </div>
+                        <button id="btn-account-action" type="button" class="menu-action-btn is-accent">Sign In</button>
+                    </div>
+
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Journey Progress</span>
+                            <span class="setting-desc">Reset lanterns, wisps, currencies and blessings</span>
+                        </div>
+                        <button id="btn-reset-progress" type="button" class="menu-action-btn is-danger">Reset
+                            Progress</button>
+                    </div>
+                </div>
+
+                <!-- Moments -->
+                <div id="menu-section-moments" class="menu-section hidden">
+                    <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/8">
+                        <span class="text-[13px] text-[#f4f1e8]/65">Field Journal</span>
+                        <span id="moments-summary" class="text-[13px] text-[#e9c983] tabular-nums font-medium">0 /
+                            0</span>
+                    </div>
+                    <div id="journal-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+                </div>
+            </div>
         </div>
     </aside>
 
@@ -845,7 +1004,8 @@
                         <span id="moon-menu-offered" class="font-medium tabular-nums text-[#eafffb]">0 / 12</span>
                     </div>
                     <div class="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                        <div id="moon-menu-progress" class="h-full rounded-full bg-[#7cf7e4]/85 transition-[width] duration-300"
+                        <div id="moon-menu-progress"
+                            class="h-full rounded-full bg-[#7cf7e4]/85 transition-[width] duration-300"
                             style="width:0%"></div>
                     </div>
                     <p id="moon-menu-hint" class="text-[11px] leading-relaxed text-white/55 pt-0.5">
@@ -875,7 +1035,8 @@
                         <svg class="w-3.5 h-3.5 text-[#7cf7e4] shrink-0" viewBox="0 0 24 24" fill="none"
                             stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
                             aria-hidden="true">
-                            <path d="M3 7c1.5 0 1.5 1.5 3 1.5S7.5 7 9 7s1.5 1.5 3 1.5S13.5 7 15 7s1.5 1.5 3 1.5S19.5 7 21 7" />
+                            <path
+                                d="M3 7c1.5 0 1.5 1.5 3 1.5S7.5 7 9 7s1.5 1.5 3 1.5S13.5 7 15 7s1.5 1.5 3 1.5S19.5 7 21 7" />
                             <path d="M12 11v8M8.5 15.5L12 19l3.5-3.5" />
                         </svg>
                         <span id="moon-menu-waterwalk-label">Tidewalk</span>
@@ -981,7 +1142,8 @@
                 </svg>
             </button>
         </div>
-        <div class="relative rounded-xl overflow-hidden bg-black/45 border border-white/12 aspect-video mb-3.5 flex items-center justify-center">
+        <div
+            class="relative rounded-xl overflow-hidden bg-black/45 border border-white/12 aspect-video mb-3.5 flex items-center justify-center">
             <video id="scrying-video" playsinline muted autoplay class="w-full h-full object-contain hidden"></video>
             <div id="scrying-placeholder" class="text-center px-5 py-6">
                 <p class="text-xs text-[#cfe8ff]/80">Cast your screen onto this crystal for wanderers nearby.</p>
@@ -1009,7 +1171,8 @@
         class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-2rem)] max-w-[360px] glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
         <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/12">
             <div>
-                <h2 class="serif-title text-base tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Moon Guidance</h2>
+                <h2 class="serif-title text-base tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Moon Guidance
+                </h2>
                 <p class="text-[11px] text-[#b6e8ff]/80 mt-0.5">Reveal an unlit forest lantern</p>
             </div>
             <button id="btn-close-moon-guide-confirm" type="button"
@@ -1020,7 +1183,8 @@
             </button>
         </div>
         <p id="moon-guide-confirm-desc" class="text-xs leading-relaxed text-[#f8f5ee]/90 mb-4">
-            Sacrifice <span class="text-[#bddaff] font-medium">1 Starlight</span> so the Moon guides you toward the nearest unlit lantern?
+            Sacrifice <span class="text-[#bddaff] font-medium">1 Starlight</span> so the Moon guides you toward the
+            nearest unlit lantern?
         </p>
         <div class="flex items-center justify-end gap-2">
             <button id="btn-moon-guide-cancel" type="button"

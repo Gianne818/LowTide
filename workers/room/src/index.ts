@@ -126,6 +126,8 @@ interface StoredRoomWorldState {
     lanterns: Record<string, string[]>;
     woodsFogClearUntilMs: number;
     stillMirrorUntilMs: number;
+    highTide?: boolean;
+    highTideSet?: boolean;
 }
 
 export class IslandRoom extends DurableObject<Env> {
@@ -133,6 +135,8 @@ export class IslandRoom extends DurableObject<Env> {
     private readonly roomLanterns = new Map<string, Set<string>>();
     private woodsFogClearUntilMs = 0;
     private stillMirrorUntilMs = 0;
+    private highTide = true;
+    private highTideSet = false;
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
@@ -159,12 +163,17 @@ export class IslandRoom extends DurableObject<Env> {
         if (typeof stored.stillMirrorUntilMs === 'number' && Number.isFinite(stored.stillMirrorUntilMs)) {
             this.stillMirrorUntilMs = Math.max(0, stored.stillMirrorUntilMs);
         }
+        if (typeof stored.highTide === 'boolean') {
+            this.highTide = stored.highTide;
+            this.highTideSet = stored.highTideSet ?? true;
+        }
     }
 
     private getWorldSnapshot(now: number): {
         lanterns: Record<string, string[]>;
         woodsFogClearRemainingMs: number;
         stillMirrorRemainingMs: number;
+        highTide?: boolean;
     } {
         const lanterns: Record<string, string[]> = {};
         for (const [zId, set] of this.roomLanterns.entries()) {
@@ -174,6 +183,7 @@ export class IslandRoom extends DurableObject<Env> {
             lanterns,
             woodsFogClearRemainingMs: Math.max(0, this.woodsFogClearUntilMs - now),
             stillMirrorRemainingMs: Math.max(0, this.stillMirrorUntilMs - now),
+            ...(this.highTideSet ? { highTide: this.highTide } : {}),
         };
     }
 
@@ -186,6 +196,8 @@ export class IslandRoom extends DurableObject<Env> {
             lanterns,
             woodsFogClearUntilMs: this.woodsFogClearUntilMs,
             stillMirrorUntilMs: this.stillMirrorUntilMs,
+            highTide: this.highTide,
+            highTideSet: this.highTideSet,
         });
     }
 
@@ -608,10 +620,32 @@ export class IslandRoom extends DurableObject<Env> {
                         changed = true;
                     }
                 }
+                if (!this.highTideSet && typeof msg.highTide === 'boolean') {
+                    this.highTide = msg.highTide;
+                    this.highTideSet = true;
+                    changed = true;
+                }
                 if (changed) {
                     await this.saveWorldState();
                     this.broadcast({ type: 'world_state', world: this.getWorldSnapshot(now) }, ws);
                 }
+                break;
+            }
+
+            case 'world_tide': {
+                if (typeof msg.highTide !== 'boolean') return;
+                await this.ensureWorldState();
+                this.highTide = msg.highTide;
+                this.highTideSet = true;
+                await this.saveWorldState();
+                this.broadcast(
+                    {
+                        type: 'world_tide',
+                        fromUserId: session.userId,
+                        highTide: this.highTide,
+                    },
+                    ws,
+                );
                 break;
             }
         }

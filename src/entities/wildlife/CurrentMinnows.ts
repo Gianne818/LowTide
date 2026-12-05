@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { GraphicsQuality } from '../../ui/SettingsDrawer';
+import type { DetailTier as GraphicsQuality } from '../../ui/SettingsDrawer';
 
 const WAKE_NODE_COUNT = 10;
 const FORWARD_NODE_COUNT = 6;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { FogClearPoint } from '../assets/prefabs/MistField';
-import type { GraphicsQuality } from '../ui/SettingsDrawer';
+import type { DetailTier as GraphicsQuality } from '../ui/SettingsDrawer';
 import type { ZoneInstance } from '../zones/ZoneTypes';
 
 interface ActiveWisp {

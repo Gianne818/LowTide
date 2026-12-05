@@ -1,4 +1,5 @@
 export type MenuTab = 'settings' | 'moments';
+type MenuSection = 'graphics' | 'audio' | 'camera' | 'controls' | 'account' | 'moments';
 
 export interface UnifiedMenuCallbacks {
     readonly onBeforeOpen: () => void;
@@ -7,32 +8,45 @@ export interface UnifiedMenuCallbacks {
     readonly onTabChange: (tab: MenuTab) => void;
 }
 
-interface TabMeta {
+interface SectionMeta {
     readonly title: string;
     readonly subtitle: string;
 }
 
-const TAB_META: Record<MenuTab, TabMeta> = {
-    settings: { title: 'Settings', subtitle: 'Diorama view, graphics & ambience' },
+const SECTION_META: Record<MenuSection, SectionMeta> = {
+    graphics: { title: 'Graphics', subtitle: 'Resolution, shadows, lighting and frame pacing' },
+    audio: { title: 'Soundscape', subtitle: 'Balance the valley wind, tide, chimes and foley' },
+    camera: { title: 'Camera', subtitle: 'Diorama perspective, follow mode and zoom' },
+    controls: { title: 'Controls', subtitle: 'Keyboard, touch and instrument shortcuts' },
+    account: { title: 'Account', subtitle: 'Cloud wanderer profile and journey progress' },
     moments: { title: 'Moments', subtitle: 'Quiet moments gathered across the valley' },
 };
 
-const TAB_ORDER: readonly MenuTab[] = ['settings', 'moments'];
+const SECTION_ORDER: readonly MenuSection[] = [
+    'graphics',
+    'audio',
+    'camera',
+    'controls',
+    'account',
+    'moments',
+];
 
-/** Gear-button menu drawer containing Settings (default) and Moments tabs. */
+/** Full-screen macOS/game-style sidebar settings & moments sheet. */
 export class UnifiedMenu {
     private readonly el = document.getElementById('unified-menu');
     private readonly elTitle = document.getElementById('menu-title');
     private readonly elSubtitle = document.getElementById('menu-subtitle');
-    private readonly tabButtons = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('[data-menu-tab]'),
+    private readonly elScroll = document.getElementById('menu-content-scroll');
+    private readonly navButtons = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('[data-menu-section]'),
     );
-    private readonly panels = new Map<MenuTab, HTMLElement | null>(
-        TAB_ORDER.map((tab) => [tab, document.getElementById(`menu-panel-${tab}`)]),
+    private readonly panels = new Map<MenuSection, HTMLElement | null>(
+        SECTION_ORDER.map((sec) => [sec, document.getElementById(`menu-section-${sec}`)]),
     );
     private readonly callbacks: UnifiedMenuCallbacks;
 
-    private currentTab: MenuTab = 'settings';
+    private currentSection: MenuSection = 'graphics';
+    private lastSettingsSection: Exclude<MenuSection, 'moments'> = 'graphics';
 
     constructor(callbacks: UnifiedMenuCallbacks) {
         this.callbacks = callbacks;
@@ -42,16 +56,16 @@ export class UnifiedMenu {
             this.callbacks.onClose();
         });
 
-        for (const btn of this.tabButtons) {
+        for (const btn of this.navButtons) {
             btn.addEventListener('click', () => {
-                const tab = btn.dataset.menuTab as MenuTab | undefined;
-                if (tab && TAB_ORDER.includes(tab)) {
-                    this.setTab(tab);
+                const sec = btn.dataset.menuSection as MenuSection | undefined;
+                if (sec && SECTION_ORDER.includes(sec)) {
+                    this.setSection(sec);
                 }
             });
         }
 
-        this.setTab('settings');
+        this.setSection('graphics');
     }
 
     isOpen(): boolean {
@@ -59,7 +73,7 @@ export class UnifiedMenu {
     }
 
     getTab(): MenuTab {
-        return this.currentTab;
+        return this.currentSection === 'moments' ? 'moments' : 'settings';
     }
 
     open(tab?: MenuTab): void {
@@ -70,7 +84,9 @@ export class UnifiedMenu {
         }
         this.el.classList.remove('panel-hidden');
         this.el.setAttribute('aria-hidden', 'false');
-        this.el.scrollTop = 0;
+        if (this.elScroll) this.elScroll.scrollTop = 0;
+        const activeBtn = this.navButtons.find((b) => b.dataset.menuSection === this.currentSection);
+        activeBtn?.focus({ preventScroll: true });
         this.callbacks.onOpenChange(true);
     }
 
@@ -82,23 +98,30 @@ export class UnifiedMenu {
     }
 
     setTab(tab: MenuTab): void {
-        this.currentTab = tab;
-        const meta = TAB_META[tab];
+        this.setSection(tab === 'moments' ? 'moments' : this.lastSettingsSection);
+    }
+
+    private setSection(section: MenuSection): void {
+        this.currentSection = section;
+        if (section !== 'moments') {
+            this.lastSettingsSection = section;
+        }
+        const meta = SECTION_META[section];
         if (this.elTitle) this.elTitle.textContent = meta.title;
         if (this.elSubtitle) this.elSubtitle.textContent = meta.subtitle;
 
-        for (const btn of this.tabButtons) {
-            const active = btn.dataset.menuTab === tab;
-            btn.classList.toggle('selected', active);
+        for (const btn of this.navButtons) {
+            const active = btn.dataset.menuSection === section;
+            btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-selected', String(active));
         }
 
         for (const [id, panel] of this.panels) {
             if (!panel) continue;
-            panel.classList.toggle('hidden', id !== tab);
+            panel.classList.toggle('hidden', id !== section);
         }
 
-        if (this.el) this.el.scrollTop = 0;
-        this.callbacks.onTabChange(tab);
+        if (this.elScroll) this.elScroll.scrollTop = 0;
+        this.callbacks.onTabChange(this.getTab());
     }
 }
