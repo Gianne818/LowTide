@@ -195,6 +195,7 @@ function resolveMultiZoneLanternTarget(
     }
     if (ctx.activeZoneId === TERRACE_ZONE_ID) return transitionTarget(ctx, 'openShallows');
     if (ctx.activeZoneId === 'openShallows') return transitionTarget(ctx, CORAL_BEACH_ZONE_ID);
+    if (ctx.activeZoneId === 'glass_flats_beach') return transitionTarget(ctx, 'glass_flats_shoal');
     return transitionTarget(ctx, hubZone);
 }
 
@@ -403,27 +404,49 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
         id: 'glass_flats_approach',
         evaluate(ctx) {
             if (ctx.moonLevel < 2 || ctx.glassFlatsTeleportUnlocked) return null;
-            if (GLASS_FLATS_ZONES.includes(ctx.activeZoneId)) return null;
+            if (ctx.activeZoneId === 'glass_flats_beach' || GLASS_FLATS_ZONES.includes(ctx.activeZoneId)) {
+                return null;
+            }
             const glassProg = ctx.getGlassLanternProgress();
             if (glassProg.lit > 0 || ctx.lunarShardCollected) return null;
 
             return {
                 id: 'glass_flats_approach',
-                title: 'Beyond the Salt Threshold',
-                poeticHint: 'Cross the deep salt channel',
+                title: 'Journey to the Moonlit Salt Desert',
+                poeticHint: 'Cross to the Moonlit Salt Desert',
                 guidedMilestone:
-                    'Pass the weathered torii gate beyond Coral Isle Inner Woods and invoke Lunar Tidewalk to cross into Glass Flats.',
-                canGuide: false,
-                resolveTarget: () => null,
+                    'Pass the weathered torii beyond Coral Isle Inner Woods and cross Outer Glass Shallows with Lunar Tidewalk to reach the Moonlit Salt Desert.',
+                canGuide: true,
+                resolveTarget(context) {
+                    const stepMap: Record<string, ZoneId> = {
+                        terraceMeadow: 'openShallows',
+                        openShallows: 'coral_isle_beach',
+                        coral_isle_beach: 'coral_isle_woods',
+                        coral_isle_innermost_woods: 'coral_isle_woods',
+                        coral_isle_woods: 'coral_isle_inner_woods',
+                        coral_isle_inner_woods: 'coral_isle_threshold',
+                        coral_isle_threshold: 'glass_flats_shallows',
+                        glass_flats_shallows: 'glass_flats_beach',
+                    };
+                    const nextZone = stepMap[context.activeZoneId];
+                    return nextZone ? transitionTarget(context, nextZone) : null;
+                },
             };
         },
     },
     {
         id: 'glass_flats_lanterns',
         evaluate(ctx) {
-            if (ctx.glassFlatsTeleportUnlocked) return null;
+            if (ctx.moonLevel < 2 || ctx.glassFlatsTeleportUnlocked) return null;
             const progress = ctx.getGlassLanternProgress();
             if (progress.total <= 0 || progress.lit >= progress.total) return null;
+            if (
+                progress.lit === 0 &&
+                ctx.activeZoneId !== 'glass_flats_beach' &&
+                !GLASS_FLATS_ZONES.includes(ctx.activeZoneId)
+            ) {
+                return null;
+            }
 
             return {
                 id: 'glass_flats_lanterns',
