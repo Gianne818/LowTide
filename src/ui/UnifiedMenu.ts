@@ -7,6 +7,7 @@ export interface WispSubQuestView {
     readonly current: number;
     readonly total: number;
     readonly canGuide: boolean;
+    readonly trackingOnHud?: boolean;
 }
 
 export interface JourneyView {
@@ -27,6 +28,7 @@ export interface UnifiedMenuCallbacks {
     readonly onOpenChange: (open: boolean) => void;
     readonly onSummonGuide: () => void;
     readonly onSummonWispGuide?: () => void;
+    readonly onToggleTrackWispQuest?: () => void;
     readonly onTabChange: (tab: MenuTab) => void;
 }
 
@@ -69,6 +71,9 @@ export class UnifiedMenu {
         });
         document.getElementById('btn-summon-wisp-guide')?.addEventListener('click', () => {
             this.callbacks.onSummonWispGuide?.();
+        });
+        document.getElementById('btn-track-wisp-quest')?.addEventListener('click', () => {
+            this.callbacks.onToggleTrackWispQuest?.();
         });
 
         for (const btn of this.tabButtons) {
@@ -173,6 +178,7 @@ export class UnifiedMenu {
                 const wLabel = document.getElementById('journey-wisp-progress-label');
                 const wFill = document.getElementById('journey-wisp-progress-fill');
                 const wBtn = document.getElementById('btn-summon-wisp-guide');
+                const wTrackBtn = document.getElementById('btn-track-wisp-quest');
                 if (wTitle) wTitle.textContent = wisp.title;
                 if (wHint) wHint.textContent = wisp.hint;
                 if (wLabel) wLabel.textContent = `${wisp.current} / ${wisp.total}`;
@@ -181,6 +187,14 @@ export class UnifiedMenu {
                     wFill.style.width = `${Math.round(ratio * 100)}%`;
                 }
                 wBtn?.classList.toggle('hidden', !wisp.canGuide);
+                if (wTrackBtn) {
+                    const onHud = Boolean(wisp.trackingOnHud);
+                    wTrackBtn.classList.toggle('hidden', !wisp.canGuide);
+                    wTrackBtn.textContent = onHud ? 'Tracking Wisps' : 'Track Wisps';
+                    wTrackBtn.classList.toggle('bg-[#7cf7e4]/25', onHud);
+                    wTrackBtn.classList.toggle('border-[#7cf7e4]/60', onHud);
+                    wTrackBtn.classList.toggle('text-[#eafffb]', onHud);
+                }
             }
         }
 

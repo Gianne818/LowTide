@@ -1460,6 +1460,7 @@ syncWaterWalkBlessing();
 wasTimedWaterWalkActive = isTimedWaterWalkActive(Date.now());
 wasLunarGlideActive = isLunarGlideActive(Date.now());
 let activeQuest: QuestSnapshot | null = null;
+let trackWispSubQuest = false;
 let lastQuestId: string | null = null;
 let lastQuestHint: string | null = null;
 let questInitialized = false;
@@ -1540,6 +1541,7 @@ function refreshJourneyView(): void {
             current: Math.min(wispCurrent, wispTotal),
             total: wispTotal,
             canGuide: !wispDone,
+            trackingOnHud: trackWispSubQuest && !wispDone,
         },
         blessings,
     });
@@ -1562,7 +1564,29 @@ function beginZoneIntroSequence(zoneName: string): void {
 }
 
 function refreshQuest(): void {
-    const quest = questSystem.evaluate(buildQuestContext());
+    const baseQuest = questSystem.evaluate(buildQuestContext());
+    const { coralCollected, glassCollected } = getStageWispTotals();
+    const wispCurrent = moonLevel >= 2 ? glassCollected : coralCollected;
+    const wispTotal = moonLevel >= 2 ? MOON_LV3_WISP_COST : MOON_LV2_WISP_COST;
+    const wispEligible = moonLevel < 3 && wispCurrent < wispTotal;
+    if (trackWispSubQuest && !wispEligible) {
+        trackWispSubQuest = false;
+    }
+    const quest: QuestSnapshot | null =
+        trackWispSubQuest && wispEligible
+            ? {
+                  id: moonLevel >= 2 ? 'subquest_glass_wisps' : 'subquest_coral_wisps',
+                  title: moonLevel >= 2 ? 'Gather Glass Flats Wisps' : 'Gather Coral Isle Wisps',
+                  poeticHint: 'Seek wandering wisps',
+                  guidedMilestone:
+                      'Follow the Moon to the nearest uncollected wisp and offer it at a Shrine.',
+                  detail: `Wisps gathered: ${wispCurrent} / ${wispTotal}`,
+                  progress: { current: wispCurrent, total: wispTotal },
+                  canGuide: true,
+                  guideCostStarlight: WISP_GUIDE_STARLIGHT_COST,
+                  resolveTarget: () => resolveNearestWispTarget(),
+              }
+            : baseQuest;
     activeQuest = quest;
 
     const nextId = quest?.id ?? null;
@@ -1601,7 +1625,7 @@ function executeMoonGuideSummon(target: { readonly x: number; readonly y?: numbe
     moonGuideWisp.summon(from, target);
 }
 
-const WISP_GUIDE_STARLIGHT_COST = 3;
+const WISP_GUIDE_STARLIGHT_COST = 1;
 let pendingMoonGuideConfirm: {
     readonly cost: number;
     readonly target: { readonly x: number; readonly y?: number; readonly z: number };
@@ -1760,6 +1784,16 @@ const unifiedMenu = new UnifiedMenu({
     onSummonWispGuide: () => {
         audio.init();
         summonWispGuide();
+    },
+    onToggleTrackWispQuest: () => {
+        audio.init();
+        trackWispSubQuest = !trackWispSubQuest;
+        refreshQuest();
+        hud.showToast(
+            trackWispSubQuest
+                ? 'HUD tracking Wisp Sub-Quest'
+                : 'HUD tracking Lantern Quest',
+        );
     },
     onTabChange: (tab) => {
         if (tab === 'journey') refreshJourneyView();
