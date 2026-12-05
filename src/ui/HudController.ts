@@ -41,6 +41,7 @@ export interface HudCallbacks {
     readonly onToggleMenu: () => void;
     readonly onToggleMoonMenu?: () => void;
     readonly onOpenJourney: () => void;
+    readonly onOpenCustomize: () => void;
     readonly onSummonGuide: () => void;
     readonly onTriggerAction: () => void;
     readonly onTriggerJump?: () => void;
@@ -142,6 +143,8 @@ export class HudController {
         this.elFullscreenBtn?.addEventListener('click', callbacks.onToggleFullscreen);
         document.getElementById('btn-menu')?.addEventListener('click', callbacks.onToggleMenu);
         this.elMoonMenuBtn?.addEventListener('click', () => callbacks.onToggleMoonMenu?.());
+        document.getElementById('btn-journey')?.addEventListener('click', callbacks.onOpenJourney);
+        document.getElementById('btn-customize')?.addEventListener('click', callbacks.onOpenCustomize);
         document.getElementById('quest-pill-body')?.addEventListener('click', callbacks.onOpenJourney);
         document.getElementById('btn-moon-guide')?.addEventListener('click', callbacks.onSummonGuide);
         this.elPrompt?.addEventListener('click', callbacks.onTriggerAction);

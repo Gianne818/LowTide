@@ -478,7 +478,8 @@ input[type="range"].cozy-slider::-moz-range-thumb {
 }
 
 #quest-pill button:focus-visible,
-.menu-tab:focus-visible {
+.menu-tab:focus-visible,
+.glass-pill:focus-visible {
     outline: 2px solid rgba(233, 201, 131, 0.8);
     outline-offset: 2px;
 }
