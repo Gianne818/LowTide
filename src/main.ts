@@ -35,6 +35,7 @@ import {
     updateFogClearLights,
     type FogClearPoint,
 } from './assets/prefabs/MistField';
+import { ScryingCrystal } from './assets/prefabs/ScryingCrystal';
 import { AtmosphereSystem } from './environment/AtmosphereSystem';
 import {
     AudioEngine,
@@ -108,7 +109,12 @@ import {
     upsertPlayerSave,
     type PlayerProfile,
 } from './net/supabaseClient';
-import { isRoomConfigured, RoomClient, type RoomWorldState } from './net/roomClient';
+import {
+    isRoomConfigured,
+    RoomClient,
+    type RoomScryProp,
+    type RoomWorldState,
+} from './net/roomClient';
 import { VoiceChatManager } from './net/voiceChat';
 import { isScreenSignal, ScreenShareManager } from './net/screenShare';
 import { isYouTubeSignal, YouTubeWatchManager } from './net/youtubeWatch';
@@ -1112,6 +1118,10 @@ const elScryingYoutubeWrap = document.getElementById('scrying-youtube-wrap');
 const elScryingPlaceholder = document.getElementById('scrying-placeholder');
 const elScryingYtForm = document.getElementById('scrying-yt-form') as HTMLFormElement | null;
 const elScryingYtInput = document.getElementById('scrying-yt-input') as HTMLInputElement | null;
+const elScryingFriendsSection = document.getElementById('scrying-friends-section');
+const elScryingFriendsList = document.getElementById('scrying-friends-list');
+const btnScryingPlaceProp = document.getElementById('btn-scrying-place-prop') as HTMLButtonElement | null;
+const btnScryingPickupProp = document.getElementById('btn-scrying-pickup-prop') as HTMLButtonElement | null;
 const btnScryingResync = document.getElementById('btn-scrying-resync') as HTMLButtonElement | null;
 const btnScryingShare = document.getElementById('btn-scrying-share') as HTMLButtonElement | null;
 const btnScryingStop = document.getElementById('btn-scrying-stop') as HTMLButtonElement | null;
@@ -1493,6 +1503,7 @@ const settingsDrawer = new SettingsDrawer({
         closeMoonReviveModal();
         moonGuideWisp.setMoonLevel(1);
         moonGuideWisp.vanish();
+        removeOwnScryProp(true);
         shouldShowMoonGuideHint = true;
         localStorage.removeItem(MOON_GUIDE_HINT_KEY);
         if (SHRINE_APPEARANCE_IDS.has(saveData.hairStyle)) {
@@ -1519,6 +1530,7 @@ const settingsDrawer = new SettingsDrawer({
         syncMoonShrineState();
         customizeDrawer.syncUnlockedItems(unlockedItems);
         customizeDrawer.syncInstruments(unlockedInstruments, null);
+        syncCustomizeProps();
         zoneManager.loadZone('terraceMeadow');
         hud.showToast('Journey progress reset — High Tide returns');
     },
@@ -1560,6 +1572,18 @@ const customizeDrawer = new CustomizationDrawer({
     },
     onChangeInstrumentScale: (scale) => {
         instrumentOverlay.setScale(scale, false);
+    },
+    onPlaceScryProp: () => {
+        audio.init();
+        placeOwnScryProp();
+    },
+    onPickupScryProp: () => {
+        audio.init();
+        removeOwnScryProp(false);
+    },
+    onOpenScryProp: () => {
+        audio.init();
+        openScryingModal();
     },
 });
 
@@ -1990,8 +2014,11 @@ const shrineModal = new ShrineModal({
         shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
         customizeDrawer.syncUnlockedItems(unlockedItems);
         if (item.id === SCRYING_CRYSTAL_ITEM_ID) {
+            syncCustomizeProps();
             syncScryingModal();
-            hud.showToast('Obtained Scrying Crystal! Invite Level 3 friends to watch along.');
+            hud.showToast(
+                'Obtained Scrying Glass prop! Place it from Customize to watch with friends.',
+            );
         } else {
             hud.showToast(`Unlocked ${item.label}`);
         }
@@ -2755,6 +2782,7 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
             if (typeof id === 'string') unlockedItems.add(id);
         }
         customizeDrawer.syncUnlockedItems(unlockedItems);
+        syncCustomizeProps();
     }
     if (Array.isArray(raw.unlockedInstruments)) {
         unlockedInstruments.clear();
@@ -3223,8 +3251,216 @@ const youtubeWatch = new YouTubeWatchManager(
 );
 youtubeWatch.onError = (msg) => hud.showToast(msg);
 
+const roomScryProps = new Map<string, RoomScryProp>();
+interface ActiveScryPropVisual {
+    readonly key: string;
+    readonly interactId: string;
+    readonly crystal: ScryingCrystal;
+    lastTex: THREE.Texture | null;
+}
+const activeScryVisuals = new Map<string, ActiveScryPropVisual>();
+
+const getLocalScryOwnerKey = (): string => activeUserId ?? 'local';
+const getOwnScryProp = (): RoomScryProp | null =>
+    roomScryProps.get(getLocalScryOwnerKey()) ?? roomScryProps.get('local') ?? null;
+
+function resolveScryingState(): { readonly texture: THREE.Texture | null; readonly active: boolean } {
+    const localScreen = screenShare.isLocalSharing();
+    const screenPresenterId = screenShare.getRemotePresenterId();
+    const screenVisible =
+        localScreen || (screenPresenterId !== null && hasScryFriendship(screenPresenterId));
+    if (screenVisible && screenShare.isActive()) {
+        return { texture: screenShare.getTexture(), active: true };
+    }
+    const localYt = youtubeWatch.isLocalHosting();
+    const ytPresenterId = youtubeWatch.getRemotePresenterId();
+    const ytVisible = localYt || (ytPresenterId !== null && hasScryFriendship(ytPresenterId));
+    if (ytVisible && youtubeWatch.isActive()) {
+        return { texture: youtubeWatch.getTexture(), active: true };
+    }
+    return { texture: null, active: false };
+}
+
+function syncCustomizeProps(): void {
+    const ownProp = getOwnScryProp();
+    const curZoneId = zoneManager.getCurrent()?.id ?? null;
+    customizeDrawer.syncProps({
+        ownsScryCrystal: unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID),
+        placedZoneLabel: ownProp ? getZoneDisplayName(ownProp.zoneId) : null,
+        isInCurrentZone: Boolean(ownProp && curZoneId && ownProp.zoneId === curZoneId),
+    });
+}
+
+function unmountScryVisual(key: string): void {
+    const vis = activeScryVisuals.get(key);
+    if (!vis) return;
+    interactables.remove(vis.interactId);
+    scene.remove(vis.crystal.group);
+    vis.crystal.dispose();
+    activeScryVisuals.delete(key);
+}
+
+function clearActiveScryVisuals(): void {
+    for (const key of [...activeScryVisuals.keys()]) {
+        unmountScryVisual(key);
+    }
+}
+
+function syncSceneScryPropsForZone(zone: ZoneInstance | null | undefined): void {
+    clearActiveScryVisuals();
+    if (!zone) return;
+    const localKey = getLocalScryOwnerKey();
+    for (const [key, prop] of roomScryProps.entries()) {
+        if (prop.zoneId !== zone.id) continue;
+        const crystal = new ScryingCrystal({ useOwnLight: false });
+        crystal.group.position.set(prop.x, prop.y, prop.z);
+        crystal.group.rotation.y = prop.yaw;
+        crystal.group.scale.setScalar(0.72);
+        applyFogClearingToObject(crystal.group, 0.55);
+        scene.add(crystal.group);
+
+        const interactId = `placed_user_scry_${key}`;
+        const isOwn = key === localKey || key === 'local';
+        interactables.add({
+            id: interactId,
+            x: prop.x,
+            z: prop.z,
+            radius: 3.0,
+            getLabel: () =>
+                isOwn ? 'Gaze into Scrying Glass' : `Gaze into ${prop.ownerName}'s Scrying Glass`,
+            action: () => {
+                openScryingModal();
+            },
+        });
+        activeScryVisuals.set(key, {
+            key,
+            interactId,
+            crystal,
+            lastTex: null,
+        });
+    }
+}
+
+function openScryingModal(): void {
+    audio.init();
+    audio.playWindChime(0.24, 2);
+    closeAllDrawers();
+    syncScryingModal();
+    setScryingOpen(true);
+    syncInterfaceChrome();
+    hud.revealMobileHud();
+}
+
+function placeOwnScryProp(): boolean {
+    if (!unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID)) {
+        hud.showToast('Purchase the Scrying Crystal at a Shrine (20 Starlight) first');
+        return false;
+    }
+    const zone = zoneManager.getCurrent();
+    if (!zone) return false;
+    const distAhead = 2.0;
+    let px = wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
+    let pz = wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
+    const limit = zone.worldSize * 0.48;
+    px = Math.max(-limit, Math.min(limit, px));
+    pz = Math.max(-limit, Math.min(limit, pz));
+    let py = zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y);
+    if (py < tide.currentY - 0.25) {
+        px = wanderer.position.x;
+        pz = wanderer.position.z;
+        py = Math.max(
+            wanderer.position.y,
+            zone.navigation.getSurfaceHeight(px, pz, wanderer.onPier, wanderer.position.y),
+        );
+    }
+    const localKey = getLocalScryOwnerKey();
+    roomScryProps.delete('local');
+    const prop: RoomScryProp = {
+        ownerUserId: localKey,
+        ownerName: activeProfile?.displayName ?? 'You',
+        zoneId: zone.id,
+        x: px,
+        y: py - 0.03,
+        z: pz,
+        yaw: wanderer.facing + Math.PI,
+    };
+    roomScryProps.set(localKey, prop);
+    syncSceneScryPropsForZone(zone);
+    syncCustomizeProps();
+    syncScryingModal();
+    if (activeUserId) {
+        roomClient.sendScryPropPlace({
+            zoneId: prop.zoneId,
+            x: prop.x,
+            y: prop.y,
+            z: prop.z,
+            yaw: prop.yaw,
+        });
+    }
+    closeAllDrawers();
+    audio.init();
+    audio.playWindChime(0.26, 2, prop.x, prop.z);
+    triggerStarlightTransfer(
+        wanderer.position,
+        new THREE.Vector3(prop.x, prop.y + 0.85, prop.z),
+        0x9beeff,
+    );
+    hud.showToast('Scrying Glass placed — gaze into it to watch & invite friends!');
+    return true;
+}
+
+function removeOwnScryProp(silent = false): void {
+    const localKey = getLocalScryOwnerKey();
+    const hadProp = roomScryProps.delete(localKey) || roomScryProps.delete('local');
+    if (!hadProp) return;
+    syncSceneScryPropsForZone(zoneManager.getCurrent());
+    syncCustomizeProps();
+    syncScryingModal();
+    if (activeUserId) {
+        roomClient.sendScryPropRemove();
+    }
+    if (!silent) {
+        audio.init();
+        audio.playResourceChime('sunmotes');
+        hud.showToast('Scrying Glass picked up');
+    }
+}
+
+function sendScryInviteToFriend(targetUserId: string): boolean {
+    if (!hasScryFriendship(targetUserId)) return false;
+    if (!unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID)) {
+        hud.showToast('Purchase the Scrying Crystal at a Shrine (20 Starlight) first');
+        return false;
+    }
+    if (!getOwnScryProp()) {
+        hud.showToast('Place your Scrying Glass prop first, then invite friends');
+        return false;
+    }
+    const targetPlayer = remoteWanderers.getPlayer(targetUserId);
+    if (!targetPlayer) {
+        hud.showToast('Friend is not online in this room');
+        return false;
+    }
+    if (screenShare.isLocalSharing()) {
+        void screenShare.connectLatePeer(targetUserId);
+    } else if (youtubeWatch.isLocalHosting()) {
+        youtubeWatch.connectLatePeer(targetUserId);
+    }
+    const offerId =
+        typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    recordPendingOffer(offerId, targetUserId, 'scry_invite', Date.now() + COOP_OFFER_TTL_MS);
+    roomClient.sendCoopOffer(targetUserId, 'scry_invite', offerId);
+    audio.init();
+    audio.playLanternTone(true);
+    hud.showToast(`Invited ${targetPlayer.displayName} to watch your Scrying Glass`);
+    return true;
+}
+
 const syncScryingModal = (): void => {
     const ownsCrystal = unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID);
+    const ownProp = getOwnScryProp();
     const rawStream = screenShare.getActiveStream();
     const localSharing = screenShare.isLocalSharing();
     const presenterId = screenShare.getRemotePresenterId();
@@ -3285,7 +3521,68 @@ const syncScryingModal = (): void => {
         const supported = screenShare.isCaptureSupported();
         btnScryingShare.classList.toggle('hidden', localSharing || !supported || !ownsCrystal);
     }
+    if (btnScryingPlaceProp) {
+        btnScryingPlaceProp.classList.toggle('hidden', !ownsCrystal);
+        btnScryingPlaceProp.textContent = ownProp ? 'Move Here' : 'Place Here';
+    }
+    if (btnScryingPickupProp) {
+        btnScryingPickupProp.classList.toggle('hidden', !ownProp);
+    }
+    if (elScryingFriendsSection && elScryingFriendsList) {
+        elScryingFriendsSection.classList.toggle('hidden', !ownsCrystal);
+        elScryingFriendsList.innerHTML = '';
+        if (ownsCrystal) {
+            if (!ownProp) {
+                const hint = document.createElement('p');
+                hint.className = 'text-xs text-white/55';
+                hint.textContent = 'Click "Place Here" below to set down your Scrying Glass, then invite friends.';
+                elScryingFriendsList.appendChild(hint);
+            } else {
+                const scryFriends = getOnlineFriendIdsWithScry();
+                if (scryFriends.length === 0) {
+                    const empty = document.createElement('p');
+                    empty.className = 'text-xs text-white/55';
+                    empty.textContent =
+                        'No Level 3 friends online in this island yet. Reach Level 3 friendship to invite them.';
+                    elScryingFriendsList.appendChild(empty);
+                } else {
+                    for (const uid of scryFriends) {
+                        const player = remoteWanderers.getPlayer(uid);
+                        if (!player) continue;
+                        const row = document.createElement('div');
+                        row.className =
+                            'flex items-center justify-between gap-2 rounded-xl px-3 py-2 bg-white/6 border border-white/10';
+                        const nameEl = document.createElement('span');
+                        nameEl.className = 'text-xs font-medium text-[#f5f2eb] truncate';
+                        nameEl.textContent = player.displayName;
+                        const invBtn = document.createElement('button');
+                        invBtn.type = 'button';
+                        invBtn.className = 'friend-btn is-primary cursor-pointer shrink-0';
+                        invBtn.textContent = 'Invite';
+                        invBtn.addEventListener('click', () => {
+                            if (sendScryInviteToFriend(uid)) {
+                                invBtn.textContent = 'Invited';
+                            }
+                        });
+                        row.append(nameEl, invBtn);
+                        elScryingFriendsList.appendChild(row);
+                    }
+                }
+            }
+        }
+    }
 };
+btnScryingPlaceProp?.addEventListener('click', () => {
+    audio.init();
+    if (placeOwnScryProp()) {
+        openScryingModal();
+    }
+});
+btnScryingPickupProp?.addEventListener('click', () => {
+    audio.init();
+    removeOwnScryProp(false);
+    closeAllDrawers();
+});
 screenShare.onStateChange = syncScryingModal;
 youtubeWatch.onStateChange = syncScryingModal;
 
@@ -3447,46 +3744,7 @@ const friendshipModal = new FriendshipModal({
     isMoonLinkedWith: (targetUserId) => moonLinkedPartnerId === targetUserId,
     ownsScryingCrystal: () => unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID),
     onInviteScry: (targetUserId) => {
-        if (!hasScryFriendship(targetUserId)) return;
-        if (!unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID)) {
-            hud.showToast('Purchase the Scrying Crystal at a Shrine (20 Starlight) first');
-            return;
-        }
-        const targetPlayer = remoteWanderers.getPlayer(targetUserId);
-        if (!targetPlayer) {
-            hud.showToast('Friend is not online in this room');
-            return;
-        }
-        const sendInvite = (): void => {
-            const offerId =
-                typeof crypto.randomUUID === 'function'
-                    ? crypto.randomUUID()
-                    : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-            recordPendingOffer(offerId, targetUserId, 'scry_invite', Date.now() + COOP_OFFER_TTL_MS);
-            roomClient.sendCoopOffer(targetUserId, 'scry_invite', offerId);
-            audio.init();
-            audio.playLanternTone(true);
-            hud.showToast(`Invited ${targetPlayer.displayName} to watch your Scrying Crystal`);
-        };
-        if (screenShare.isLocalSharing()) {
-            void screenShare.connectLatePeer(targetUserId);
-            sendInvite();
-        } else if (youtubeWatch.isLocalHosting()) {
-            youtubeWatch.connectLatePeer(targetUserId);
-            sendInvite();
-        } else if (screenShare.isCaptureSupported()) {
-            void screenShare.startSharing(getOnlineFriendIdsWithScry()).then((started) => {
-                syncScryingModal();
-                if (started) sendInvite();
-            });
-        } else {
-            closeAllDrawers();
-            syncScryingModal();
-            setScryingOpen(true);
-            syncInterfaceChrome();
-            hud.revealMobileHud();
-            hud.showToast('Paste a YouTube link on the crystal to watch together');
-        }
+        if (!sendScryInviteToFriend(targetUserId)) return;
     },
     onSendChat: (targetUserId, text) => {
         roomClient.sendChat(targetUserId, text);
@@ -3718,7 +3976,7 @@ const roomClient = new RoomClient({
             hud.showToast('This island is full (max 6 wanderers)');
         }
     },
-    onWelcome: (_selfId, players, serverNow, world) => {
+    onWelcome: (_selfId, players, serverNow, world, scryProps) => {
         if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {
             serverClockOffsetMs = serverNow - Date.now();
             cycleElapsed = getSyncedCycleSeconds();
@@ -3729,6 +3987,30 @@ const roomClient = new RoomClient({
         }
         remoteWanderers.setActiveZone(zoneManager.getCurrent()?.id ?? 'terraceMeadow');
         remoteWanderers.syncRoster(players);
+        const ownExisting = getOwnScryProp();
+        roomScryProps.clear();
+        if (scryProps) {
+            for (const p of scryProps) {
+                roomScryProps.set(p.ownerUserId, p);
+            }
+        }
+        if (ownExisting && activeUserId) {
+            const migrated: RoomScryProp = {
+                ...ownExisting,
+                ownerUserId: activeUserId,
+                ownerName: activeProfile?.displayName ?? ownExisting.ownerName,
+            };
+            roomScryProps.set(activeUserId, migrated);
+            roomClient.sendScryPropPlace({
+                zoneId: migrated.zoneId,
+                x: migrated.x,
+                y: migrated.y,
+                z: migrated.z,
+                yaw: migrated.yaw,
+            });
+        }
+        syncSceneScryPropsForZone(zoneManager.getCurrent());
+        syncCustomizeProps();
         sendCurrentOutfit();
         pushLocalRoomState(true);
         syncFriendsChatAvailability();
@@ -3787,6 +4069,17 @@ const roomClient = new RoomClient({
             `${sender} ${highTide ? 'raised' : 'lowered'} the tide`,
         );
     },
+    onScryPropPlace: (prop) => {
+        roomScryProps.set(prop.ownerUserId, prop);
+        syncSceneScryPropsForZone(zoneManager.getCurrent());
+        if (isScryingOpen()) syncScryingModal();
+    },
+    onScryPropRemove: (ownerUserId) => {
+        if (roomScryProps.delete(ownerUserId)) {
+            syncSceneScryPropsForZone(zoneManager.getCurrent());
+            if (isScryingOpen()) syncScryingModal();
+        }
+    },
     onPlayerJoin: (player) => {
         remoteWanderers.upsertPlayer(player);
         syncFriendsChatAvailability();
@@ -3808,6 +4101,9 @@ const roomClient = new RoomClient({
             moonLinkedPartnerId = null;
             clearSharedMoonLinkAbilities();
             if (name) hud.showToast(`Moon Link with ${name} ended`);
+        }
+        if (roomScryProps.delete(userId)) {
+            syncSceneScryPropsForZone(zoneManager.getCurrent());
         }
         voiceChat.endCall(userId);
         screenShare.handlePeerLeave(userId);
@@ -4081,6 +4377,13 @@ const entryPortal = new EntryPortal({
         youtubeWatch.resetAll();
         roomClient.disconnect();
         remoteWanderers.disposeAll();
+        for (const key of [...roomScryProps.keys()]) {
+            if (key !== 'local' && key !== getLocalScryOwnerKey()) {
+                roomScryProps.delete(key);
+            }
+        }
+        syncSceneScryPropsForZone(zoneManager.getCurrent());
+        syncCustomizeProps();
         settingsDrawer.syncAccount(null);
         syncInterfaceChrome();
         hud.revealMobileHud();
@@ -4451,30 +4754,9 @@ const zoneManager: ZoneManager = new ZoneManager({
         isStillMirrorActive: () => getStillMirrorRemainingMs() > 0,
         hasNocturnalResonance: () => moonLevel >= 3,
         onScryingCrystalInteract: () => {
-            audio.init();
-            audio.playWindChime(0.24, 2);
-            closeAllDrawers();
-            syncScryingModal();
-            setScryingOpen(true);
-            syncInterfaceChrome();
-            hud.revealMobileHud();
+            openScryingModal();
         },
-        getScryingState: () => {
-            const localScreen = screenShare.isLocalSharing();
-            const screenPresenterId = screenShare.getRemotePresenterId();
-            const screenVisible =
-                localScreen || (screenPresenterId !== null && hasScryFriendship(screenPresenterId));
-            if (screenVisible && screenShare.isActive()) {
-                return { texture: screenShare.getTexture(), active: true };
-            }
-            const localYt = youtubeWatch.isLocalHosting();
-            const ytPresenterId = youtubeWatch.getRemotePresenterId();
-            const ytVisible = localYt || (ytPresenterId !== null && hasScryFriendship(ytPresenterId));
-            if (ytVisible && youtubeWatch.isActive()) {
-                return { texture: youtubeWatch.getTexture(), active: true };
-            }
-            return { texture: null, active: false };
-        },
+        getScryingState: resolveScryingState,
         hasInstrument: (id) => unlockedInstruments.has(id),
         collectInstrument: (id) => {
             if (unlockedInstruments.has(id)) return;
@@ -4561,6 +4843,8 @@ const zoneManager: ZoneManager = new ZoneManager({
             atmosphere.isRaining(),
         );
         forestWispSystem.loadForZone(zone, collectedForestWisps);
+        syncSceneScryPropsForZone(zone);
+        syncCustomizeProps();
         sceneEditor?.clearOnZoneChange();
     },
 });
@@ -4770,6 +5054,7 @@ customizeDrawer.syncHair(saveData.hairStyle);
 customizeDrawer.syncUnlockedItems(unlockedItems);
 customizeDrawer.syncInstruments(unlockedInstruments, null);
 customizeDrawer.syncInstrumentScale(instrumentOverlay.getScale());
+syncCustomizeProps();
 settingsDrawer.syncMix(mix);
 settingsDrawer.syncGraphics(graphicsQuality, fpsCap, graphicsSettings, renderer.getPixelRatio());
 settingsDrawer.syncAccount(null);
@@ -5335,6 +5620,17 @@ function animate(now: number): void {
     const tideY = tide.update(dt);
     water.update(elapsedTime, tideY);
     moonGuideWisp.update(dt, elapsedTime, wanderer.position);
+    if (activeScryVisuals.size > 0) {
+        const scrySt = resolveScryingState();
+        const tex = scrySt.texture ?? null;
+        for (const vis of activeScryVisuals.values()) {
+            if (vis.lastTex !== tex) {
+                vis.lastTex = tex;
+                vis.crystal.setScreenTexture(tex);
+            }
+            vis.crystal.update(dt, elapsedTime, scrySt.active);
+        }
+    }
     const fogClearRemainingMs = getWoodsFogClearRemainingMs();
     if (woodsFogClearUntilMs > 0 && fogClearRemainingMs === 0) {
         woodsFogClearUntilMs = 0;

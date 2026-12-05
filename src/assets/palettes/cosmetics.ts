@@ -198,7 +198,7 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         category: 'blessings',
         shrineKind: 'salt',
         label: 'Scrying Crystal',
-        description: 'Personal reflection crystal prop — project your screen for Level 3 friends to watch along',
+        description: 'Placeable reflection glass — set it down in the world and invite Level 3 friends to watch along',
         costSunmotes: 0,
         costStarlight: SCRYING_CRYSTAL_COST_STARLIGHT,
     },

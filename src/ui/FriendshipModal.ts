@@ -340,7 +340,7 @@ export class FriendshipModal {
                             <div class="text-[12px] font-medium text-[#f5f2eb]">Scrying Watch-Along</div>
                             <div class="text-[10.5px] text-white/50 leading-snug">${
                                 ownsCrystal
-                                    ? 'Share your Scrying Crystal reflection.'
+                                    ? 'Place your Scrying Glass, then invite Level 3 friends.'
                                     : 'Requires Scrying Crystal prop (Shrine · 20 Starlight).'
                             }</div>
                         </div>

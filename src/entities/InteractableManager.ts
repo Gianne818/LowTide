@@ -23,7 +23,14 @@ export class InteractableManager {
     }
 
     public add(item: Interactable): void {
+        this.remove(item.id);
         this.items.push(item);
+    }
+
+    public remove(id: string): void {
+        this.items = this.items.filter((it) => it.id !== id);
+        if (this.active?.id === id) this.active = null;
+        this.cooldownUntil.delete(id);
     }
 
     public clear(): void {

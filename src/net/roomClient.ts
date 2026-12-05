@@ -22,6 +22,16 @@ export interface RoomPlayerState {
 
 export type SharedBlessingKind = 'woodsFogClear' | 'stillMirror';
 
+export interface RoomScryProp {
+    readonly ownerUserId: string;
+    readonly ownerName: string;
+    readonly zoneId: string;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly yaw: number;
+}
+
 export interface RoomWorldState {
     readonly lanterns: Record<string, readonly string[]>;
     readonly woodsFogClearRemainingMs: number;
@@ -38,6 +48,7 @@ export interface RoomClientCallbacks {
         players: readonly RoomPlayerState[],
         serverNow?: number,
         world?: RoomWorldState,
+        scryProps?: readonly RoomScryProp[],
     ) => void;
     readonly onPlayerJoin?: (player: RoomPlayerState) => void;
     readonly onPlayerLeave?: (userId: string) => void;
@@ -68,6 +79,8 @@ export interface RoomClientCallbacks {
     readonly onWorldLantern?: (fromUserId: string, zoneId: string, lanternId: string, lit: boolean) => void;
     readonly onWorldBlessing?: (fromUserId: string, kind: SharedBlessingKind, remainingMs: number) => void;
     readonly onWorldTide?: (fromUserId: string, highTide: boolean) => void;
+    readonly onScryPropPlace?: (prop: RoomScryProp) => void;
+    readonly onScryPropRemove?: (ownerUserId: string) => void;
 }
 
 const RAW_WS_URL = (import.meta.env.VITE_ROOM_WS_URL ?? '').trim().replace(/\/+$/, '');
@@ -239,6 +252,14 @@ export class RoomClient {
         this.sendRaw({ type: 'world_tide', highTide });
     }
 
+    public sendScryPropPlace(prop: Omit<RoomScryProp, 'ownerUserId' | 'ownerName'>): void {
+        this.sendRaw({ type: 'scry_prop_place', ...prop });
+    }
+
+    public sendScryPropRemove(): void {
+        this.sendRaw({ type: 'scry_prop_remove' });
+    }
+
     private setStatus(next: RoomConnectionStatus): void {
         if (this.status === next) return;
         this.status = next;
@@ -321,8 +342,11 @@ export class RoomClient {
                     msg.world && typeof msg.world === 'object'
                         ? (msg.world as RoomWorldState)
                         : undefined;
+                const scryProps = Array.isArray(msg.scryProps)
+                    ? (msg.scryProps as RoomScryProp[])
+                    : undefined;
                 if (this.selfUserId) {
-                    this.callbacks.onWelcome?.(this.selfUserId, players, serverNow, world);
+                    this.callbacks.onWelcome?.(this.selfUserId, players, serverNow, world, scryProps);
                 }
                 break;
             }
@@ -500,6 +524,35 @@ export class RoomClient {
             case 'world_tide': {
                 if (typeof msg.fromUserId === 'string' && typeof msg.highTide === 'boolean') {
                     this.callbacks.onWorldTide?.(msg.fromUserId, msg.highTide);
+                }
+                break;
+            }
+            case 'scry_prop_place': {
+                const p = msg.prop as Partial<RoomScryProp> | undefined;
+                if (
+                    p &&
+                    typeof p.ownerUserId === 'string' &&
+                    typeof p.zoneId === 'string' &&
+                    typeof p.x === 'number' &&
+                    typeof p.y === 'number' &&
+                    typeof p.z === 'number' &&
+                    typeof p.yaw === 'number'
+                ) {
+                    this.callbacks.onScryPropPlace?.({
+                        ownerUserId: p.ownerUserId,
+                        ownerName: typeof p.ownerName === 'string' ? p.ownerName : 'Wanderer',
+                        zoneId: p.zoneId,
+                        x: p.x,
+                        y: p.y,
+                        z: p.z,
+                        yaw: p.yaw,
+                    });
+                }
+                break;
+            }
+            case 'scry_prop_remove': {
+                if (typeof msg.ownerUserId === 'string') {
+                    this.callbacks.onScryPropRemove?.(msg.ownerUserId);
                 }
                 break;
             }

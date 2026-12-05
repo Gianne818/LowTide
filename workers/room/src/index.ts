@@ -122,17 +122,29 @@ export default {
     },
 };
 
+export interface RoomScryProp {
+    ownerUserId: string;
+    ownerName: string;
+    zoneId: string;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+}
+
 interface StoredRoomWorldState {
     lanterns: Record<string, string[]>;
     woodsFogClearUntilMs: number;
     stillMirrorUntilMs: number;
     highTide?: boolean;
     highTideSet?: boolean;
+    scryProps?: Record<string, RoomScryProp>;
 }
 
 export class IslandRoom extends DurableObject<Env> {
     private worldLoaded = false;
     private readonly roomLanterns = new Map<string, Set<string>>();
+    private readonly roomScryProps = new Map<string, RoomScryProp>();
     private woodsFogClearUntilMs = 0;
     private stillMirrorUntilMs = 0;
     private highTide = true;
@@ -167,6 +179,21 @@ export class IslandRoom extends DurableObject<Env> {
             this.highTide = stored.highTide;
             this.highTideSet = stored.highTideSet ?? true;
         }
+        if (stored.scryProps && typeof stored.scryProps === 'object') {
+            for (const [uid, p] of Object.entries(stored.scryProps)) {
+                if (
+                    p &&
+                    typeof p.ownerUserId === 'string' &&
+                    typeof p.zoneId === 'string' &&
+                    Number.isFinite(p.x) &&
+                    Number.isFinite(p.y) &&
+                    Number.isFinite(p.z) &&
+                    Number.isFinite(p.yaw)
+                ) {
+                    this.roomScryProps.set(uid, p);
+                }
+            }
+        }
     }
 
     private getWorldSnapshot(now: number): {
@@ -192,12 +219,17 @@ export class IslandRoom extends DurableObject<Env> {
         for (const [zId, set] of this.roomLanterns.entries()) {
             if (set.size > 0) lanterns[zId] = [...set];
         }
+        const scryProps: Record<string, RoomScryProp> = {};
+        for (const [uid, p] of this.roomScryProps.entries()) {
+            scryProps[uid] = p;
+        }
         await this.ctx.storage.put('worldState', {
             lanterns,
             woodsFogClearUntilMs: this.woodsFogClearUntilMs,
             stillMirrorUntilMs: this.stillMirrorUntilMs,
             highTide: this.highTide,
             highTideSet: this.highTideSet,
+            scryProps,
         });
     }
 
@@ -265,10 +297,24 @@ export class IslandRoom extends DurableObject<Env> {
         await this.ensureWorldState();
 
         const players: PlayerSession[] = [];
+        const activeUserIds = new Set<string>([session.userId]);
         for (const ws of this.ctx.getWebSockets()) {
             if (ws === server) continue;
             const att = this.readAttachment(ws);
-            if (att) players.push(att);
+            if (att) {
+                players.push(att);
+                activeUserIds.add(att.userId);
+            }
+        }
+        let prunedProps = false;
+        for (const ownerId of this.roomScryProps.keys()) {
+            if (!activeUserIds.has(ownerId)) {
+                this.roomScryProps.delete(ownerId);
+                prunedProps = true;
+            }
+        }
+        if (prunedProps) {
+            await this.saveWorldState();
         }
 
         const now = Date.now();
@@ -281,6 +327,7 @@ export class IslandRoom extends DurableObject<Env> {
                 self: session,
                 players,
                 world: this.getWorldSnapshot(now),
+                scryProps: [...this.roomScryProps.values()],
             }),
         );
 
@@ -648,7 +695,55 @@ export class IslandRoom extends DurableObject<Env> {
                 );
                 break;
             }
+
+            case 'scry_prop_place': {
+                if (
+                    typeof msg.zoneId !== 'string' ||
+                    typeof msg.x !== 'number' ||
+                    typeof msg.y !== 'number' ||
+                    typeof msg.z !== 'number' ||
+                    typeof msg.yaw !== 'number' ||
+                    !Number.isFinite(msg.x) ||
+                    !Number.isFinite(msg.y) ||
+                    !Number.isFinite(msg.z) ||
+                    !Number.isFinite(msg.yaw)
+                ) {
+                    return;
+                }
+                await this.ensureWorldState();
+                const prop: RoomScryProp = {
+                    ownerUserId: session.userId,
+                    ownerName: session.displayName,
+                    zoneId: msg.zoneId.slice(0, 48),
+                    x: Math.max(-256, Math.min(256, msg.x)),
+                    y: Math.max(-32, Math.min(64, msg.y)),
+                    z: Math.max(-256, Math.min(256, msg.z)),
+                    yaw: msg.yaw,
+                };
+                this.roomScryProps.set(session.userId, prop);
+                await this.saveWorldState();
+                this.broadcast({ type: 'scry_prop_place', prop }, ws);
+                break;
+            }
+
+            case 'scry_prop_remove': {
+                await this.ensureWorldState();
+                if (this.roomScryProps.delete(session.userId)) {
+                    await this.saveWorldState();
+                    this.broadcast({ type: 'scry_prop_remove', ownerUserId: session.userId }, ws);
+                }
+                break;
+            }
         }
+    }
+
+    private async handleSessionDisconnect(ws: WebSocket, session: PlayerSession): Promise<void> {
+        await this.ensureWorldState();
+        if (this.roomScryProps.delete(session.userId)) {
+            await this.saveWorldState();
+            this.broadcast({ type: 'scry_prop_remove', ownerUserId: session.userId }, ws);
+        }
+        this.broadcast({ type: 'player_leave', userId: session.userId }, ws);
     }
 
     async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -659,14 +754,14 @@ export class IslandRoom extends DurableObject<Env> {
             // Ignore already-closed socket
         }
         if (session) {
-            this.broadcast({ type: 'player_leave', userId: session.userId }, ws);
+            await this.handleSessionDisconnect(ws, session);
         }
     }
 
     async webSocketError(ws: WebSocket): Promise<void> {
         const session = this.readAttachment(ws);
         if (session) {
-            this.broadcast({ type: 'player_leave', userId: session.userId }, ws);
+            await this.handleSessionDisconnect(ws, session);
         }
     }
 
@@ -682,7 +777,7 @@ export class IslandRoom extends DurableObject<Env> {
                 } catch {
                     // Ignore dead socket
                 }
-                this.broadcast({ type: 'player_leave', userId: att.userId }, ws);
+                await this.handleSessionDisconnect(ws, att);
             } else {
                 remaining++;
             }
