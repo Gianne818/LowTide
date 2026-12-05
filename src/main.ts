@@ -1253,6 +1253,9 @@ const hud = new HudController({
         audio.init();
         summonMoonGuide();
     },
+    onDismissMoonGuideHint: () => {
+        dismissMoonGuideHint();
+    },
     onTriggerAction: () => {
         audio.init();
         triggerActiveInteraction();
@@ -1570,18 +1573,40 @@ function refreshJourneyView(): void {
     });
 }
 
+const MOON_GUIDE_HINT_KEY = 'lowtide_moon_guide_hint_seen';
+let shouldShowMoonGuideHint = !localStorage.getItem(MOON_GUIDE_HINT_KEY);
+
+const dismissMoonGuideHint = (): void => {
+    shouldShowMoonGuideHint = false;
+    localStorage.setItem(MOON_GUIDE_HINT_KEY, '1');
+    hud.setMoonGuideHintVisible(false);
+};
+
 function beginZoneIntroSequence(zoneName: string): void {
     const seq = ++zoneRevealSeq;
     awaitingZoneBanner = true;
+    hud.setMoonGuideHintVisible(false);
     hud.showQuest(null);
     hud.showZoneBanner(zoneName, () => {
         if (seq !== zoneRevealSeq || entryPortal.isOpen()) return;
         awaitingZoneBanner = false;
         if (activeQuest) {
-            hud.revealQuestWithPopup({
-                poeticHint: activeQuest.poeticHint,
-                canGuide: activeQuest.canGuide,
-            });
+            hud.revealQuestWithPopup(
+                {
+                    poeticHint: activeQuest.poeticHint,
+                    canGuide: activeQuest.canGuide,
+                },
+                () => {
+                    if (
+                        shouldShowMoonGuideHint &&
+                        activeQuest?.canGuide &&
+                        !hasOpenInterface() &&
+                        !entryPortal.isOpen()
+                    ) {
+                        hud.setMoonGuideHintVisible(true);
+                    }
+                },
+            );
         }
     });
 }
@@ -1731,6 +1756,7 @@ document.getElementById('btn-moon-guide-confirm')?.addEventListener('click', () 
 });
 
 function summonMoonGuide(questOverride?: QuestSnapshot): void {
+    dismissMoonGuideHint();
     const quest = questOverride ?? activeQuest;
     if (!quest || !quest.canGuide) return;
     const target = quest.resolveTarget(buildQuestContext());
@@ -3755,7 +3781,12 @@ const entryPortal = new EntryPortal({
             const cloudSave = await withTimeout(fetchPlayerSave(session.user.id), 5000, null);
             if (cloudSave && Object.keys(cloudSave.saveData).length > 0) {
                 hydrateFromCloudSave(cloudSave.saveData, cloudSave.sunmotes, cloudSave.starlight);
+                if (moonLevel > 1 || unlockedItems.size > 0 || litLanternMap.size > 0) {
+                    dismissMoonGuideHint();
+                }
             } else {
+                shouldShowMoonGuideHint = true;
+                localStorage.removeItem(MOON_GUIDE_HINT_KEY);
                 const payload = buildSavePayload();
                 await withTimeout(
                     upsertPlayerSave(

@@ -43,6 +43,7 @@ export interface HudCallbacks {
     readonly onOpenJourney: () => void;
     readonly onOpenCustomize: () => void;
     readonly onSummonGuide: () => void;
+    readonly onDismissMoonGuideHint?: () => void;
     readonly onTriggerAction: () => void;
     readonly onTriggerJump?: () => void;
     readonly onToggleSprint: () => boolean;
@@ -72,6 +73,7 @@ export class HudController {
     private readonly elQuestLine = document.getElementById('quest-pill-line');
     private readonly elQuestBody = document.getElementById('quest-pill-body');
     private readonly elMoonGuideBtn = document.getElementById('btn-moon-guide');
+    private readonly elMoonGuideCoachmark = document.getElementById('moon-guide-coachmark');
     private readonly elQuestStaticMoon = document.getElementById('quest-pill-moon-static');
     private readonly elQuestPopup = document.getElementById('quest-popup');
     private readonly elQuestPopupMoon = document.getElementById('quest-popup-moon');
@@ -131,6 +133,7 @@ export class HudController {
     private pendingSideQuest: { readonly poeticHint: string; readonly canGuide: boolean } | null = null;
     private questPopupAnims: AnimationPlaybackControls[] = [];
     private questPillAnims: AnimationPlaybackControls[] = [];
+    private moonGuideHintAnim: AnimationPlaybackControls | null = null;
     private resourcePulseTimer: number | null = null;
     private lastFogClearLabel = '';
     private hasMoved = false;
@@ -147,6 +150,16 @@ export class HudController {
         document.getElementById('btn-customize')?.addEventListener('click', callbacks.onOpenCustomize);
         document.getElementById('quest-pill-body')?.addEventListener('click', callbacks.onOpenJourney);
         document.getElementById('btn-moon-guide')?.addEventListener('click', callbacks.onSummonGuide);
+        const dismissGuideHint = (): void => {
+            this.setMoonGuideHintVisible(false);
+            callbacks.onDismissMoonGuideHint?.();
+        };
+        document.getElementById('btn-moon-guide-hint-close')?.addEventListener('click', dismissGuideHint);
+        document.getElementById('btn-moon-guide-hint-dismiss')?.addEventListener('click', dismissGuideHint);
+        document.getElementById('btn-moon-guide-hint-try')?.addEventListener('click', () => {
+            dismissGuideHint();
+            callbacks.onSummonGuide();
+        });
         this.elPrompt?.addEventListener('click', callbacks.onTriggerAction);
         this.elSprintBtn?.addEventListener('click', () => {
             this.syncSprint(callbacks.onToggleSprint());
@@ -354,7 +367,37 @@ export class HudController {
         }
     }
 
-    public revealQuestWithPopup(quest: { readonly poeticHint: string; readonly canGuide: boolean }): void {
+    public setMoonGuideHintVisible(visible: boolean): void {
+        const el = this.elMoonGuideCoachmark;
+        if (!el) return;
+        this.moonGuideHintAnim?.stop();
+        this.moonGuideHintAnim = null;
+        this.elMoonGuideBtn?.classList.toggle('moon-guide-beacon', visible);
+        if (!visible) {
+            el.classList.add('hidden');
+            el.setAttribute('aria-hidden', 'true');
+            el.style.opacity = '';
+            el.style.transform = '';
+            return;
+        }
+        el.classList.remove('hidden');
+        el.setAttribute('aria-hidden', 'false');
+        if (REDUCED_MOTION()) {
+            el.style.opacity = '1';
+            el.style.transform = 'none';
+            return;
+        }
+        this.moonGuideHintAnim = animate(
+            el,
+            { opacity: [0, 1], y: [-6, 0], scale: [0.96, 1] },
+            { type: 'spring', bounce: 0, duration: 0.36 },
+        );
+    }
+
+    public revealQuestWithPopup(
+        quest: { readonly poeticHint: string; readonly canGuide: boolean },
+        onSettled?: () => void,
+    ): void {
         const seq = ++this.questSequenceId;
         this.questPopupActive = true;
         this.pendingSideQuest = quest;
@@ -375,6 +418,7 @@ export class HudController {
             const target = this.pendingSideQuest ?? quest;
             this.pendingSideQuest = null;
             this.animateSideQuestIn(target);
+            onSettled?.();
             if (!this.toastActive && this.toastQueue.length > 0) {
                 this.playNextToast();
             }

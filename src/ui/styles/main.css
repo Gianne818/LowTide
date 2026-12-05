@@ -143,6 +143,43 @@ nav {
     box-shadow: 0 18px 48px rgba(10, 18, 20, 0.36);
 }
 
+.moon-guide-coachmark {
+    background: rgba(12, 22, 26, 0.78);
+    backdrop-filter: blur(20px) saturate(1.25);
+    -webkit-backdrop-filter: blur(20px) saturate(1.25);
+    border: 1px solid rgba(233, 201, 131, 0.32);
+    box-shadow: 0 14px 36px rgba(6, 12, 16, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.moon-guide-caret {
+    position: absolute;
+    top: -5px;
+    left: 10px;
+    width: 9px;
+    height: 9px;
+    transform: rotate(45deg);
+    background: rgba(12, 22, 26, 0.84);
+    border-top: 1px solid rgba(233, 201, 131, 0.32);
+    border-left: 1px solid rgba(233, 201, 131, 0.32);
+}
+
+.moon-guide-beacon {
+    box-shadow: 0 0 0 0 rgba(233, 201, 131, 0.55);
+    animation: moon-beacon-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes moon-beacon-pulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(233, 201, 131, 0.55);
+    }
+    70% {
+        box-shadow: 0 0 0 8px rgba(233, 201, 131, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(233, 201, 131, 0);
+    }
+}
+
 .moment-dot {
     width: 7px;
     height: 7px;
@@ -547,6 +584,11 @@ input[type="range"].cozy-slider::-moz-range-thumb {
     #journey-progress-fill,
     .env-readout {
         transition-duration: 0.01ms;
+    }
+
+    .moon-guide-beacon {
+        animation: none;
+        box-shadow: 0 0 0 2px rgba(233, 201, 131, 0.42);
     }
 }
 

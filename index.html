@@ -139,9 +139,39 @@
             <span id="quest-pill-line" class="quest-side-line" aria-hidden="true"></span>
             <button id="quest-pill-body" type="button"
                 class="text-left font-medium tracking-wide text-[#f6f1e5]/90 hover:text-[#fff8e7] transition cursor-pointer truncate max-w-[13rem] sm:max-w-[16rem] quest-side-text"
-                title="Open Journey in the Menu">
+                title="Open Journey">
                 <span id="quest-pill-hint" class="truncate">Wake the sleeping lanterns</span>
             </button>
+        </div>
+
+        <div id="moon-guide-coachmark" role="dialog" aria-label="Moon Guide tip" aria-hidden="true"
+            class="moon-guide-coachmark hidden relative mt-1 w-[calc(100vw-2rem)] max-w-[272px] rounded-2xl px-3.5 py-3 pointer-events-auto">
+            <span class="moon-guide-caret" aria-hidden="true"></span>
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+                <div class="flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#e9c983] shadow-[0_0_8px_rgba(233,201,131,0.95)] shrink-0"></span>
+                    <span class="text-[10.5px] font-semibold uppercase tracking-[0.15em] text-[#f8e7be]">Moon Guide</span>
+                </div>
+                <button id="btn-moon-guide-hint-close" type="button" aria-label="Dismiss Moon Guide tip"
+                    class="w-6 h-6 -mr-1 rounded-full bg-white/8 hover:bg-white/18 active:scale-[0.95] flex items-center justify-center text-white/70 hover:text-white transition cursor-pointer">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M18 6L6 18M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+            <p class="text-[12.5px] leading-[1.48] text-[#f6f3eb]/92">
+                Press <kbd class="px-1.5 py-0.5 mx-0.5 rounded-md bg-white/14 border border-white/22 text-[11px] font-semibold text-[#fbf8f1]">G</kbd> or tap the moon icon above to let the Moon light your path.
+            </p>
+            <div class="flex items-center gap-2 mt-2.5">
+                <button id="btn-moon-guide-hint-try" type="button"
+                    class="flex-1 min-h-[36px] px-3 rounded-xl bg-[#e9c983]/22 hover:bg-[#e9c983]/32 active:scale-[0.97] border border-[#e9c983]/45 text-[11.5px] font-semibold text-[#fff3cf] transition cursor-pointer">
+                    Summon Guide
+                </button>
+                <button id="btn-moon-guide-hint-dismiss" type="button"
+                    class="min-h-[36px] px-3 rounded-xl bg-white/10 hover:bg-white/18 active:scale-[0.97] border border-white/12 text-[11.5px] font-medium text-[#f6f3eb]/85 transition cursor-pointer">
+                    Got it
+                </button>
+            </div>
         </div>
 
         <div id="lantern-tracker"
