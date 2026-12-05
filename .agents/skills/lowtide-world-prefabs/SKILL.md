@@ -8,10 +8,11 @@ description: >-
 # LowTide World, Prefabs, Hair & Quests
 
 ## Adding a Placed Prop or Island (`src/zones/placedProps.ts`)
-1. Build the procedural asset in `src/assets/prefabs/<Name>.ts` with a clean `dispose()` covering all geometries/materials.
+Read `lowtide-biome-map-design` and `lowtide-asset-ideation` alongside this skill when designing new biome content.
+1. Build the procedural asset in `src/assets/prefabs/<Name>.ts` with `mergeGeometryParts()`, vertex color gradients, `{ useOwnLight?: boolean }` where applicable, and a clean `dispose()` covering all geometries/materials.
 2. Add the key to `PrefabKind` and `PREFAB_CATALOG` (with optional `variants`) in `src/zones/placedProps.ts`; `SceneEditor` reads `PREFAB_CATALOG` automatically.
 3. Wire its `case` inside `createPlacedProp`:
-   - Set `isRaycastable = true` and `colliders` / `getClimbSurfaceHeight` for walkable boulders, piers, and placeholder islands (`PlaceholderFlatIsland.ts`, `PlaceholderMountainIsland.ts`).
+   - Set `isRaycastable = true` and `colliders` / `getClimbSurfaceHeight` for walkable boulders, piers, `DesertPlatform` structures, and placeholder islands (`PlaceholderFlatIsland.ts`, `PlaceholderMountainIsland.ts`, `PlaceholderDesertIsland.ts`, `PlaceholderSaltFlatIsland.ts`).
    - Add `Interactable` with optional `cooldown` (seconds) and `isAvailable()` so collected or cooling-down items hide prompts cleanly (`InteractableManager.ts`).
    - Mark editor-only helpers (`resourceSpot`, `wispSpot`) with `g.userData.editorOnlyVisual = true`.
    - Hide collected instrument props outside editor mode via `ctx.hasInstrument?.(id) && !ctx.isEditorActive?.()`.
@@ -22,7 +23,8 @@ description: >-
 - Terrain grids use `TERRAIN_GRID_N = 65` (`terrainDelta`, `surfacePaint`, `grassMask`, `fogMask`, `transitions`, `blockedCells`, `resourceCells`).
 - **Strict resource spawning**: Sunmotes (dry weather only) and Night Starlight spawn exclusively from painted `resourceCells` and permanent `resourceSpot` props (respawning once per full day-night cycle).
 - **Coral Isle lanterns**: Total across `coral_isle_woods`, `coral_isle_inner_woods`, and `coral_isle_innermost_woods` is `12` (`4` per zone), grouped into a max `4`-dot HUD indicator (`3` lanterns per dot).
-- **Weathered (Dark) Torii**: Walking under a `Weathered` torii revokes water-walking if active, raises the tide if currently low (`!ctx.isHighTide()`), plays the siphon absorption animation, and fires a top-priority toast.
+- **Weathered (Dark) Torii & Safe Respawn**: Walking under a `Weathered` torii revokes water-walking if active, raises the tide if currently low (`!ctx.isHighTide()`), plays the siphon absorption animation, and fires a top-priority toast. Players drowning without Moon protection or declining Moon revival return safely to `terraceMeadow` across all zones.
+- **Regional Shrines**: Keep `ForestShrine` and `SaltShrine` (`shrineKind: 'forest' | 'salt'`) separate with dedicated offerings/blessings (`SHRINE_CATALOG`).
 - **Moments & skipping stones**: Each zone moment grants `+1` Sunmote; completing all moments in a zone grants `+1` Starlight. Stone skipping aims strictly toward open water.
 
 ## Drop-In Hairstyles (`src/entities/wanderer/hair/`)

@@ -74,3 +74,23 @@ When comparing the user's updated map changes against this baseline, every modif
 4. **Silhouette & Relief Organic Quality:** Do landmasses avoid boxy/symmetric artifacts, with varied height relief, natural coves, and believable surf slopes?
 5. **Progression & Soft-Lock Safety:** Are `12` `mirrorLantern`s, `12` `wispSpot`s, `1` `zenithAltar` Lunar Shard, `mirrorGate`, `glassKalimba`, `scryingCrystal`, and `mirageBridge` ↔ lantern/tide/Wayfinder teleport constraints all intact and completable without permanent soft-locks?
 6. **Build & Doc Parity:** Do `entrySpawns`, `TELEPORT_DESTINATIONS`, [design.md](features/glass-flats/design.md), `npm run build`, and `check_docs.py docs` remain aligned with the edited JSONs?
+
+---
+
+## 5. Dec 5 Revision Evaluation (Before vs. After)
+
+The Dec 5 manual map and biome updates substantially addressed the Dec 4 gaps across Ecological Continuity, Sculpted Silhouettes, Horizon Storytelling, and Verticality:
+
+| Criterion | Dec 4 Baseline | Dec 5 Manual Revision | Verdict & Remaining Note |
+|---|---|---|---|
+| **Ecological Bridging (`glass_flats_beach`)** | Flat coastal sand arrival jumping straight into salt shoals. | Reimagined as **Moonlit Salt Desert** (`dY` ridge up to `+12.45 m`) with `DesertFlora` (`11`), `DesertDecor` (`StoneCairn`), coastal `pier`, and climbable `DesertPlatform` (`TimberDeck`, `StepTerrace`) stepping up to `PrismPad` hops overlooking northern `PlaceholderSaltFlatIsland` silhouettes. | **Strong Pass** — Real-world ocean → coastal desert → salt flat transition now reads immediately. One minor cairn (`-12.7, -0.5`) sits just outside the `±11.5 m` rim as decorative edge framing. |
+| **Directional Horizon Storytelling** | `shoal`, `east_wing`, `west_wing`, and `zenith` lacked directional look-back / look-ahead horizon islands. | Added paired biome horizons: `glass_flats_shoal` shows `PlaceholderDesertIsland` (`Large`, `Medium`) looking south and `PlaceholderSaltFlatIsland` looking north; `east_wing`, `west_wing`, and `zenith` each anchor a `PlaceholderSaltFlatIsland` pointing back toward `glass_flats_basin`; `coral_isle_threshold` frames woods behind and `pier` + `PlaceholderFlatIsland` ahead. | **Strong Pass** — `glass_flats_basin` itself still has `0` placeholder horizon islands; adding distant `PlaceholderSaltFlatIsland` silhouettes beyond its spokes would complete the 360° horizon ring. |
+| **Asymmetric Island Silhouettes & Relief** | `east_wing`, `west_wing`, `zenith`, and `shoal` had uniform flat `0.7 m` slab heights and mirrored footprints. | Sculpted asymmetric walkable islands (`east_wing` `x=[-22, 10.3]`, `west_wing` `x=[-10.3, 22]`, `zenith` `x=[-8.9, 7.6]`, `z=[-6.2, 6.2]` spokes) and sculpted high relief on `shoal` (`dY` up to `9.2 m`). | **Pass** — Symmetric box artifacts eliminated across outer wings and approach. |
+| **Gate & Regional Separation** | `MirrorGate` colliders allowed edge clipping; Moon Shrine offerings mixed Forest vs Salt themes; Zenith had unbridged moat risk. | Aligned `MirrorGate` collider bounds + locked prompt + Zenith `mirageBridge`; split `SaltShrine` from `ForestShrine` with dedicated offerings; added Moon Level 2 gate before Glass Flats quests + `terraceMeadow` safe respawn. | **Pass** — Clean gating and progression safety across all zones. |
+| **Mobile Performance & VFX Discipline** | Per-prop `PointLight` instances and dynamic UI glass/draw calls caused mobile stalls. | Parameterized `useOwnLight` across `PrismPad`, `TidepoolMirror`, `ZenithAltar`, `MirageBridge`, `ScryingCrystal`, `SaltShrine`, `TeaPavilion`, `MirrorGate`, and `MistField`; batched Moon wisps and swapped player glow to a lightweight ground-glow pool. | **Pass** — Preserves mobile GPU frame pacing while adding richer biomes. |
+
+### Distilled Future-Agent Rules
+Future sessions creating or refining LowTide biomes are now routed through `.agents/skills/lowtide-router/SKILL.md` into:
+- `.agents/skills/lowtide-biome-map-design/SKILL.md`
+- `.agents/skills/lowtide-asset-ideation/SKILL.md`
+- `.agents/skills/lowtide-threejs-perf/SKILL.md` & `.agents/skills/lowtide-world-prefabs/SKILL.md`
