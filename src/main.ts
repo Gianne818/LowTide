@@ -399,6 +399,30 @@ moonLinkLine.frustumCulled = false;
 moonLinkLine.renderOrder = 7;
 scene.add(moonLinkLine);
 let moonLinkedPartnerId: string | null = null;
+let moonLinkFollowingTransition = false;
+let moonLinkJustSentZoneAt = 0;
+
+interface MoonLinkSignal {
+    readonly channel: 'moon_link';
+    readonly kind: 'ability' | 'ability_sync' | 'zone';
+    readonly ability?: 'tidewalk' | 'glide' | 'tide';
+    readonly remainingMs?: number;
+    readonly highTide?: boolean;
+    readonly tidewalkRemainMs?: number;
+    readonly glideRemainMs?: number;
+    readonly zoneId?: string;
+    readonly x?: number;
+    readonly z?: number;
+    readonly facing?: number;
+}
+
+function isMoonLinkSignal(signal: unknown): signal is MoonLinkSignal {
+    return (
+        Boolean(signal) &&
+        typeof signal === 'object' &&
+        (signal as Record<string, unknown>).channel === 'moon_link'
+    );
+}
 
 const acceptRingGeo = new THREE.RingGeometry(0.28, 0.42, 40);
 acceptRingGeo.rotateX(-Math.PI / 2);
@@ -1772,6 +1796,120 @@ function syncMoonShrineState(): void {
     if (moonDrawer.isOpen()) syncMoonDrawer();
 }
 
+function sendMoonLinkAbility(
+    ability: 'tidewalk' | 'glide' | 'tide',
+    remainingMs?: number,
+    highTide?: boolean,
+): void {
+    if (!moonLinkedPartnerId) return;
+    roomClient.sendRtcSignal(moonLinkedPartnerId, {
+        channel: 'moon_link',
+        kind: 'ability',
+        ability,
+        remainingMs,
+        highTide,
+    });
+}
+
+function sendMoonLinkAbilitySnapshot(): void {
+    if (!moonLinkedPartnerId) return;
+    const now = Date.now();
+    const tidewalkRemainMs = Math.max(0, moonWaterWalkUntilMs - now);
+    const glideRemainMs = Math.max(0, moonGlideUntilMs - now);
+    if (tidewalkRemainMs <= 0 && glideRemainMs <= 0) return;
+    roomClient.sendRtcSignal(moonLinkedPartnerId, {
+        channel: 'moon_link',
+        kind: 'ability_sync',
+        tidewalkRemainMs,
+        glideRemainMs,
+    });
+}
+
+function applySharedTidewalk(remainingMs: number, showNotice: boolean): void {
+    if (remainingMs <= 0) return;
+    const now = Date.now();
+    const nextUntil = now + Math.min(MOON_WATERWALK_DURATION_MS, remainingMs);
+    if (nextUntil <= moonWaterWalkUntilMs + 500) return;
+    moonWaterWalkUntilMs = nextUntil;
+    wasTimedWaterWalkActive = true;
+    audio.init();
+    audio.playWindChime(0.22, 2, wanderer.position.x, wanderer.position.z);
+    wanderer.setWaterWalk(true);
+    wanderer.triggerMoonAbilityPulse('tidewalk');
+    moonGuideWisp.setCompanionActive(true, moonLevel);
+    moonGuideWisp.triggerAbilityEffect('tidewalk', wanderer.position);
+    persist();
+    syncMoonDrawer(now);
+    if (showNotice) hud.showToast('Moon Link: Lunar Tidewalk shared!');
+}
+
+function applySharedGlide(remainingMs: number, showNotice: boolean): void {
+    if (remainingMs <= 0) return;
+    const now = Date.now();
+    const nextUntil = now + Math.min(MOON_GLIDE_DURATION_MS, remainingMs);
+    if (nextUntil <= moonGlideUntilMs + 500) return;
+    moonGlideUntilMs = nextUntil;
+    wasLunarGlideActive = true;
+    audio.init();
+    audio.playLunarGlideCast(wanderer.position.x, wanderer.position.z);
+    wanderer.setLunarGlide(true);
+    wanderer.triggerMoonAbilityPulse('glide');
+    moonGuideWisp.setCompanionActive(true, moonLevel);
+    moonGuideWisp.triggerAbilityEffect('glide', wanderer.position);
+    persist();
+    syncMoonDrawer(now);
+    if (showNotice) hud.showToast('Moon Link: Lunar Glide shared!');
+}
+
+function handleMoonLinkSignal(fromUserId: string, sig: MoonLinkSignal): void {
+    if (moonLinkedPartnerId !== fromUserId) return;
+    if (sig.kind === 'ability') {
+        if (sig.ability === 'tidewalk' && typeof sig.remainingMs === 'number') {
+            applySharedTidewalk(sig.remainingMs, true);
+        } else if (sig.ability === 'glide' && typeof sig.remainingMs === 'number') {
+            applySharedGlide(sig.remainingMs, true);
+        } else if (sig.ability === 'tide' && typeof sig.highTide === 'boolean') {
+            if (tide.highTide !== sig.highTide) {
+                tide.setHighTide(sig.highTide);
+                syncHudWeather();
+                refreshQuest();
+                audio.init();
+                audio.playWindChime(0.24, 2);
+                wanderer.triggerMoonAbilityPulse('tide');
+                hud.showToast(
+                    sig.highTide ? 'Moon Link: Tide raised together' : 'Moon Link: Tide lowered together',
+                );
+            }
+        }
+        return;
+    }
+    if (sig.kind === 'ability_sync') {
+        if (typeof sig.tidewalkRemainMs === 'number' && sig.tidewalkRemainMs > 0) {
+            applySharedTidewalk(sig.tidewalkRemainMs, true);
+        }
+        if (typeof sig.glideRemainMs === 'number' && sig.glideRemainMs > 0) {
+            applySharedGlide(sig.glideRemainMs, true);
+        }
+        return;
+    }
+    if (sig.kind === 'zone' && typeof sig.zoneId === 'string') {
+        if (performance.now() - moonLinkJustSentZoneAt < 1800) return;
+        if (zoneManager.getCurrent()?.id === sig.zoneId || zoneManager.isTransitioning) return;
+        const spawn =
+            typeof sig.x === 'number' && typeof sig.z === 'number'
+                ? {
+                      x: sig.x,
+                      z: sig.z,
+                      facing: typeof sig.facing === 'number' ? sig.facing : 0,
+                  }
+                : undefined;
+        const partnerName = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
+        moonLinkFollowingTransition = true;
+        hud.showToast(`Following ${partnerName}...`);
+        zoneManager.transitionTo(sig.zoneId, spawn, (faded) => hud.setZoneFade(faded));
+    }
+}
+
 function activateMoonTidewalk(): void {
     if (moonLevel < 2) return;
     const now = Date.now();
@@ -1789,6 +1927,7 @@ function activateMoonTidewalk(): void {
     moonGuideWisp.triggerAbilityEffect('tidewalk', wanderer.position);
     persist();
     if (moonDrawer.isOpen()) syncMoonDrawer(now);
+    sendMoonLinkAbility('tidewalk', MOON_WATERWALK_DURATION_MS);
     hud.showToast("Lunar Tidewalk — Tidewalker's Blessing active (1m)");
 }
 
@@ -1807,6 +1946,7 @@ function activateLunarGlide(): void {
     moonGuideWisp.triggerAbilityEffect('glide', wanderer.position);
     persist();
     if (moonDrawer.isOpen()) syncMoonDrawer(now);
+    sendMoonLinkAbility('glide', MOON_GLIDE_DURATION_MS);
     hud.showToast('Lunar Glide — low-gravity moonlight active (45s)');
 }
 
@@ -1841,6 +1981,7 @@ function useMoonTide(): void {
     audio.playWindChime(0.26, 2);
     persist();
     if (moonDrawer.isOpen()) syncMoonDrawer(now);
+    sendMoonLinkAbility('tide', undefined, high);
     hud.showToast(high ? 'The Moon raises the tide' : 'The Moon draws the tide low');
 }
 
@@ -2615,6 +2756,7 @@ const playCoopInteractionPair = (partnerUserId: string, interactionId: string, i
         const toPos = isAccepter ? wanderer.position : partner.currentPos;
         triggerStarlightTransfer(fromPos, toPos, 0xc4e2ff);
         if (friendshipModal.isOpen()) friendshipModal.refresh();
+        sendMoonLinkAbilitySnapshot();
         hud.showToast(`Moon Linked with ${partner.displayName}!`);
         return;
     }
@@ -3393,6 +3535,10 @@ const roomClient = new RoomClient({
         }, 580);
     },
     onRtcSignal: (fromUserId, signal) => {
+        if (isMoonLinkSignal(signal)) {
+            handleMoonLinkSignal(fromUserId, signal);
+            return;
+        }
         if (isScreenSignal(signal)) {
             void (async () => {
                 let allowed = hasScryFriendship(fromUserId);
@@ -3900,6 +4046,8 @@ const zoneManager: ZoneManager = new ZoneManager({
         getMoonWorldPosition: (out) => moonGuideWisp.getWorldPosition(out),
     },
     onZoneLoaded: (zone) => {
+        const wasMoonFollowing = moonLinkFollowingTransition;
+        moonLinkFollowingTransition = false;
         cinematic.cancel();
         wanderer.setCinematicPose(null);
         wanderer.stopPraying();
@@ -3933,6 +4081,17 @@ const zoneManager: ZoneManager = new ZoneManager({
         }
         fixedCamTarget = zone.fixedCameraTarget.clone();
         camTarget.copy(fixedCamTarget);
+        if (moonLinkedPartnerId && !wasMoonFollowing) {
+            moonLinkJustSentZoneAt = performance.now();
+            roomClient.sendRtcSignal(moonLinkedPartnerId, {
+                channel: 'moon_link',
+                kind: 'zone',
+                zoneId: zone.id,
+                x: wanderer.position.x,
+                z: wanderer.position.z,
+                facing: wanderer.facing,
+            });
+        }
         syncZoomLimits(zone.worldSize);
         fieldJournal.render(zone.moments, unlockedMoments);
         if (tryAwardZoneCompletion(zone)) {
