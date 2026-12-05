@@ -17,14 +17,12 @@ export interface CustomizationDrawerCallbacks {
     readonly onClose?: () => void;
     readonly onSelectCloak: (cloak: CloakId) => void;
     readonly onSelectHair: (hair: HairId) => void;
-    readonly onToggleHat: () => boolean;
     readonly onTogglePlayInstrument: (id: InstrumentId) => void;
     readonly onChangeInstrumentScale: (scale: number) => void;
 }
 
 export class CustomizationDrawer {
     private readonly elDrawer = document.getElementById('customize-drawer');
-    private readonly elToggleHat = document.getElementById('toggle-hat');
     private readonly elHairOptions = document.getElementById('hair-options');
     private readonly elHairActiveLabel = document.getElementById('hair-active-label');
     private readonly elInstrumentList = document.getElementById('instrument-list');
@@ -79,11 +77,6 @@ export class CustomizationDrawer {
         }
         this.syncUnlockedItems(new Set());
 
-        this.elToggleHat?.addEventListener('click', () => {
-            const wearing = callbacks.onToggleHat();
-            this.syncHat(wearing);
-        });
-
         this.elInstScaleSlider?.addEventListener('input', (e) => {
             const next = parseFloat((e.target as HTMLInputElement).value);
             callbacks.onChangeInstrumentScale(next);
@@ -132,11 +125,6 @@ export class CustomizationDrawer {
             const base = b.dataset.baseDescription ?? '';
             b.title = locked ? `${base} (Unlock at Shrine)` : base;
         }
-    }
-
-    public syncHat(wearHat: boolean): void {
-        this.elToggleHat?.classList.toggle('active', wearHat);
-        this.elToggleHat?.setAttribute('aria-checked', String(wearHat));
     }
 
     public syncInstruments(unlocked: ReadonlySet<InstrumentId>, playing: InstrumentId | null): void {

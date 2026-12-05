@@ -113,6 +113,24 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         costStarlight: 0,
     },
     {
+        id: 'lowPartedCurtain',
+        category: 'appearance',
+        shrineKind: 'forest',
+        label: 'Parted Curtain',
+        description: 'Low-falling parted hair with clean tapered fade and ahoge',
+        costSunmotes: 15,
+        costStarlight: 0,
+    },
+    {
+        id: 'twinBuns',
+        category: 'appearance',
+        shrineKind: 'forest',
+        label: 'Twin Buns',
+        description: 'Soft brow bangs topped with tidy twin buns and brass bands',
+        costSunmotes: 15,
+        costStarlight: 0,
+    },
+    {
         id: 'crescentCrown',
         category: 'appearance',
         shrineKind: 'salt',
@@ -120,6 +138,24 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         description: 'Lunar brass circlet and upturned crescent crest cradling a glowing star-prism',
         costSunmotes: 20,
         costStarlight: 2,
+    },
+    {
+        id: 'wolfCut',
+        category: 'appearance',
+        shrineKind: 'salt',
+        label: 'Wolf Cut',
+        description: 'Shaggy layered bangs with wind-feathered nape locks',
+        costSunmotes: 30,
+        costStarlight: 0,
+    },
+    {
+        id: 'highPonytail',
+        category: 'appearance',
+        shrineKind: 'salt',
+        label: 'Breeze Ponytail',
+        description: 'Side-swept bangs gathered into a sweeping high ponytail',
+        costSunmotes: 30,
+        costStarlight: 0,
     },
     {
         id: 'saltFrost',
@@ -220,7 +256,7 @@ export const CLOAK_PALETTES = {
 
 export type HairId = string;
 
-export const DEFAULT_HAIR_ID: HairId = 'twoBlockCurtain';
+export const DEFAULT_HAIR_ID: HairId = 'sweptCrop';
 
 export interface KeepsakeLoadout {
     cloakColor: CloakId;

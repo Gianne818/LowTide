@@ -17,6 +17,7 @@ declare module 'virtual:custom-zone-manifest' {
         readonly lanternIds: readonly string[];
         readonly wispIds: readonly string[];
         readonly defaultLitLanternIds: readonly string[];
+        readonly hasPavilion: boolean;
     }
     const manifest: readonly CustomZoneManifestEntry[];
     export default manifest;

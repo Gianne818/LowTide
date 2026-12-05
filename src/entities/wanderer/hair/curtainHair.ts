@@ -371,6 +371,6 @@ export const hairStyle: HairStyleDefinition = {
     id: 'lowPartedCurtain',
     label: 'Parted Curtain',
     description: 'Low-falling parted hair with clean tapered fade and ahoge',
-    order: 2,
+    order: 7,
     build: buildLowPartedCurtainHair,
 };

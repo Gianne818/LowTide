@@ -155,7 +155,7 @@ export class Wanderer {
         scene: THREE.Scene,
         initialCloak: CloakId = 'terracotta',
         wearHat = true,
-        initialHair: HairId = 'twoBlockCurtain',
+        initialHair: HairId = 'sweptCrop',
     ) {
         this.scene = scene;
         this.rig = new WandererRig(initialCloak, wearHat, initialHair);

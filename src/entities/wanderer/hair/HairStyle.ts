@@ -145,7 +145,7 @@ export interface HairStyleDefinition {
     readonly build: HairStyleBuilder;
 }
 
-export const DEFAULT_HAIR_ID = 'twoBlockCurtain';
+export const DEFAULT_HAIR_ID = 'sweptCrop';
 
 const NONE_HAIR_STYLE: HairStyleDefinition = {
     id: 'none',

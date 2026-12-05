@@ -91,7 +91,7 @@ export class WandererRig {
     constructor(
         initialCloak: CloakId = 'terracotta',
         _wearHat = false,
-        initialHair: HairId = 'twoBlockCurtain',
+        initialHair: HairId = 'sweptCrop',
     ) {
         this.root.add(this.bodyGroup);
 
@@ -609,7 +609,7 @@ export class WandererRig {
         this.cloakLiningMat.color.setHex(pal.lining);
     }
 
-    public setWearHat(_wearHat: boolean): void {}
+    public setWearHat(_wearHat: boolean): void { }
 
     private updateEyes(dt: number, isSitting: boolean): void {
         let desiredClosed = 0.0;
@@ -681,8 +681,8 @@ export class WandererRig {
         this.scarfTailR.rotation.x = THREE.MathUtils.lerp(
             this.scarfTailR.rotation.x,
             lift +
-                0.06 +
-                Math.cos(elapsedTime * flutterSpeed * 0.92 + 0.8) * (0.09 + windStrength * 0.15),
+            0.06 +
+            Math.cos(elapsedTime * flutterSpeed * 0.92 + 0.8) * (0.09 + windStrength * 0.15),
             Math.min(1, dt * 8),
         );
         this.scarfTailL.rotation.z = -0.12 + Math.sin(elapsedTime * 1.9) * 0.06;

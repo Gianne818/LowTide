@@ -39,6 +39,7 @@ function customZoneManifestPlugin(): Plugin {
                 lanternIds: string[];
                 wispIds: string[];
                 defaultLitLanternIds: string[];
+                hasPavilion: boolean;
             }> = [];
 
             for (const file of files) {
@@ -53,6 +54,7 @@ function customZoneManifestPlugin(): Plugin {
                 const lanternIds: string[] = [];
                 const wispIds: string[] = [];
                 const defaultLitLanternIds: string[] = [];
+                let hasPavilion = false;
                 for (let i = 0; i < props.length; i++) {
                     const p = props[i];
                     if (!p) continue;
@@ -70,6 +72,8 @@ function customZoneManifestPlugin(): Plugin {
                         }
                     } else if (p.type === 'wispSpot') {
                         wispIds.push(`${zd.id}:placed_wisp_${i + 1}`);
+                    } else if (p.type === 'pavilion') {
+                        hasPavilion = true;
                     }
                 }
                 manifest.push({
@@ -78,6 +82,7 @@ function customZoneManifestPlugin(): Plugin {
                     lanternIds,
                     wispIds,
                     defaultLitLanternIds,
+                    hasPavilion,
                 });
             }
 

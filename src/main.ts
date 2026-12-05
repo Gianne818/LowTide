@@ -129,7 +129,7 @@ const RESOLUTION_DPR: Record<ResolutionTier, number> = {
     low: 1.0,
     medium: 1.35,
     high: 1.75,
-    native: 2.5,
+    native: 3.0,
 };
 
 const SHADOW_CONFIG: Record<
@@ -558,7 +558,7 @@ const starTransferFx = {
 let maxPixelRatio = 1.5;
 const touchDevice = isTouchDevice();
 const renderer = new THREE.WebGLRenderer({
-    antialias: !touchDevice,
+    antialias: true,
     powerPreference: touchDevice ? 'low-power' : 'high-performance',
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
@@ -1047,27 +1047,17 @@ const TELEPORT_DESTINATIONS: readonly {
         stage: 'coral',
     },
     {
-        id: 'glass_flats_shoal',
-        label: 'Salt Shoal Approach',
-        subtitle: 'Glass Flats outer shore',
-        spawn: { x: 0, z: -5.2, facing: 0 },
-        stage: 'glass',
-    },
-    {
         id: 'glass_flats_basin',
         label: 'Starlight Mirror Basin',
-        subtitle: 'Glass Flats central shrine basin',
+        subtitle: 'Glass Flats central tea pavilion',
         spawn: { x: -1.8, z: 2.2, facing: 0 },
         stage: 'glass',
     },
-    {
-        id: 'glass_flats_zenith',
-        label: 'Zenith Spire',
-        subtitle: 'Glass Flats lunar sanctuary',
-        spawn: { x: 2.2, z: 7.4, facing: 0 },
-        stage: 'glass',
-    },
 ];
+const PAVILION_ZONE_IDS = new Set<ZoneId>([
+    'terraceMeadow',
+    ...customZoneManifest.filter((z) => z.hasPavilion).map((z) => z.id),
+]);
 const isTeleportOpen = (): boolean => elTeleportModal?.classList.contains('panel-visible') ?? false;
 const setTeleportOpen = (open: boolean): void => {
     if (!elTeleportModal) return;
@@ -1082,7 +1072,7 @@ const renderTeleportList = (): void => {
     const registeredIds = new Set(zoneManager.getRegisteredZones().map((z) => z.id));
     elTeleportList.innerHTML = '';
     for (const dest of TELEPORT_DESTINATIONS) {
-        if (!registeredIds.has(dest.id)) continue;
+        if (!registeredIds.has(dest.id) || !PAVILION_ZONE_IDS.has(dest.id)) continue;
         if (dest.stage === 'glass' && !saveData.glassFlatsTeleportUnlocked) continue;
         const isHere = dest.id === currentId;
         const btn = document.createElement('button');
@@ -1552,13 +1542,6 @@ const customizeDrawer = new CustomizationDrawer({
         wanderer.setHairStyle(hair);
         persist();
         sendCurrentOutfit();
-    },
-    onToggleHat: () => {
-        saveData.wearHat = !saveData.wearHat;
-        wanderer.setWearHat(saveData.wearHat);
-        persist();
-        sendCurrentOutfit();
-        return saveData.wearHat;
     },
     onTogglePlayInstrument: (id) => {
         audio.init();
@@ -2734,7 +2717,6 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     if (typeof raw.wearHat === 'boolean') {
         saveData.wearHat = raw.wearHat;
         wanderer.setWearHat(raw.wearHat);
-        customizeDrawer.syncHat(raw.wearHat);
     }
     if (typeof raw.waterWalkUnlocked === 'boolean') {
         saveData.waterWalkUnlocked = raw.waterWalkUnlocked;
@@ -4683,7 +4665,6 @@ syncZoomLimits();
 customizeDrawer.syncCloak(saveData.cloakColor);
 customizeDrawer.syncHair(saveData.hairStyle);
 customizeDrawer.syncUnlockedItems(unlockedItems);
-customizeDrawer.syncHat(saveData.wearHat);
 customizeDrawer.syncInstruments(unlockedInstruments, null);
 customizeDrawer.syncInstrumentScale(instrumentOverlay.getScale());
 settingsDrawer.syncMix(mix);
