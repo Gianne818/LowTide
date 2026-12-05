@@ -81,9 +81,12 @@ export function isInstrumentId(value: unknown): value is InstrumentId {
     return typeof value === 'string' && (INSTRUMENT_IDS as readonly string[]).includes(value);
 }
 
+export type ShrineKind = 'forest' | 'salt';
+
 export interface UnlockableItemSpec {
     readonly id: string;
     readonly category: ShrineCategory;
+    readonly shrineKind: ShrineKind;
     readonly label: string;
     readonly description: string;
     readonly costSunmotes: number;
@@ -94,6 +97,7 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
     {
         id: 'skyArrow',
         category: 'appearance',
+        shrineKind: 'forest',
         label: 'Sky Arrow',
         description: 'Luminous wind-seeker arrow mark across the crown and brow',
         costSunmotes: 15,
@@ -102,6 +106,7 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
     {
         id: 'loneAhoge',
         category: 'appearance',
+        shrineKind: 'forest',
         label: 'Ahoge',
         description: 'Single spirited crown ahoge sprout on a bare crown',
         costSunmotes: 15,
@@ -110,6 +115,7 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
     {
         id: 'crescentCrown',
         category: 'appearance',
+        shrineKind: 'salt',
         label: 'Crescent Crown',
         description: 'Lunar brass circlet and upturned crescent crest cradling a glowing star-prism',
         costSunmotes: 20,
@@ -118,6 +124,7 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
     {
         id: 'saltFrost',
         category: 'appearance',
+        shrineKind: 'salt',
         label: 'Salt-Frost Cloak',
         description: 'Pearlescent ice-blue cloak woven from Glass Flats salt mist',
         costSunmotes: 18,
@@ -126,6 +133,7 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
     {
         id: OCARINA_ITEM_ID,
         category: 'instruments',
+        shrineKind: 'forest',
         label: 'Coastal Ocarina',
         description: 'Glazed ceramic vessel flute humming with coastal breeze',
         costSunmotes: 0,
@@ -134,6 +142,7 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
     {
         id: WOODS_FOG_CLEAR_BLESSING_ID,
         category: 'blessings',
+        shrineKind: 'forest',
         label: 'Clear Woods Fog',
         description: 'Clears fog in Coral Isle Woods, Inner & Innermost Woods for 15 min',
         costSunmotes: 0,
@@ -142,6 +151,7 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
     {
         id: STILL_MIRROR_BLESSING_ID,
         category: 'blessings',
+        shrineKind: 'salt',
         label: 'Still Mirror',
         description: 'Calms Glass Flats glare and reveals starlight tracers on mirage paths for 15 min',
         costSunmotes: 0,
@@ -150,6 +160,7 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
     {
         id: SCRYING_CRYSTAL_ITEM_ID,
         category: 'blessings',
+        shrineKind: 'salt',
         label: 'Scrying Crystal',
         description: 'Personal reflection crystal prop — project your screen for Level 3 friends to watch along',
         costSunmotes: 0,

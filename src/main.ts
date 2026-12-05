@@ -4047,8 +4047,9 @@ const zoneManager: ZoneManager = new ZoneManager({
         playDistantBird: (vol, x, z) => audio.playDistantBird(vol, x, z),
         playJellyfishBounce: (x, z) => audio.playJellyfishBounce(x, z),
         playShrinePrayer: (x, z) => audio.playShrinePrayer(x, z),
-        openShrineModal: (shrinePos) => {
+        openShrineModal: (shrinePos, shrineKind = 'forest') => {
             closeAllDrawers();
+            shrineModal.setShrineKind(shrineKind);
             if (shrinePos) {
                 wanderer.startPraying(shrinePos.x, shrinePos.z);
                 shrineCamAnchor ??= new THREE.Vector3();

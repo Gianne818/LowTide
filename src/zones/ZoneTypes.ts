@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ToastOptions } from '../ui/HudController';
-import type { InstrumentId } from '../assets/palettes/cosmetics';
+import type { InstrumentId, ShrineKind } from '../assets/palettes/cosmetics';
 import type { CinematicSequenceSpec } from '../core/CinematicDirector';
 import type { TimeConfig, TimePaletteOverride } from '../assets/palettes/timePalettes';
 import type { Interactable } from '../entities/InteractableManager';
@@ -94,7 +94,7 @@ export interface ZoneBuildContext {
     playDistantBird(volume: number, x?: number, z?: number): void;
     playJellyfishBounce?(x?: number, z?: number): void;
     playShrinePrayer?(x?: number, z?: number): void;
-    openShrineModal?: (shrinePos?: { x: number; y: number; z: number }) => void;
+    openShrineModal?: (shrinePos?: { x: number; y: number; z: number }, shrineKind?: ShrineKind) => void;
     hasCoralTeleport?: () => boolean;
     openTeleportMap?: () => void;
     getCoralLanternProgress?: () => LanternProgress;

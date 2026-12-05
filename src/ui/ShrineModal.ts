@@ -4,6 +4,7 @@ import {
     STILL_MIRROR_BLESSING_ID,
     WOODS_FOG_CLEAR_BLESSING_ID,
     type ShrineCategory,
+    type ShrineKind,
     type UnlockableItemSpec,
 } from '../assets/palettes/cosmetics';
 
@@ -38,6 +39,8 @@ const EMPTY_COPY: Record<ShrineCategory, { title: string; detail: string }> = {
 
 export class ShrineModal {
     private readonly elModal = document.getElementById('shrine-modal');
+    private readonly elTitle = document.getElementById('shrine-modal-title');
+    private readonly elSubtitle = document.getElementById('shrine-modal-subtitle');
     private readonly elSunmotes = document.getElementById('shrine-sunmotes');
     private readonly elStarlight = document.getElementById('shrine-starlight');
     private readonly elList = document.getElementById('shrine-list');
@@ -45,6 +48,7 @@ export class ShrineModal {
         document.querySelectorAll<HTMLButtonElement>('#shrine-tabs button[data-shrine-tab]'),
     );
     private readonly callbacks: ShrineModalCallbacks;
+    private shrineKind: ShrineKind = 'forest';
     private activeTab: ShrineCategory = 'appearance';
     private sunmotes = 0;
     private starlight = 0;
@@ -89,6 +93,20 @@ export class ShrineModal {
         this.elModal.classList.toggle('panel-visible', open);
         this.elModal.classList.toggle('panel-hidden', !open);
         if (open) this.render();
+    }
+
+    public setShrineKind(kind: ShrineKind): void {
+        this.shrineKind = kind;
+        if (this.elTitle) {
+            this.elTitle.textContent = kind === 'salt' ? 'Salt Shrine' : 'Forest Shrine';
+        }
+        if (this.elSubtitle) {
+            this.elSubtitle.textContent =
+                kind === 'salt'
+                    ? 'Offer crystalline light from the salt flats'
+                    : 'Offer light gathered along the shore';
+        }
+        this.render();
     }
 
     public syncBalances(
@@ -197,7 +215,9 @@ export class ShrineModal {
 
     private render(): void {
         if (!this.elList) return;
-        const items = SHRINE_CATALOG.filter((i) => i.category === this.activeTab);
+        const items = SHRINE_CATALOG.filter(
+            (i) => i.category === this.activeTab && i.shrineKind === this.shrineKind,
+        );
         if (items.length === 0) {
             const empty = EMPTY_COPY[this.activeTab];
             this.elList.innerHTML = `

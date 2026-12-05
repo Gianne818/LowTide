@@ -2177,6 +2177,8 @@ export function createPlacedProp(
 
     if (shrineCtrl) {
         const shrine = shrineCtrl;
+        const isSaltShrine = spec.type === 'saltShrine';
+        const shrineKind = isSaltShrine ? ('salt' as const) : ('forest' as const);
         colliders.push({ x, z, r: 0.92 * s, topY: finalY + 2.15 * s });
         if (ctx) {
             const front = localToWorldXZ(x, z, yaw, s, 0, 0.85);
@@ -2186,13 +2188,13 @@ export function createPlacedProp(
                 z: front.z,
                 radius: 2.0 * Math.max(0.85, s),
                 cooldown: 2.0,
-                getLabel: () => 'Pray at Forest Shrine',
+                getLabel: () => (isSaltShrine ? 'Pray at Salt Shrine' : 'Pray at Forest Shrine'),
                 action: () => {
                     shrine.pray();
                     ctx.playWindChime(0.24, 2, x, z);
                     ctx.playShrinePrayer?.(x, z);
                     if (ctx.openShrineModal) {
-                        ctx.openShrineModal({ x, y: finalY, z });
+                        ctx.openShrineModal({ x, y: finalY, z }, shrineKind);
                     } else {
                         ctx.showToast('A warm stillness settles around the shrine');
                     }
