@@ -15,6 +15,29 @@ import {
 } from './wandererAssets';
 import { buildHairStyle, type HairStyleBuildResult } from './hair/HairStyle';
 
+let sharedPlayerGlowTex: THREE.CanvasTexture | null = null;
+function getPlayerGlowTexture(): THREE.CanvasTexture {
+    if (sharedPlayerGlowTex) return sharedPlayerGlowTex;
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+        const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+        g.addColorStop(0, 'rgba(255, 240, 200, 0.95)');
+        g.addColorStop(0.35, 'rgba(255, 224, 165, 0.42)');
+        g.addColorStop(0.7, 'rgba(200, 228, 255, 0.12)');
+        g.addColorStop(1, 'rgba(200, 228, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, size, size);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    sharedPlayerGlowTex = tex;
+    return tex;
+}
+
 export class WandererRig {
     public readonly root = new THREE.Group();
 
@@ -84,6 +107,23 @@ export class WandererRig {
         shadowDisc.rotation.x = -Math.PI / 2;
         shadowDisc.position.y = 0.03;
         this.root.add(shadowDisc);
+
+        // Mobile-friendly faint player aura (1 sprite quad, no PointLight) visible softly behind trees
+        const glowMat = new THREE.SpriteMaterial({
+            map: getPlayerGlowTexture(),
+            color: 0xffe9be,
+            transparent: true,
+            opacity: 0.14,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            depthTest: false,
+        });
+        const playerGlow = new THREE.Sprite(glowMat);
+        playerGlow.position.set(0, 0.82, 0);
+        playerGlow.scale.set(1.55, 1.55, 1);
+        playerGlow.renderOrder = 12;
+        this.bodyGroup.add(playerGlow);
+        this.mats.push(glowMat);
 
         // Textures & materials
         this.fabricTex = buildCloakFabricTexture();
