@@ -1004,6 +1004,22 @@ const setScryingOpen = (open: boolean): void => {
 };
 document.getElementById('btn-close-scrying')?.addEventListener('click', () => closeAllDrawers());
 
+const elMoonGuideConfirmModal = document.getElementById('moon-guide-confirm-modal');
+const elMoonGuideConfirmDesc = document.getElementById('moon-guide-confirm-desc');
+const isMoonGuideConfirmOpen = (): boolean =>
+    elMoonGuideConfirmModal?.classList.contains('panel-visible') ?? false;
+const setMoonGuideConfirmOpen = (open: boolean): void => {
+    if (!elMoonGuideConfirmModal) return;
+    elMoonGuideConfirmModal.classList.toggle('panel-visible', open);
+    elMoonGuideConfirmModal.classList.toggle('panel-hidden', !open);
+};
+document
+    .getElementById('btn-close-moon-guide-confirm')
+    ?.addEventListener('click', () => closeAllDrawers());
+document
+    .getElementById('btn-moon-guide-cancel')
+    ?.addEventListener('click', () => closeAllDrawers());
+
 const hasBlockingModalOpen = (): boolean =>
     entryPortal.isOpen() ||
     unifiedMenu.isOpen() ||
@@ -1012,7 +1028,8 @@ const hasBlockingModalOpen = (): boolean =>
     friendshipModal.isOpen() ||
     friendsDrawer.isOpen() ||
     isTeleportOpen() ||
-    isScryingOpen();
+    isScryingOpen() ||
+    isMoonGuideConfirmOpen();
 
 const hasOpenInterface = (): boolean =>
     hasBlockingModalOpen() ||
@@ -1060,6 +1077,7 @@ const closeAllDrawers = () => {
     friendsChatOverlay?.setOpen(false);
     setTeleportOpen(false);
     setScryingOpen(false);
+    setMoonGuideConfirmOpen(false);
     instrumentOverlay.setOpen(false);
     wanderer.setPlayingInstrument(null);
     customizeDrawer.syncInstruments(unlockedInstruments, null);
@@ -1525,10 +1543,7 @@ function refreshQuest(): void {
     refreshJourneyView();
 }
 
-function summonMoonGuide(): void {
-    if (!activeQuest || !activeQuest.canGuide) return;
-    const target = activeQuest.resolveTarget(buildQuestContext());
-    if (!target) return;
+function executeMoonGuideSummon(target: { readonly x: number; readonly y?: number; readonly z: number }): void {
     const from = new THREE.Vector3(
         wanderer.position.x,
         wanderer.position.y + 1.55,
@@ -1537,6 +1552,59 @@ function summonMoonGuide(): void {
     audio.init();
     audio.playWindChime(0.18, 2);
     moonGuideWisp.summon(from, target);
+}
+
+document.getElementById('btn-moon-guide-confirm')?.addEventListener('click', () => {
+    const quest = activeQuest;
+    if (!quest || !quest.canGuide) {
+        closeAllDrawers();
+        return;
+    }
+    const cost = quest.guideCostStarlight ?? 0;
+    if (resources.starlight < cost) {
+        closeAllDrawers();
+        hud.showToast(`Need ${cost} Starlight for Moon guidance`);
+        return;
+    }
+    const target = quest.resolveTarget(buildQuestContext());
+    closeAllDrawers();
+    if (!target) {
+        hud.showToast('Move closer to the woods trail to summon guidance');
+        return;
+    }
+    if (cost > 0) {
+        resources.starlight -= cost;
+        persist();
+        hud.syncResources(resources.sunmotes, resources.starlight);
+        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+        hud.showToast(`Offered ${cost} Starlight — follow the Moon`);
+    }
+    executeMoonGuideSummon(target);
+});
+
+function summonMoonGuide(): void {
+    if (!activeQuest || !activeQuest.canGuide) return;
+    const target = activeQuest.resolveTarget(buildQuestContext());
+    if (!target) {
+        hud.showToast('Explore Coral Isle Woods to locate the remaining lanterns');
+        return;
+    }
+    const cost = activeQuest.guideCostStarlight ?? 0;
+    if (cost > 0) {
+        if (resources.starlight < cost) {
+            hud.showToast(`Need ${cost} Starlight to summon Moon guidance in the woods`);
+            return;
+        }
+        closeAllDrawers();
+        if (elMoonGuideConfirmDesc) {
+            elMoonGuideConfirmDesc.textContent = `Sacrifice ${cost} Starlight so the Moon guides you toward the next unlit lantern?`;
+        }
+        setMoonGuideConfirmOpen(true);
+        syncInterfaceChrome();
+        hud.revealMobileHud();
+        return;
+    }
+    executeMoonGuideSummon(target);
 }
 
 const unifiedMenu = new UnifiedMenu({
@@ -1679,6 +1747,7 @@ function syncMoonDrawer(now = Date.now()): void {
         lunarShardCollected: Boolean(saveData.lunarShardCollected),
         isNight: true,
         canGuide: Boolean(activeQuest?.canGuide),
+        guideCostStarlight: activeQuest?.guideCostStarlight,
         tideLabel,
         tideDisabled: tideRemain > 0,
         walkLabel,

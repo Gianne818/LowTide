@@ -43,6 +43,7 @@ export interface QuestSnapshot {
     readonly detail?: string;
     readonly progress?: { readonly current: number; readonly total: number };
     readonly canGuide: boolean;
+    readonly guideCostStarlight?: number;
     readonly resolveTarget: (ctx: QuestContext) => QuestTarget | null;
 }
 
@@ -161,6 +162,37 @@ function terraceMainProgress(ctx: QuestContext): LanternProgress {
 
 function allTerraceLanternsLit(ctx: QuestContext): boolean {
     return LANTERN_PLACEMENTS.every((lantern) => terraceLanternLit(ctx, lantern.id));
+}
+
+function resolveMultiZoneLanternTarget(
+    ctx: QuestContext,
+    zones: readonly ZoneId[],
+    hubZone: ZoneId,
+): QuestTarget | null {
+    if (zones.includes(ctx.activeZoneId)) {
+        const unlitHere = (ctx.activeZone?.lanternPoints ?? []).filter(
+            (p) => !ctx.isLanternLit(ctx.activeZoneId, p.id),
+        );
+        if (unlitHere.length > 0) {
+            const nearest = nearestLantern(unlitHere, ctx.playerX, ctx.playerZ);
+            return nearest ? pointTarget(ctx, nearest) : null;
+        }
+        for (const zId of zones) {
+            if (zId === ctx.activeZoneId) continue;
+            const prog = ctx.getZoneLanternProgress(zId);
+            if (prog.total > 0 && prog.lit < prog.total) {
+                const direct = transitionTarget(ctx, zId);
+                if (direct) return direct;
+            }
+        }
+        if (ctx.activeZoneId !== hubZone) {
+            return transitionTarget(ctx, hubZone);
+        }
+        return null;
+    }
+    if (ctx.activeZoneId === TERRACE_ZONE_ID) return transitionTarget(ctx, 'openShallows');
+    if (ctx.activeZoneId === 'openShallows') return transitionTarget(ctx, CORAL_BEACH_ZONE_ID);
+    return transitionTarget(ctx, hubZone);
 }
 
 const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
@@ -332,8 +364,10 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                     'Unlit lanterns rest along the misted trails of Coral Isle Woods. Explore the groves and kindle what you discover.',
                 detail: `Coral Woods lanterns: ${progress.lit} / ${progress.total}`,
                 progress: { current: progress.lit, total: progress.total },
-                canGuide: false,
-                resolveTarget: () => null,
+                canGuide: true,
+                guideCostStarlight: 1,
+                resolveTarget: (context) =>
+                    resolveMultiZoneLanternTarget(context, CORAL_WOODS_ZONES, 'coral_isle_woods'),
             };
         },
     },
@@ -371,8 +405,10 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                     'Light the Mirror Lanterns across Glass Flats and align Lunar Tide Shift to solidify mirage bridges.',
                 detail: `Mirror lanterns: ${progress.lit} / ${progress.total}`,
                 progress: { current: progress.lit, total: progress.total },
-                canGuide: false,
-                resolveTarget: () => null,
+                canGuide: true,
+                guideCostStarlight: 1,
+                resolveTarget: (context) =>
+                    resolveMultiZoneLanternTarget(context, GLASS_FLATS_ZONES, 'glass_flats_basin'),
             };
         },
     },

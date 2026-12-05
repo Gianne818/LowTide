@@ -963,6 +963,36 @@
         </div>
     </aside>
 
+    <!-- Moon Guidance Starlight Confirmation Modal -->
+    <aside id="moon-guide-confirm-modal"
+        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-2rem)] max-w-[360px] glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/12">
+            <div>
+                <h2 class="serif-title text-base tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Moon Guidance</h2>
+                <p class="text-[11px] text-[#b6e8ff]/80 mt-0.5">Reveal an unlit forest lantern</p>
+            </div>
+            <button id="btn-close-moon-guide-confirm" type="button"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+        <p id="moon-guide-confirm-desc" class="text-xs leading-relaxed text-[#f8f5ee]/90 mb-4">
+            Sacrifice <span class="text-[#bddaff] font-medium">1 Starlight</span> so the Moon guides you toward the nearest unlit lantern?
+        </p>
+        <div class="flex items-center justify-end gap-2">
+            <button id="btn-moon-guide-cancel" type="button"
+                class="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs text-[#f8f5ee] cursor-pointer transition">
+                Cancel
+            </button>
+            <button id="btn-moon-guide-confirm" type="button"
+                class="px-3.5 py-1.5 rounded-xl bg-[#547eff]/35 hover:bg-[#547eff]/50 border border-[#89b8ff]/55 text-xs font-medium text-[#e6f2ff] cursor-pointer transition">
+                Offer 1 Starlight
+            </button>
+        </div>
+    </aside>
+
     <!-- Friendship Tree Modal (Long-press / tap another Wanderer) -->
     <aside id="friendship-modal"
         class="friend-sheet fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[368px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll panel-hidden">

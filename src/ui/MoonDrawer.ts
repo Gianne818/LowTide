@@ -15,6 +15,7 @@ export interface MoonDrawerView {
     readonly lunarShardCollected: boolean;
     readonly isNight: boolean;
     readonly canGuide: boolean;
+    readonly guideCostStarlight?: number;
     readonly tideLabel: string;
     readonly tideDisabled: boolean;
     readonly walkLabel: string;
@@ -136,7 +137,9 @@ export class MoonDrawer {
         if (this.elGuideBtn) {
             this.elGuideBtn.classList.toggle('hidden', !view.canGuide);
             this.elGuideBtn.disabled = !view.canGuide;
-            this.elGuideBtn.textContent = 'Summon Moon Guide (G)';
+            this.elGuideBtn.textContent = view.guideCostStarlight
+                ? `Summon Moon Guide (${view.guideCostStarlight} Starlight)`
+                : 'Summon Moon Guide (G)';
         }
 
         const lv2 = view.moonLevel >= 2;
