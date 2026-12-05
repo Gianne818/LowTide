@@ -121,6 +121,7 @@ export class ScryingCrystal {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
 
         const moteMat = new THREE.MeshBasicMaterial({

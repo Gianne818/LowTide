@@ -66,6 +66,7 @@ export class KitsuneShrineMaiden {
             roughness: 0.32,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
         this.hakamaMat = new THREE.MeshStandardMaterial({
             color: 0x45c8be,
@@ -76,6 +77,7 @@ export class KitsuneShrineMaiden {
             roughness: 0.38,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
         this.trimMat = new THREE.MeshStandardMaterial({
             color: 0xff7b6b,
@@ -86,6 +88,7 @@ export class KitsuneShrineMaiden {
             roughness: 0.35,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
         this.tailMat = new THREE.MeshStandardMaterial({
             color: 0x8efcf0,
@@ -131,6 +134,7 @@ export class KitsuneShrineMaiden {
             opacity: 0.0,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
             blending: THREE.AdditiveBlending,
         });
         this.wispMat = new THREE.MeshBasicMaterial({

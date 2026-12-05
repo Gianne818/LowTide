@@ -71,6 +71,7 @@ export class SaltShrine {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
         this.mats.push(stoneMat, trimMat, crystalMat, this.coreMat, this.moonRingMat, this.haloMat);
 

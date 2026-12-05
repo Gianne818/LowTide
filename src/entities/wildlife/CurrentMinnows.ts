@@ -318,6 +318,7 @@ export class CurrentMinnows {
             depthWrite: false,
             blending: THREE.AdditiveBlending,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
         this.ribbonMesh = new THREE.Mesh(this.ribbonGeo, this.ribbonMat);
         this.ribbonMesh.renderOrder = 3;

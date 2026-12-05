@@ -312,6 +312,7 @@ export class TeaPavilion {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
         this.bellWaveMesh = new THREE.Mesh(bellWaveGeo, this.bellWaveMat);
         this.bellWaveMesh.position.set(1.85, colHeight - 0.56, 1.65);

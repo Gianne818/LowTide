@@ -311,6 +311,7 @@ export class MistField {
             transparent: true,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
 
         this.inst = new THREE.InstancedMesh(sharedPlaneGeo, this.mat, samples.length);

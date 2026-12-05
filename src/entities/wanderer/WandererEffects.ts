@@ -59,6 +59,7 @@ export class WandererEffects {
             opacity: 0.0,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
         this.waterHaloMesh = new THREE.Mesh(haloGeo, haloMat);
         this.waterHaloMesh.rotation.x = -Math.PI / 2;
@@ -92,6 +93,7 @@ export class WandererEffects {
             transparent: true,
             opacity: 0.0,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
             depthWrite: false,
         });
         this.waypointRing = new THREE.Mesh(ringGeo, ringMat);
@@ -105,6 +107,7 @@ export class WandererEffects {
             transparent: true,
             opacity: 0.0,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
         });
@@ -149,6 +152,7 @@ export class WandererEffects {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
         this.glideRing = new THREE.Mesh(glideRingGeo, glideRingMat);
         this.glideRing.position.y = 0.045;

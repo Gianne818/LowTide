@@ -251,6 +251,7 @@ export class ForestWispSystem {
             transparent: true,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
             blending: THREE.AdditiveBlending,
         });
         this.mantleMesh = new THREE.InstancedMesh(this.mantleGeo, this.mantleMat, MAX_WISPS);

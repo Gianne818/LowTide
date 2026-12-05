@@ -60,9 +60,9 @@ import { openShallowsZone } from './zones/openShallows';
 import {
     buildCustomZoneDefinition,
     CORAL_WOODS_ZONES,
+    getCustomZoneLoaders,
+    getCustomZoneManifest,
     GLASS_FLATS_ZONES,
-    loadCustomZoneData,
-    loadCustomZoneDefinitions,
 } from './zones/customZone';
 import { LANTERN_PLACEMENTS } from './zones/terraceMeadow/layout';
 import terracePlacedProps from './zones/terraceMeadow/placedProps.json';
@@ -191,33 +191,21 @@ interface LowtideSave {
     moonGlideCooldownUntilMs?: number;
 }
 
-const customZoneDataList = loadCustomZoneData();
+const customZoneManifest = getCustomZoneManifest();
 const CORAL_WOODS_LANTERN_IDS: Record<string, string[]> = {};
 const GLASS_FLATS_LANTERN_IDS: Record<string, string[]> = {};
 const CORAL_WOODS_WISP_IDS: Record<string, string[]> = {};
 const GLASS_FLATS_WISP_IDS: Record<string, string[]> = {};
-for (const zd of customZoneDataList) {
-    if (CORAL_WOODS_ZONES.includes(zd.id)) {
-        CORAL_WOODS_LANTERN_IDS[zd.id] = (zd.props ?? [])
-            .map((p, i) => (p.type === 'lantern' ? `placed_lantern_${i + 1}` : null))
-            .filter((id): id is string => id !== null);
-        CORAL_WOODS_WISP_IDS[zd.id] = (zd.props ?? [])
-            .map((p, i) => (p.type === 'wispSpot' ? `${zd.id}:placed_wisp_${i + 1}` : null))
-            .filter((id): id is string => id !== null);
+for (const zm of customZoneManifest) {
+    if (CORAL_WOODS_ZONES.includes(zm.id)) {
+        CORAL_WOODS_LANTERN_IDS[zm.id] = zm.lanternIds.filter((id) =>
+            id.startsWith('placed_lantern_'),
+        );
+        CORAL_WOODS_WISP_IDS[zm.id] = [...zm.wispIds];
     }
-    if (GLASS_FLATS_ZONES.includes(zd.id)) {
-        GLASS_FLATS_LANTERN_IDS[zd.id] = (zd.props ?? [])
-            .map((p, i) =>
-                p.type === 'mirrorLantern'
-                    ? `placed_mirror_lantern_${i + 1}`
-                    : p.type === 'lantern'
-                      ? `placed_lantern_${i + 1}`
-                      : null,
-            )
-            .filter((id): id is string => id !== null);
-        GLASS_FLATS_WISP_IDS[zd.id] = (zd.props ?? [])
-            .map((p, i) => (p.type === 'wispSpot' ? `${zd.id}:placed_wisp_${i + 1}` : null))
-            .filter((id): id is string => id !== null);
+    if (GLASS_FLATS_ZONES.includes(zm.id)) {
+        GLASS_FLATS_LANTERN_IDS[zm.id] = [...zm.lanternIds];
+        GLASS_FLATS_WISP_IDS[zm.id] = [...zm.wispIds];
     }
 }
 
@@ -231,17 +219,10 @@ function getDefaultLitLanterns(): Record<string, string[]> {
     const out: Record<string, string[]> = {
         terraceMeadow: [...LANTERN_PLACEMENTS.filter((l) => l.defaultLit).map((l) => l.id), ...placedDefaults],
     };
-    for (const zd of customZoneDataList) {
-        const defaults = (zd.props ?? [])
-            .map((p, i) => {
-                if (p.type === 'lantern' && p.variant !== 'Unlit') return `placed_lantern_${i + 1}`;
-                if (p.type === 'mirrorLantern' && p.variant === 'Lit') {
-                    return `placed_mirror_lantern_${i + 1}`;
-                }
-                return null;
-            })
-            .filter((id): id is string => id !== null);
-        if (defaults.length > 0) out[zd.id] = defaults;
+    for (const zm of customZoneManifest) {
+        if (zm.defaultLitLanternIds.length > 0) {
+            out[zm.id] = [...zm.defaultLitLanternIds];
+        }
     }
     return out;
 }
@@ -490,6 +471,7 @@ const acceptRingMat = new THREE.MeshBasicMaterial({
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
 });
 const acceptRingMesh = new THREE.Mesh(acceptRingGeo, acceptRingMat);
 acceptRingMesh.frustumCulled = false;
@@ -1404,7 +1386,7 @@ const settingsDrawer = new SettingsDrawer({
         persist();
         const cur = zoneManager.getCurrent();
         if (cur && wasLowEffects !== (graphicsSettings.effects === 'low')) {
-            zoneManager.loadZone(cur.id, {
+            void zoneManager.loadZoneAsync(cur.id, {
                 x: wanderer.position.x,
                 z: wanderer.position.z,
                 facing: wanderer.facing,
@@ -1425,7 +1407,7 @@ const settingsDrawer = new SettingsDrawer({
         persist();
         const cur = zoneManager.getCurrent();
         if (cur && wasLowEffects !== (graphicsSettings.effects === 'low')) {
-            zoneManager.loadZone(cur.id, {
+            void zoneManager.loadZoneAsync(cur.id, {
                 x: wanderer.position.x,
                 z: wanderer.position.z,
                 facing: wanderer.facing,
@@ -4529,7 +4511,7 @@ if (import.meta.env.DEV) {
                     getZone: () => zoneManager.getCurrent(),
                     getZones: () => zoneManager.getRegisteredZones(),
                     switchZone: (id) => {
-                        zoneManager.loadZone(id);
+                        void zoneManager.loadZoneAsync(id);
                     },
                     registerZone: (data) => {
                         zoneManager.register(buildCustomZoneDefinition(data));
@@ -4644,19 +4626,24 @@ if (import.meta.env.DEV) {
 
 zoneManager.register(terraceMeadowZone);
 zoneManager.register(openShallowsZone);
-for (const customZone of loadCustomZoneDefinitions()) {
-    zoneManager.register(customZone);
+for (const customZone of getCustomZoneLoaders()) {
+    zoneManager.registerLazy(customZone.id, customZone.name, customZone.load);
 }
 
 const registeredIds = new Set(zoneManager.getRegisteredZones().map((z) => z.id));
 if (pendingResume && registeredIds.has(pendingResume.zoneId)) {
-    zoneManager.loadZone(pendingResume.zoneId, {
-        x: pendingResume.x,
-        z: pendingResume.z,
-        facing: pendingResume.facing,
-        onPier: pendingResume.onPier,
-    });
-    if (pendingResume.open) toggleEditorFn?.();
+    const resume = pendingResume;
+    if (resume.open) isEditorMode = true;
+    void zoneManager
+        .loadZoneAsync(resume.zoneId, {
+            x: resume.x,
+            z: resume.z,
+            facing: resume.facing,
+            onPier: resume.onPier,
+        })
+        .then(() => {
+            if (resume.open) toggleEditorFn?.();
+        });
 } else {
     zoneManager.loadZone('terraceMeadow');
 }

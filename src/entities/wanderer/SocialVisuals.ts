@@ -151,6 +151,7 @@ export class SparkBurstManager {
             transparent: true,
             opacity: 0.95,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
             depthWrite: false,
         });
         const ring = new THREE.Mesh(this.ringGeo, ringMat);

@@ -9,3 +9,15 @@ interface ImportMetaEnv {
 interface ImportMeta {
     readonly env: ImportMetaEnv;
 }
+
+declare module 'virtual:custom-zone-manifest' {
+    export interface CustomZoneManifestEntry {
+        readonly id: string;
+        readonly name: string;
+        readonly lanternIds: readonly string[];
+        readonly wispIds: readonly string[];
+        readonly defaultLitLanternIds: readonly string[];
+    }
+    const manifest: readonly CustomZoneManifestEntry[];
+    export default manifest;
+}

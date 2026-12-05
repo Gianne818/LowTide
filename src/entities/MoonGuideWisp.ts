@@ -426,6 +426,7 @@ export class MoonGuideWisp {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
         this.abilityWaveMesh = new THREE.Mesh(waveGeo, this.abilityWaveMat);
         this.abilityWaveMesh.scale.setScalar(0.001);
@@ -467,6 +468,7 @@ export class MoonGuideWisp {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
         this.abilityMaterials.push(this.emergeMat);
         const emergeRingGeo = new THREE.RingGeometry(0.28, 0.34, 32);
@@ -489,6 +491,7 @@ export class MoonGuideWisp {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
         this.glideRing = new THREE.Mesh(glideRingGeo, this.glideRingMat);
         this.glideRing.visible = true;

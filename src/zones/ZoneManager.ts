@@ -19,9 +19,15 @@ export interface ZoneManagerDeps {
 
 export class ZoneManager {
     private readonly registry = new Map<ZoneId, ZoneDefinition>();
+    private readonly lazyRegistry = new Map<
+        ZoneId,
+        { readonly name: string; readonly loader: () => Promise<ZoneDefinition> }
+    >();
+    private readonly pendingLoads = new Map<ZoneId, Promise<ZoneDefinition>>();
     private readonly deps: ZoneManagerDeps;
     private activeZone: ZoneInstance | null = null;
     private transitioning = false;
+    private disposed = false;
     private transitionTimers: number[] = [];
 
     constructor(deps: ZoneManagerDeps) {
@@ -34,14 +40,70 @@ export class ZoneManager {
 
     public register(definition: ZoneDefinition): void {
         this.registry.set(definition.id, definition);
+        this.lazyRegistry.delete(definition.id);
+        this.pendingLoads.delete(definition.id);
+    }
+
+    public registerLazy(id: ZoneId, name: string, loader: () => Promise<ZoneDefinition>): void {
+        if (this.registry.has(id)) return;
+        this.lazyRegistry.set(id, { name, loader });
     }
 
     public getCurrent(): ZoneInstance | null {
         return this.activeZone;
     }
 
+    public getZoneName(id: ZoneId): string | undefined {
+        return this.registry.get(id)?.name ?? this.lazyRegistry.get(id)?.name;
+    }
+
     public getRegisteredZones(): ZoneDefinition[] {
-        return Array.from(this.registry.values());
+        const out: ZoneDefinition[] = Array.from(this.registry.values());
+        for (const [id, entry] of this.lazyRegistry) {
+            if (this.registry.has(id)) continue;
+            out.push({
+                id,
+                name: entry.name,
+                moments: [],
+                build: () => {
+                    throw new Error(`Zone "${id}" is lazy and must be loaded with loadZoneAsync().`);
+                },
+            });
+        }
+        return out;
+    }
+
+    private async ensureLoaded(id: ZoneId): Promise<ZoneDefinition> {
+        const existing = this.registry.get(id);
+        if (existing) return existing;
+
+        const inFlight = this.pendingLoads.get(id);
+        if (inFlight) return inFlight;
+
+        const lazy = this.lazyRegistry.get(id);
+        if (!lazy) {
+            throw new Error(`Zone "${id}" is not registered.`);
+        }
+
+        const promise = lazy
+            .loader()
+            .then((def) => {
+                this.registry.set(id, def);
+                this.lazyRegistry.delete(id);
+                this.pendingLoads.delete(id);
+                return def;
+            })
+            .catch((err) => {
+                this.pendingLoads.delete(id);
+                throw err;
+            });
+        this.pendingLoads.set(id, promise);
+        return promise;
+    }
+
+    public async loadZoneAsync(id: ZoneId, spawnOverride?: SpawnPoint): Promise<ZoneInstance> {
+        await this.ensureLoaded(id);
+        return this.loadZone(id, spawnOverride);
     }
 
     public loadZone(id: ZoneId, spawnOverride?: SpawnPoint): ZoneInstance {
@@ -100,18 +162,32 @@ export class ZoneManager {
         this.deps.wanderer.clearPath();
         onFade?.(true);
 
-        const swapTimer = window.setTimeout(() => {
-            this.loadZone(id, spawnOverride);
-            const revealTimer = window.setTimeout(() => {
-                onFade?.(false);
-                this.transitioning = false;
-            }, 90);
-            this.transitionTimers.push(revealTimer);
-        }, 520);
-        this.transitionTimers.push(swapTimer);
+        const fadeDelay = new Promise<void>((resolve) => {
+            const swapTimer = window.setTimeout(resolve, 520);
+            this.transitionTimers.push(swapTimer);
+        });
+
+        void Promise.all([fadeDelay, this.ensureLoaded(id)])
+            .then(() => {
+                if (this.disposed) return;
+                this.loadZone(id, spawnOverride);
+                const revealTimer = window.setTimeout(() => {
+                    onFade?.(false);
+                    this.transitioning = false;
+                }, 90);
+                this.transitionTimers.push(revealTimer);
+            })
+            .catch((err) => {
+                console.error(`Failed to transition to zone "${id}":`, err);
+                if (!this.disposed) {
+                    onFade?.(false);
+                    this.transitioning = false;
+                }
+            });
     }
 
     public dispose(): void {
+        this.disposed = true;
         for (const t of this.transitionTimers) window.clearTimeout(t);
         this.transitionTimers = [];
         if (!this.activeZone) return;

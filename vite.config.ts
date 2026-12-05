@@ -8,6 +8,105 @@ const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BUILTIN_ZONES = new Set(['terraceMeadow', 'openShallows']);
 const VALID_THEMES = new Set(['sand', 'meadow', 'shallows', 'saltflats']);
 const ZONE_SLUG_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const VIRTUAL_CUSTOM_ZONE_MANIFEST_ID = 'virtual:custom-zone-manifest';
+const RESOLVED_CUSTOM_ZONE_MANIFEST_ID = '\0' + VIRTUAL_CUSTOM_ZONE_MANIFEST_ID;
+
+function customZoneManifestPlugin(): Plugin {
+    const customDir = path.resolve(ROOT_DIR, 'src/zones/custom');
+
+    return {
+        name: 'lowtide-custom-zone-manifest',
+        resolveId(id) {
+            if (id === VIRTUAL_CUSTOM_ZONE_MANIFEST_ID) {
+                return RESOLVED_CUSTOM_ZONE_MANIFEST_ID;
+            }
+            return null;
+        },
+        async load(id) {
+            if (id !== RESOLVED_CUSTOM_ZONE_MANIFEST_ID) return null;
+            let files: string[] = [];
+            try {
+                files = (await fs.readdir(customDir))
+                    .filter((f) => f.endsWith('.json'))
+                    .sort();
+            } catch {
+                files = [];
+            }
+
+            const manifest: Array<{
+                id: string;
+                name: string;
+                lanternIds: string[];
+                wispIds: string[];
+                defaultLitLanternIds: string[];
+            }> = [];
+
+            for (const file of files) {
+                const raw = await fs.readFile(path.join(customDir, file), 'utf8');
+                const zd = JSON.parse(raw) as {
+                    id?: string;
+                    name?: string;
+                    props?: Array<{ type?: string; variant?: string }>;
+                };
+                if (typeof zd.id !== 'string' || typeof zd.name !== 'string') continue;
+                const props = Array.isArray(zd.props) ? zd.props : [];
+                const lanternIds: string[] = [];
+                const wispIds: string[] = [];
+                const defaultLitLanternIds: string[] = [];
+                for (let i = 0; i < props.length; i++) {
+                    const p = props[i];
+                    if (!p) continue;
+                    if (p.type === 'lantern') {
+                        const lid = `placed_lantern_${i + 1}`;
+                        lanternIds.push(lid);
+                        if (p.variant !== 'Unlit') {
+                            defaultLitLanternIds.push(lid);
+                        }
+                    } else if (p.type === 'mirrorLantern') {
+                        const lid = `placed_mirror_lantern_${i + 1}`;
+                        lanternIds.push(lid);
+                        if (p.variant === 'Lit') {
+                            defaultLitLanternIds.push(lid);
+                        }
+                    } else if (p.type === 'wispSpot') {
+                        wispIds.push(`${zd.id}:placed_wisp_${i + 1}`);
+                    }
+                }
+                manifest.push({
+                    id: zd.id,
+                    name: zd.name,
+                    lanternIds,
+                    wispIds,
+                    defaultLitLanternIds,
+                });
+            }
+
+            return `export default ${JSON.stringify(manifest)};`;
+        },
+        configureServer(server) {
+            const onFsChange = (filePath: string): void => {
+                if (filePath.startsWith(customDir + path.sep) && filePath.endsWith('.json')) {
+                    const mod = server.moduleGraph.getModuleById(RESOLVED_CUSTOM_ZONE_MANIFEST_ID);
+                    if (mod) {
+                        server.moduleGraph.invalidateModule(mod);
+                    }
+                }
+            };
+            server.watcher.on('add', onFsChange);
+            server.watcher.on('unlink', onFsChange);
+            server.watcher.on('change', onFsChange);
+        },
+        handleHotUpdate({ file, server }) {
+            if (file.startsWith(customDir + path.sep) && file.endsWith('.json')) {
+                const mod = server.moduleGraph.getModuleById(RESOLVED_CUSTOM_ZONE_MANIFEST_ID);
+                if (mod) {
+                    server.moduleGraph.invalidateModule(mod);
+                    return [mod];
+                }
+            }
+        },
+    };
+}
 
 async function readJsonBody(req: AsyncIterable<Buffer | string>): Promise<Record<string, unknown>> {
     const chunks: Buffer[] = [];
@@ -204,5 +303,5 @@ function sceneEditorSavePlugin(): Plugin {
 }
 
 export default defineConfig({
-    plugins: [tailwindcss(), sceneEditorSavePlugin()],
+    plugins: [tailwindcss(), customZoneManifestPlugin(), sceneEditorSavePlugin()],
 });

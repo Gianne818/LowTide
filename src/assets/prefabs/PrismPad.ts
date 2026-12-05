@@ -122,6 +122,7 @@ export class PrismPad {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
 
         this.pulseRingMat = new THREE.MeshBasicMaterial({
@@ -131,6 +132,7 @@ export class PrismPad {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
 
         this.mats.push(

@@ -119,6 +119,7 @@ export class MirageBridge {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
 
         const tracerMat = new THREE.MeshBasicMaterial({

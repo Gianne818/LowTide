@@ -135,6 +135,7 @@ export class BellJellyfish {
             transparent: true,
             opacity: 0.42,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
             depthWrite: false,
         });
         const haloMesh = new THREE.Mesh(haloGeo, this.haloMat);

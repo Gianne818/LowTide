@@ -103,6 +103,7 @@ export class TidepoolMirror {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
 
         this.burstRingMat = new THREE.MeshBasicMaterial({
@@ -112,6 +113,7 @@ export class TidepoolMirror {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
         });
 
         const dropletMat = new THREE.MeshBasicMaterial({

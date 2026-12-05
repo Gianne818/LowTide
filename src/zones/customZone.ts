@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import customZoneManifest, { type CustomZoneManifestEntry } from 'virtual:custom-zone-manifest';
 import { applyFogClearingToObject } from '../assets/prefabs/MistField';
 import { buildTerrainTexture } from '../assets/textures/terrainPainter';
 import { createTerrainHooks, mountPlacedProps, type PlacedZoneFile } from './placedProps';
@@ -196,14 +197,30 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
     };
 }
 
-export function loadCustomZoneData(): CustomZoneData[] {
-    const modules = import.meta.glob<CustomZoneData>('./custom/*.json', {
-        eager: true,
-        import: 'default',
-    });
-    return Object.values(modules);
+export type { CustomZoneManifestEntry };
+
+const customZoneModules = import.meta.glob<CustomZoneData>('./custom/*.json', {
+    import: 'default',
+});
+
+export function getCustomZoneManifest(): readonly CustomZoneManifestEntry[] {
+    return customZoneManifest;
 }
 
-export function loadCustomZoneDefinitions(): ZoneDefinition[] {
-    return loadCustomZoneData().map(buildCustomZoneDefinition);
+export function getCustomZoneLoaders(): Array<{
+    id: ZoneId;
+    name: string;
+    load: () => Promise<ZoneDefinition>;
+}> {
+    const loaders: Array<{ id: ZoneId; name: string; load: () => Promise<ZoneDefinition> }> = [];
+    for (const entry of customZoneManifest) {
+        const loader = customZoneModules[`./custom/${entry.id}.json`];
+        if (!loader) continue;
+        loaders.push({
+            id: entry.id,
+            name: entry.name,
+            load: async () => buildCustomZoneDefinition(await loader()),
+        });
+    }
+    return loaders;
 }

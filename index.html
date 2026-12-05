@@ -442,32 +442,32 @@
     </div>
 
     <aside id="friends-chat-popover"
-        class="fixed bottom-16 right-4 sm:bottom-20 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[310px] glass-drawer rounded-2xl p-3.5 transition-all duration-200 panel-hidden">
-        <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-white/12">
+        class="fixed bottom-16 right-4 sm:bottom-20 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[320px] glass-drawer p-4 panel-hidden">
+        <div class="flex items-start justify-between gap-2 pb-2.5 mb-2.5 border-b border-white/8">
             <div class="min-w-0">
-                <div class="text-xs font-semibold tracking-wider uppercase text-[#fbf8f1]">Friends Chat</div>
-                <div id="friends-chat-subtitle" class="text-[10.5px] text-white/60 truncate">Visible only to your
+                <div class="serif-title text-[19px] font-medium text-[#fcfaf5] leading-tight">Friends Chat</div>
+                <div id="friends-chat-subtitle" class="text-[11.5px] text-white/55 truncate mt-0.5">Visible only to your
                     friends</div>
             </div>
             <button id="btn-close-friends-chat" type="button" aria-label="Close Friends Chat"
-                class="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition shrink-0">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                class="menu-close-btn w-8 h-8 cursor-pointer shrink-0">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
         </div>
-        <div id="friends-chat-log"
-            class="max-h-[150px] overflow-y-auto cozy-scroll rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-1.5 text-xs mb-2.5">
+        <div id="friends-chat-log" class="friend-chat-log cozy-scroll text-xs mb-2.5">
         </div>
-        <form id="friends-chat-form" class="flex items-center gap-2">
-            <input id="friends-chat-input" type="text" maxlength="240" placeholder="Say something to friends..."
-                class="entry-input text-xs py-2 min-h-[36px]" />
-            <button type="submit" class="hair-btn selected shrink-0 min-h-[36px] cursor-pointer">Send</button>
+        <form id="friends-chat-form" class="friend-composer flex items-center gap-1.5">
+            <input id="friends-chat-input" type="text" maxlength="240" placeholder="Say something to friends…"
+                class="friend-composer-input" />
+            <button type="submit" class="friend-btn is-primary shrink-0 cursor-pointer">Send</button>
         </form>
     </aside>
 
     <div id="coop-banner"
-        class="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-30 glass-drawer rounded-2xl px-4 py-2.5 hidden items-center gap-3 max-w-[calc(100vw-2rem)]">
+        class="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-30 glass-drawer px-4 py-2.5 hidden items-center gap-3 max-w-[calc(100vw-2rem)]">
         <span id="coop-banner-text" class="text-xs sm:text-[13px] text-[#fcfaf5] font-medium truncate"></span>
         <div class="flex items-center gap-1.5 shrink-0">
             <button id="btn-coop-accept" type="button" class="hair-btn selected cursor-pointer">Accept</button>
@@ -488,24 +488,24 @@
     </div>
 
     <aside id="customize-drawer" aria-hidden="true"
-        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
+        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[380px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer p-5 sm:p-6 panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-4 mb-2 border-b border-white/8">
             <div>
-                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Customize</h2>
-                <p class="text-[11px] text-white/60 mt-0.5">Keepsakes, wardrobe &amp; instruments</p>
+                <h2 class="serif-title text-[24px] font-medium text-[#fcfaf5] leading-tight">Customize</h2>
+                <p class="text-[12.5px] text-white/55 mt-0.5">Keepsakes, wardrobe &amp; instruments</p>
             </div>
             <button id="btn-close-customize" type="button" aria-label="Close Customize"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition shrink-0">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
         </div>
 
-        <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
-            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Appearance</h3>
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-[#f8f5ee]">Cloak Dye</span>
+        <section class="divide-y divide-white/8">
+            <div class="py-3.5 flex items-center justify-between gap-3">
+                <span class="setting-name">Cloak Dye</span>
                 <div class="flex items-center gap-2" id="cloak-swatches">
                     <button type="button" class="swatch-btn selected" data-cloak="terracotta" style="background:#d96f49"
                         title="Terracotta"></button>
@@ -520,49 +520,50 @@
                 </div>
             </div>
 
-            <div class="space-y-1.5">
+            <div class="py-3.5 space-y-2.5">
                 <div class="flex items-center justify-between">
-                    <span class="text-xs font-medium text-[#f8f5ee]">Hair Style</span>
-                    <span id="hair-active-label" class="text-[11px] text-white/55">Two-Block</span>
+                    <span class="setting-name">Hair Style</span>
+                    <span id="hair-active-label" class="text-xs text-[#e9c983]">Two-Block</span>
                 </div>
                 <div id="hair-options" class="grid grid-cols-2 gap-1.5"></div>
             </div>
 
-            <div class="flex items-center justify-between gap-3">
-                <div>
-                    <div class="text-xs font-medium text-[#f8f5ee]">Woven Straw Hat</div>
-                    <div class="text-[11px] text-white/55">Traditional coastal kasa</div>
+            <div class="py-3.5 flex items-center justify-between gap-3">
+                <div class="setting-label">
+                    <span class="setting-name">Woven Straw Hat</span>
+                    <span class="setting-desc">Traditional coastal kasa</span>
                 </div>
                 <button id="toggle-hat" type="button" class="toggle-track active" role="switch" aria-checked="true">
                     <span class="toggle-thumb"></span>
                 </button>
             </div>
-        </section>
 
-        <section class="space-y-2.5">
-            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Instruments</h3>
-            <div id="instrument-list" class="space-y-2"></div>
-            <div class="space-y-1.5 pt-1">
-                <div class="flex items-center justify-between text-xs">
-                    <span class="font-medium text-[#f8f5ee]">Instrument Pad Size</span>
-                    <span id="inst-scale-val" class="text-white/75 tabular-nums font-medium">1.00x</span>
+            <div class="py-3.5 space-y-2.5">
+                <span class="setting-name block">Instruments</span>
+                <div id="instrument-list" class="space-y-2"></div>
+                <div class="space-y-1.5 pt-2">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="text-white/75 font-medium">Instrument Pad Size</span>
+                        <span id="inst-scale-val" class="text-[#e9c983] tabular-nums font-medium">1.00x</span>
+                    </div>
+                    <input id="slider-inst-scale" type="range" min="0.72" max="1.45" step="0.01" value="1.00"
+                        class="cozy-slider" />
                 </div>
-                <input id="slider-inst-scale" type="range" min="0.72" max="1.45" step="0.01" value="1.00"
-                    class="cozy-slider" />
             </div>
         </section>
     </aside>
 
     <aside id="journey-drawer" aria-hidden="true"
-        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
+        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[380px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer p-5 sm:p-6 panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-4 mb-4 border-b border-white/8">
             <div>
-                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Journey</h2>
-                <p class="text-[11px] text-white/60 mt-0.5">Your path through the valley</p>
+                <h2 class="serif-title text-[24px] font-medium text-[#fcfaf5] leading-tight">Journey</h2>
+                <p class="text-[12.5px] text-white/55 mt-0.5">Your path through the valley</p>
             </div>
             <button id="btn-close-journey" type="button" aria-label="Close Journey"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition shrink-0">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
@@ -570,17 +571,16 @@
 
         <div id="journey-active" class="space-y-2.5"></div>
 
-        <div id="journey-empty" class="hidden rounded-2xl p-4 bg-white/5 border border-white/10 text-center">
-            <p class="serif-title text-sm tracking-[0.12em] text-[#fbf8f1]">The valley rests</p>
-            <p class="text-[11px] leading-relaxed text-white/55 mt-1.5">No path is calling just yet. Wander, listen
+        <div id="journey-empty" class="hidden py-6 text-center">
+            <p class="serif-title text-lg text-[#fbf8f1]">The valley rests</p>
+            <p class="text-xs leading-relaxed text-white/55 mt-1.5">No path is calling just yet. Wander, listen
                 to the tide, and new journeys will find you.</p>
         </div>
 
-        <section class="pt-4 mt-4 border-t border-white/12 space-y-2">
-            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Blessings Gathered
-            </h3>
+        <section class="pt-4 mt-4 border-t border-white/8 space-y-2.5">
+            <h3 class="setting-name">Blessings Gathered</h3>
             <ul id="journey-blessings" class="space-y-2"></ul>
-            <p id="journey-blessings-empty" class="text-[11px] leading-relaxed text-white/45 italic">No blessings
+            <p id="journey-blessings-empty" class="text-xs leading-relaxed text-white/45">No blessings
                 gathered yet. Light the valley's lanterns and ring its wind bells.</p>
         </section>
     </aside>
@@ -970,59 +970,60 @@
     </section>
 
     <aside id="moon-modal"
-        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[350px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[368px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer p-5 sm:p-6 panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-4 mb-2 border-b border-white/8">
             <div>
-                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">The Moon</h2>
-                <p id="moon-menu-subtitle" class="text-[11px] text-[#7cf7e4]/85 mt-0.5">Level 1 · Coastal Companion</p>
+                <h2 class="serif-title text-[24px] font-medium text-[#fcfaf5] leading-tight">The Moon</h2>
+                <p id="moon-menu-subtitle" class="text-[12.5px] text-[#e9c983] mt-0.5">Level 1 · Coastal Companion</p>
             </div>
             <button id="btn-close-moon" type="button" aria-label="Close Moon Menu"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
         </div>
 
-        <div class="space-y-3">
-            <div class="rounded-xl p-3 border border-white/10 bg-white/5 space-y-2">
-                <div class="flex items-center justify-between gap-2 text-xs">
-                    <span class="text-white/65">Tidewalker's Blessing</span>
-                    <span id="moon-menu-blessing" class="font-medium text-[#eafffb]">Dormant</span>
+        <div class="divide-y divide-white/8">
+            <div class="py-3 space-y-2">
+                <div class="flex items-center justify-between gap-2 text-[13px]">
+                    <span class="text-white/60">Tidewalker's Blessing</span>
+                    <span id="moon-menu-blessing" class="font-medium text-[#fcfaf5]">Dormant</span>
                 </div>
-                <div class="flex items-center justify-between gap-2 text-xs">
-                    <span class="text-white/65">Moon Light Carried</span>
-                    <span id="moon-menu-carried" class="font-medium tabular-nums text-[#7cf7e4]">0</span>
+                <div class="flex items-center justify-between gap-2 text-[13px]">
+                    <span class="text-white/60">Moon Light Carried</span>
+                    <span id="moon-menu-carried" class="font-medium tabular-nums text-[#e9c983]">0</span>
                 </div>
-                <div id="moon-menu-shard-row" class="hidden items-center justify-between gap-2 text-xs">
-                    <span class="text-white/65">Lunar Shard</span>
-                    <span id="moon-menu-shard" class="font-medium tabular-nums text-[#b6e8ff]">0 / 1</span>
+                <div id="moon-menu-shard-row" class="hidden items-center justify-between gap-2 text-[13px]">
+                    <span class="text-white/60">Lunar Shard</span>
+                    <span id="moon-menu-shard" class="font-medium tabular-nums text-[#e9c983]">0 / 1</span>
                 </div>
-                <div class="space-y-1 pt-0.5">
-                    <div class="flex items-center justify-between gap-2 text-xs">
-                        <span class="text-white/65">Moon Level Progress</span>
-                        <span id="moon-menu-offered" class="font-medium tabular-nums text-[#eafffb]">0 / 12</span>
+                <div class="space-y-1.5 pt-1">
+                    <div class="flex items-center justify-between gap-2 text-[13px]">
+                        <span class="text-white/60">Ascension Progress</span>
+                        <span id="moon-menu-offered" class="font-medium tabular-nums text-[#fcfaf5]">0 / 12</span>
                     </div>
                     <div class="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
                         <div id="moon-menu-progress"
-                            class="h-full rounded-full bg-[#7cf7e4]/85 transition-[width] duration-300"
+                            class="h-full rounded-full bg-[#e9c983] transition-[width] duration-300"
                             style="width:0%"></div>
                     </div>
-                    <p id="moon-menu-hint" class="text-[11px] leading-relaxed text-white/55 pt-0.5">
+                    <p id="moon-menu-hint" class="text-xs leading-relaxed text-white/55 pt-1">
                         Gather moon light in Coral Woods and offer it at a Forest Shrine at night.
                     </p>
                 </div>
             </div>
 
-            <div class="rounded-xl p-3 border border-white/10 bg-white/5 space-y-2">
-                <div class="text-[10px] uppercase tracking-[0.16em] text-white/55 font-semibold">Lunar Actions</div>
-                <button id="moon-menu-guide" type="button" class="hair-btn w-full text-xs cursor-pointer">
+            <div class="pt-4 space-y-2.5">
+                <span class="setting-name block">Lunar Actions</span>
+                <button id="moon-menu-guide" type="button" class="hair-btn w-full cursor-pointer">
                     Summon Moon Guide
                 </button>
                 <div class="grid grid-cols-2 gap-2">
                     <button id="moon-menu-tide" type="button"
-                        class="hair-btn flex items-center justify-center gap-1.5 text-xs cursor-pointer">
-                        <svg class="w-3.5 h-3.5 text-[#7cf7e4] shrink-0" viewBox="0 0 24 24" fill="none"
+                        class="hair-btn flex items-center justify-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 text-[#e9c983] shrink-0" viewBox="0 0 24 24" fill="none"
                             stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
                             aria-hidden="true">
                             <path d="M2 10c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
@@ -1031,8 +1032,8 @@
                         <span id="moon-menu-tide-label">Tide Shift</span>
                     </button>
                     <button id="moon-menu-waterwalk" type="button"
-                        class="hair-btn flex items-center justify-center gap-1.5 text-xs cursor-pointer">
-                        <svg class="w-3.5 h-3.5 text-[#7cf7e4] shrink-0" viewBox="0 0 24 24" fill="none"
+                        class="hair-btn flex items-center justify-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 text-[#e9c983] shrink-0" viewBox="0 0 24 24" fill="none"
                             stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
                             aria-hidden="true">
                             <path
@@ -1042,8 +1043,8 @@
                         <span id="moon-menu-waterwalk-label">Tidewalk</span>
                     </button>
                     <button id="moon-menu-glide" type="button"
-                        class="hair-btn col-span-2 flex items-center justify-center gap-1.5 text-xs cursor-pointer">
-                        <svg class="w-3.5 h-3.5 text-[#b6e8ff] shrink-0" viewBox="0 0 24 24" fill="none"
+                        class="hair-btn col-span-2 flex items-center justify-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 text-[#e9c983] shrink-0" viewBox="0 0 24 24" fill="none"
                             stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
                             aria-hidden="true">
                             <path d="M3 14c4-5 10-5 18-7-3 5-7 8-13 9" />
@@ -1057,68 +1058,63 @@
     </aside>
 
     <aside id="shrine-modal"
-        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[340px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[380px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer p-5 sm:p-6 panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-4 mb-3 border-b border-white/8">
             <div>
-                <h2 id="shrine-modal-title"
-                    class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Forest Shrine
-                </h2>
-                <p id="shrine-modal-subtitle" class="text-[11px] text-white/60 mt-0.5">Offer light gathered along the
+                <h2 id="shrine-modal-title" class="serif-title text-[24px] font-medium text-[#fcfaf5] leading-tight">
+                    Forest Shrine</h2>
+                <p id="shrine-modal-subtitle" class="text-[12.5px] text-white/55 mt-0.5">Offer light gathered along the
                     shore</p>
             </div>
-            <button id="btn-close-shrine" type="button"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <button id="btn-close-shrine" type="button" aria-label="Close Shrine"
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
         </div>
 
-        <div
-            class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white/8 border border-white/10 mb-3.5 text-xs text-[#f8f5ee]">
-            <span class="flex items-center gap-1.5 tabular-nums font-medium">
-                <svg class="w-4 h-4 shrink-0 drop-shadow-[0_0_5px_rgba(255,216,59,0.9)]" viewBox="0 0 24 24"
-                    aria-hidden="true">
+        <div class="friend-balances flex items-center justify-between gap-3 mb-4 text-xs">
+            <span class="flex items-center gap-1.5 tabular-nums font-medium text-[#f6f3ea]">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
                     <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
-                    <circle cx="12" cy="12" r="2.2" fill="#fffbe0" />
                 </svg>
-                <span>Sunmotes</span>
-                <span id="shrine-sunmotes" class="text-white/80">0</span>
+                <span class="text-white/60">Sunmotes</span>
+                <span id="shrine-sunmotes" class="text-[#ffe46b] font-semibold">0</span>
             </span>
-            <span class="flex items-center gap-1.5 tabular-nums font-medium">
-                <svg class="w-[18px] h-[18px] shrink-0 drop-shadow-[0_0_6px_rgba(82,126,255,0.95)]" viewBox="0 0 24 24"
-                    aria-hidden="true">
-                    <path d="M12 1.5L15.1 8.9L22.5 12L15.1 15.1L12 22.5L8.9 15.1L1.5 12L8.9 8.9Z" fill="#547eff" />
-                    <path d="M12 1.5L15.1 8.9L22.5 12L12 12Z" fill="#89b8ff" />
-                    <path d="M12 5.6L13.5 10.5L18.4 12L13.5 13.5L12 18.4L10.5 13.5L5.6 12L10.5 10.5Z" fill="#bddaff" />
-                    <circle cx="12" cy="12" r="2" fill="#e6f2ff" />
+            <span class="w-px h-3 bg-white/12" aria-hidden="true"></span>
+            <span class="flex items-center gap-1.5 tabular-nums font-medium text-[#f6f3ea]">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2Z" fill="#72a8ff" />
+                    <circle cx="12" cy="12" r="2.2" fill="#e6f2ff" />
                 </svg>
-                <span>Starlight</span>
-                <span id="shrine-starlight" class="text-white/80">0</span>
+                <span class="text-white/60">Starlight</span>
+                <span id="shrine-starlight" class="text-[#9bc4ff] font-semibold">0</span>
             </span>
         </div>
 
-        <div id="shrine-tabs" class="grid grid-cols-3 gap-1.5 mb-3.5">
-            <button type="button" class="hair-btn selected" data-shrine-tab="appearance">Appearance</button>
-            <button type="button" class="hair-btn" data-shrine-tab="instruments">Instruments</button>
-            <button type="button" class="hair-btn" data-shrine-tab="blessings">Blessings</button>
+        <div id="shrine-tabs" class="seg-track w-full mb-4" role="tablist" aria-label="Shrine offerings">
+            <button type="button" class="seg-opt selected" data-shrine-tab="appearance">Appearance</button>
+            <button type="button" class="seg-opt" data-shrine-tab="instruments">Instruments</button>
+            <button type="button" class="seg-opt" data-shrine-tab="blessings">Blessings</button>
         </div>
 
         <div id="shrine-list" class="space-y-2.5"></div>
     </aside>
 
     <aside id="teleport-modal"
-        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[330px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer p-5 sm:p-6 panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-4 mb-3 border-b border-white/8">
             <div>
-                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Wayfinder Map
-                </h2>
-                <p class="text-[11px] text-white/60 mt-0.5">Travel between Tea Pavilions</p>
+                <h2 class="serif-title text-[24px] font-medium text-[#fcfaf5] leading-tight">Wayfinder Map</h2>
+                <p class="text-[12.5px] text-white/55 mt-0.5">Travel between Tea Pavilions</p>
             </div>
-            <button id="btn-close-teleport" type="button"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <button id="btn-close-teleport" type="button" aria-label="Close Wayfinder Map"
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
@@ -1128,39 +1124,36 @@
 
     <!-- Scrying Crystal Modal (Screen Share Viewer / Presenter) -->
     <aside id="scrying-modal"
-        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-2rem)] max-w-[540px] max-h-[calc(100dvh-2rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-2rem)] max-w-[560px] max-h-[calc(100dvh-2rem)] overflow-y-auto cozy-scroll glass-drawer p-5 sm:p-6 panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-4 mb-4 border-b border-white/8">
             <div>
-                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Scrying Crystal
-                </h2>
-                <p id="scrying-status" class="text-[11px] text-white/65 mt-0.5">No reflection currently active</p>
+                <h2 class="serif-title text-[24px] font-medium text-[#fcfaf5] leading-tight">Scrying Crystal</h2>
+                <p id="scrying-status" class="text-[12.5px] text-white/60 mt-0.5">No reflection currently active</p>
             </div>
-            <button id="btn-close-scrying" type="button"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <button id="btn-close-scrying" type="button" aria-label="Close Scrying Crystal"
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
         </div>
         <div
-            class="relative rounded-xl overflow-hidden bg-black/45 border border-white/12 aspect-video mb-3.5 flex items-center justify-center">
+            class="relative rounded-xl overflow-hidden bg-black/45 border border-white/10 aspect-video mb-4 flex items-center justify-center">
             <video id="scrying-video" playsinline muted autoplay class="w-full h-full object-contain hidden"></video>
             <div id="scrying-placeholder" class="text-center px-5 py-6">
-                <p class="text-xs text-[#cfe8ff]/80">Cast your screen onto this crystal for wanderers nearby.</p>
-                <p class="text-[11px] text-white/45 mt-1">Desktop browsers can share a window, tab, or screen.</p>
+                <p class="text-[13px] text-[#f4f1e8]/80">Cast your screen onto this crystal for Level 3 friends.</p>
+                <p class="text-xs text-white/45 mt-1">Desktop browsers can share a window, tab, or screen.</p>
             </div>
         </div>
         <div class="flex flex-wrap items-center justify-end gap-2">
-            <button id="btn-scrying-fullscreen" type="button"
-                class="hidden px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs text-[#f8f5ee] cursor-pointer transition">
+            <button id="btn-scrying-fullscreen" type="button" class="hidden menu-action-btn">
                 Fullscreen
             </button>
-            <button id="btn-scrying-stop" type="button"
-                class="hidden px-3.5 py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-300/35 text-xs font-medium text-rose-100 cursor-pointer transition">
+            <button id="btn-scrying-stop" type="button" class="hidden menu-action-btn is-danger">
                 Stop Sharing
             </button>
-            <button id="btn-scrying-share" type="button"
-                class="px-3.5 py-1.5 rounded-xl bg-[#e9c983]/25 hover:bg-[#e9c983]/35 border border-[#e9c983]/45 text-xs font-medium text-[#fbf2d8] cursor-pointer transition">
+            <button id="btn-scrying-share" type="button" class="menu-action-btn is-accent">
                 Share Screen
             </button>
         </div>
@@ -1168,31 +1161,29 @@
 
     <!-- Moon Guidance Starlight Confirmation Modal -->
     <aside id="moon-guide-confirm-modal"
-        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-2rem)] max-w-[360px] glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/12">
+        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-2rem)] max-w-[370px] glass-drawer p-5 sm:p-6 panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-3.5 mb-3.5 border-b border-white/8">
             <div>
-                <h2 class="serif-title text-base tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Moon Guidance
-                </h2>
-                <p class="text-[11px] text-[#b6e8ff]/80 mt-0.5">Reveal an unlit forest lantern</p>
+                <h2 class="serif-title text-[22px] font-medium text-[#fcfaf5] leading-tight">Moon Guidance</h2>
+                <p class="text-[12.5px] text-white/55 mt-0.5">Reveal an unlit forest lantern</p>
             </div>
-            <button id="btn-close-moon-guide-confirm" type="button"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <button id="btn-close-moon-guide-confirm" type="button" aria-label="Close Moon Guidance"
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
         </div>
-        <p id="moon-guide-confirm-desc" class="text-xs leading-relaxed text-[#f8f5ee]/90 mb-4">
-            Sacrifice <span class="text-[#bddaff] font-medium">1 Starlight</span> so the Moon guides you toward the
+        <p id="moon-guide-confirm-desc" class="text-[13px] leading-relaxed text-[#f8f5ee]/85 mb-5">
+            Sacrifice <span class="text-[#e9c983] font-medium">1 Starlight</span> so the Moon guides you toward the
             nearest unlit lantern?
         </p>
         <div class="flex items-center justify-end gap-2">
-            <button id="btn-moon-guide-cancel" type="button"
-                class="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs text-[#f8f5ee] cursor-pointer transition">
+            <button id="btn-moon-guide-cancel" type="button" class="menu-action-btn">
                 Cancel
             </button>
-            <button id="btn-moon-guide-confirm" type="button"
-                class="px-3.5 py-1.5 rounded-xl bg-[#547eff]/35 hover:bg-[#547eff]/50 border border-[#89b8ff]/55 text-xs font-medium text-[#e6f2ff] cursor-pointer transition">
+            <button id="btn-moon-guide-confirm" type="button" class="menu-action-btn is-accent">
                 Offer 1 Starlight
             </button>
         </div>
@@ -1265,31 +1256,32 @@
 
     <!-- Pavilion Bench Friends Drawer -->
     <aside id="friends-modal"
-        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[350px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
+        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[368px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer p-5 sm:p-6 panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-4 mb-3 border-b border-white/8">
             <div>
-                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Friends</h2>
-                <p id="friends-room-label" class="text-[11px] text-white/60 mt-0.5">Island Room: valley</p>
+                <h2 class="serif-title text-[24px] font-medium text-[#fcfaf5] leading-tight">Friends</h2>
+                <p id="friends-room-label" class="text-[12.5px] text-white/55 mt-0.5">Island Room: valley</p>
             </div>
             <button id="btn-close-friends" type="button" aria-label="Close Friends List"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
         </div>
 
-        <div class="rounded-xl p-3 border border-white/10 bg-white/5 space-y-2 mb-3.5">
+        <div class="pb-4 mb-4 border-b border-white/8 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] text-white/70">Invite Friends</span>
+                <span class="setting-name">Invite Friends</span>
                 <button id="btn-copy-room-link" type="button" class="hair-btn shrink-0 cursor-pointer">
                     Copy Invite Link
                 </button>
             </div>
-            <form id="friends-join-room-form" class="flex items-center gap-2">
-                <input id="friends-room-input" type="text" maxlength="32" placeholder="Enter room code..."
-                    class="entry-input text-xs py-1.5 min-h-[36px]" />
-                <button type="submit" class="hair-btn selected shrink-0 min-h-[36px] cursor-pointer">Join</button>
+            <form id="friends-join-room-form" class="friend-composer flex items-center gap-1.5">
+                <input id="friends-room-input" type="text" maxlength="32" placeholder="Enter room code…"
+                    class="friend-composer-input" />
+                <button type="submit" class="friend-btn is-primary shrink-0 cursor-pointer">Join</button>
             </form>
         </div>
 
