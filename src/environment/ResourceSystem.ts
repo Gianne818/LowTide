@@ -7,6 +7,7 @@ import {
     type TimeConfig,
 } from '../assets/palettes/timePalettes';
 import { TERRAIN_GRID_N } from '../zones/placedProps';
+import type { GraphicsQuality } from '../ui/SettingsDrawer';
 import type { PlacedResourceSpot, ZoneInstance } from '../zones/ZoneTypes';
 
 export const FULL_DAY_CYCLE_SECONDS = PHASE_DURATION_SECONDS * DIURNAL_PHASES.length;
@@ -100,6 +101,7 @@ export class ResourceSystem {
     private lastCycleIndex = 0;
     private sunmoteSpawnTimer = 28;
     private starlightSpawnTimer = 10;
+    private activeLightSlots = SUNMOTE_LIGHT_POOL;
 
     constructor(scene: THREE.Scene, callbacks: ResourceSystemCallbacks) {
         this.scene = scene;
@@ -307,6 +309,24 @@ export class ResourceSystem {
 
     public getFogClearPoints(): readonly FogClearPoint[] {
         return this.fogClearPoints;
+    }
+
+    public setQuality(quality: GraphicsQuality): boolean {
+        const slots = quality === 'low' ? 0 : quality === 'medium' ? 2 : SUNMOTE_LIGHT_POOL;
+        this.activeLightSlots = slots;
+        let changed = false;
+        for (let i = 0; i < this.glowLights.length; i++) {
+            const light = this.glowLights[i]!;
+            const nextVisible = i < slots;
+            if (light.visible !== nextVisible) {
+                light.visible = nextVisible;
+                changed = true;
+            }
+            if (!nextVisible) {
+                light.intensity = 0;
+            }
+        }
+        return changed;
     }
 
     private spawnPermanentSpots(zone: ZoneInstance, cycleIndex: number, isRaining: boolean): void {
@@ -583,22 +603,25 @@ export class ResourceSystem {
         playerPos: THREE.Vector3,
         lanternBoost: number,
     ): void {
+        if (this.activeLightSlots <= 0) return;
+
+        const pool = this.activeLightSlots;
         const nearest: Array<{ node: ResourceNode; distSq: number }> = [];
         for (const n of this.nodes) {
             if (n.absorbing) continue;
             const dx = n.x - playerPos.x;
             const dz = n.z - playerPos.z;
             const distSq = dx * dx + dz * dz;
-            if (nearest.length < SUNMOTE_LIGHT_POOL) {
+            if (nearest.length < pool) {
                 nearest.push({ node: n, distSq });
                 nearest.sort((a, b) => a.distSq - b.distSq);
-            } else if (distSq < nearest[SUNMOTE_LIGHT_POOL - 1]!.distSq) {
-                nearest[SUNMOTE_LIGHT_POOL - 1] = { node: n, distSq };
+            } else if (distSq < nearest[pool - 1]!.distSq) {
+                nearest[pool - 1] = { node: n, distSq };
                 nearest.sort((a, b) => a.distSq - b.distSq);
             }
         }
 
-        for (let i = 0; i < SUNMOTE_LIGHT_POOL; i++) {
+        for (let i = 0; i < pool; i++) {
             const light = this.glowLights[i]!;
             const pick = nearest[i];
             if (!pick) {

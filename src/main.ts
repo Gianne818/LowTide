@@ -29,7 +29,12 @@ import {
     type InstrumentId,
 } from './assets/palettes/cosmetics';
 import { isHairId } from './entities/wanderer/hair/HairStyle';
-import { applyFogClearingToObject, updateFogClearLights, type FogClearPoint } from './assets/prefabs/MistField';
+import {
+    applyFogClearingToObject,
+    MistField,
+    updateFogClearLights,
+    type FogClearPoint,
+} from './assets/prefabs/MistField';
 import { AtmosphereSystem } from './environment/AtmosphereSystem';
 import {
     AudioEngine,
@@ -71,6 +76,8 @@ import { UnifiedMenu } from './ui/UnifiedMenu';
 import { QuestSystem, findTransitionCentroid, type QuestContext, type QuestSnapshot } from './core/QuestSystem';
 import { MoonGuideWisp } from './entities/MoonGuideWisp';
 import { KitsuneShrineMaiden } from './entities/KitsuneShrineMaiden';
+import { CurrentMinnows } from './entities/wildlife/CurrentMinnows';
+import { PerfOverlay } from './ui/PerfOverlay';
 import { ShrineModal } from './ui/ShrineModal';
 import { MoonDrawer } from './ui/MoonDrawer';
 import { EntryPortal } from './ui/EntryPortal';
@@ -109,7 +116,7 @@ interface GraphicsPresetConfig {
 }
 
 const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPresetConfig> = {
-    low: { maxDpr: 1.0, shadows: false, shadowMapSize: 512, shadowType: THREE.PCFShadowMap },
+    low: { maxDpr: 0.85, shadows: false, shadowMapSize: 512, shadowType: THREE.PCFShadowMap },
     medium: { maxDpr: 1.15, shadows: true, shadowMapSize: 512, shadowType: THREE.PCFShadowMap },
     high: { maxDpr: 1.5, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFSoftShadowMap },
 };
@@ -486,7 +493,11 @@ const starTransferFx = {
 };
 
 let maxPixelRatio = 1.5;
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+const touchDevice = isTouchDevice();
+const renderer = new THREE.WebGLRenderer({
+    antialias: !touchDevice,
+    powerPreference: touchDevice ? 'low-power' : 'high-performance',
+});
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
@@ -779,6 +790,7 @@ function getWarmLightSlots(quality: GraphicsQuality): number {
 
 const weather = new WeatherParticles(scene);
 const audio = new AudioEngine();
+let systemsReadyForQuality = false;
 
 function applyGraphicsQuality(quality: GraphicsQuality, saveChoice = true): void {
     if (saveChoice) graphicsQuality = quality;
@@ -797,6 +809,16 @@ function applyGraphicsQuality(quality: GraphicsQuality, saveChoice = true): void
             warmLightPool[i]!.visible = shouldBeVisible;
             lightCountChanged = true;
         }
+    }
+
+    if (CurrentMinnows.setGlobalQuality(quality)) lightCountChanged = true;
+    MistField.setGlobalQuality(quality);
+    weather.setQuality(quality);
+    if (systemsReadyForQuality) {
+        if (moonGuideWisp.setQuality(quality)) lightCountChanged = true;
+        if (forestWispSystem.setQuality(quality)) lightCountChanged = true;
+        if (resourceSystem.setQuality(quality)) lightCountChanged = true;
+        if (kitsuneMaiden.setQuality(quality)) lightCountChanged = true;
     }
 
     const shaderFlagsChanged =
@@ -1378,6 +1400,11 @@ const fieldJournal = new FieldJournal();
 const questSystem = new QuestSystem();
 const moonGuideWisp = new MoonGuideWisp(scene);
 moonGuideWisp.setMoonLevel(moonLevel);
+systemsReadyForQuality = true;
+applyGraphicsQuality(activeQuality, false);
+const perfOverlay = new URLSearchParams(window.location.search).get('perf') === '1'
+    ? new PerfOverlay()
+    : null;
 syncWaterWalkBlessing();
 wasTimedWaterWalkActive = isTimedWaterWalkActive(Date.now());
 wasLunarGlideActive = isLunarGlideActive(Date.now());
@@ -5098,6 +5125,7 @@ function animate(now: number): void {
             zone?.getNearestLitLantern?.(wanderer.position.x, wanderer.position.z) ?? null,
     });
     renderer.render(scene, activeCamera);
+    perfOverlay?.update(dt, now, renderer, scene, activeQuality);
 
     if (!initialRenderDone) {
         initialRenderDone = true;

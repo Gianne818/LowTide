@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GraphicsQuality } from '../../ui/SettingsDrawer';
 import type { WarmLightSource } from '../../zones/ZoneTypes';
 
 export interface MistSample {
@@ -187,12 +188,17 @@ export function applyFogClearingToObject(root: THREE.Object3D, reliefScale = 0.4
 
 const sharedPlaneGeo = new THREE.PlaneGeometry(1, 1, 1, 1);
 
+const activeMistInstances = new Set<MistField>();
+let currentMistQuality: GraphicsQuality = 'high';
+
 export class MistField {
     public readonly group = new THREE.Group();
     private readonly inst: THREE.InstancedMesh;
     private readonly mat: THREE.ShaderMaterial;
+    private readonly maxCount: number;
 
     constructor(samples: readonly MistSample[], initialThickness = 0.5) {
+        this.maxCount = samples.length;
         this.mat = new THREE.ShaderMaterial({
             uniforms: {
                 uTime: { value: 0 },
@@ -341,6 +347,24 @@ export class MistField {
         geo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
         this.inst.geometry = geo;
         this.group.add(this.inst);
+        activeMistInstances.add(this);
+        this.setQuality(currentMistQuality);
+    }
+
+    public setQuality(quality: GraphicsQuality): void {
+        this.inst.count =
+            quality === 'low'
+                ? Math.ceil(this.maxCount * 0.5)
+                : quality === 'medium'
+                  ? Math.ceil(this.maxCount * 0.8)
+                  : this.maxCount;
+    }
+
+    public static setGlobalQuality(quality: GraphicsQuality): void {
+        currentMistQuality = quality;
+        for (const inst of activeMistInstances) {
+            inst.setQuality(quality);
+        }
     }
 
     public setThickness(thickness: number): void {
@@ -352,6 +376,7 @@ export class MistField {
     }
 
     public update(elapsedTime: number, playerPos: THREE.Vector3, fogColor?: THREE.Color): void {
+        if (this.inst.count <= 0) return;
         this.mat.uniforms.uTime!.value = elapsedTime;
         (this.mat.uniforms.uPlayerPos!.value as THREE.Vector3).copy(playerPos);
         if (fogColor) {
@@ -360,6 +385,7 @@ export class MistField {
     }
 
     public dispose(): void {
+        activeMistInstances.delete(this);
         this.inst.geometry.dispose();
         this.inst.dispose();
         this.mat.dispose();

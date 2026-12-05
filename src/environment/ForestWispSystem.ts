@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { FogClearPoint } from '../assets/prefabs/MistField';
+import type { GraphicsQuality } from '../ui/SettingsDrawer';
 import type { ZoneInstance } from '../zones/ZoneTypes';
 
 interface ActiveWisp {
@@ -100,6 +101,7 @@ export class ForestWispSystem {
     private readonly wisps: ActiveWisp[] = [];
     private readonly flights: OfferingFlightWisp[] = [];
     private readonly fogClearPoints: FogClearPoint[] = [];
+    private activeLightSlots = WISP_LIGHT_POOL;
 
     constructor(scene: THREE.Scene, onCollect: (wispId: string) => void) {
         this.scene = scene;
@@ -471,6 +473,24 @@ export class ForestWispSystem {
         return this.fogClearPoints;
     }
 
+    public setQuality(quality: GraphicsQuality): boolean {
+        const slots = quality === 'low' ? 0 : quality === 'medium' ? 2 : WISP_LIGHT_POOL;
+        this.activeLightSlots = slots;
+        let changed = false;
+        for (let i = 0; i < this.glowLights.length; i++) {
+            const light = this.glowLights[i]!;
+            const nextVisible = i < slots;
+            if (light.visible !== nextVisible) {
+                light.visible = nextVisible;
+                changed = true;
+            }
+            if (!nextVisible) {
+                light.intensity = 0;
+            }
+        }
+        return changed;
+    }
+
     private writeWispInstance(
         idx: number,
         sparkStart: number,
@@ -621,16 +641,18 @@ export class ForestWispSystem {
         }
 
         // Assign point light pool to nearest wisps
-        activeCandidates.sort((a, b) => a.distSq - b.distSq);
-        for (let l = 0; l < WISP_LIGHT_POOL; l++) {
-            const light = this.glowLights[l]!;
-            const c = activeCandidates[l];
-            if (c && c.distSq < 400) {
-                light.position.set(c.x, c.y, c.z);
-                light.color.setHex(c.variant > 0.5 ? 0x22c55e : 0x38bdf8);
-                light.intensity = THREE.MathUtils.lerp(light.intensity, 1.85, dt * 6.0);
-            } else {
-                light.intensity = THREE.MathUtils.lerp(light.intensity, 0, dt * 6.0);
+        if (this.activeLightSlots > 0) {
+            activeCandidates.sort((a, b) => a.distSq - b.distSq);
+            for (let l = 0; l < this.activeLightSlots; l++) {
+                const light = this.glowLights[l]!;
+                const c = activeCandidates[l];
+                if (c && c.distSq < 400) {
+                    light.position.set(c.x, c.y, c.z);
+                    light.color.setHex(c.variant > 0.5 ? 0x22c55e : 0x38bdf8);
+                    light.intensity = THREE.MathUtils.lerp(light.intensity, 1.85, dt * 6.0);
+                } else {
+                    light.intensity = THREE.MathUtils.lerp(light.intensity, 0, dt * 6.0);
+                }
             }
         }
 

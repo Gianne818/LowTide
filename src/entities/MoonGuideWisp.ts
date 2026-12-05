@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GraphicsQuality } from '../ui/SettingsDrawer';
 
 export type MoonAbilityKind = 'tide' | 'tidewalk' | 'glide';
 
@@ -9,6 +10,8 @@ export interface MoonGuideWispOptions {
 const TRAIL_MOTE_COUNT = 10;
 const HEAD_SPARKLE_COUNT = 3;
 const SHOWER_MOTE_COUNT = 24;
+const EMERGE_MOTE_COUNT = 8;
+const GLIDE_MOTE_COUNT = 16;
 const ACTIVE_DURATION = 6;
 const FADE_START = 4.6;
 const MAX_GLIDE_DISTANCE = 26;
@@ -153,30 +156,33 @@ export class MoonGuideWisp {
     private readonly lv2Ring: THREE.Mesh;
     private readonly lv3Ring: THREE.Mesh;
 
-    private readonly headSparkles: THREE.Mesh[] = [];
-    private readonly motes: THREE.Mesh[] = [];
+    private readonly headSparkleMat: THREE.MeshBasicMaterial;
+    private readonly headSparkleInst: THREE.InstancedMesh;
+    private readonly trailMat: THREE.MeshBasicMaterial;
+    private readonly trailInst: THREE.InstancedMesh;
 
     private readonly glowTexture: THREE.CanvasTexture;
     private readonly geometries: THREE.BufferGeometry[] = [];
     private readonly materials: THREE.Material[] = [];
     private readonly abilityMaterials: THREE.Material[] = [];
+    private readonly instancedMeshes: THREE.InstancedMesh[] = [];
 
     private readonly abilityWaveMat: THREE.MeshBasicMaterial;
     private readonly abilityWaveMesh: THREE.Mesh;
     private readonly showerGroup = new THREE.Group();
-    private readonly showerMats: THREE.MeshBasicMaterial[] = [];
-    private readonly showerMotes: THREE.Mesh[] = [];
+    private readonly showerMat: THREE.MeshBasicMaterial;
+    private readonly showerInst: THREE.InstancedMesh;
     private readonly showerSeeds: Array<{ angle: number; radius: number; delay: number; speed: number }> = [];
     private readonly emergeGroup = new THREE.Group();
     private readonly emergeMat: THREE.MeshBasicMaterial;
-    private readonly emergeMotes: THREE.Mesh[] = [];
+    private readonly emergeInst: THREE.InstancedMesh;
     private readonly emergeRing: THREE.Mesh;
     private readonly glideGroup = new THREE.Group();
     private readonly glideRing: THREE.Mesh;
     private readonly glideRingMat: THREE.MeshBasicMaterial;
     private readonly glideMotes: THREE.InstancedMesh;
     private readonly glideMoteMat: THREE.MeshBasicMaterial;
-    private readonly glideDummy = new THREE.Object3D();
+    private readonly dummy = new THREE.Object3D();
     private readonly glideSeeds: Array<{ angle: number; radius: number; speed: number }> = [];
     private emergeAge = -1;
     private abilityWaveAge = -1;
@@ -200,6 +206,7 @@ export class MoonGuideWisp {
     private mode: 'hidden' | 'guide' | 'companion' | 'cinematic' | 'ability' = 'hidden';
     private companionEnabled = false;
     private moonLevel: 1 | 2 | 3 = 1;
+    private quality: GraphicsQuality = 'high';
     private vanishTimer = -1;
     private vanishBaseScale = 0.78;
     private skipGuideScaleIn = false;
@@ -334,42 +341,74 @@ export class MoonGuideWisp {
         this.geometries.push(lv3Geo, lv3ShardGeo);
         this.materials.push(lv3Mat);
 
-        // Orbiting head diamond sparkles
-        for (let i = 0; i < HEAD_SPARKLE_COUNT; i++) {
-            const spGeo = new THREE.OctahedronGeometry(0.042, 0);
-            const spMat = new THREE.MeshBasicMaterial({
-                color: i === 1 ? 0xc8e0ff : 0xfff6cf,
-                transparent: true,
-                opacity: 0.9,
-                blending: THREE.AdditiveBlending,
-                depthWrite: false,
-            });
-            const sparkle = new THREE.Mesh(spGeo, spMat);
-            sparkle.renderOrder = 10;
-            this.vessel.add(sparkle);
-            this.headSparkles.push(sparkle);
-            this.geometries.push(spGeo);
-            this.materials.push(spMat);
-        }
+        // Shared unit octahedron geometry for all instanced mote/sparkle pools
+        const moteOctaGeo = new THREE.OctahedronGeometry(1, 0);
+        this.geometries.push(moteOctaGeo);
 
-        // Diamond trail motes
-        for (let i = 0; i < TRAIL_MOTE_COUNT; i++) {
-            const scaleFactor = 1 - (i / TRAIL_MOTE_COUNT) * 0.55;
-            const moteGeo = new THREE.OctahedronGeometry(0.05 * scaleFactor, 0);
-            const moteMat = new THREE.MeshBasicMaterial({
-                color: i % 2 === 0 ? 0xffea9f : 0xbedaff,
-                transparent: true,
-                opacity: 0.75,
-                blending: THREE.AdditiveBlending,
-                depthWrite: false,
-            });
-            const mote = new THREE.Mesh(moteGeo, moteMat);
-            mote.renderOrder = 6;
-            this.group.add(mote);
-            this.motes.push(mote);
-            this.geometries.push(moteGeo);
-            this.materials.push(moteMat);
-        }
+        const createInstancedPool = (
+            maxCount: number,
+            material: THREE.MeshBasicMaterial,
+            parent: THREE.Object3D,
+            renderOrder: number,
+            colorFn?: (index: number) => number,
+        ): THREE.InstancedMesh => {
+            const inst = new THREE.InstancedMesh(moteOctaGeo, material, maxCount);
+            inst.visible = true;
+            inst.frustumCulled = false;
+            inst.renderOrder = renderOrder;
+            this.dummy.position.set(0, 0, 0);
+            this.dummy.rotation.set(0, 0, 0);
+            this.dummy.scale.setScalar(0);
+            this.dummy.updateMatrix();
+            const color = colorFn ? new THREE.Color() : null;
+            for (let i = 0; i < maxCount; i++) {
+                inst.setMatrixAt(i, this.dummy.matrix);
+                if (color && colorFn) {
+                    color.setHex(colorFn(i));
+                    inst.setColorAt(i, color);
+                }
+            }
+            inst.instanceMatrix.needsUpdate = true;
+            if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+            inst.count = 0;
+            parent.add(inst);
+            this.instancedMeshes.push(inst);
+            return inst;
+        };
+
+        // Orbiting head diamond sparkles (pooled InstancedMesh)
+        this.headSparkleMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.95,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.materials.push(this.headSparkleMat);
+        this.headSparkleInst = createInstancedPool(
+            HEAD_SPARKLE_COUNT,
+            this.headSparkleMat,
+            this.vessel,
+            10,
+            (i) => (i === 1 ? 0xc8e0ff : 0xfff6cf),
+        );
+
+        // Diamond trail motes (pooled InstancedMesh)
+        this.trailMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.65,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.materials.push(this.trailMat);
+        this.trailInst = createInstancedPool(
+            TRAIL_MOTE_COUNT,
+            this.trailMat,
+            this.group,
+            6,
+            (i) => (i % 2 === 0 ? 0xffea9f : 0xbedaff),
+        );
 
         // Kept on the scene root (not inside the toggled group) so the renderer's
         // point-light count never changes when the Moon appears or vanishes.
@@ -395,26 +434,22 @@ export class MoonGuideWisp {
         this.geometries.push(waveGeo);
         this.abilityMaterials.push(this.abilityWaveMat);
 
-        const showerGeo = new THREE.OctahedronGeometry(0.052, 0);
-        const showerColors = [0x9efcf0, 0xf5e2a8];
-        for (const color of showerColors) {
-            const mat = new THREE.MeshBasicMaterial({
-                color,
-                transparent: true,
-                opacity: 0,
-                blending: THREE.AdditiveBlending,
-                depthWrite: false,
-            });
-            this.showerMats.push(mat);
-            this.abilityMaterials.push(mat);
-        }
-        this.geometries.push(showerGeo);
+        this.showerMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.abilityMaterials.push(this.showerMat);
+        this.showerInst = createInstancedPool(
+            SHOWER_MOTE_COUNT,
+            this.showerMat,
+            this.showerGroup,
+            9,
+            (i) => (i % 2 === 0 ? 0x9efcf0 : 0xf5e2a8),
+        );
         for (let i = 0; i < SHOWER_MOTE_COUNT; i++) {
-            const mote = new THREE.Mesh(showerGeo, this.showerMats[i % this.showerMats.length]!);
-            mote.scale.setScalar(0.0001);
-            mote.renderOrder = 9;
-            this.showerGroup.add(mote);
-            this.showerMotes.push(mote);
             this.showerSeeds.push({
                 angle: (i / SHOWER_MOTE_COUNT) * Math.PI * 2 + (i % 3) * 0.4,
                 radius: 0.42 + ((i * 7) % 10) * 0.08,
@@ -434,17 +469,10 @@ export class MoonGuideWisp {
             side: THREE.DoubleSide,
         });
         this.abilityMaterials.push(this.emergeMat);
-        const emergeMoteGeo = new THREE.OctahedronGeometry(0.045, 0);
         const emergeRingGeo = new THREE.RingGeometry(0.28, 0.34, 32);
         emergeRingGeo.rotateX(-Math.PI / 2);
-        this.geometries.push(emergeMoteGeo, emergeRingGeo);
-        for (let i = 0; i < 8; i++) {
-            const m = new THREE.Mesh(emergeMoteGeo, this.emergeMat);
-            m.scale.setScalar(0.0001);
-            m.renderOrder = 9;
-            this.emergeGroup.add(m);
-            this.emergeMotes.push(m);
-        }
+        this.geometries.push(emergeRingGeo);
+        this.emergeInst = createInstancedPool(EMERGE_MOTE_COUNT, this.emergeMat, this.emergeGroup, 9);
         this.emergeRing = new THREE.Mesh(emergeRingGeo, this.emergeMat);
         this.emergeRing.scale.setScalar(0.0001);
         this.emergeRing.renderOrder = 8;
@@ -468,7 +496,6 @@ export class MoonGuideWisp {
         this.glideRing.renderOrder = 8;
         this.glideGroup.add(this.glideRing);
 
-        const glideMoteGeo = new THREE.OctahedronGeometry(0.048, 0);
         this.glideMoteMat = new THREE.MeshBasicMaterial({
             color: 0xd6f7ff,
             transparent: true,
@@ -476,33 +503,60 @@ export class MoonGuideWisp {
             blending: THREE.AdditiveBlending,
             depthWrite: false,
         });
-        const GLIDE_MOTE_COUNT = 16;
-        this.glideMotes = new THREE.InstancedMesh(glideMoteGeo, this.glideMoteMat, GLIDE_MOTE_COUNT);
-        this.glideMotes.visible = true;
-        this.glideMotes.frustumCulled = false;
-        this.glideDummy.scale.setScalar(0);
-        this.glideDummy.updateMatrix();
+        this.glideMotes = createInstancedPool(GLIDE_MOTE_COUNT, this.glideMoteMat, this.glideGroup, 0);
         for (let i = 0; i < GLIDE_MOTE_COUNT; i++) {
-            this.glideMotes.setMatrixAt(i, this.glideDummy.matrix);
             this.glideSeeds.push({
                 angle: (i / GLIDE_MOTE_COUNT) * Math.PI * 2,
                 radius: 0.35 + (i % 4) * 0.14,
                 speed: 2.2 + (i % 3) * 0.65,
             });
         }
-        this.glideMotes.instanceMatrix.needsUpdate = true;
-        this.glideGroup.add(this.glideMotes);
         scene.add(this.glideGroup);
-        this.geometries.push(glideRingGeo, glideMoteGeo);
+        this.geometries.push(glideRingGeo);
         this.abilityMaterials.push(this.glideRingMat, this.glideMoteMat);
     }
 
     private syncLightPosition(): void {
+        if (!this.light.visible) return;
         this.light.position.set(
             this.group.position.x,
             this.group.position.y + 0.1,
             this.group.position.z,
         );
+    }
+
+    private setLightIntensity(intensity: number): void {
+        if (this.light.visible) {
+            this.light.intensity = intensity;
+        }
+    }
+
+    public setQuality(quality: GraphicsQuality): boolean {
+        this.quality = quality;
+        const nextVisible = quality !== 'low';
+        if (this.light.visible === nextVisible) {
+            return false;
+        }
+        this.light.visible = nextVisible;
+        if (!nextVisible || this.mode === 'hidden') {
+            this.light.intensity = 0;
+        } else {
+            this.syncLightPosition();
+        }
+        return true;
+    }
+
+    private hasActiveVfx(): boolean {
+        return (
+            this.emergeAge >= 0 ||
+            this.abilityWaveAge >= 0 ||
+            this.showerAge >= 0 ||
+            this.glideAge >= 0
+        );
+    }
+
+    private getActiveTrailCount(): number {
+        return this.quality === 'low' ? Math.ceil(TRAIL_MOTE_COUNT * 0.5) : TRAIL_MOTE_COUNT;
     }
 
     public isActive(): boolean {
@@ -566,12 +620,13 @@ export class MoonGuideWisp {
         this.mode = 'cinematic';
         this.active = false;
         this.vanishTimer = -1;
+        this.trailInst.count = 0;
         this.group.visible = true;
         this.group.position.copy(pos);
         this.syncLightPosition();
         this.vanishBaseScale = scale;
         this.group.scale.setScalar(scale);
-        this.light.intensity = 2.8 * glowBoost;
+        this.setLightIntensity(2.8 * glowBoost);
         this.applyFullOpacity();
     }
 
@@ -591,14 +646,14 @@ export class MoonGuideWisp {
         return out.copy(this.group.position);
     }
 
-    private applyFullOpacity(): void {
+    private applyOpacity(scale = 1): void {
         for (const mat of this.materials) {
             if (mat instanceof THREE.MeshBasicMaterial || mat instanceof THREE.SpriteMaterial) {
-                const isMote = this.motes.some((m) => m.material === mat);
+                const isMote = mat === this.trailMat;
                 const isAura = mat === this.crescentAura.material;
                 const isRing = mat === this.lv2Ring.material;
                 const isLv3Ring = mat === this.lv3Ring.material;
-                mat.opacity = isLv3Ring
+                const base = isLv3Ring
                     ? this.moonLevel >= 3
                         ? 0.68
                         : 0
@@ -611,8 +666,13 @@ export class MoonGuideWisp {
                         : isMote
                           ? 0.65
                           : 0.95;
+                mat.opacity = base * scale;
             }
         }
+    }
+
+    private applyFullOpacity(): void {
+        this.applyOpacity(1);
     }
 
     private animateCore(t: number): void {
@@ -625,19 +685,22 @@ export class MoonGuideWisp {
             Math.PI * 0.5 + Math.cos(t * 1.7) * 0.22,
         );
         this.crescentAura.rotation.copy(this.crescent.rotation);
+        this.headSparkleInst.count = HEAD_SPARKLE_COUNT;
         for (let i = 0; i < HEAD_SPARKLE_COUNT; i++) {
-            const sp = this.headSparkles[i]!;
             const ang = t * (2.4 + i * 0.4) + (i * Math.PI * 2) / HEAD_SPARKLE_COUNT;
             const rad = 0.36 + Math.sin(t * 3.5 + i) * 0.04;
             const tilt = (i - 1) * 0.6;
-            sp.position.set(
+            this.dummy.position.set(
                 Math.cos(ang) * rad,
                 Math.sin(ang + tilt) * rad * 0.5,
                 Math.sin(ang) * rad,
             );
-            sp.rotation.set(ang, ang * 1.5, 0);
-            sp.scale.setScalar(0.85 + 0.3 * Math.sin(t * 5.5 + i * 2));
+            this.dummy.rotation.set(ang, ang * 1.5, 0);
+            this.dummy.scale.setScalar((0.85 + 0.3 * Math.sin(t * 5.5 + i * 2)) * 0.042);
+            this.dummy.updateMatrix();
+            this.headSparkleInst.setMatrixAt(i, this.dummy.matrix);
         }
+        this.headSparkleInst.instanceMatrix.needsUpdate = true;
         this.halo.scale.setScalar(1.75 + Math.sin(t * 2.6) * 0.2);
         if (this.moonLevel >= 2) {
             this.lv2Ring.rotation.z = t * 0.9;
@@ -690,7 +753,7 @@ export class MoonGuideWisp {
         this.syncLightPosition();
         if (!alreadyOut) {
             this.group.scale.setScalar(0.001);
-            this.light.intensity = 0;
+            this.setLightIntensity(0);
             this.triggerEmergeEffect(this.start);
         }
         this.options.onSummon?.(this.start.x, this.start.y, this.start.z);
@@ -705,7 +768,9 @@ export class MoonGuideWisp {
         this.abilityWaveFired = false;
         this.vessel.rotation.set(0, 0, 0);
         this.group.visible = false;
-        this.light.intensity = 0;
+        this.headSparkleInst.count = 0;
+        this.trailInst.count = 0;
+        this.setLightIntensity(0);
     }
 
     private updateCompanion(dt: number, t: number, playerPos?: THREE.Vector3): void {
@@ -719,17 +784,27 @@ export class MoonGuideWisp {
         }
         const scale = THREE.MathUtils.lerp(this.group.scale.x, 0.78, Math.min(1, dt * 5));
         this.group.scale.setScalar(Math.max(0.001, scale));
-        this.light.intensity = 1.9 + Math.sin(t * 3.8) * 0.15;
+        this.setLightIntensity(1.9 + Math.sin(t * 3.8) * 0.15);
         this.applyFullOpacity();
         this.animateCore(t);
-        for (let i = 0; i < this.motes.length; i++) {
-            const mote = this.motes[i]!;
+        const activeTrailCount = this.getActiveTrailCount();
+        this.trailInst.count = activeTrailCount;
+        for (let i = 0; i < activeTrailCount; i++) {
             const ang = t * 2.6 + i * 0.7;
             const rad = 0.18 + (i / TRAIL_MOTE_COUNT) * 0.34;
-            mote.position.set(Math.cos(ang) * rad, Math.sin(t * 2 + i) * 0.12, Math.sin(ang) * rad);
-            mote.rotation.set(ang, ang * 1.3, 0);
-            mote.scale.setScalar(Math.max(0.01, 0.7 - (i / TRAIL_MOTE_COUNT) * 0.45));
+            const baseScale = 0.05 * (1 - (i / TRAIL_MOTE_COUNT) * 0.55);
+            const moteScale = Math.max(0.01, 0.7 - (i / TRAIL_MOTE_COUNT) * 0.45);
+            this.dummy.position.set(
+                Math.cos(ang) * rad,
+                Math.sin(t * 2 + i) * 0.12,
+                Math.sin(ang) * rad,
+            );
+            this.dummy.rotation.set(ang, ang * 1.3, 0);
+            this.dummy.scale.setScalar(baseScale * moteScale);
+            this.dummy.updateMatrix();
+            this.trailInst.setMatrixAt(i, this.dummy.matrix);
         }
+        this.trailInst.instanceMatrix.needsUpdate = true;
     }
 
     public triggerAbilityEffect(kind: MoonAbilityKind, targetPos: THREE.Vector3): void {
@@ -745,6 +820,7 @@ export class MoonGuideWisp {
             this.mode = 'ability';
             this.active = false;
             this.vanishTimer = -1;
+            this.trailInst.count = 0;
             this.abilityCastTimer = alreadyOut ? 0.35 : 0;
             this.abilityWaveFired = false;
             this.vessel.rotation.set(0, 0, 0);
@@ -777,23 +853,28 @@ export class MoonGuideWisp {
                 this.emergeAge = -1;
                 this.emergeMat.opacity = 0;
                 this.emergeRing.scale.setScalar(0.0001);
-                for (const m of this.emergeMotes) m.scale.setScalar(0.0001);
+                this.emergeInst.count = 0;
             } else {
                 const ease = easeInOutCubic(t);
                 this.emergeMat.opacity = Math.sin(t * Math.PI) * 0.85;
                 this.emergeRing.scale.setScalar(THREE.MathUtils.lerp(0.3, 2.1, ease));
                 const r = THREE.MathUtils.lerp(0.1, 0.85, ease);
-                for (let i = 0; i < this.emergeMotes.length; i++) {
-                    const m = this.emergeMotes[i]!;
-                    const ang = (i / this.emergeMotes.length) * Math.PI * 2 + t * 1.8;
-                    m.position.set(
+                const activeCount = this.quality === 'low' ? EMERGE_MOTE_COUNT >> 1 : EMERGE_MOTE_COUNT;
+                this.emergeInst.count = activeCount;
+                const moteScale = Math.max(0.0001, Math.sin(t * Math.PI) * 0.95) * 0.045;
+                for (let i = 0; i < activeCount; i++) {
+                    const ang = (i / activeCount) * Math.PI * 2 + t * 1.8;
+                    this.dummy.position.set(
                         Math.cos(ang) * r,
                         Math.sin(t * Math.PI + i) * 0.14,
                         Math.sin(ang) * r,
                     );
-                    m.rotation.set(ang, ang * 1.3, 0);
-                    m.scale.setScalar(Math.max(0.0001, Math.sin(t * Math.PI) * 0.95));
+                    this.dummy.rotation.set(ang, ang * 1.3, 0);
+                    this.dummy.scale.setScalar(moteScale);
+                    this.dummy.updateMatrix();
+                    this.emergeInst.setMatrixAt(i, this.dummy.matrix);
                 }
+                this.emergeInst.instanceMatrix.needsUpdate = true;
             }
         }
 
@@ -823,17 +904,21 @@ export class MoonGuideWisp {
             const dst = playerPos ?? this.showerTarget;
             if (this.showerAge >= duration) {
                 this.showerAge = -1;
-                for (const mat of this.showerMats) mat.opacity = 0;
-                for (const mote of this.showerMotes) mote.scale.setScalar(0.0001);
+                this.showerMat.opacity = 0;
+                this.showerInst.count = 0;
             } else {
                 const masterOpacity = Math.sin(Math.min(1, this.showerAge / duration) * Math.PI) * 0.92;
-                for (const mat of this.showerMats) mat.opacity = masterOpacity;
-                for (let i = 0; i < this.showerMotes.length; i++) {
-                    const mote = this.showerMotes[i]!;
-                    const seed = this.showerSeeds[i]!;
+                this.showerMat.opacity = masterOpacity;
+                const activeCount = this.quality === 'low' ? SHOWER_MOTE_COUNT >> 1 : SHOWER_MOTE_COUNT;
+                this.showerInst.count = activeCount;
+                for (let i = 0; i < activeCount; i++) {
+                    const seedIdx = this.quality === 'low' ? i * 2 + (i & 1) : i;
+                    const seed = this.showerSeeds[seedIdx]!;
                     const localT = (this.showerAge - seed.delay) / 1.25;
                     if (localT <= 0 || localT >= 1) {
-                        mote.scale.setScalar(0.0001);
+                        this.dummy.scale.setScalar(0);
+                        this.dummy.updateMatrix();
+                        this.showerInst.setMatrixAt(i, this.dummy.matrix);
                         continue;
                     }
                     const ease = easeInOutCubic(localT);
@@ -842,14 +927,17 @@ export class MoonGuideWisp {
                     const tx = dst.x + Math.cos(ang) * rad;
                     const tz = dst.z + Math.sin(ang) * rad;
                     const ty = dst.y + 0.15 + (1 - ease) * 0.95;
-                    mote.position.set(
+                    this.dummy.position.set(
                         THREE.MathUtils.lerp(this.showerOrigin.x, tx, ease),
                         THREE.MathUtils.lerp(this.showerOrigin.y, ty, ease) + Math.sin(localT * Math.PI) * 0.42,
                         THREE.MathUtils.lerp(this.showerOrigin.z, tz, ease),
                     );
-                    mote.rotation.set(ang, ang * 1.4, 0);
-                    mote.scale.setScalar(Math.max(0.0001, Math.sin(localT * Math.PI) * 1.15));
+                    this.dummy.rotation.set(ang, ang * 1.4, 0);
+                    this.dummy.scale.setScalar(Math.max(0.0001, Math.sin(localT * Math.PI) * 1.15) * 0.052);
+                    this.dummy.updateMatrix();
+                    this.showerInst.setMatrixAt(i, this.dummy.matrix);
                 }
+                this.showerInst.instanceMatrix.needsUpdate = true;
             }
         }
 
@@ -863,28 +951,27 @@ export class MoonGuideWisp {
                 this.glideRingMat.opacity = 0;
                 this.glideRing.scale.setScalar(0.001);
                 this.glideMoteMat.opacity = 0;
-                this.glideDummy.scale.setScalar(0);
-                this.glideDummy.updateMatrix();
-                for (let i = 0; i < this.glideSeeds.length; i++) {
-                    this.glideMotes.setMatrixAt(i, this.glideDummy.matrix);
-                }
-                this.glideMotes.instanceMatrix.needsUpdate = true;
+                this.glideMotes.count = 0;
             } else {
                 const ease = 1 - Math.pow(1 - t, 2.2);
                 this.glideRing.position.y = 0.08 + ease * 1.45;
                 this.glideRing.scale.setScalar(0.55 + ease * 2.6);
                 this.glideRingMat.opacity = Math.sin(t * Math.PI) * 0.72;
                 this.glideMoteMat.opacity = Math.sin(t * Math.PI) * 0.9;
-                for (let i = 0; i < this.glideSeeds.length; i++) {
-                    const seed = this.glideSeeds[i]!;
+                const activeCount = this.quality === 'low' ? GLIDE_MOTE_COUNT >> 1 : GLIDE_MOTE_COUNT;
+                this.glideMotes.count = activeCount;
+                const moteScale = Math.max(0.0001, Math.sin(t * Math.PI) * 1.1) * 0.048;
+                for (let i = 0; i < activeCount; i++) {
+                    const seedIdx = this.quality === 'low' ? i * 2 : i;
+                    const seed = this.glideSeeds[seedIdx]!;
                     const ang = seed.angle + t * seed.speed * 1.6;
                     const r = seed.radius + ease * 0.85;
-                    const y = 0.1 + ease * (1.8 + (i % 3) * 0.35);
-                    this.glideDummy.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
-                    this.glideDummy.rotation.set(ang, t * 4, i);
-                    this.glideDummy.scale.setScalar(Math.max(0.0001, Math.sin(t * Math.PI) * 1.1));
-                    this.glideDummy.updateMatrix();
-                    this.glideMotes.setMatrixAt(i, this.glideDummy.matrix);
+                    const y = 0.1 + ease * (1.8 + (seedIdx % 3) * 0.35);
+                    this.dummy.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
+                    this.dummy.rotation.set(ang, t * 4, seedIdx);
+                    this.dummy.scale.setScalar(moteScale);
+                    this.dummy.updateMatrix();
+                    this.glideMotes.setMatrixAt(i, this.dummy.matrix);
                 }
                 this.glideMotes.instanceMatrix.needsUpdate = true;
             }
@@ -892,22 +979,31 @@ export class MoonGuideWisp {
     }
 
     public update(dt: number, elapsedTime = this.elapsed + dt, playerPos?: THREE.Vector3): void {
+        const hasVfx = this.hasActiveVfx();
+        if (!this.active && this.mode === 'hidden' && this.vanishTimer < 0 && !hasVfx) {
+            return;
+        }
+
         this.elapsed += dt;
         const t = elapsedTime;
-        this.updateAbilityEffects(dt, t, playerPos);
+        if (hasVfx) {
+            this.updateAbilityEffects(dt, t, playerPos);
+        }
 
         if (this.vanishTimer >= 0) {
             this.vanishTimer -= dt;
             const k = Math.max(0, this.vanishTimer / 0.45);
             this.group.scale.setScalar(Math.max(0.001, this.vanishBaseScale * k));
-            this.light.intensity = 1.9 * k;
+            this.setLightIntensity(1.9 * k);
             this.syncLightPosition();
             if (this.vanishTimer <= 0) {
                 this.vanishTimer = -1;
                 this.mode = 'hidden';
                 this.active = false;
                 this.group.visible = false;
-                this.light.intensity = 0;
+                this.headSparkleInst.count = 0;
+                this.trailInst.count = 0;
+                this.setLightIntensity(0);
             }
             return;
         }
@@ -920,7 +1016,7 @@ export class MoonGuideWisp {
                 const ease = easeInOutCubic(this.abilityCastTimer / 0.35);
                 this.group.scale.setScalar(THREE.MathUtils.lerp(0.001, 0.92, ease));
                 this.group.position.y = this.abilityCastOrigin.y - 0.25 + ease * 0.25;
-                this.light.intensity = 2.4 * ease;
+                this.setLightIntensity(2.4 * ease);
             } else {
                 if (!this.abilityWaveFired) {
                     this.abilityWaveFired = true;
@@ -934,7 +1030,7 @@ export class MoonGuideWisp {
                 const swing = Math.sin(ringT * 14) * Math.exp(-ringT * 2.5) * 0.55;
                 this.vessel.rotation.z = swing;
                 this.vessel.rotation.x = swing * 0.45;
-                this.light.intensity = 2.4 + Math.exp(-ringT * 3.0) * 2.4;
+                this.setLightIntensity(2.4 + Math.exp(-ringT * 3.0) * 2.4);
                 this.group.scale.setScalar(0.92 + Math.exp(-ringT * 4.0) * 0.16);
 
                 if (this.abilityCastTimer >= 1.65) {
@@ -946,7 +1042,7 @@ export class MoonGuideWisp {
                     } else {
                         const fade = Math.min(1, (this.abilityCastTimer - 1.65) / 0.5);
                         this.group.scale.setScalar(THREE.MathUtils.lerp(0.92, 0.001, fade));
-                        this.light.intensity = 2.4 * (1 - fade);
+                        this.setLightIntensity(2.4 * (1 - fade));
                         if (this.abilityCastTimer >= 2.15) {
                             this.cancel();
                         }
@@ -1013,34 +1109,13 @@ export class MoonGuideWisp {
             THREE.MathUtils.lerp(0.001, 1, easeInOutCubic(scaleIn)) * (0.85 + 0.15 * opacity) * pulse,
         );
 
-        this.light.intensity = (2.8 + Math.sin(this.elapsed * 4.2) * 0.35) * opacity;
-
-        for (const mat of this.materials) {
-            if (mat instanceof THREE.MeshBasicMaterial || mat instanceof THREE.SpriteMaterial) {
-                const isMote = this.motes.some((m) => m.material === mat);
-                const isAura = mat === this.crescentAura.material;
-                const isRing = mat === this.lv2Ring.material;
-                const isLv3Ring = mat === this.lv3Ring.material;
-                const base = isLv3Ring
-                    ? this.moonLevel >= 3
-                        ? 0.68
-                        : 0
-                    : isRing
-                      ? this.moonLevel >= 2
-                          ? 0.72
-                          : 0
-                      : isAura
-                        ? 0.38
-                        : isMote
-                          ? 0.65
-                          : 0.95;
-                mat.opacity = base * opacity;
-            }
-        }
+        this.setLightIntensity((2.8 + Math.sin(this.elapsed * 4.2) * 0.35) * opacity);
+        this.applyOpacity(opacity);
 
         // Trailing wake motes
-        for (let i = 0; i < this.motes.length; i++) {
-            const mote = this.motes[i]!;
+        const activeTrailCount = this.getActiveTrailCount();
+        this.trailInst.count = activeTrailCount;
+        for (let i = 0; i < activeTrailCount; i++) {
             const lag = (i + 1) * 0.024;
             const trailTravel = easeInOutCubic(Math.max(0, travel - lag));
             const trailInv = 1 - trailTravel;
@@ -1055,11 +1130,16 @@ export class MoonGuideWisp {
             const ox = Math.cos(spiralAngle) * spiralRadius;
             const oz = Math.sin(spiralAngle) * spiralRadius;
 
-            mote.position.set(tx - x + ox, ty - y + Math.sin(this.elapsed * 2.5 + i) * 0.06, tz - z + oz);
-            mote.rotation.set(spiralAngle, spiralAngle * 1.3, 0);
+            const baseScale = 0.05 * (1 - (i / TRAIL_MOTE_COUNT) * 0.55);
             const moteScale = (1 - (i / TRAIL_MOTE_COUNT) * 0.6) * (0.8 + 0.3 * Math.sin(this.elapsed * 4 + i));
-            mote.scale.setScalar(Math.max(0.01, moteScale));
+
+            this.dummy.position.set(tx - x + ox, ty - y + Math.sin(this.elapsed * 2.5 + i) * 0.06, tz - z + oz);
+            this.dummy.rotation.set(spiralAngle, spiralAngle * 1.3, 0);
+            this.dummy.scale.setScalar(baseScale * Math.max(0.01, moteScale));
+            this.dummy.updateMatrix();
+            this.trailInst.setMatrixAt(i, this.dummy.matrix);
         }
+        this.trailInst.instanceMatrix.needsUpdate = true;
 
         if (this.elapsed >= ACTIVE_DURATION) {
             if (this.companionEnabled) {
@@ -1081,6 +1161,10 @@ export class MoonGuideWisp {
         this.showerGroup.removeFromParent();
         this.emergeGroup.removeFromParent();
         this.glideGroup.removeFromParent();
+        for (const inst of this.instancedMeshes) {
+            inst.count = 0;
+            inst.dispose();
+        }
         for (const geometry of this.geometries) geometry.dispose();
         for (const material of this.materials) material.dispose();
         for (const material of this.abilityMaterials) material.dispose();

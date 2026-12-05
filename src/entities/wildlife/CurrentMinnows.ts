@@ -1,8 +1,12 @@
 import * as THREE from 'three';
+import type { GraphicsQuality } from '../../ui/SettingsDrawer';
 
 const WAKE_NODE_COUNT = 10;
 const FORWARD_NODE_COUNT = 6;
 const WAKE_LIFETIME = 2.4;
+
+const activeMinnowInstances = new Set<CurrentMinnows>();
+let currentMinnowQuality: GraphicsQuality = 'high';
 
 export interface CurrentSample {
     readonly tangentX: number;
@@ -353,6 +357,38 @@ export class CurrentMinnows {
         this.playerEnvLight = new THREE.PointLight(0x6bc7ff, 0, 8.5, 1.65);
         this.pathEnvLight = new THREE.PointLight(0x5bb8f5, 0, 7.5, 1.75);
         this.group.add(this.playerEnvLight, this.pathEnvLight);
+
+        activeMinnowInstances.add(this);
+        this.setQuality(currentMinnowQuality);
+    }
+
+    public setQuality(quality: GraphicsQuality): boolean {
+        const visible = quality !== 'low';
+        let changed = false;
+        if (this.playerEnvLight.visible !== visible) {
+            this.playerEnvLight.visible = visible;
+            changed = true;
+        }
+        if (this.pathEnvLight.visible !== visible) {
+            this.pathEnvLight.visible = visible;
+            changed = true;
+        }
+        if (!visible) {
+            this.playerEnvLight.intensity = 0;
+            this.pathEnvLight.intensity = 0;
+        }
+        return changed;
+    }
+
+    public static setGlobalQuality(quality: GraphicsQuality): boolean {
+        currentMinnowQuality = quality;
+        let changed = false;
+        for (const inst of activeMinnowInstances) {
+            if (inst.setQuality(quality)) {
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     private findNearestSample(x: number, z: number): { idx: number; distSq: number } {
@@ -562,26 +598,30 @@ export class CurrentMinnows {
         this.minnowMat.emissiveIntensity = 0.56 + this.surgeFactor * 0.48;
 
         // Update environment-illuminating blue PointLights
-        if (inStreamNow && playerPos) {
-            this.playerEnvLight.position.set(playerX, tideY + 0.55, playerZ);
+        if (this.playerEnvLight.visible) {
+            if (inStreamNow && playerPos) {
+                this.playerEnvLight.position.set(playerX, tideY + 0.55, playerZ);
+            }
+            const targetPlayerLight = this.playerGlow * (2.6 + this.moveEnergy * 1.4);
+            this.playerEnvLight.intensity = THREE.MathUtils.lerp(
+                this.playerEnvLight.intensity,
+                targetPlayerLight,
+                Math.min(1, dt * 6.5),
+            );
         }
-        const targetPlayerLight = this.playerGlow * (2.6 + this.moveEnergy * 1.4);
-        this.playerEnvLight.intensity = THREE.MathUtils.lerp(
-            this.playerEnvLight.intensity,
-            targetPlayerLight,
-            Math.min(1, dt * 6.5),
-        );
 
-        if (this.forwardGlow > 0.02) {
-            const lead = this.forwardUniforms[1]!;
-            this.pathEnvLight.position.set(lead.x, tideY + 0.5, lead.z);
+        if (this.pathEnvLight.visible) {
+            if (this.forwardGlow > 0.02) {
+                const lead = this.forwardUniforms[1]!;
+                this.pathEnvLight.position.set(lead.x, tideY + 0.5, lead.z);
+            }
+            const targetPathLight = this.forwardGlow * 2.1;
+            this.pathEnvLight.intensity = THREE.MathUtils.lerp(
+                this.pathEnvLight.intensity,
+                targetPathLight,
+                Math.min(1, dt * 5.0),
+            );
         }
-        const targetPathLight = this.forwardGlow * 2.1;
-        this.pathEnvLight.intensity = THREE.MathUtils.lerp(
-            this.pathEnvLight.intensity,
-            targetPathLight,
-            Math.min(1, dt * 5.0),
-        );
 
         const forwardUSpan = (1.4 + this.forwardGlow * 6.8) / this.curveLength;
 
@@ -654,6 +694,7 @@ export class CurrentMinnows {
     }
 
     public dispose(): void {
+        activeMinnowInstances.delete(this);
         this.minnowInst.dispose();
         this.minnowGeo.dispose();
         this.minnowMat.dispose();

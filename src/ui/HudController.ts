@@ -104,6 +104,16 @@ export class HudController {
     private readonly elWaterDrownDots = document.getElementById('water-drown-dots');
     private lastWaterDrownSec = -1;
     private waterDrownVisible = false;
+    private lastDrownSalt = false;
+    private lastDrownUrgent = false;
+    private lastDrownDash = -1;
+    private lastDrownLitCount = -1;
+    private lastAnyRingsActive = false;
+    private lastShowWalk = false;
+    private lastShowGlide = false;
+    private lastWalkDash = -1;
+    private lastGlideDash = -1;
+    private lastActionPrompt: string | null | undefined = undefined;
 
     private toastTimeout: number | null = null;
     private toastActive = false;
@@ -474,6 +484,8 @@ export class HudController {
 
     public setActionPrompt(label: string | null): void {
         if (!this.elPrompt || !this.elPromptText) return;
+        if (label === this.lastActionPrompt) return;
+        this.lastActionPrompt = label;
         if (label) {
             this.elPromptText.textContent = label;
             this.elPrompt.classList.remove('prompt-hidden');
@@ -751,25 +763,44 @@ export class HudController {
         const showGlide = glideRemainMs > 0 && glideTotalMs > 0;
         const anyActive = showWalk || showGlide;
 
-        if (this.elMoonAbilityRings) {
-            this.elMoonAbilityRings.classList.toggle('hidden', !anyActive);
-            this.elMoonAbilityRings.classList.toggle('flex', anyActive);
+        if (anyActive !== this.lastAnyRingsActive) {
+            this.lastAnyRingsActive = anyActive;
+            if (this.elMoonAbilityRings) {
+                this.elMoonAbilityRings.classList.toggle('hidden', !anyActive);
+                this.elMoonAbilityRings.classList.toggle('flex', anyActive);
+            }
         }
-        if (this.elMoonRingTidewalk) {
-            this.elMoonRingTidewalk.classList.toggle('hidden', !showWalk);
-            this.elMoonRingTidewalk.classList.toggle('flex', showWalk);
+        if (showWalk !== this.lastShowWalk) {
+            this.lastShowWalk = showWalk;
+            if (this.elMoonRingTidewalk) {
+                this.elMoonRingTidewalk.classList.toggle('hidden', !showWalk);
+                this.elMoonRingTidewalk.classList.toggle('flex', showWalk);
+            }
+            if (!showWalk) this.lastWalkDash = -1;
         }
         if (showWalk && this.elMoonRingTidewalkArc) {
             const frac = Math.max(0, Math.min(1, tidewalkRemainMs / tidewalkTotalMs));
-            this.elMoonRingTidewalkArc.style.strokeDashoffset = (CIRC * (1 - frac)).toFixed(2);
+            const dash = Math.round(CIRC * (1 - frac) * 2) / 2;
+            if (dash !== this.lastWalkDash) {
+                this.lastWalkDash = dash;
+                this.elMoonRingTidewalkArc.style.strokeDashoffset = dash.toFixed(1);
+            }
         }
-        if (this.elMoonRingGlide) {
-            this.elMoonRingGlide.classList.toggle('hidden', !showGlide);
-            this.elMoonRingGlide.classList.toggle('flex', showGlide);
+        if (showGlide !== this.lastShowGlide) {
+            this.lastShowGlide = showGlide;
+            if (this.elMoonRingGlide) {
+                this.elMoonRingGlide.classList.toggle('hidden', !showGlide);
+                this.elMoonRingGlide.classList.toggle('flex', showGlide);
+            }
+            if (!showGlide) this.lastGlideDash = -1;
         }
         if (showGlide && this.elMoonRingGlideArc) {
             const frac = Math.max(0, Math.min(1, glideRemainMs / glideTotalMs));
-            this.elMoonRingGlideArc.style.strokeDashoffset = (CIRC * (1 - frac)).toFixed(2);
+            const dash = Math.round(CIRC * (1 - frac) * 2) / 2;
+            if (dash !== this.lastGlideDash) {
+                this.lastGlideDash = dash;
+                this.elMoonRingGlideArc.style.strokeDashoffset = dash.toFixed(1);
+            }
         }
     }
 
@@ -798,6 +829,8 @@ export class HudController {
                 this.elWaterDrownHud.classList.add('hidden');
                 this.elWaterDrownHud.classList.remove('flex');
                 this.lastWaterDrownSec = -1;
+                this.lastDrownDash = -1;
+                this.lastDrownLitCount = -1;
                 return;
             }
         }
@@ -805,12 +838,24 @@ export class HudController {
 
         const sec = Math.max(1, Math.ceil(remainingSec));
         const frac = Math.max(0, Math.min(1, remainingSec / maxSec));
-        this.elWaterDrownHud.classList.toggle('is-salt', isSalt);
-        this.elWaterDrownHud.classList.toggle('is-urgent', sec <= 2);
+        const urgent = sec <= 2;
+
+        if (isSalt !== this.lastDrownSalt) {
+            this.lastDrownSalt = isSalt;
+            this.elWaterDrownHud.classList.toggle('is-salt', isSalt);
+        }
+        if (urgent !== this.lastDrownUrgent) {
+            this.lastDrownUrgent = urgent;
+            this.elWaterDrownHud.classList.toggle('is-urgent', urgent);
+        }
 
         if (this.elWaterDrownArc) {
             const ARC_CIRC = 2 * Math.PI * 12; // ~75.40
-            this.elWaterDrownArc.style.strokeDashoffset = (ARC_CIRC * (1 - frac)).toFixed(2);
+            const dash = Math.round(ARC_CIRC * (1 - frac) * 2) / 2;
+            if (dash !== this.lastDrownDash) {
+                this.lastDrownDash = dash;
+                this.elWaterDrownArc.style.strokeDashoffset = dash.toFixed(1);
+            }
         }
 
         if (sec !== this.lastWaterDrownSec) {
@@ -825,9 +870,15 @@ export class HudController {
 
         if (this.elWaterDrownDots) {
             const dots = this.elWaterDrownDots.children;
+            let litCount = 0;
             for (let i = 0; i < dots.length; i++) {
-                const threshold = i / dots.length;
-                dots[i]!.classList.toggle('is-lit', frac > threshold);
+                if (frac > i / dots.length) litCount++;
+            }
+            if (litCount !== this.lastDrownLitCount) {
+                this.lastDrownLitCount = litCount;
+                for (let i = 0; i < dots.length; i++) {
+                    dots[i]!.classList.toggle('is-lit', i < litCount);
+                }
             }
         }
     }

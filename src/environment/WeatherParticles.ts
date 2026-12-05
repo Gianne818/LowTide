@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { applyFogLightClearing } from '../assets/prefabs/MistField';
 import type { TimeConfig } from '../assets/palettes/timePalettes';
+import type { GraphicsQuality } from '../ui/SettingsDrawer';
 
 const MOTE_COUNT = 64;
 const RAIN_COUNT = 240;
@@ -34,6 +35,8 @@ export class WeatherParticles {
 
     private readonly tmpColor = new THREE.Color();
     private rainRippleTimer = 0;
+    private activeMoteCount = MOTE_COUNT;
+    private activeRainCount = RAIN_COUNT;
 
     constructor(scene: THREE.Scene, getTerrainHeight?: (x: number, z: number) => number) {
         this.scene = scene;
@@ -124,6 +127,14 @@ export class WeatherParticles {
         this.reseedMotes(getTerrainHeight ?? (() => 0));
     }
 
+    public setQuality(quality: GraphicsQuality): void {
+        const ratio = quality === 'low' ? 0.35 : quality === 'medium' ? 0.65 : 1.0;
+        this.activeMoteCount = Math.max(1, Math.round(MOTE_COUNT * ratio));
+        this.activeRainCount = Math.max(1, Math.round(RAIN_COUNT * ratio));
+        this.moteGeo.setDrawRange(0, this.activeMoteCount);
+        this.rainGeo.setDrawRange(0, this.activeRainCount * 2);
+    }
+
     public reseedMotes(getTerrainHeight: (x: number, z: number) => number): void {
         this.moteMeta.length = 0;
         const pos = this.moteGeo.attributes.position as THREE.BufferAttribute;
@@ -169,7 +180,7 @@ export class WeatherParticles {
         this.moteMat.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio || 1, 2);
 
         const mp = this.moteGeo.attributes.position as THREE.BufferAttribute;
-        for (let i = 0; i < MOTE_COUNT; i++) {
+        for (let i = 0; i < this.activeMoteCount; i++) {
             const m = this.moteMeta[i]!;
             const x = m.bx + Math.sin(elapsedTime * m.speed + m.phase) * 0.55;
             const y = m.by + Math.cos(elapsedTime * m.speed * 0.8 + m.phase) * 0.32;
@@ -183,7 +194,7 @@ export class WeatherParticles {
         this.rainLines.visible = this.rainMat.opacity > 0.01;
         if (this.rainLines.visible) {
             const rp = this.rainGeo.attributes.position as THREE.BufferAttribute;
-            for (let i = 0; i < RAIN_COUNT; i++) {
+            for (let i = 0; i < this.activeRainCount; i++) {
                 const d = this.rainDrops[i]!;
                 d.y -= d.speed * dt;
                 d.x -= 1.2 * dt;

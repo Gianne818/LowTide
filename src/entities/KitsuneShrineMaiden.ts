@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GraphicsQuality } from '../ui/SettingsDrawer';
 
 const ORBIT_WISP_COUNT = 14;
 
@@ -559,6 +560,16 @@ export class KitsuneShrineMaiden {
         this.wispMat.opacity = 0;
     }
 
+    public setQuality(quality: GraphicsQuality): boolean {
+        const nextVisible = quality !== 'low';
+        if (this.auraLight.visible === nextVisible) return false;
+        this.auraLight.visible = nextVisible;
+        if (!nextVisible) {
+            this.auraLight.intensity = 0;
+        }
+        return true;
+    }
+
     /**
      * 5-Act Moon Ascension Choreography (0..1):
      * 0.00 - 0.18: Spectral materialization & rising from ground spirit seal
@@ -601,7 +612,9 @@ export class KitsuneShrineMaiden {
         this.spiritMat.emissiveIntensity = 0.72 + peakPulse * 1.15;
         this.tailMat.emissiveIntensity = 0.78 + peakPulse * 1.1;
         this.goldMat.emissiveIntensity = 0.65 + suzuShakeEnv * 0.55 + peakPulse * 0.8;
-        this.auraLight.intensity = alpha * (2.4 + peakPulse * 3.2);
+        if (this.auraLight.visible) {
+            this.auraLight.intensity = alpha * (2.4 + peakPulse * 3.2);
+        }
 
         // Ethereal hover + rise from seal + peak ascension
         const riseOffset = THREE.MathUtils.lerp(-0.18, 0.24, fadeIn);
