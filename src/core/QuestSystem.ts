@@ -57,6 +57,8 @@ export interface QuestDefinition {
 
 const TERRACE_ZONE_ID = 'terraceMeadow';
 const CORAL_BEACH_ZONE_ID = 'coral_isle_beach';
+const CORAL_WOODS_HUB_ZONE_ID = 'coral_isle_woods';
+const FOREST_SHRINE_POS = { x: 0.4, z: -7.5 } as const;
 const ISLET_LANTERN_ID = 'islet';
 
 const TERRACE_MAIN_LANTERNS = LANTERN_PLACEMENTS.filter((l) => l.id !== ISLET_LANTERN_ID);
@@ -354,9 +356,66 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
         },
     },
     {
+        id: 'coral_woods_wisps',
+        evaluate(ctx) {
+            if (!CORAL_WOODS_ZONES.includes(ctx.activeZoneId)) return null;
+            if (ctx.moonLevel >= 2 || !ctx.coralWisps) return null;
+            const { collected, offered, required } = ctx.coralWisps;
+            if (offered >= required || collected >= required) return null;
+            return {
+                id: 'coral_woods_wisps',
+                title: 'Moonlight in the Woods',
+                poeticHint: 'Gather wandering wisps',
+                guidedMilestone:
+                    'Collect glowing wisps drifting through Coral Isle Woods to empower the Moon.',
+                detail: `Coral Isle wisps: ${Math.min(collected, required)} / ${required}`,
+                progress: { current: Math.min(collected, required), total: required },
+                canGuide: Boolean(ctx.resolveNearestWispTarget),
+                guideCostStarlight: 1,
+                resolveTarget: () => ctx.resolveNearestWispTarget?.() ?? null,
+            };
+        },
+    },
+    {
+        id: 'coral_woods_shrine',
+        evaluate(ctx) {
+            if (!CORAL_WOODS_ZONES.includes(ctx.activeZoneId)) return null;
+            if (ctx.moonLevel >= 2 || !ctx.coralWisps) return null;
+            const { collected, offered, required } = ctx.coralWisps;
+            if (collected < required) return null;
+            const offeredAll = offered >= required;
+            return {
+                id: 'coral_woods_shrine',
+                title: 'Awaken the Forest Moon',
+                poeticHint: offeredAll ? 'Pray at the Forest Shrine' : 'Offer wisps at the Forest Shrine',
+                guidedMilestone: offeredAll
+                    ? 'Your wisps are offered. Pray at the Forest Shrine in Coral Isle Woods to awaken Moon Level 2.'
+                    : 'You have gathered enough Coral Isle wisps. Go to the Forest Shrine in Coral Isle Woods to awaken Moon Level 2.',
+                detail: offeredAll
+                    ? 'Wisps offered — Moon Level 2 ready'
+                    : `Coral Isle wisps: ${Math.min(collected, required)} / ${required} ready to offer`,
+                canGuide: true,
+                resolveTarget(context) {
+                    if (!CORAL_WOODS_ZONES.includes(context.activeZoneId)) return null;
+                    if (context.activeZoneId === CORAL_WOODS_HUB_ZONE_ID) {
+                        const groundY =
+                            context.activeZone?.navigation.getSurfaceHeight(
+                                FOREST_SHRINE_POS.x,
+                                FOREST_SHRINE_POS.z,
+                                false,
+                            ) ?? 0.65;
+                        return { x: FOREST_SHRINE_POS.x, y: groundY + 1.15, z: FOREST_SHRINE_POS.z };
+                    }
+                    return transitionTarget(context, CORAL_WOODS_HUB_ZONE_ID);
+                },
+            };
+        },
+    },
+    {
         id: 'coral_woods_lanterns',
         evaluate(ctx) {
-            if (ctx.coralTeleportUnlocked) return null;
+            if (!CORAL_WOODS_ZONES.includes(ctx.activeZoneId)) return null;
+            if (ctx.moonLevel < 2 || ctx.coralTeleportUnlocked) return null;
             const progress = ctx.getCoralLanternProgress();
             if (progress.total <= 0 || progress.lit >= progress.total) return null;
 
@@ -371,32 +430,9 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                 canGuide: true,
                 guideCostStarlight: 1,
                 resolveTarget: (context) =>
-                    resolveMultiZoneLanternTarget(context, CORAL_WOODS_ZONES, 'coral_isle_woods'),
-            };
-        },
-    },
-    {
-        id: 'coral_woods_wisps',
-        evaluate(ctx) {
-            if (ctx.moonLevel >= 2 || !ctx.coralWisps) return null;
-            if (!ctx.coralIsleReached && !CORAL_WOODS_ZONES.includes(ctx.activeZoneId) && !ctx.waterWalkUnlocked) {
-                return null;
-            }
-            const { collected, offered, required } = ctx.coralWisps;
-            if (offered >= required) return null;
-            const ready = collected >= required;
-            return {
-                id: 'coral_woods_wisps',
-                title: 'Moonlight in the Woods',
-                poeticHint: ready ? 'Offer forest wisps at a Shrine' : 'Gather wandering wisps',
-                guidedMilestone: ready
-                    ? 'You have gathered enough Coral Isle wisps. Pray at a Forest Shrine to awaken Moon Level 2.'
-                    : 'Collect glowing wisps drifting through Coral Isle Woods to empower the Moon.',
-                detail: `Coral Isle wisps: ${Math.min(collected, required)} / ${required}`,
-                progress: { current: Math.min(collected, required), total: required },
-                canGuide: !ready && Boolean(ctx.resolveNearestWispTarget),
-                guideCostStarlight: 1,
-                resolveTarget: () => ctx.resolveNearestWispTarget?.() ?? null,
+                    CORAL_WOODS_ZONES.includes(context.activeZoneId)
+                        ? resolveMultiZoneLanternTarget(context, CORAL_WOODS_ZONES, CORAL_WOODS_HUB_ZONE_ID)
+                        : null,
             };
         },
     },
@@ -404,6 +440,10 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
         id: 'glass_flats_approach',
         evaluate(ctx) {
             if (ctx.moonLevel < 2 || ctx.glassFlatsTeleportUnlocked) return null;
+            const coralProg = ctx.getCoralLanternProgress();
+            if (!ctx.coralTeleportUnlocked && coralProg.total > 0 && coralProg.lit < coralProg.total) {
+                return null;
+            }
             if (ctx.activeZoneId === 'glass_flats_beach' || GLASS_FLATS_ZONES.includes(ctx.activeZoneId)) {
                 return null;
             }

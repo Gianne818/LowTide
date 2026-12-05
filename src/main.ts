@@ -912,7 +912,7 @@ const forestWispSystem = new ForestWispSystem(scene, (wispId) => {
     collectedForestWisps.add(wispId);
     persist();
     if (moonDrawer.isOpen()) syncMoonDrawer();
-    refreshJourneyView();
+    refreshQuest();
     audio.init();
     audio.playWindChime(0.14, 1);
     hud.showToast(`Forest wisp gathered (${getCarriedForestWisps()} carried)`);
@@ -4117,6 +4117,7 @@ const zoneManager: ZoneManager = new ZoneManager({
                     offeredForestWisps = coralCollected;
                     glassFlatsOfferedWisps = glassCollected;
                     persist();
+                    refreshQuest();
                     audio.playShrinePrayer(shrinePos.x, shrinePos.z);
                     if (moonLevel >= 2) {
                         hud.showToast(
@@ -4154,8 +4155,8 @@ const zoneManager: ZoneManager = new ZoneManager({
                 persist();
                 audio.playMilestoneCue();
                 hud.showToast('All Coral Isle lanterns lit — Pavilion Wayfinder Map unlocked!');
-                refreshQuest();
             }
+            refreshQuest();
         },
         resetTidewalkCooldown,
         getGlassLanternProgress,
