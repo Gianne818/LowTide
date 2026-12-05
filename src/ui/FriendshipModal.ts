@@ -17,6 +17,11 @@ export interface FriendshipModalCallbacks {
     readonly onSendEmote: (targetUserId: string, emoteId: string) => void;
     readonly onCancelEmote?: (targetUserId: string, emoteId: string) => void;
     readonly isOfferingEmote?: (targetUserId: string, emoteId: string) => boolean;
+    readonly onOfferMoonLink?: (targetUserId: string) => void;
+    readonly onUnlinkMoon?: (targetUserId: string) => void;
+    readonly isMoonLinkedWith?: (targetUserId: string) => boolean;
+    readonly onInviteScry?: (targetUserId: string) => void;
+    readonly ownsScryingCrystal?: () => boolean;
     readonly onSendChat: (targetUserId: string, text: string) => void;
     readonly onToggleVoice: (targetUserId: string) => Promise<void> | void;
     readonly onToggleMute: () => boolean;
@@ -125,6 +130,10 @@ export class FriendshipModal {
         if (this.isOpen()) this.render();
     }
 
+    public refresh(): void {
+        if (this.isOpen()) this.render();
+    }
+
     public syncVoiceState(userId: string, connected: boolean, muted: boolean): void {
         if (this.targetUserId !== userId) return;
         this.voiceConnected = connected;
@@ -156,84 +165,210 @@ export class FriendshipModal {
         this.renderChatLog();
     }
 
+    private makeCostMarkup(node: FriendshipNodeSpec): string {
+        const parts: string[] = [];
+        if (node.costSunmotes > 0) {
+            parts.push(
+                `<svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d"/></svg><span>${node.costSunmotes}</span>`,
+            );
+        }
+        if (node.costStarlight > 0) {
+            parts.push(
+                `<svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2Z" fill="#72a8ff"/></svg><span>${node.costStarlight}</span>`,
+            );
+        }
+        return parts.join('<span class="opacity-45">·</span>');
+    }
+
+    private renderNodeAction(node: FriendshipNodeSpec, targetId: string): HTMLElement {
+        const unlocked = this.unlockedNodes.has(node.id);
+        const parentMissing = node.parentId !== null && !this.unlockedNodes.has(node.parentId);
+        const canUnlock =
+            this.busyNodeId === null &&
+            canUnlockFriendshipNode(node.id, this.unlockedNodes, this.sunmotes, this.starlight);
+
+        if (unlocked && node.kind === 'level') {
+            const chip = document.createElement('span');
+            chip.className = 'friend-status-chip is-done';
+            chip.innerHTML =
+                '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Active</span>';
+            return chip;
+        }
+
+        if (unlocked && node.kind === 'interaction') {
+            const offering = this.callbacks.isOfferingEmote?.(targetId, node.id) ?? false;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `friend-btn cursor-pointer ${offering ? 'selected' : 'is-primary'}`;
+            btn.textContent = offering ? 'Cancel' : `Offer ${node.label}`;
+            btn.addEventListener('click', () => {
+                if (offering) {
+                    this.callbacks.onCancelEmote?.(targetId, node.id);
+                } else {
+                    this.callbacks.onSendEmote(targetId, node.id);
+                }
+                if (this.isOpen()) this.render();
+            });
+            return btn;
+        }
+
+        if (this.busyNodeId === node.id) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'friend-btn';
+            btn.disabled = true;
+            btn.textContent = 'Offering…';
+            return btn;
+        }
+
+        if (parentMissing) {
+            const parentLabel = FRIENDSHIP_NODES_BY_ID[node.parentId!]?.label ?? 'Previous tier';
+            const chip = document.createElement('span');
+            chip.className = 'friend-status-chip is-locked';
+            chip.title = `Requires ${parentLabel}`;
+            chip.innerHTML =
+                '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+            return chip;
+        }
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `friend-btn tabular-nums ${canUnlock ? 'is-primary cursor-pointer' : ''}`;
+        btn.innerHTML = this.makeCostMarkup(node);
+        if (canUnlock) {
+            btn.addEventListener('click', () => {
+                this.busyNodeId = node.id;
+                this.renderTree();
+                void this.callbacks.onUnlockNode(targetId, node).finally(() => {
+                    this.busyNodeId = null;
+                    if (this.isOpen()) this.render();
+                });
+            });
+        } else {
+            btn.disabled = true;
+        }
+        return btn;
+    }
+
     private renderTree(): void {
         if (!this.elTreeList || !this.targetUserId) return;
         const targetId = this.targetUserId;
         this.elTreeList.innerHTML = '';
 
-        for (const node of FRIENDSHIP_TREE) {
-            const unlocked = this.unlockedNodes.has(node.id);
-            const parentMissing = node.parentId !== null && !this.unlockedNodes.has(node.parentId);
-            const canUnlock =
-                this.busyNodeId === null &&
-                canUnlockFriendshipNode(node.id, this.unlockedNodes, this.sunmotes, this.starlight);
+        const levelNodes = FRIENDSHIP_TREE.filter((n) => n.kind === 'level');
+        const ownsCrystal = this.callbacks.ownsScryingCrystal?.() ?? false;
 
-            const costParts: string[] = [];
-            if (node.costSunmotes > 0) costParts.push(`${node.costSunmotes} Sunmotes`);
-            if (node.costStarlight > 0) costParts.push(`${node.costStarlight} Starlight`);
+        for (const levelNode of levelNodes) {
+            const levelUnlocked = this.unlockedNodes.has(levelNode.id);
+            const parentMissing =
+                levelNode.parentId !== null && !this.unlockedNodes.has(levelNode.parentId);
 
-            const row = document.createElement('div');
-            row.className = `rounded-xl p-2.5 border flex items-center justify-between gap-2 ${
-                node.parentId ? 'ml-3 border-white/10 bg-white/5' : 'border-white/14 bg-white/8'
-            }`;
+            const card = document.createElement('div');
+            card.className = `friend-tier ${parentMissing ? 'is-locked' : ''}`;
+
+            const header = document.createElement('div');
+            header.className = 'flex items-center justify-between gap-2.5';
 
             const info = document.createElement('div');
             info.className = 'min-w-0';
             info.innerHTML = `
-                <div class="text-xs font-medium text-[#f8f5ee]">${node.label}</div>
-                <div class="text-[11px] text-white/60 leading-snug mt-0.5">${node.description}</div>
+                <div class="text-[12.5px] font-semibold tracking-[0.01em] text-[#fcfaf5]">${levelNode.label}</div>
+                <div class="text-[11px] text-white/58 leading-snug mt-0.5">${levelNode.description}</div>
             `;
-            row.appendChild(info);
+            header.appendChild(info);
+            header.appendChild(this.renderNodeAction(levelNode, targetId));
+            card.appendChild(header);
 
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            if (unlocked) {
-                if (node.kind === 'interaction') {
-                    const offering = this.callbacks.isOfferingEmote?.(targetId, node.id) ?? false;
-                    btn.className = `hair-btn shrink-0 cursor-pointer ${offering ? '' : 'selected'}`;
-                    btn.textContent = offering ? 'Cancel' : `Offer ${node.label}`;
-                    btn.addEventListener('click', () => {
-                        if (offering) {
-                            this.callbacks.onCancelEmote?.(targetId, node.id);
+            const children = FRIENDSHIP_TREE.filter((n) => n.parentId === levelNode.id && n.kind === 'interaction');
+            const hasLevel3Extras = levelNode.id === 'friend_scry' && levelUnlocked;
+
+            if (children.length > 0 || hasLevel3Extras) {
+                const branches = document.createElement('div');
+                branches.className = 'friend-branches';
+
+                for (const child of children) {
+                    const bRow = document.createElement('div');
+                    bRow.className = 'friend-branch-row';
+                    const bInfo = document.createElement('div');
+                    bInfo.className = 'min-w-0';
+                    bInfo.innerHTML = `
+                        <div class="text-[12px] font-medium text-[#f5f2eb]">${child.label}</div>
+                        <div class="text-[10.5px] text-white/50 leading-snug">${child.description}</div>
+                    `;
+                    bRow.appendChild(bInfo);
+                    bRow.appendChild(this.renderNodeAction(child, targetId));
+                    branches.appendChild(bRow);
+                }
+
+                if (hasLevel3Extras) {
+                    const linked = this.callbacks.isMoonLinkedWith?.(targetId) ?? false;
+                    const offeringLink =
+                        this.callbacks.isOfferingEmote?.(targetId, 'moon_link') ?? false;
+                    const linkRow = document.createElement('div');
+                    linkRow.className = 'friend-branch-row';
+                    linkRow.innerHTML = `
+                        <div class="min-w-0">
+                            <div class="text-[12px] font-medium text-[#f5f2eb]">Moon Link</div>
+                            <div class="text-[10.5px] text-white/50 leading-snug">Walk together — either player leads.</div>
+                        </div>
+                    `;
+                    const linkBtn = document.createElement('button');
+                    linkBtn.type = 'button';
+                    linkBtn.className = `friend-btn cursor-pointer ${linked || offeringLink ? 'selected' : 'is-primary'}`;
+                    linkBtn.textContent = linked
+                        ? 'Unlink'
+                        : offeringLink
+                          ? 'Cancel'
+                          : 'Offer Link';
+                    linkBtn.addEventListener('click', () => {
+                        if (linked) {
+                            this.callbacks.onUnlinkMoon?.(targetId);
+                        } else if (offeringLink) {
+                            this.callbacks.onCancelEmote?.(targetId, 'moon_link');
                         } else {
-                            this.callbacks.onSendEmote(targetId, node.id);
+                            this.callbacks.onOfferMoonLink?.(targetId);
                         }
                         if (this.isOpen()) this.render();
                     });
-                } else {
-                    btn.className = 'hair-btn opacity-65 cursor-default shrink-0';
-                    btn.disabled = true;
-                    btn.textContent = 'Unlocked';
+                    linkRow.appendChild(linkBtn);
+                    branches.appendChild(linkRow);
+
+                    const scryRow = document.createElement('div');
+                    scryRow.className = 'friend-branch-row';
+                    scryRow.innerHTML = `
+                        <div class="min-w-0">
+                            <div class="text-[12px] font-medium text-[#f5f2eb]">Scrying Watch-Along</div>
+                            <div class="text-[10.5px] text-white/50 leading-snug">${
+                                ownsCrystal
+                                    ? 'Share your Scrying Crystal reflection.'
+                                    : 'Requires Scrying Crystal prop (Shrine · 20 Starlight).'
+                            }</div>
+                        </div>
+                    `;
+                    if (ownsCrystal) {
+                        const scryBtn = document.createElement('button');
+                        scryBtn.type = 'button';
+                        scryBtn.className = 'friend-btn is-primary cursor-pointer';
+                        scryBtn.textContent = 'Invite';
+                        scryBtn.addEventListener('click', () => {
+                            this.callbacks.onInviteScry?.(targetId);
+                            if (this.isOpen()) this.render();
+                        });
+                        scryRow.appendChild(scryBtn);
+                    } else {
+                        const propChip = document.createElement('span');
+                        propChip.className = 'friend-status-chip is-locked';
+                        propChip.title = 'Purchase the Scrying Crystal at a Shrine (20 Starlight)';
+                        propChip.textContent = 'No Prop';
+                        scryRow.appendChild(propChip);
+                    }
+                    branches.appendChild(scryRow);
                 }
-            } else if (this.busyNodeId === node.id) {
-                btn.className = 'hair-btn opacity-60 cursor-wait shrink-0';
-                btn.disabled = true;
-                btn.textContent = 'Unlocking…';
-            } else if (parentMissing) {
-                const parentLabel = FRIENDSHIP_NODES_BY_ID[node.parentId!]?.label ?? 'Previous';
-                btn.className = 'hair-btn opacity-40 cursor-not-allowed shrink-0';
-                btn.disabled = true;
-                btn.title = `Requires ${parentLabel}`;
-                btn.textContent = 'Locked';
-            } else if (canUnlock) {
-                btn.className = 'hair-btn selected shrink-0 cursor-pointer';
-                btn.textContent = costParts.join(' · ');
-                btn.addEventListener('click', () => {
-                    this.busyNodeId = node.id;
-                    this.renderTree();
-                    void this.callbacks.onUnlockNode(targetId, node).finally(() => {
-                        this.busyNodeId = null;
-                        if (this.isOpen()) this.render();
-                    });
-                });
-            } else {
-                btn.className = 'hair-btn opacity-45 cursor-not-allowed shrink-0';
-                btn.disabled = true;
-                btn.textContent = costParts.join(' · ');
+
+                card.appendChild(branches);
             }
 
-            row.appendChild(btn);
-            this.elTreeList.appendChild(row);
+            this.elTreeList.appendChild(card);
         }
     }
 

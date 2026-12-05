@@ -16,6 +16,7 @@ import { MirrorLantern } from '../assets/prefabs/MirrorLantern';
 import { MistField, type MistSample } from '../assets/prefabs/MistField';
 import { PrismPad } from '../assets/prefabs/PrismPad';
 import { buildSaltFlora, type SaltFloraVariant } from '../assets/prefabs/SaltFlora';
+import { SaltShrine, type SaltShrineVariant } from '../assets/prefabs/SaltShrine';
 import { ScryingCrystal } from '../assets/prefabs/ScryingCrystal';
 import { TidepoolMirror } from '../assets/prefabs/TidepoolMirror';
 import { ZenithAltar } from '../assets/prefabs/ZenithAltar';
@@ -107,6 +108,7 @@ export type PrefabKind =
     | 'placeholderDesertIsland'
     | 'torii'
     | 'shrine'
+    | 'saltShrine'
     | 'pavilion'
     | 'pier'
     | 'crane'
@@ -164,6 +166,7 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
     placeholderDesertIsland: { label: 'Desert Mountain Island', variants: ['Small', 'Medium', 'Large'] },
     torii: { label: 'Torii Gate', variants: ['Vermilion', 'Weathered'] },
     shrine: { label: 'Forest Shrine', variants: ['Timber', 'Mossy Stone', 'Vermilion'] },
+    saltShrine: { label: 'Salt Shrine', variants: ['Alabaster', 'Starlight'] },
     pavilion: { label: 'Pavilion' },
     pier: { label: 'Pier' },
     crane: { label: 'Crane' },
@@ -714,7 +717,7 @@ export function createPlacedProp(
     let treeTrunkMeta: { r: number; topY: number } | undefined;
     let mooringPairMeta: boolean | undefined;
     let toriiMeta = false;
-    let shrineCtrl: ForestShrine | undefined;
+    let shrineCtrl: ForestShrine | SaltShrine | undefined;
     let pavilionCtrl: TeaPavilion | undefined;
     let craneCtrl: Crane | undefined;
     let koiCtrl: KoiSchool | undefined;
@@ -1557,6 +1560,24 @@ export function createPlacedProp(
                 getZ: () => object.position.z + 0.32,
                 color: 0xffbe66,
                 distance: 7.0,
+                getIntensity: () => shrine.getLightIntensity(),
+            };
+            update = (dt, t, _tide, cfg) => shrine.update(dt, t, cfg.lanternBoost);
+            dispose = () => shrine.dispose();
+            break;
+        }
+        case 'saltShrine': {
+            const saltVariant: SaltShrineVariant = variant === 'Starlight' ? 'Starlight' : 'Alabaster';
+            const useOwnLight = !ctx?.batchStaticFoliage?.();
+            const shrine = new SaltShrine({ variant: saltVariant, seed: idSeed * 1.7, useOwnLight });
+            shrineCtrl = shrine;
+            object = shrine.group;
+            warmLight = {
+                getX: () => object.position.x,
+                getY: () => object.position.y + 1.48,
+                getZ: () => object.position.z + 0.25,
+                color: saltVariant === 'Starlight' ? 0x9ecaff : 0xffe4aa,
+                distance: 7.5,
                 getIntensity: () => shrine.getLightIntensity(),
             };
             update = (dt, t, _tide, cfg) => shrine.update(dt, t, cfg.lanternBoost);

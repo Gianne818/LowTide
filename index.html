@@ -965,54 +965,64 @@
 
     <!-- Friendship Tree Modal (Long-press / tap another Wanderer) -->
     <aside id="friendship-modal"
-        class="fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
-        <div class="flex items-center justify-between pb-3 mb-3.5 border-b border-white/12">
-            <div class="min-w-0">
+        class="friend-sheet fixed top-4 sm:top-6 left-1/2 -translate-x-1/2 sm:left-auto sm:right-6 sm:translate-x-0 z-30 w-[calc(100vw-2rem)] max-w-[368px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-3.5">
+            <div class="min-w-0 space-y-1.5">
                 <h2 id="friend-modal-name"
-                    class="serif-title text-lg tracking-[0.14em] text-[#fbf8f1] uppercase leading-tight truncate">
+                    class="serif-title text-[22px] tracking-[0.06em] text-[#fcfaf5] leading-none truncate">
                     Wanderer</h2>
-                <p id="friend-modal-level" class="text-[11px] text-[#e9c983]/85 mt-0.5">Not Friends Yet</p>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span id="friend-modal-level" class="friend-level-pill">Not Friends Yet</span>
+                </div>
             </div>
             <button id="btn-close-friendship" type="button" aria-label="Close Friendship Tree"
-                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition shrink-0">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                class="friend-close-btn cursor-pointer shrink-0">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                    stroke-linecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
         </div>
 
-        <div
-            class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white/8 border border-white/10 mb-3.5 text-xs text-[#f8f5ee]">
-            <span class="flex items-center gap-1.5 tabular-nums font-medium">
-                <span>Sunmotes</span>
-                <span id="friend-sunmotes" class="text-[#ffe14d]">0</span>
+        <div class="friend-balances flex items-center justify-between gap-3 mb-4 text-xs">
+            <span class="flex items-center gap-1.5 tabular-nums font-medium text-[#f6f3ea]">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
+                    <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
+                </svg>
+                <span class="text-white/60">Sunmotes</span>
+                <span id="friend-sunmotes" class="text-[#ffe46b] font-semibold">0</span>
             </span>
-            <span class="flex items-center gap-1.5 tabular-nums font-medium">
-                <span>Starlight</span>
-                <span id="friend-starlight" class="text-[#89b8ff]">0</span>
+            <span class="w-px h-3 bg-white/12" aria-hidden="true"></span>
+            <span class="flex items-center gap-1.5 tabular-nums font-medium text-[#f6f3ea]">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2Z" fill="#72a8ff" />
+                    <circle cx="12" cy="12" r="2.2" fill="#e6f2ff" />
+                </svg>
+                <span class="text-white/60">Starlight</span>
+                <span id="friend-starlight" class="text-[#9bc4ff] font-semibold">0</span>
             </span>
         </div>
 
-        <div id="friendship-tree-list" class="space-y-2"></div>
+        <div id="friendship-tree-list" class="space-y-3"></div>
 
-        <div id="friendship-actions" class="hidden pt-3.5 mt-3.5 border-t border-white/12 space-y-3">
+        <div id="friendship-actions" class="hidden pt-4 mt-4 border-t border-white/10 space-y-3">
             <div id="friendship-voice-row" class="hidden flex items-center gap-2">
-                <button id="btn-friend-voice" type="button" class="hair-btn flex-1 cursor-pointer">
+                <button id="btn-friend-voice" type="button" class="friend-btn flex-1 cursor-pointer">
                     Start Voice Chat
                 </button>
-                <button id="btn-friend-mute" type="button" class="hair-btn hidden cursor-pointer">
+                <button id="btn-friend-mute" type="button" class="friend-btn hidden cursor-pointer">
                     Mute
                 </button>
             </div>
 
             <div id="friendship-chat-box" class="hidden space-y-2">
-                <div id="friendship-chat-log"
-                    class="max-h-[140px] overflow-y-auto cozy-scroll rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-1.5 text-xs">
+                <div id="friendship-chat-log" class="friend-chat-log cozy-scroll text-xs">
                 </div>
-                <form id="friendship-chat-form" class="flex items-center gap-2">
-                    <input id="friendship-chat-input" type="text" maxlength="240" placeholder="Say hello..."
-                        class="entry-input text-xs py-2 min-h-[38px]" />
-                    <button type="submit" class="hair-btn selected shrink-0 min-h-[38px] cursor-pointer">Send</button>
+                <form id="friendship-chat-form" class="friend-composer flex items-center gap-1.5">
+                    <input id="friendship-chat-input" type="text" maxlength="240" placeholder="Say hello…"
+                        class="friend-composer-input" />
+                    <button type="submit" class="friend-btn is-primary shrink-0 cursor-pointer">Send</button>
                 </form>
             </div>
         </div>

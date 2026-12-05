@@ -286,19 +286,67 @@ export class WandererRig {
         buildArm(-1, this.leftArmPivot);
         buildArm(1, this.rightArmPivot);
 
-        const starGeo = new THREE.OctahedronGeometry(0.11, 0);
-        const starMat = new THREE.MeshBasicMaterial({ color: 0x89b8ff });
-        const starGlowGeo = new THREE.SphereGeometry(0.17, 10, 10);
+        const buildStarlightCrystalGeometry = (
+            outerR: number,
+            innerR: number,
+            depth: number,
+        ): THREE.BufferGeometry => {
+            const verts: number[] = [];
+            const ring: [number, number][] = [];
+            for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2;
+                const r = i % 2 === 0 ? outerR : innerR;
+                ring.push([Math.sin(a) * r, Math.cos(a) * r]);
+            }
+            const pushTri = (
+                ax: number,
+                ay: number,
+                az: number,
+                bx: number,
+                by: number,
+                bz: number,
+                cx: number,
+                cy: number,
+                cz: number,
+            ): void => {
+                verts.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+            };
+            for (let i = 0; i < 8; i++) {
+                const [x0, y0] = ring[i]!;
+                const [x1, y1] = ring[(i + 1) % 8]!;
+                pushTri(0, 0, depth, x1, y1, 0, x0, y0, 0);
+                pushTri(0, 0, -depth, x0, y0, 0, x1, y1, 0);
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+            geo.computeVertexNormals();
+            return geo;
+        };
+
+        const starGeo = buildStarlightCrystalGeometry(0.165, 0.044, 0.036);
+        const starMat = new THREE.MeshBasicMaterial({ color: 0x547eff });
+        const starInnerGeo = buildStarlightCrystalGeometry(0.10, 0.028, 0.024);
+        const starInnerMat = new THREE.MeshBasicMaterial({ color: 0xd4e8ff });
+        const starCoreGeo = new THREE.OctahedronGeometry(0.028, 0);
+        const starCoreMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const starGlowGeo = buildStarlightCrystalGeometry(0.23, 0.065, 0.048);
         const starGlowMat = new THREE.MeshBasicMaterial({
-            color: 0xbddaff,
+            color: 0x89b8ff,
             transparent: true,
-            opacity: 0.32,
+            opacity: 0.34,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
         });
-        this.geos.push(starGeo, starGlowGeo);
-        this.mats.push(starMat, starGlowMat);
-        this.heldStarlight.add(new THREE.Mesh(starGeo, starMat), new THREE.Mesh(starGlowGeo, starGlowMat));
+        this.geos.push(starGeo, starInnerGeo, starCoreGeo, starGlowGeo);
+        this.mats.push(starMat, starInnerMat, starCoreMat, starGlowMat);
+        const innerStarMesh = new THREE.Mesh(starInnerGeo, starInnerMat);
+        innerStarMesh.rotation.z = Math.PI / 4;
+        this.heldStarlight.add(
+            new THREE.Mesh(starGeo, starMat),
+            innerStarMesh,
+            new THREE.Mesh(starCoreGeo, starCoreMat),
+            new THREE.Mesh(starGlowGeo, starGlowMat),
+        );
         this.heldStarlight.position.set(0, -0.35, 0.04);
         this.heldStarlight.visible = false;
         this.rightArmPivot.add(this.heldStarlight);
@@ -1024,10 +1072,18 @@ export class WandererRig {
         const sway = Math.sin(elapsedTime * 2.8) * 0.04;
         const isUnlock = interactionId.startsWith('unlock:');
         const isHighFive = interactionId === 'emote_high_five';
-        const armX = isUnlock ? -2.35 : isHighFive ? -2.28 : -1.28;
-        const armZ = isUnlock ? -0.15 : isHighFive ? -0.22 : -0.26;
-        if (isUnlock) {
-            this.heldStarlight.rotation.y = elapsedTime * 2.4;
+        const isHug = interactionId === 'emote_hug';
+        const isMoonLink = interactionId === 'moon_link';
+        const armX = isUnlock || isMoonLink ? -2.35 : isHighFive ? -2.28 : isHug ? -1.15 : -1.28;
+        const armZ = isUnlock || isMoonLink ? -0.15 : isHighFive ? -0.22 : isHug ? -0.58 : -0.26;
+        if (isUnlock || isMoonLink) {
+            this.heldStarlight.rotation.y = elapsedTime * 2.2;
+            const pulse = 1 + Math.sin(elapsedTime * 4.5) * 0.06;
+            this.heldStarlight.scale.setScalar(pulse);
+            this.heldStarlight.position.y = -0.36 + Math.sin(elapsedTime * 3.2) * 0.015;
+        } else {
+            this.heldStarlight.scale.setScalar(1);
+            this.heldStarlight.position.y = -0.35;
         }
 
         this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, 0, rate);
@@ -1035,8 +1091,16 @@ export class WandererRig {
         this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(this.leftKneePivot.rotation.x, 0, rate);
         this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(this.rightKneePivot.rotation.x, 0, rate);
 
-        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, 0.08, rate);
-        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, -0.22, rate);
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(
+            this.leftArmPivot.rotation.x,
+            isHug ? -1.15 : 0.08,
+            rate,
+        );
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(
+            this.leftArmPivot.rotation.z,
+            isHug ? 0.58 : -0.22,
+            rate,
+        );
         this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, armX + sway, rate);
         this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, armZ, rate);
 
@@ -1058,13 +1122,42 @@ export class WandererRig {
         const p = Math.max(0, Math.min(1, progress));
         const rate = Math.min(1, dt * 16);
         const isHighFive = interactionId === 'emote_high_five';
+        const isHug = interactionId === 'emote_hug';
 
+        let leftArmX = isHighFive ? -0.45 * (1 - p) : 0.12;
+        let leftArmZ = -0.28;
         let armX = 0;
         let armZ = 0.18;
         let hop = 0;
         let lean = 0;
 
-        if (p < 0.34) {
+        if (isHug) {
+            if (p < 0.28) {
+                const k = p / 0.28;
+                armX = THREE.MathUtils.lerp(-0.2, -1.25, k);
+                leftArmX = THREE.MathUtils.lerp(-0.2, -1.25, k);
+                armZ = THREE.MathUtils.lerp(-0.2, -0.62, k);
+                leftArmZ = THREE.MathUtils.lerp(0.2, 0.62, k);
+                lean = 0.06 * k;
+            } else if (p < 0.72) {
+                const k = (p - 0.28) / 0.44;
+                const squeeze = Math.sin(k * Math.PI);
+                armX = THREE.MathUtils.lerp(-1.25, -1.55, squeeze);
+                leftArmX = THREE.MathUtils.lerp(-1.25, -1.55, squeeze);
+                armZ = THREE.MathUtils.lerp(-0.62, 0.22, Math.min(1, k * 1.4));
+                leftArmZ = THREE.MathUtils.lerp(0.62, -0.22, Math.min(1, k * 1.4));
+                lean = THREE.MathUtils.lerp(0.06, 0.16, squeeze);
+                hop = Math.sin(k * Math.PI) * 0.04;
+            } else {
+                const k = (p - 0.72) / 0.28;
+                const relax = k * k * (3 - 2 * k);
+                armX = THREE.MathUtils.lerp(-1.25, 0, relax);
+                leftArmX = THREE.MathUtils.lerp(-1.25, 0, relax);
+                armZ = THREE.MathUtils.lerp(0.22, 0.18, relax);
+                leftArmZ = THREE.MathUtils.lerp(-0.22, -0.28, relax);
+                lean = THREE.MathUtils.lerp(0.16, 0, relax);
+            }
+        } else if (p < 0.34) {
             const k = p / 0.34;
             armX = THREE.MathUtils.lerp(-0.4, isHighFive ? -1.45 : -0.78, k);
             armZ = isHighFive ? -0.35 : -0.22;
@@ -1090,8 +1183,8 @@ export class WandererRig {
         this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(this.leftKneePivot.rotation.x, hop * 2.2, rate);
         this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(this.rightKneePivot.rotation.x, hop * 2.2, rate);
 
-        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, isHighFive ? -0.45 * (1 - p) : 0.12, rate);
-        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, -0.28, rate);
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, leftArmX, rate);
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, leftArmZ, rate);
         this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, armX, rate);
         this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, armZ, rate);
 

@@ -16,6 +16,7 @@ import {
     MOON_TIDE_COOLDOWN_MS,
     MOON_WATERWALK_COOLDOWN_MS,
     MOON_WATERWALK_DURATION_MS,
+    SCRYING_CRYSTAL_ITEM_ID,
     SHRINE_APPEARANCE_IDS,
     STILL_MIRROR_BLESSING_ID,
     STILL_MIRROR_DURATION_MS,
@@ -374,6 +375,115 @@ function writeSave(data: LowtideSave): void {
 // ---------------------------------------------------------------------------
 const container = document.getElementById('canvas-container')!;
 const scene = new THREE.Scene();
+
+const MOON_LINK_SEGMENTS = 20;
+const moonLinkPositions = new Float32Array((MOON_LINK_SEGMENTS + 1) * 3);
+const moonLinkGeo = new THREE.BufferGeometry();
+moonLinkGeo.setAttribute('position', new THREE.BufferAttribute(moonLinkPositions, 3));
+const moonLinkMat = new THREE.LineBasicMaterial({
+    color: 0xd8ecff,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+});
+const moonLinkLine = new THREE.Line(moonLinkGeo, moonLinkMat);
+moonLinkLine.frustumCulled = false;
+moonLinkLine.renderOrder = 7;
+scene.add(moonLinkLine);
+let moonLinkedPartnerId: string | null = null;
+
+const acceptRingGeo = new THREE.RingGeometry(0.28, 0.42, 40);
+acceptRingGeo.rotateX(-Math.PI / 2);
+const acceptRingMat = new THREE.MeshBasicMaterial({
+    color: 0x89b8ff,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+});
+const acceptRingMesh = new THREE.Mesh(acceptRingGeo, acceptRingMat);
+acceptRingMesh.frustumCulled = false;
+acceptRingMesh.renderOrder = 7;
+acceptRingMesh.scale.setScalar(0.001);
+scene.add(acceptRingMesh);
+const acceptFxState = { age: -1, x: 0, y: 0, z: 0 };
+
+const STAR_TRANSFER_COUNT = 28;
+const buildSmallStarCrystalGeo = (): THREE.BufferGeometry => {
+    const outerR = 0.072;
+    const innerR = 0.022;
+    const depth = 0.018;
+    const verts: number[] = [];
+    const ring: [number, number][] = [];
+    for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const r = i % 2 === 0 ? outerR : innerR;
+        ring.push([Math.sin(a) * r, Math.cos(a) * r]);
+    }
+    const pushTri = (
+        ax: number,
+        ay: number,
+        az: number,
+        bx: number,
+        by: number,
+        bz: number,
+        cx: number,
+        cy: number,
+        cz: number,
+    ): void => {
+        verts.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    };
+    for (let i = 0; i < 8; i++) {
+        const [x0, y0] = ring[i]!;
+        const [x1, y1] = ring[(i + 1) % 8]!;
+        pushTri(0, 0, depth, x1, y1, 0, x0, y0, 0);
+        pushTri(0, 0, -depth, x0, y0, 0, x1, y1, 0);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.computeVertexNormals();
+    return geo;
+};
+const starTransferGeo = buildSmallStarCrystalGeo();
+const starTransferMat = new THREE.MeshBasicMaterial({
+    color: 0x89b8ff,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+});
+const starTransferMesh = new THREE.InstancedMesh(starTransferGeo, starTransferMat, STAR_TRANSFER_COUNT);
+starTransferMesh.frustumCulled = false;
+starTransferMesh.renderOrder = 8;
+const starTransferDummy = new THREE.Object3D();
+starTransferDummy.scale.setScalar(0);
+starTransferDummy.updateMatrix();
+for (let i = 0; i < STAR_TRANSFER_COUNT; i++) {
+    starTransferMesh.setMatrixAt(i, starTransferDummy.matrix);
+}
+starTransferMesh.instanceMatrix.needsUpdate = true;
+scene.add(starTransferMesh);
+const starTransferSeeds = Array.from({ length: STAR_TRANSFER_COUNT }, (_, i) => {
+    const a = (i / STAR_TRANSFER_COUNT) * Math.PI * 2 + (i % 3) * 0.45;
+    return {
+        delay: (i / STAR_TRANSFER_COUNT) * 0.28,
+        spreadX: Math.cos(a) * (0.28 + (i % 4) * 0.09),
+        spreadY: ((i % 5) - 2) * 0.14 + 0.18,
+        spreadZ: Math.sin(a) * (0.28 + (i % 3) * 0.09),
+        arcHeight: 0.45 + (i % 4) * 0.16,
+        spin: (i % 2 === 0 ? 1 : -1) * (4.5 + (i % 5) * 0.9),
+    };
+});
+const starTransferFx = {
+    age: -1,
+    duration: 1.15,
+    from: new THREE.Vector3(),
+    to: new THREE.Vector3(),
+    arrivedBurstDone: false,
+    colorHex: 0x89b8ff,
+};
 
 let maxPixelRatio = 1.5;
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
@@ -1479,7 +1589,12 @@ const shrineModal = new ShrineModal({
         hud.syncResources(resources.sunmotes, resources.starlight);
         shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
         customizeDrawer.syncUnlockedItems(unlockedItems);
-        hud.showToast(`Unlocked ${item.label}`);
+        if (item.id === SCRYING_CRYSTAL_ITEM_ID) {
+            syncScryingModal();
+            hud.showToast('Obtained Scrying Crystal! Invite Level 3 friends to watch along.');
+        } else {
+            hud.showToast(`Unlocked ${item.label}`);
+        }
         return true;
     },
     onClose: closeAllDrawers,
@@ -2218,8 +2333,21 @@ interface IncomingCoopOffer {
     readonly expiresAt: number;
 }
 
+const COOP_OFFER_TTL_MS = 45_000;
 let outgoingCoopOffer: OutgoingCoopOffer | null = null;
 let incomingCoopOffer: IncomingCoopOffer | null = null;
+const pendingOfferMeta = new Map<
+    string,
+    { readonly targetUserId: string; readonly interactionId: string; readonly expiresAt: number }
+>();
+
+const recordPendingOffer = (offerId: string, targetUserId: string, interactionId: string, expiresAt: number): void => {
+    const now = Date.now();
+    for (const [id, entry] of pendingOfferMeta.entries()) {
+        if (now >= entry.expiresAt) pendingOfferMeta.delete(id);
+    }
+    pendingOfferMeta.set(offerId, { targetUserId, interactionId, expiresAt });
+};
 
 const getFriendIdsWithChat = (): string[] => {
     const out: string[] = [];
@@ -2235,6 +2363,64 @@ const getOnlineFriendIdsWithChat = (): string[] => {
         if (friendUnlocksMap.get(uid)?.has('friend_chat')) out.push(uid);
     }
     return out;
+};
+
+const hasScryFriendship = (userId: string): boolean =>
+    Boolean(friendUnlocksMap.get(userId)?.has('friend_scry'));
+
+const getOnlineFriendIdsWithScry = (): string[] => {
+    const out: string[] = [];
+    for (const uid of remoteWanderers.getAllPlayerIds()) {
+        if (hasScryFriendship(uid)) out.push(uid);
+    }
+    return out;
+};
+
+const sendCoopOfferToPlayer = (targetUserId: string, interactionId: string, label: string): boolean => {
+    const targetPlayer = remoteWanderers.getPlayer(targetUserId);
+    const curZoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
+    if (!targetPlayer || targetPlayer.zoneId !== curZoneId) {
+        hud.showToast('Meet in the same area to share this interaction');
+        return false;
+    }
+    const dist = Math.hypot(
+        targetPlayer.currentPos.x - wanderer.position.x,
+        targetPlayer.currentPos.z - wanderer.position.z,
+    );
+    if (dist > 7.5) {
+        hud.showToast(`Walk closer to ${targetPlayer.displayName} to offer ${label}`);
+        return false;
+    }
+    clearOutgoingOffer(true);
+    clearIncomingOffer();
+    const offerId =
+        typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const expiresAt = Date.now() + COOP_OFFER_TTL_MS;
+    outgoingCoopOffer = {
+        offerId,
+        targetUserId,
+        interactionId,
+        expiresAt,
+    };
+    recordPendingOffer(offerId, targetUserId, interactionId, expiresAt);
+    const dx = targetPlayer.currentPos.x - wanderer.position.x;
+    const dz = targetPlayer.currentPos.z - wanderer.position.z;
+    if (dx * dx + dz * dz > 0.001) {
+        wanderer.facing = Math.atan2(dx, dz);
+    }
+    wanderer.clearPath();
+    wanderer.standUp();
+    wanderer.stopPraying();
+    wanderer.setOfferingInteraction(interactionId, label);
+    closeAllDrawers();
+    coopBanner.showWaiting(targetPlayer.displayName, label);
+    roomClient.sendCoopOffer(targetUserId, interactionId, offerId);
+    audio.init();
+    audio.playLanternTone(true);
+    hud.showToast(`Offered ${label} to ${targetPlayer.displayName}`);
+    return true;
 };
 
 const syncFriendsChatAvailability = (): void => {
@@ -2275,9 +2461,81 @@ const clearIncomingOffer = (): void => {
     if (!outgoingCoopOffer) coopBanner.hide();
 };
 
+const triggerStarlightTransfer = (
+    fromPos: { readonly x: number; readonly y: number; readonly z: number },
+    toPos: { readonly x: number; readonly y: number; readonly z: number },
+    colorHex = 0x89b8ff,
+): void => {
+    starTransferFx.from.set(fromPos.x, fromPos.y + 1.28, fromPos.z);
+    starTransferFx.to.set(toPos.x, toPos.y + 0.98, toPos.z);
+    starTransferFx.colorHex = colorHex;
+    starTransferFx.age = 0;
+    starTransferFx.arrivedBurstDone = false;
+    starTransferMat.color.setHex(colorHex);
+    starTransferMat.opacity = 0.95;
+
+    sparkBursts.spawn(starTransferFx.from.x, starTransferFx.from.y, starTransferFx.from.z, colorHex);
+    audio.init();
+    audio.playWindChime(0.22, 2);
+};
+
+const triggerAcceptanceCelebration = (partnerUserId: string, colorHex = 0x89b8ff): void => {
+    const partner = remoteWanderers.getPlayer(partnerUserId);
+    const selfPos = wanderer.position;
+    sparkBursts.spawn(selfPos.x, selfPos.y + 1.05, selfPos.z, colorHex);
+
+    let cx = selfPos.x;
+    let cy = selfPos.y + 0.08;
+    let cz = selfPos.z;
+    if (partner && partner.zoneId === (zoneManager.getCurrent()?.id ?? 'terraceMeadow')) {
+        const pB = partner.currentPos;
+        sparkBursts.spawn(pB.x, pB.y + 1.05, pB.z, colorHex);
+        cx = (selfPos.x + pB.x) * 0.5;
+        cy = (selfPos.y + pB.y) * 0.5 + 0.08;
+        cz = (selfPos.z + pB.z) * 0.5;
+        sparkBursts.spawn(cx, cy + 1.05, cz, 0xffffff);
+    }
+
+    acceptRingMat.color.setHex(colorHex);
+    acceptFxState.age = 0;
+    acceptFxState.x = cx;
+    acceptFxState.y = cy;
+    acceptFxState.z = cz;
+    acceptRingMesh.position.set(cx, cy, cz);
+    acceptRingMesh.scale.setScalar(0.5);
+    acceptRingMat.opacity = 0;
+
+    if (wanderer.position.y < tide.currentY + 0.35) {
+        water.spawnRipple(cx, cz, 1.35);
+    }
+    audio.init();
+    audio.playMilestoneCue();
+};
+
 const playCoopInteractionPair = (partnerUserId: string, interactionId: string, isAccepter: boolean): void => {
     const partner = remoteWanderers.getPlayer(partnerUserId);
     if (!partner) return;
+    if (interactionId === 'moon_link') {
+        moonLinkedPartnerId = partnerUserId;
+        const fromPos = isAccepter ? partner.currentPos : wanderer.position;
+        const toPos = isAccepter ? wanderer.position : partner.currentPos;
+        triggerStarlightTransfer(fromPos, toPos, 0xc4e2ff);
+        if (friendshipModal.isOpen()) friendshipModal.refresh();
+        hud.showToast(`Moon Linked with ${partner.displayName}!`);
+        return;
+    }
+    if (interactionId === 'scry_invite') {
+        if (isAccepter && hasScryFriendship(partnerUserId)) {
+            audio.init();
+            audio.playWindChime(0.24, 2);
+            closeAllDrawers();
+            syncScryingModal();
+            setScryingOpen(true);
+            syncInterfaceChrome();
+            hud.revealMobileHud();
+        }
+        return;
+    }
     const localTarget = {
         x: partner.currentPos.x,
         y: partner.currentPos.y,
@@ -2288,6 +2546,7 @@ const playCoopInteractionPair = (partnerUserId: string, interactionId: string, i
         y: wanderer.position.y,
         z: wanderer.position.z,
     };
+    const isHug = interactionId === 'emote_hug';
     remoteWanderers.triggerCoopEmote(
         partnerUserId,
         interactionId,
@@ -2298,7 +2557,7 @@ const playCoopInteractionPair = (partnerUserId: string, interactionId: string, i
         interactionId,
         localTarget.x,
         localTarget.z,
-        isAccepter ? 0.92 : null,
+        isAccepter ? (isHug ? 0.62 : 0.92) : null,
         () => {
             spawnCoopContactSpark(wanderer.position, partner.currentPos, interactionId);
         },
@@ -2358,7 +2617,13 @@ const commitFriendshipUnlock = async (
     friendshipModal.syncBalances(resources.sunmotes, resources.starlight);
     friendshipModal.syncUnlocksFor(targetUserId, unlocked);
     roomClient.sendFriendshipUnlocked(targetUserId, node.id);
-    audio.init();
+    const partner = remoteWanderers.getPlayer(targetUserId);
+    const color = node.costStarlight > 0 ? 0x89b8ff : 0xffe484;
+    if (partner && partner.zoneId === (zoneManager.getCurrent()?.id ?? 'terraceMeadow')) {
+        triggerStarlightTransfer(wanderer.position, partner.currentPos, color);
+    } else {
+        triggerAcceptanceCelebration(targetUserId, color);
+    }
     audio.playResourceChime('starlight');
     hud.showToast(`Unlocked ${node.label}`);
     return true;
@@ -2378,7 +2643,7 @@ const coopBanner = new CoopBanner({
             sender.currentPos.x - wanderer.position.x,
             sender.currentPos.z - wanderer.position.z,
         );
-        if (dist > 7.5) {
+        if (offer.interactionId !== 'scry_invite' && dist > 10.0) {
             const label = offer.interactionId.startsWith('unlock:')
                 ? (FRIENDSHIP_NODES_BY_ID[offer.interactionId.slice(7)]?.label ?? 'Friendship')
                 : (FRIENDSHIP_NODES_BY_ID[offer.interactionId]?.label ?? offer.interactionId);
@@ -2415,9 +2680,12 @@ const voiceChat = new VoiceChatManager({
 
 const screenShare = new ScreenShareManager((toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal));
 const syncScryingModal = (): void => {
-    const activeStream = screenShare.getActiveStream();
+    const ownsCrystal = unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID);
+    const rawStream = screenShare.getActiveStream();
     const localSharing = screenShare.isLocalSharing();
     const presenterId = screenShare.getRemotePresenterId();
+    const canViewRemote = presenterId !== null && hasScryFriendship(presenterId);
+    const activeStream = localSharing ? rawStream : canViewRemote ? rawStream : null;
     const presenterName = presenterId
         ? (remoteWanderers.getPlayer(presenterId)?.displayName ?? 'A wanderer')
         : null;
@@ -2427,6 +2695,9 @@ const syncScryingModal = (): void => {
             elScryingStatus.textContent = 'You are sharing your screen';
         } else if (activeStream && presenterName) {
             elScryingStatus.textContent = `${presenterName} is sharing their screen`;
+        } else if (!ownsCrystal) {
+            elScryingStatus.textContent =
+                'Purchase the Scrying Crystal at a Shrine (20 Starlight) to project';
         } else {
             elScryingStatus.textContent = 'No reflection currently active';
         }
@@ -2449,27 +2720,36 @@ const syncScryingModal = (): void => {
     btnScryingStop?.classList.toggle('hidden', !localSharing);
     if (btnScryingShare) {
         const supported = screenShare.isCaptureSupported();
-        btnScryingShare.classList.toggle('hidden', localSharing || !supported);
+        btnScryingShare.classList.toggle('hidden', localSharing || !supported || !ownsCrystal);
     }
 };
 screenShare.onStateChange = syncScryingModal;
 
 btnScryingShare?.addEventListener('click', () => {
     audio.init();
+    if (!unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID)) {
+        hud.showToast('Purchase the Scrying Crystal at a Shrine (20 Starlight) to project');
+        return;
+    }
     if (!screenShare.isCaptureSupported()) {
         hud.showToast('Screen sharing requires a desktop browser');
         return;
     }
-    void screenShare.startSharing(remoteWanderers.getAllPlayerIds()).then((started) => {
+    const scryPeers = getOnlineFriendIdsWithScry();
+    void screenShare.startSharing(scryPeers).then((started) => {
         if (started) {
-            hud.showToast('Crystal projection started');
+            hud.showToast(
+                scryPeers.length > 0
+                    ? 'Crystal projection started for Level 3 friends'
+                    : 'Crystal projection started (visible to Level 3 friends)',
+            );
         }
         syncScryingModal();
     });
 });
 btnScryingStop?.addEventListener('click', () => {
     audio.init();
-    screenShare.stopSharing(remoteWanderers.getAllPlayerIds());
+    screenShare.stopSharing(getOnlineFriendIdsWithScry());
     syncScryingModal();
     hud.showToast('Crystal projection ended');
 });
@@ -2508,12 +2788,14 @@ const friendshipModal = new FriendshipModal({
                 ? crypto.randomUUID()
                 : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const interactionId = `unlock:${node.id}`;
+        const expiresAt = Date.now() + COOP_OFFER_TTL_MS;
         outgoingCoopOffer = {
             offerId,
             targetUserId,
             interactionId,
-            expiresAt: performance.now() + 22_000,
+            expiresAt,
         };
+        recordPendingOffer(offerId, targetUserId, interactionId, expiresAt);
         const dx = targetPlayer.currentPos.x - wanderer.position.x;
         const dz = targetPlayer.currentPos.z - wanderer.position.z;
         if (dx * dx + dz * dz > 0.001) {
@@ -2532,48 +2814,8 @@ const friendshipModal = new FriendshipModal({
         return false;
     },
     onSendEmote: (targetUserId, emoteId) => {
-        const targetPlayer = remoteWanderers.getPlayer(targetUserId);
-        const curZoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
         const label = FRIENDSHIP_NODES_BY_ID[emoteId]?.label ?? emoteId;
-        if (!targetPlayer || targetPlayer.zoneId !== curZoneId) {
-            hud.showToast('Meet in the same area to share this interaction');
-            return;
-        }
-        const dist = Math.hypot(
-            targetPlayer.currentPos.x - wanderer.position.x,
-            targetPlayer.currentPos.z - wanderer.position.z,
-        );
-        if (dist > 7.5) {
-            hud.showToast(`Walk closer to ${targetPlayer.displayName} to offer ${label}`);
-            return;
-        }
-        clearOutgoingOffer(true);
-        clearIncomingOffer();
-        const offerId =
-            typeof crypto.randomUUID === 'function'
-                ? crypto.randomUUID()
-                : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        outgoingCoopOffer = {
-            offerId,
-            targetUserId,
-            interactionId: emoteId,
-            expiresAt: performance.now() + 22_000,
-        };
-        const dx = targetPlayer.currentPos.x - wanderer.position.x;
-        const dz = targetPlayer.currentPos.z - wanderer.position.z;
-        if (dx * dx + dz * dz > 0.001) {
-            wanderer.facing = Math.atan2(dx, dz);
-        }
-        wanderer.clearPath();
-        wanderer.standUp();
-        wanderer.stopPraying();
-        wanderer.setOfferingInteraction(emoteId, label);
-        closeAllDrawers();
-        coopBanner.showWaiting(targetPlayer.displayName, label);
-        roomClient.sendCoopOffer(targetUserId, emoteId, offerId);
-        audio.init();
-        audio.playLanternTone(true);
-        hud.showToast(`Offered ${label} to ${targetPlayer.displayName}`);
+        sendCoopOfferToPlayer(targetUserId, emoteId, label);
     },
     onCancelEmote: () => {
         clearOutgoingOffer(true);
@@ -2581,6 +2823,53 @@ const friendshipModal = new FriendshipModal({
     isOfferingEmote: (targetUserId, emoteId) =>
         outgoingCoopOffer?.targetUserId === targetUserId &&
         outgoingCoopOffer?.interactionId === emoteId,
+    onOfferMoonLink: (targetUserId) => {
+        if (!hasScryFriendship(targetUserId)) return;
+        sendCoopOfferToPlayer(targetUserId, 'moon_link', 'Moon Link');
+    },
+    onUnlinkMoon: (targetUserId) => {
+        if (moonLinkedPartnerId === targetUserId) {
+            moonLinkedPartnerId = null;
+            roomClient.sendCoopCancel(targetUserId, 'moon_unlink');
+            hud.showToast('Moon Link released');
+        }
+    },
+    isMoonLinkedWith: (targetUserId) => moonLinkedPartnerId === targetUserId,
+    ownsScryingCrystal: () => unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID),
+    onInviteScry: (targetUserId) => {
+        if (!hasScryFriendship(targetUserId)) return;
+        if (!unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID)) {
+            hud.showToast('Purchase the Scrying Crystal at a Shrine (20 Starlight) first');
+            return;
+        }
+        const targetPlayer = remoteWanderers.getPlayer(targetUserId);
+        if (!targetPlayer) {
+            hud.showToast('Friend is not online in this room');
+            return;
+        }
+        const sendInvite = (): void => {
+            const offerId =
+                typeof crypto.randomUUID === 'function'
+                    ? crypto.randomUUID()
+                    : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            recordPendingOffer(offerId, targetUserId, 'scry_invite', Date.now() + COOP_OFFER_TTL_MS);
+            roomClient.sendCoopOffer(targetUserId, 'scry_invite', offerId);
+            audio.init();
+            audio.playLanternTone(true);
+            hud.showToast(`Invited ${targetPlayer.displayName} to watch your Scrying Crystal`);
+        };
+        if (screenShare.isLocalSharing()) {
+            void screenShare.connectLatePeer(targetUserId);
+            sendInvite();
+        } else if (screenShare.isCaptureSupported()) {
+            void screenShare.startSharing(getOnlineFriendIdsWithScry()).then((started) => {
+                syncScryingModal();
+                if (started) sendInvite();
+            });
+        } else {
+            hud.showToast('Screen sharing requires a desktop browser');
+        }
+    },
     onSendChat: (targetUserId, text) => {
         roomClient.sendChat(targetUserId, text);
         wanderer.showChatBubble(text);
@@ -2729,7 +3018,9 @@ const roomClient = new RoomClient({
     onPlayerJoin: (player) => {
         remoteWanderers.upsertPlayer(player);
         syncFriendsChatAvailability();
-        void screenShare.connectLatePeer(player.userId);
+        if (hasScryFriendship(player.userId)) {
+            void screenShare.connectLatePeer(player.userId);
+        }
         hud.showToast(`${player.displayName} arrived on the island`);
     },
     onPlayerLeave: (userId) => {
@@ -2739,6 +3030,10 @@ const roomClient = new RoomClient({
         }
         if (incomingCoopOffer?.fromUserId === userId) {
             clearIncomingOffer();
+        }
+        if (moonLinkedPartnerId === userId) {
+            moonLinkedPartnerId = null;
+            if (name) hud.showToast(`Moon Link with ${name} ended`);
         }
         voiceChat.endCall(userId);
         screenShare.handlePeerLeave(userId);
@@ -2793,26 +3088,34 @@ const roomClient = new RoomClient({
         void (async () => {
             const isUnlock = interactionId.startsWith('unlock:');
             if (!isUnlock) {
-                let allowed = friendUnlocksMap.get(fromUserId)?.has(interactionId) ?? false;
+                const requiredNode =
+                    interactionId === 'moon_link' || interactionId === 'scry_invite'
+                        ? 'friend_scry'
+                        : interactionId;
+                let allowed = friendUnlocksMap.get(fromUserId)?.has(requiredNode) ?? false;
                 if (!allowed && activeUserId) {
                     const nodes = await fetchFriendshipUnlocks(activeUserId, fromUserId);
                     friendUnlocksMap.set(fromUserId, new Set(nodes));
                     syncFriendsChatAvailability();
-                    allowed = nodes.includes(interactionId);
+                    allowed = nodes.includes(requiredNode);
                 }
                 if (!allowed) return;
             }
             const senderName = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
             const label = isUnlock
                 ? (FRIENDSHIP_NODES_BY_ID[interactionId.slice(7)]?.label ?? 'Friendship')
-                : (FRIENDSHIP_NODES_BY_ID[interactionId]?.label ?? interactionId);
+                : interactionId === 'moon_link'
+                  ? 'Moon Link'
+                  : interactionId === 'scry_invite'
+                    ? 'Scrying Watch-Along'
+                    : (FRIENDSHIP_NODES_BY_ID[interactionId]?.label ?? interactionId);
             clearIncomingOffer();
             incomingCoopOffer = {
                 offerId,
                 fromUserId,
                 interactionId,
                 zoneId,
-                expiresAt: performance.now() + 22_000,
+                expiresAt: Date.now() + COOP_OFFER_TTL_MS,
             };
             remoteWanderers.setOffering(fromUserId, interactionId, label);
             if (!outgoingCoopOffer) {
@@ -2824,14 +3127,28 @@ const roomClient = new RoomClient({
         })();
     },
     onCoopCancel: (fromUserId, offerId) => {
+        if (offerId === 'moon_unlink' && moonLinkedPartnerId === fromUserId) {
+            moonLinkedPartnerId = null;
+            const senderName = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
+            if (friendshipModal.isOpen()) friendshipModal.refresh();
+            hud.showToast(`${senderName} released the Moon Link`);
+            return;
+        }
         if (incomingCoopOffer?.fromUserId === fromUserId && incomingCoopOffer.offerId === offerId) {
             clearIncomingOffer();
         }
     },
     onCoopResponse: (fromUserId, interactionId, offerId, accepted) => {
-        if (!outgoingCoopOffer || outgoingCoopOffer.offerId !== offerId) return;
+        const isCurrentOutgoing = outgoingCoopOffer?.offerId === offerId;
+        const pending = pendingOfferMeta.get(offerId);
+        const matchesPending =
+            Boolean(pending) &&
+            pending!.targetUserId === fromUserId &&
+            Date.now() < pending!.expiresAt;
+        if (!isCurrentOutgoing && !matchesPending) return;
+        pendingOfferMeta.delete(offerId);
         const senderName = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
-        clearOutgoingOffer(false);
+        if (isCurrentOutgoing) clearOutgoingOffer(false);
         if (accepted) {
             if (interactionId.startsWith('unlock:')) {
                 const node = FRIENDSHIP_NODES_BY_ID[interactionId.slice(7)];
@@ -2858,7 +3175,17 @@ const roomClient = new RoomClient({
     },
     onRtcSignal: (fromUserId, signal) => {
         if (isScreenSignal(signal)) {
-            void screenShare.handleSignal(fromUserId, signal);
+            void (async () => {
+                let allowed = hasScryFriendship(fromUserId);
+                if (!allowed && activeUserId) {
+                    const nodes = await fetchFriendshipUnlocks(activeUserId, fromUserId);
+                    friendUnlocksMap.set(fromUserId, new Set(nodes));
+                    syncFriendsChatAvailability();
+                    allowed = nodes.includes('friend_scry');
+                }
+                if (!allowed) return;
+                await screenShare.handleSignal(fromUserId, signal);
+            })();
             return;
         }
         void (async () => {
@@ -2881,7 +3208,14 @@ const roomClient = new RoomClient({
                 friendshipModal.syncUnlocksFor(fromUserId, nodes);
             });
         }
-        audio.init();
+        const isStarNode = (FRIENDSHIP_NODES_BY_ID[nodeId]?.costStarlight ?? 0) > 0;
+        const color = isStarNode ? 0x89b8ff : 0xffe484;
+        const senderPlayer = remoteWanderers.getPlayer(fromUserId);
+        if (senderPlayer && senderPlayer.zoneId === (zoneManager.getCurrent()?.id ?? 'terraceMeadow')) {
+            triggerStarlightTransfer(senderPlayer.currentPos, wanderer.position, color);
+        } else {
+            triggerAcceptanceCelebration(fromUserId, color);
+        }
         audio.playResourceChime('starlight');
         hud.showToast(`${sender} unlocked ${label} with you!`);
     },
@@ -3324,10 +3658,15 @@ const zoneManager: ZoneManager = new ZoneManager({
             syncInterfaceChrome();
             hud.revealMobileHud();
         },
-        getScryingState: () => ({
-            texture: screenShare.getTexture(),
-            active: screenShare.isActive(),
-        }),
+        getScryingState: () => {
+            const local = screenShare.isLocalSharing();
+            const presenterId = screenShare.getRemotePresenterId();
+            const visible = local || (presenterId !== null && hasScryFriendship(presenterId));
+            return {
+                texture: visible ? screenShare.getTexture() : null,
+                active: visible && screenShare.isActive(),
+            };
+        },
         hasInstrument: (id) => unlockedInstruments.has(id),
         collectInstrument: (id) => {
             if (unlockedInstruments.has(id)) return;
@@ -4255,18 +4594,179 @@ function animate(now: number): void {
         }
 
         wanderer.update(dt, elapsedTime, manualDir, tideY, zone.navigation, wandererCallbacks);
-        const localMoving = manualDir.lengthSq() > 0.001 || wanderer.hasActivePath;
+
+        let moonLinkDragged = false;
+        let showMoonLinkLine = false;
+        if (moonLinkedPartnerId) {
+            const partner = remoteWanderers.getPlayer(moonLinkedPartnerId);
+            if (partner && partner.zoneId === zone.id) {
+                const pA = wanderer.position;
+                const pB = partner.currentPos;
+                const dx = pB.x - pA.x;
+                const dz = pB.z - pA.z;
+                const dist = Math.hypot(dx, dz);
+
+                const localTryingToMove =
+                    manualDir.lengthSq() > 0.01 ||
+                    wanderer.hasActivePath ||
+                    wanderer.sitting ||
+                    moonDrownTimer > 0 ||
+                    moonReviveDeadlineMs > 0 ||
+                    wanderer.praying ||
+                    Boolean(sceneEditor?.isActive);
+                if (!localTryingToMove && (partner.moving || dist > 1.55)) {
+                    const inv = dist > 1e-4 ? 1 / dist : 0;
+                    const trailDist = 1.15;
+                    const goalX = pB.x - dx * inv * trailDist;
+                    const goalZ = pB.z - dz * inv * trailDist;
+                    const gx = goalX - pA.x;
+                    const gz = goalZ - pA.z;
+                    const gDist = Math.hypot(gx, gz);
+                    if (gDist > 0.04) {
+                        const pullSpeed = Math.max(4.6, gDist * 3.4);
+                        const step = Math.min(gDist, pullSpeed * dt);
+                        pA.x += (gx / gDist) * step;
+                        pA.z += (gz / gDist) * step;
+                        let surfY = zone.navigation.getSurfaceHeight(pA.x, pA.z, wanderer.onPier, pA.y);
+                        if (wanderer.waterWalkUnlocked && !wanderer.onPier) {
+                            surfY = Math.max(surfY, tideY + 0.03);
+                        }
+                        pA.y = THREE.MathUtils.lerp(pA.y, surfY, Math.min(1, dt * 14));
+                        if (dist > 0.05) {
+                            wanderer.facing = Math.atan2(dx, dz);
+                        }
+                        moonLinkDragged = true;
+                    }
+                }
+
+                const startY = pA.y + 0.95;
+                const endY = pB.y + 0.95;
+                const sagBoost = 0.25 + Math.min(0.85, dist * 0.14);
+                const posAttr = moonLinkGeo.getAttribute('position') as THREE.BufferAttribute;
+                for (let i = 0; i <= MOON_LINK_SEGMENTS; i++) {
+                    const t = i / MOON_LINK_SEGMENTS;
+                    const px = THREE.MathUtils.lerp(pA.x, pB.x, t);
+                    const pz = THREE.MathUtils.lerp(pA.z, pB.z, t);
+                    const py = THREE.MathUtils.lerp(startY, endY, t) + Math.sin(t * Math.PI) * sagBoost;
+                    moonLinkPositions[i * 3] = px;
+                    moonLinkPositions[i * 3 + 1] = py;
+                    moonLinkPositions[i * 3 + 2] = pz;
+                }
+                posAttr.needsUpdate = true;
+                moonLinkMat.opacity = 0.65 + 0.2 * Math.sin(elapsedTime * 3.2);
+                showMoonLinkLine = true;
+            }
+        }
+        if (!showMoonLinkLine && moonLinkMat.opacity > 0) {
+            moonLinkMat.opacity = 0;
+        }
+
+        const localMoving = manualDir.lengthSq() > 0.001 || wanderer.hasActivePath || moonLinkDragged;
         if (outgoingCoopOffer) {
-            if (localMoving || performance.now() >= outgoingCoopOffer.expiresAt) {
+            const partner = remoteWanderers.getPlayer(outgoingCoopOffer.targetUserId);
+            const partnerDist = partner
+                ? Math.hypot(
+                      partner.currentPos.x - wanderer.position.x,
+                      partner.currentPos.z - wanderer.position.z,
+                  )
+                : 999;
+            const walkedAway =
+                (manualDir.lengthSq() > 0.25 && partnerDist > 3.5) ||
+                wanderer.hasActivePath ||
+                partnerDist > 10.5;
+            if (walkedAway || Date.now() >= outgoingCoopOffer.expiresAt) {
                 clearOutgoingOffer(true);
             }
         }
-        if (incomingCoopOffer && performance.now() >= incomingCoopOffer.expiresAt) {
+        if (incomingCoopOffer && Date.now() >= incomingCoopOffer.expiresAt) {
             clearIncomingOffer();
         }
         pushLocalRoomState(false, localMoving);
         remoteWanderers.update(dt, elapsedTime);
         sparkBursts.update(dt);
+        if (starTransferFx.age >= 0) {
+            starTransferFx.age += dt;
+            const totalT = starTransferFx.age / starTransferFx.duration;
+            if (totalT >= 0.72 && !starTransferFx.arrivedBurstDone) {
+                starTransferFx.arrivedBurstDone = true;
+                const to = starTransferFx.to;
+                sparkBursts.spawn(to.x, to.y, to.z, starTransferFx.colorHex);
+                sparkBursts.spawn(to.x, to.y + 0.15, to.z, 0xffffff);
+                acceptRingMat.color.setHex(starTransferFx.colorHex);
+                acceptFxState.age = 0;
+                acceptFxState.x = to.x;
+                acceptFxState.y = Math.max(0.05, to.y - 0.88);
+                acceptFxState.z = to.z;
+                acceptRingMesh.position.set(acceptFxState.x, acceptFxState.y, acceptFxState.z);
+                acceptRingMesh.scale.setScalar(0.45);
+                if (wanderer.position.y < tide.currentY + 0.35) {
+                    water.spawnRipple(to.x, to.z, 1.25);
+                }
+                audio.init();
+                audio.playMilestoneCue();
+            }
+            if (totalT >= 1) {
+                starTransferFx.age = -1;
+                starTransferMat.opacity = 0;
+                starTransferDummy.scale.setScalar(0);
+                starTransferDummy.updateMatrix();
+                for (let i = 0; i < STAR_TRANSFER_COUNT; i++) {
+                    starTransferMesh.setMatrixAt(i, starTransferDummy.matrix);
+                }
+                starTransferMesh.instanceMatrix.needsUpdate = true;
+            } else {
+                const fx = starTransferFx.from.x;
+                const fy = starTransferFx.from.y;
+                const fz = starTransferFx.from.z;
+                const tx = starTransferFx.to.x;
+                const ty = starTransferFx.to.y;
+                const tz = starTransferFx.to.z;
+                starTransferMat.opacity = 0.92;
+                for (let i = 0; i < STAR_TRANSFER_COUNT; i++) {
+                    const seed = starTransferSeeds[i]!;
+                    const u = THREE.MathUtils.clamp((totalT - seed.delay) / (1 - seed.delay), 0, 1);
+                    if (u <= 0 || u >= 1) {
+                        starTransferDummy.scale.setScalar(0);
+                        starTransferDummy.updateMatrix();
+                        starTransferMesh.setMatrixAt(i, starTransferDummy.matrix);
+                        continue;
+                    }
+                    const ease = u * u * (3 - 2 * u);
+                    const dissolve = Math.sin(u * Math.PI);
+                    const px = THREE.MathUtils.lerp(fx, tx, ease) + seed.spreadX * dissolve;
+                    const pz = THREE.MathUtils.lerp(fz, tz, ease) + seed.spreadZ * dissolve;
+                    const py =
+                        THREE.MathUtils.lerp(fy, ty, ease) +
+                        (seed.spreadY + seed.arcHeight) * Math.sin(u * Math.PI);
+                    const s = Math.sin(u * Math.PI) * 1.15;
+                    starTransferDummy.position.set(px, py, pz);
+                    starTransferDummy.rotation.set(u * seed.spin * 0.4, elapsedTime * seed.spin, u * 2.2);
+                    starTransferDummy.scale.setScalar(Math.max(0.001, s));
+                    starTransferDummy.updateMatrix();
+                    starTransferMesh.setMatrixAt(i, starTransferDummy.matrix);
+                }
+                starTransferMesh.instanceMatrix.needsUpdate = true;
+            }
+        }
+        if (acceptFxState.age >= 0) {
+            acceptFxState.age += dt;
+            const duration = 0.95;
+            const t = acceptFxState.age / duration;
+            if (t >= 1) {
+                acceptFxState.age = -1;
+                acceptRingMat.opacity = 0;
+                acceptRingMesh.scale.setScalar(0.001);
+            } else {
+                const ease = 1 - Math.pow(1 - t, 2.4);
+                acceptRingMesh.position.set(
+                    acceptFxState.x,
+                    acceptFxState.y + ease * 0.85,
+                    acceptFxState.z,
+                );
+                acceptRingMesh.scale.setScalar(0.65 + ease * 3.1);
+                acceptRingMat.opacity = Math.sin(t * Math.PI) * 0.78;
+            }
+        }
         resourceSystem.update(
             dt,
             elapsedTime,

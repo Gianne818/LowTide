@@ -30,6 +30,9 @@ export const MOON_REVIVE_COST_STARLIGHT = 1;
 export const OCARINA_ITEM_ID = 'ocarina';
 export const OCARINA_COST_STARLIGHT = 15;
 
+export const SCRYING_CRYSTAL_ITEM_ID = 'scryingCrystal';
+export const SCRYING_CRYSTAL_COST_STARLIGHT = 20;
+
 export const INSTRUMENT_IDS = ['ukulele', 'ocarina', 'glassKalimba'] as const;
 
 export type InstrumentId = (typeof INSTRUMENT_IDS)[number];
@@ -143,6 +146,14 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         description: 'Calms Glass Flats glare and reveals starlight tracers on mirage paths for 15 min',
         costSunmotes: 0,
         costStarlight: STILL_MIRROR_COST_STARLIGHT,
+    },
+    {
+        id: SCRYING_CRYSTAL_ITEM_ID,
+        category: 'blessings',
+        label: 'Scrying Crystal',
+        description: 'Personal reflection crystal prop — project your screen for Level 3 friends to watch along',
+        costSunmotes: 0,
+        costStarlight: SCRYING_CRYSTAL_COST_STARLIGHT,
     },
 ];
 

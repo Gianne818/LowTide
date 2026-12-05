@@ -135,8 +135,18 @@ export class CoopBanner {
     private readonly btnDecline = document.getElementById('btn-coop-decline') as HTMLButtonElement | null;
 
     constructor(callbacks: CoopBannerCallbacks) {
-        this.btnAccept?.addEventListener('click', callbacks.onAccept);
-        this.btnDecline?.addEventListener('click', callbacks.onDeclineOrCancel);
+        this.elRoot?.addEventListener('pointerdown', (e) => e.stopPropagation());
+        this.elRoot?.addEventListener('click', (e) => e.stopPropagation());
+        this.btnAccept?.addEventListener('pointerdown', (e) => e.stopPropagation());
+        this.btnAccept?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            callbacks.onAccept();
+        });
+        this.btnDecline?.addEventListener('pointerdown', (e) => e.stopPropagation());
+        this.btnDecline?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            callbacks.onDeclineOrCancel();
+        });
     }
 
     public showIncoming(senderName: string, actionLabel: string): void {
