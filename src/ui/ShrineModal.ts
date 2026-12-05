@@ -155,7 +155,7 @@ export class ShrineModal {
     }
 
     private buildMoonCard(): HTMLElement {
-        const { moonLevel, offeredWisps, requiredWisps, lunarShardCollected } = this.moonState;
+        const { moonLevel, offeredWisps, requiredWisps, lunarShardCollected, isNight } = this.moonState;
         const card = document.createElement('div');
         card.className = 'rounded-xl p-3 border border-[#7cf7e4]/25 bg-[#7cf7e4]/8 space-y-2';
 
@@ -192,6 +192,11 @@ export class ShrineModal {
             return card;
         }
 
+        const ruleNote = document.createElement('div');
+        ruleNote.className = 'text-[11px] leading-snug text-[#b6e8ff]/80';
+        ruleNote.textContent = 'Can only be upgraded when it is dark (dusk or night).';
+        card.appendChild(ruleNote);
+
         const btn = document.createElement('button');
         btn.type = 'button';
         const readyWisps = offeredWisps >= requiredWisps;
@@ -204,6 +209,10 @@ export class ShrineModal {
             btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
             btn.disabled = true;
             btn.textContent = 'Claim Zenith Lunar Shard';
+        } else if (!isNight) {
+            btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
+            btn.disabled = true;
+            btn.textContent = 'Can only upgrade when it is dark';
         } else {
             btn.className = 'hair-btn selected w-full text-[11px]';
             btn.textContent = moonLevel === 2 ? 'Ascend Moon (Level 3)' : 'Ascend Moon (Level 2)';

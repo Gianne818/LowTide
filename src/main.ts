@@ -673,6 +673,11 @@ function isNightNow(): boolean {
     return timeMode === 'night' || atmosphere.getCurrentPhase(cycleElapsed) === 'night';
 }
 
+function isDarkNow(): boolean {
+    const phase = atmosphere.getCurrentPhase(cycleElapsed);
+    return phase !== 'morning' && phase !== 'golden';
+}
+
 function canUseNightMechanics(): boolean {
     return isNightNow() || moonLevel >= 3;
 }
@@ -1943,7 +1948,7 @@ function syncMoonDrawer(now = Date.now()): void {
         offeredWisps: moonLevel >= 2 ? glassFlatsOfferedWisps : offeredForestWisps,
         requiredWisps: moonLevel >= 2 ? MOON_LV3_WISP_COST : MOON_LV2_WISP_COST,
         lunarShardCollected: Boolean(saveData.lunarShardCollected),
-        isNight: true,
+        isNight: isDarkNow(),
         canGuide: Boolean(activeQuest?.canGuide),
         guideCostStarlight: activeQuest?.guideCostStarlight,
         tideLabel,
@@ -1963,7 +1968,7 @@ function syncMoonShrineState(): void {
         offeredWisps: moonLevel >= 2 ? glassFlatsOfferedWisps : offeredForestWisps,
         requiredWisps: moonLevel >= 2 ? MOON_LV3_WISP_COST : MOON_LV2_WISP_COST,
         lunarShardCollected: Boolean(saveData.lunarShardCollected),
-        isNight: true,
+        isNight: isDarkNow(),
     });
     if (moonDrawer.isOpen()) syncMoonDrawer();
 }
@@ -2271,6 +2276,10 @@ function failMoonRevive(): void {
 
 function ascendMoonAtShrine(): void {
     if (moonLevel >= 3) return;
+    if (!isDarkNow()) {
+        hud.showToast('The Moon can only be upgraded when it is dark');
+        return;
+    }
     const targetLevel: 2 | 3 = moonLevel === 1 ? 2 : 3;
     if (targetLevel === 2 && offeredForestWisps < MOON_LV2_WISP_COST) return;
     if (targetLevel === 3) {

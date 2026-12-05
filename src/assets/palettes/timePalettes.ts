@@ -6,7 +6,7 @@ export const DIURNAL_PHASES = ['morning', 'golden', 'dusk', 'night'] as const;
 
 export type DiurnalPhase = (typeof DIURNAL_PHASES)[number];
 
-export const PHASE_DURATION_SECONDS = 240;
+export const PHASE_DURATION_SECONDS = 180;
 
 export type Vec3Tuple = readonly [x: number, y: number, z: number];
 
