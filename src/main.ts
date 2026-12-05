@@ -1379,6 +1379,8 @@ const settingsDrawer = new SettingsDrawer({
         closeMoonReviveModal();
         moonGuideWisp.setMoonLevel(1);
         moonGuideWisp.vanish();
+        shouldShowMoonGuideHint = true;
+        localStorage.removeItem(MOON_GUIDE_HINT_KEY);
         if (SHRINE_APPEARANCE_IDS.has(saveData.hairStyle)) {
             saveData.hairStyle = DEFAULT_HAIR_ID;
             wanderer.setHairStyle(DEFAULT_HAIR_ID);
