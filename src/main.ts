@@ -1228,6 +1228,13 @@ const hud = new HudController({
         syncInterfaceChrome();
         hud.revealMobileHud();
     },
+    onOpenCustomize: () => {
+        audio.init();
+        closeAllDrawers();
+        unifiedMenu.open('customize');
+        syncInterfaceChrome();
+        hud.revealMobileHud();
+    },
     onSummonGuide: () => {
         audio.init();
         summonMoonGuide();
@@ -2171,6 +2178,20 @@ function reviveMoonWith(kind: 'sunmotes' | 'starlight'): void {
     hud.showToast('The Moon renews your blessing!');
 }
 
+function returnPlayerToTerraceMeadow(toast: string): void {
+    const cur = zoneManager.getCurrent();
+    if (cur && cur.id === 'terraceMeadow') {
+        const sp = cur.spawnPoint;
+        const onPier = Boolean(sp.onPier);
+        const sy = cur.navigation.getSurfaceHeight(sp.x, sp.z, onPier);
+        wanderer.spawnAt(sp.x, sp.z, sy, sp.facing, onPier);
+    } else {
+        zoneManager.transitionTo('terraceMeadow', undefined, (faded) => hud.setZoneFade(faded));
+    }
+    syncInterfaceChrome();
+    hud.showToast(toast, { priority: 'high' });
+}
+
 function failMoonRevive(): void {
     moonDrownTimer = 0;
     waterEscapeTimer = 0;
@@ -2181,20 +2202,21 @@ function failMoonRevive(): void {
     moonWaterWalkUntilMs = 0;
     moonWaterWalkCooldownUntilMs = 0;
     moonTideCooldownUntilMs = 0;
+    moonGlideUntilMs = 0;
+    moonGlideCooldownUntilMs = 0;
     wasTimedWaterWalkActive = false;
+    wasLunarGlideActive = false;
     collectedForestWisps.clear();
     offeredForestWisps = 0;
     wanderer.setWaterWalk(false);
+    wanderer.setLunarGlide(false);
     moonGuideWisp.setMoonLevel(1);
     moonGuideWisp.vanish();
     persist();
     syncMoonShrineState();
     audio.init();
     audio.playWindChime(0.12, 1);
-    hud.showToast('The Moon fades to Level 1... the forest wisps scatter once more', {
-        priority: 'high',
-    });
-    zoneManager.transitionTo('terraceMeadow', undefined, (faded) => hud.setZoneFade(faded));
+    returnPlayerToTerraceMeadow('The Moon fades to Level 1... the forest wisps scatter once more');
 }
 
 function ascendMoonAtShrine(): void {
@@ -2466,14 +2488,7 @@ function updateMoonFrame(dt: number): void {
                 openMoonReviveModal(now);
             } else {
                 wanderer.setDrowning(false);
-                if (activeZone) {
-                    const sp = activeZone.spawnPoint;
-                    const onPier = Boolean(sp.onPier);
-                    const sy = activeZone.navigation.getSurfaceHeight(sp.x, sp.z, onPier);
-                    wanderer.spawnAt(sp.x, sp.z, sy, sp.facing, onPier);
-                }
-                syncInterfaceChrome();
-                hud.showToast('The tide carried you back to shore');
+                returnPlayerToTerraceMeadow('The tide carried you back to Terrace Meadow');
             }
         }
     }

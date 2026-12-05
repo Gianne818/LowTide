@@ -108,22 +108,23 @@ export class WandererRig {
         shadowDisc.position.y = 0.03;
         this.root.add(shadowDisc);
 
-        // Mobile-friendly faint player aura (1 sprite quad, no PointLight) visible softly behind trees
-        const glowMat = new THREE.SpriteMaterial({
+        // Mobile-friendly subtle ground glow pool (1 quad, no PointLight)
+        const groundGlowGeo = new THREE.PlaneGeometry(2.1, 2.1);
+        groundGlowGeo.rotateX(-Math.PI / 2);
+        const groundGlowMat = new THREE.MeshBasicMaterial({
             map: getPlayerGlowTexture(),
-            color: 0xffe9be,
+            color: 0xffe4aa,
             transparent: true,
-            opacity: 0.14,
+            opacity: 0.16,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
-            depthTest: false,
         });
-        const playerGlow = new THREE.Sprite(glowMat);
-        playerGlow.position.set(0, 0.82, 0);
-        playerGlow.scale.set(1.55, 1.55, 1);
-        playerGlow.renderOrder = 12;
-        this.bodyGroup.add(playerGlow);
-        this.mats.push(glowMat);
+        const groundGlow = new THREE.Mesh(groundGlowGeo, groundGlowMat);
+        groundGlow.position.y = 0.04;
+        groundGlow.renderOrder = 2;
+        this.root.add(groundGlow);
+        this.geos.push(groundGlowGeo);
+        this.mats.push(groundGlowMat);
 
         // Textures & materials
         this.fabricTex = buildCloakFabricTexture();
