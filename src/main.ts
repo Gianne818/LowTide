@@ -73,6 +73,7 @@ import { InstrumentOverlay } from './ui/InstrumentOverlay';
 import { SettingsDrawer, type FpsCap, type GraphicsQuality } from './ui/SettingsDrawer';
 import { FieldJournal } from './ui/FieldJournal';
 import { UnifiedMenu } from './ui/UnifiedMenu';
+import { JourneyDrawer } from './ui/JourneyDrawer';
 import { QuestSystem, findTransitionCentroid, type QuestContext, type QuestSnapshot } from './core/QuestSystem';
 import { MoonGuideWisp } from './entities/MoonGuideWisp';
 import { KitsuneShrineMaiden } from './entities/KitsuneShrineMaiden';
@@ -1056,6 +1057,8 @@ document
 const hasBlockingModalOpen = (): boolean =>
     entryPortal.isOpen() ||
     unifiedMenu.isOpen() ||
+    customizeDrawer.isOpen() ||
+    journeyDrawer.isOpen() ||
     moonDrawer.isOpen() ||
     shrineModal.isOpen() ||
     friendshipModal.isOpen() ||
@@ -1103,6 +1106,8 @@ const openInstrument = (id: InstrumentId): void => {
 const closeAllDrawers = () => {
     lastInstrumentTapTime = 0;
     unifiedMenu.close();
+    customizeDrawer.setOpen(false);
+    journeyDrawer.setOpen(false);
     moonDrawer.setOpen(false);
     shrineModal.setOpen(false);
     friendshipModal.setOpen(false);
@@ -1204,7 +1209,7 @@ const hud = new HudController({
             closeAllDrawers();
         } else {
             closeAllDrawers();
-            unifiedMenu.open('customize');
+            unifiedMenu.open('settings');
             syncInterfaceChrome();
             hud.revealMobileHud();
         }
@@ -1223,17 +1228,26 @@ const hud = new HudController({
     },
     onOpenJourney: () => {
         audio.init();
-        closeAllDrawers();
-        unifiedMenu.open('journey');
-        syncInterfaceChrome();
-        hud.revealMobileHud();
+        if (journeyDrawer.isOpen()) {
+            closeAllDrawers();
+        } else {
+            closeAllDrawers();
+            refreshJourneyView();
+            journeyDrawer.setOpen(true);
+            syncInterfaceChrome();
+            hud.revealMobileHud();
+        }
     },
     onOpenCustomize: () => {
         audio.init();
-        closeAllDrawers();
-        unifiedMenu.open('customize');
-        syncInterfaceChrome();
-        hud.revealMobileHud();
+        if (customizeDrawer.isOpen()) {
+            closeAllDrawers();
+        } else {
+            closeAllDrawers();
+            customizeDrawer.setOpen(true);
+            syncInterfaceChrome();
+            hud.revealMobileHud();
+        }
     },
     onSummonGuide: () => {
         audio.init();
@@ -1401,6 +1415,7 @@ const sendCurrentOutfit = (): void => {
 };
 
 const customizeDrawer = new CustomizationDrawer({
+    onClose: () => closeAllDrawers(),
     onSelectCloak: (cloak) => {
         if (SHRINE_APPEARANCE_IDS.has(cloak) && !unlockedItems.has(cloak)) return;
         saveData.cloakColor = cloak;
@@ -1539,7 +1554,7 @@ function refreshJourneyView(): void {
         blessings.push('Nocturnal Resonance');
     }
 
-    unifiedMenu.renderJourney({
+    journeyDrawer.render({
         quests: activeQuests.map((q) => ({
             id: q.id,
             title: q.title,
@@ -1745,17 +1760,8 @@ function summonMoonGuide(questOverride?: QuestSnapshot): void {
     executeMoonGuideSummon(target);
 }
 
-const unifiedMenu = new UnifiedMenu({
-    onBeforeOpen: () => {
-        audio.init();
-        closeAllDrawers();
-    },
+const journeyDrawer = new JourneyDrawer({
     onClose: () => closeAllDrawers(),
-    onOpenChange: (open) => {
-        if (open) customizeDrawer.refresh();
-        syncInterfaceChrome();
-        hud.revealMobileHud();
-    },
     onSelectQuest: (questId) => {
         audio.init();
         trackedQuestId = questId;
@@ -1768,8 +1774,20 @@ const unifiedMenu = new UnifiedMenu({
         const chosen = activeQuests.find((q) => q.id === questId) ?? activeQuest ?? undefined;
         summonMoonGuide(chosen);
     },
-    onTabChange: (tab) => {
-        if (tab === 'journey') refreshJourneyView();
+});
+
+const unifiedMenu = new UnifiedMenu({
+    onBeforeOpen: () => {
+        audio.init();
+        closeAllDrawers();
+    },
+    onClose: () => closeAllDrawers(),
+    onOpenChange: () => {
+        syncInterfaceChrome();
+        hud.revealMobileHud();
+    },
+    onTabChange: () => {
+        // Settings and Moments are synced on change.
     },
 });
 

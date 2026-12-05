@@ -248,10 +248,12 @@
 
         <button id="btn-menu" type="button"
             class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
-            title="Open Menu" aria-label="Open Menu">
+            title="Settings &amp; Moments" aria-label="Open Settings">
             <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 7h16M4 12h16M4 17h10" />
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path
+                    d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
         </button>
     </nav>
@@ -452,13 +454,111 @@
         </div>
     </div>
 
+    <aside id="customize-drawer" aria-hidden="true"
+        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
+            <div>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Customize</h2>
+                <p class="text-[11px] text-white/60 mt-0.5">Keepsakes, wardrobe &amp; instruments</p>
+            </div>
+            <button id="btn-close-customize" type="button" aria-label="Close Customize"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
+            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Appearance</h3>
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-[#f8f5ee]">Cloak Dye</span>
+                <div class="flex items-center gap-2" id="cloak-swatches">
+                    <button type="button" class="swatch-btn selected" data-cloak="terracotta"
+                        style="background:#d96f49" title="Terracotta"></button>
+                    <button type="button" class="swatch-btn" data-cloak="sage" style="background:#6d947c"
+                        title="Sage"></button>
+                    <button type="button" class="swatch-btn" data-cloak="indigo" style="background:#465f82"
+                        title="Indigo"></button>
+                    <button type="button" class="swatch-btn" data-cloak="ochre" style="background:#cfa04c"
+                        title="Ochre"></button>
+                    <button type="button" class="swatch-btn" data-cloak="saltFrost" style="background:#cfe6f2"
+                        title="Salt-Frost"></button>
+                </div>
+            </div>
+
+            <div class="space-y-1.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-[#f8f5ee]">Hair Style</span>
+                    <span id="hair-active-label" class="text-[11px] text-white/55">Two-Block</span>
+                </div>
+                <div id="hair-options" class="grid grid-cols-2 gap-1.5"></div>
+            </div>
+
+            <div class="flex items-center justify-between gap-3">
+                <div>
+                    <div class="text-xs font-medium text-[#f8f5ee]">Woven Straw Hat</div>
+                    <div class="text-[11px] text-white/55">Traditional coastal kasa</div>
+                </div>
+                <button id="toggle-hat" type="button" class="toggle-track active" role="switch" aria-checked="true">
+                    <span class="toggle-thumb"></span>
+                </button>
+            </div>
+        </section>
+
+        <section class="space-y-2.5">
+            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Instruments</h3>
+            <div id="instrument-list" class="space-y-2"></div>
+            <div class="space-y-1.5 pt-1">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="font-medium text-[#f8f5ee]">Instrument Pad Size</span>
+                    <span id="inst-scale-val" class="text-white/75 tabular-nums font-medium">1.00x</span>
+                </div>
+                <input id="slider-inst-scale" type="range" min="0.72" max="1.45" step="0.01" value="1.00"
+                    class="cozy-slider" />
+            </div>
+        </section>
+    </aside>
+
+    <aside id="journey-drawer" aria-hidden="true"
+        class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
+        <div class="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
+            <div>
+                <h2 class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Journey</h2>
+                <p class="text-[11px] text-white/60 mt-0.5">Your path through the valley</p>
+            </div>
+            <button id="btn-close-journey" type="button" aria-label="Close Journey"
+                class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <div id="journey-active" class="space-y-2.5"></div>
+
+        <div id="journey-empty" class="hidden rounded-2xl p-4 bg-white/5 border border-white/10 text-center">
+            <p class="serif-title text-sm tracking-[0.12em] text-[#fbf8f1]">The valley rests</p>
+            <p class="text-[11px] leading-relaxed text-white/55 mt-1.5">No path is calling just yet. Wander, listen
+                to the tide, and new journeys will find you.</p>
+        </div>
+
+        <section class="pt-4 mt-4 border-t border-white/12 space-y-2">
+            <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Blessings Gathered
+            </h3>
+            <ul id="journey-blessings" class="space-y-2"></ul>
+            <p id="journey-blessings-empty" class="text-[11px] leading-relaxed text-white/45 italic">No blessings
+                gathered yet. Light the valley's lanterns and ring its wind bells.</p>
+        </section>
+    </aside>
+
     <aside id="unified-menu" aria-hidden="true"
         class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[360px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer rounded-2xl p-5 transition-all duration-300 panel-hidden">
         <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/12">
             <div>
                 <h2 id="menu-title"
-                    class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Customize</h2>
-                <p id="menu-subtitle" class="text-[11px] text-white/60 mt-0.5">Keepsakes, wardrobe &amp; instruments</p>
+                    class="serif-title text-lg tracking-[0.16em] text-[#fbf8f1] uppercase leading-tight">Settings</h2>
+                <p id="menu-subtitle" class="text-[11px] text-white/60 mt-0.5">Diorama view, graphics &amp; ambience</p>
             </div>
             <button id="btn-close-menu" type="button" aria-label="Close Menu"
                 class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer transition shrink-0">
@@ -468,87 +568,11 @@
             </button>
         </div>
 
-        <div id="menu-tabs" class="grid grid-cols-4 gap-1.5 mb-4" role="tablist" aria-label="Menu sections">
-            <button type="button" class="menu-tab selected" data-menu-tab="customize" role="tab"
-                aria-selected="true">Customize</button>
-            <button type="button" class="menu-tab" data-menu-tab="journey" role="tab"
-                aria-selected="false">Journey</button>
+        <div id="menu-tabs" class="grid grid-cols-2 gap-1.5 mb-4" role="tablist" aria-label="Menu sections">
+            <button type="button" class="menu-tab selected" data-menu-tab="settings" role="tab"
+                aria-selected="true">Settings</button>
             <button type="button" class="menu-tab" data-menu-tab="moments" role="tab"
                 aria-selected="false">Moments</button>
-            <button type="button" class="menu-tab" data-menu-tab="settings" role="tab"
-                aria-selected="false">Settings</button>
-        </div>
-
-        <!-- Customize -->
-        <div id="menu-panel-customize" class="menu-panel">
-            <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
-                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Appearance</h3>
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-medium text-[#f8f5ee]">Cloak Dye</span>
-                    <div class="flex items-center gap-2" id="cloak-swatches">
-                        <button type="button" class="swatch-btn selected" data-cloak="terracotta"
-                            style="background:#d96f49" title="Terracotta"></button>
-                        <button type="button" class="swatch-btn" data-cloak="sage" style="background:#6d947c"
-                            title="Sage"></button>
-                        <button type="button" class="swatch-btn" data-cloak="indigo" style="background:#465f82"
-                            title="Indigo"></button>
-                        <button type="button" class="swatch-btn" data-cloak="ochre" style="background:#cfa04c"
-                            title="Ochre"></button>
-                        <button type="button" class="swatch-btn" data-cloak="saltFrost" style="background:#cfe6f2"
-                            title="Salt-Frost"></button>
-                    </div>
-                </div>
-
-                <div class="space-y-1.5">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-medium text-[#f8f5ee]">Hair Style</span>
-                        <span id="hair-active-label" class="text-[11px] text-white/55">Two-Block</span>
-                    </div>
-                    <div id="hair-options" class="grid grid-cols-2 gap-1.5"></div>
-                </div>
-
-                <div class="flex items-center justify-between gap-3">
-                    <div>
-                        <div class="text-xs font-medium text-[#f8f5ee]">Woven Straw Hat</div>
-                        <div class="text-[11px] text-white/55">Traditional coastal kasa</div>
-                    </div>
-                    <button id="toggle-hat" type="button" class="toggle-track active" role="switch" aria-checked="true">
-                        <span class="toggle-thumb"></span>
-                    </button>
-                </div>
-            </section>
-
-            <section class="space-y-2.5">
-                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Instruments</h3>
-                <div id="instrument-list" class="space-y-2"></div>
-                <div class="space-y-1.5 pt-1">
-                    <div class="flex items-center justify-between text-xs">
-                        <span class="font-medium text-[#f8f5ee]">Instrument Pad Size</span>
-                        <span id="inst-scale-val" class="text-white/75 tabular-nums font-medium">1.00x</span>
-                    </div>
-                    <input id="slider-inst-scale" type="range" min="0.72" max="1.45" step="0.01" value="1.00"
-                        class="cozy-slider" />
-                </div>
-            </section>
-        </div>
-
-        <!-- Journey -->
-        <div id="menu-panel-journey" class="menu-panel hidden">
-            <div id="journey-active" class="space-y-2.5"></div>
-
-            <div id="journey-empty" class="hidden rounded-2xl p-4 bg-white/5 border border-white/10 text-center">
-                <p class="serif-title text-sm tracking-[0.12em] text-[#fbf8f1]">The valley rests</p>
-                <p class="text-[11px] leading-relaxed text-white/55 mt-1.5">No path is calling just yet. Wander, listen
-                    to the tide, and new journeys will find you.</p>
-            </div>
-
-            <section class="pt-4 mt-4 border-t border-white/12 space-y-2">
-                <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Blessings Gathered
-                </h3>
-                <ul id="journey-blessings" class="space-y-2"></ul>
-                <p id="journey-blessings-empty" class="text-[11px] leading-relaxed text-white/45 italic">No blessings
-                    gathered yet. Light the valley's lanterns and ring its wind bells.</p>
-            </section>
         </div>
 
         <!-- Moments -->
@@ -561,7 +585,7 @@
         </div>
 
         <!-- Settings -->
-        <div id="menu-panel-settings" class="menu-panel hidden">
+        <div id="menu-panel-settings" class="menu-panel">
             <section class="space-y-3.5 pb-4 mb-4 border-b border-white/12">
                 <h3 class="text-[10.5px] uppercase tracking-[0.16em] text-white/55 font-semibold">Camera &amp;
                     Perspective</h3>

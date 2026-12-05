@@ -14,6 +14,7 @@ import {
 } from '../entities/wanderer/hair/HairStyle';
 
 export interface CustomizationDrawerCallbacks {
+    readonly onClose?: () => void;
     readonly onSelectCloak: (cloak: CloakId) => void;
     readonly onSelectHair: (hair: HairId) => void;
     readonly onToggleHat: () => boolean;
@@ -22,6 +23,7 @@ export interface CustomizationDrawerCallbacks {
 }
 
 export class CustomizationDrawer {
+    private readonly elDrawer = document.getElementById('customize-drawer');
     private readonly elToggleHat = document.getElementById('toggle-hat');
     private readonly elHairOptions = document.getElementById('hair-options');
     private readonly elHairActiveLabel = document.getElementById('hair-active-label');
@@ -39,6 +41,11 @@ export class CustomizationDrawer {
 
     constructor(callbacks: CustomizationDrawerCallbacks) {
         this.callbacks = callbacks;
+
+        document.getElementById('btn-close-customize')?.addEventListener('click', () => {
+            this.setOpen(false);
+            this.callbacks.onClose?.();
+        });
 
         for (const btn of this.swatchBtns) {
             btn.dataset.baseTitle = btn.title;
@@ -186,6 +193,20 @@ export class CustomizationDrawer {
             card.appendChild(actionBtn);
 
             this.elInstrumentList.appendChild(card);
+        }
+    }
+
+    isOpen(): boolean {
+        return this.elDrawer ? !this.elDrawer.classList.contains('panel-hidden') : false;
+    }
+
+    setOpen(open: boolean): void {
+        if (!this.elDrawer) return;
+        this.elDrawer.classList.toggle('panel-hidden', !open);
+        this.elDrawer.setAttribute('aria-hidden', String(!open));
+        if (open) {
+            this.refresh();
+            this.elDrawer.scrollTop = 0;
         }
     }
 }
