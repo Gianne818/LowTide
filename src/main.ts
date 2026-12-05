@@ -1459,8 +1459,9 @@ const perfOverlay = new URLSearchParams(window.location.search).get('perf') === 
 syncWaterWalkBlessing();
 wasTimedWaterWalkActive = isTimedWaterWalkActive(Date.now());
 wasLunarGlideActive = isLunarGlideActive(Date.now());
+let activeQuests: QuestSnapshot[] = [];
 let activeQuest: QuestSnapshot | null = null;
-let trackWispSubQuest = false;
+let trackedQuestId: string | null = null;
 let lastQuestId: string | null = null;
 let lastQuestHint: string | null = null;
 let questInitialized = false;
@@ -1484,6 +1485,7 @@ function getZoneLanternProgress(zoneId: ZoneId): { lit: number; total: number } 
 
 function buildQuestContext(): QuestContext {
     const currentZone = zoneManager.getCurrent();
+    const { coralCollected, glassCollected } = getStageWispTotals();
     return {
         activeZoneId: currentZone?.id ?? 'terraceMeadow',
         activeZone: currentZone,
@@ -1505,6 +1507,17 @@ function buildQuestContext(): QuestContext {
             if (!currentZone) return null;
             return findTransitionCentroid(currentZone.terrain, currentZone.worldSize, targetZone);
         },
+        coralWisps: {
+            collected: coralCollected,
+            offered: offeredForestWisps,
+            required: MOON_LV2_WISP_COST,
+        },
+        glassWisps: {
+            collected: glassCollected,
+            offered: glassFlatsOfferedWisps,
+            required: MOON_LV3_WISP_COST,
+        },
+        resolveNearestWispTarget,
     };
 }
 
@@ -1519,30 +1532,18 @@ function refreshJourneyView(): void {
         blessings.push('Nocturnal Resonance');
     }
 
-    const quest = activeQuest;
-    const { coralCollected, glassCollected } = getStageWispTotals();
-    const wispCurrent = moonLevel >= 2 ? glassCollected : coralCollected;
-    const wispTotal = moonLevel >= 2 ? MOON_LV3_WISP_COST : MOON_LV2_WISP_COST;
-    const wispDone = moonLevel >= 3 || wispCurrent >= wispTotal;
     unifiedMenu.renderJourney({
-        hasQuest: Boolean(quest),
-        canGuide: Boolean(quest?.canGuide),
-        title: quest?.title ?? '',
-        poeticHint: quest?.poeticHint ?? '',
-        guidedMilestone: quest?.guidedMilestone ?? '',
-        detail: quest?.detail ?? '',
-        progress: quest?.progress ?? null,
-        wispSubQuest: {
-            visible: moonLevel < 3,
-            title: moonLevel >= 2 ? 'Gather Glass Flats Wisps' : 'Gather Coral Isle Wisps',
-            hint: wispDone
-                ? 'All wisps gathered — offer them at a Shrine.'
-                : 'Collect wandering wisps to empower the Moon at a Shrine.',
-            current: Math.min(wispCurrent, wispTotal),
-            total: wispTotal,
-            canGuide: !wispDone,
-            trackingOnHud: trackWispSubQuest && !wispDone,
-        },
+        quests: activeQuests.map((q) => ({
+            id: q.id,
+            title: q.title,
+            poeticHint: q.poeticHint,
+            guidedMilestone: q.guidedMilestone,
+            detail: q.detail ?? '',
+            progress: q.progress ?? null,
+            canGuide: q.canGuide,
+            guideCostStarlight: q.guideCostStarlight,
+            tracked: q.id === activeQuest?.id,
+        })),
         blessings,
     });
 }
@@ -1564,29 +1565,15 @@ function beginZoneIntroSequence(zoneName: string): void {
 }
 
 function refreshQuest(): void {
-    const baseQuest = questSystem.evaluate(buildQuestContext());
-    const { coralCollected, glassCollected } = getStageWispTotals();
-    const wispCurrent = moonLevel >= 2 ? glassCollected : coralCollected;
-    const wispTotal = moonLevel >= 2 ? MOON_LV3_WISP_COST : MOON_LV2_WISP_COST;
-    const wispEligible = moonLevel < 3 && wispCurrent < wispTotal;
-    if (trackWispSubQuest && !wispEligible) {
-        trackWispSubQuest = false;
+    activeQuests = questSystem.evaluateAll(buildQuestContext());
+    const chosen =
+        (trackedQuestId ? activeQuests.find((q) => q.id === trackedQuestId) : undefined) ??
+        activeQuests[0] ??
+        null;
+    if (trackedQuestId && chosen?.id !== trackedQuestId) {
+        trackedQuestId = null;
     }
-    const quest: QuestSnapshot | null =
-        trackWispSubQuest && wispEligible
-            ? {
-                  id: moonLevel >= 2 ? 'subquest_glass_wisps' : 'subquest_coral_wisps',
-                  title: moonLevel >= 2 ? 'Gather Glass Flats Wisps' : 'Gather Coral Isle Wisps',
-                  poeticHint: 'Seek wandering wisps',
-                  guidedMilestone:
-                      'Follow the Moon to the nearest uncollected wisp and offer it at a Shrine.',
-                  detail: `Wisps gathered: ${wispCurrent} / ${wispTotal}`,
-                  progress: { current: wispCurrent, total: wispTotal },
-                  canGuide: true,
-                  guideCostStarlight: WISP_GUIDE_STARLIGHT_COST,
-                  resolveTarget: () => resolveNearestWispTarget(),
-              }
-            : baseQuest;
+    const quest = chosen;
     activeQuest = quest;
 
     const nextId = quest?.id ?? null;
@@ -1721,23 +1708,27 @@ document.getElementById('btn-moon-guide-confirm')?.addEventListener('click', () 
     executeMoonGuideSummon(pending.target);
 });
 
-function summonMoonGuide(): void {
-    if (!activeQuest || !activeQuest.canGuide) return;
-    const target = activeQuest.resolveTarget(buildQuestContext());
+function summonMoonGuide(questOverride?: QuestSnapshot): void {
+    const quest = questOverride ?? activeQuest;
+    if (!quest || !quest.canGuide) return;
+    const target = quest.resolveTarget(buildQuestContext());
     if (!target) {
-        hud.showToast('Explore Coral Isle Woods to locate the remaining lanterns');
+        hud.showToast('Explore further ahead to seek the remaining light');
         return;
     }
-    const cost = activeQuest.guideCostStarlight ?? 0;
+    const cost = quest.guideCostStarlight ?? 0;
     if (cost > 0) {
         if (resources.starlight < cost) {
-            hud.showToast(`Need ${cost} Starlight to summon Moon guidance in the woods`);
+            hud.showToast(`Need ${cost} Starlight to summon Moon guidance`);
             return;
         }
+        const isWisp = quest.id.includes('wisps');
         openMoonGuideConfirmModal({
             cost,
             target,
-            description: `Sacrifice ${cost} Starlight so the Moon guides you toward the next unlit lantern?`,
+            description: isWisp
+                ? `Sacrifice ${cost} Starlight so the Moon directs you to the nearest wandering wisp?`
+                : `Sacrifice ${cost} Starlight so the Moon guides you toward the next unlit lantern?`,
             confirmLabel: `Offer ${cost} Starlight`,
             toast: `Offered ${cost} Starlight — follow the Moon`,
         });
@@ -1745,25 +1736,6 @@ function summonMoonGuide(): void {
     }
     closeAllDrawers();
     executeMoonGuideSummon(target);
-}
-
-function summonWispGuide(): void {
-    const target = resolveNearestWispTarget();
-    if (!target) {
-        hud.showToast('No uncollected wisps remain nearby');
-        return;
-    }
-    if (resources.starlight < WISP_GUIDE_STARLIGHT_COST) {
-        hud.showToast(`Need ${WISP_GUIDE_STARLIGHT_COST} Starlight to guide toward a wisp`);
-        return;
-    }
-    openMoonGuideConfirmModal({
-        cost: WISP_GUIDE_STARLIGHT_COST,
-        target,
-        description: `Sacrifice ${WISP_GUIDE_STARLIGHT_COST} Starlight so the Moon directs you to the nearest uncollected wisp?`,
-        confirmLabel: `Offer ${WISP_GUIDE_STARLIGHT_COST} Starlight`,
-        toast: `Offered ${WISP_GUIDE_STARLIGHT_COST} Starlight — follow the Moon to the wisp`,
-    });
 }
 
 const unifiedMenu = new UnifiedMenu({
@@ -1777,23 +1749,17 @@ const unifiedMenu = new UnifiedMenu({
         syncInterfaceChrome();
         hud.revealMobileHud();
     },
-    onSummonGuide: () => {
+    onSelectQuest: (questId) => {
         audio.init();
-        summonMoonGuide();
-    },
-    onSummonWispGuide: () => {
-        audio.init();
-        summonWispGuide();
-    },
-    onToggleTrackWispQuest: () => {
-        audio.init();
-        trackWispSubQuest = !trackWispSubQuest;
+        trackedQuestId = questId;
         refreshQuest();
-        hud.showToast(
-            trackWispSubQuest
-                ? 'HUD tracking Wisp Sub-Quest'
-                : 'HUD tracking Lantern Quest',
-        );
+    },
+    onSummonGuideForQuest: (questId) => {
+        audio.init();
+        trackedQuestId = questId;
+        refreshQuest();
+        const chosen = activeQuests.find((q) => q.id === questId) ?? activeQuest ?? undefined;
+        summonMoonGuide(chosen);
     },
     onTabChange: (tab) => {
         if (tab === 'journey') refreshJourneyView();

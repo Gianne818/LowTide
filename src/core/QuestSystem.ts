@@ -27,6 +27,9 @@ export interface QuestContext {
     readonly getGlassLanternProgress: () => LanternProgress;
     readonly getZoneLanternProgress: (zoneId: ZoneId) => LanternProgress;
     readonly getTransitionPointTo: (targetZone: ZoneId) => { readonly x: number; readonly z: number } | null;
+    readonly coralWisps?: { readonly collected: number; readonly offered: number; readonly required: number };
+    readonly glassWisps?: { readonly collected: number; readonly offered: number; readonly required: number };
+    readonly resolveNearestWispTarget?: () => QuestTarget | null;
 }
 
 export interface QuestTarget {
@@ -372,6 +375,31 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
         },
     },
     {
+        id: 'coral_woods_wisps',
+        evaluate(ctx) {
+            if (ctx.moonLevel >= 2 || !ctx.coralWisps) return null;
+            if (!ctx.coralIsleReached && !CORAL_WOODS_ZONES.includes(ctx.activeZoneId) && !ctx.waterWalkUnlocked) {
+                return null;
+            }
+            const { collected, offered, required } = ctx.coralWisps;
+            if (offered >= required) return null;
+            const ready = collected >= required;
+            return {
+                id: 'coral_woods_wisps',
+                title: 'Moonlight in the Woods',
+                poeticHint: ready ? 'Offer forest wisps at a Shrine' : 'Gather wandering wisps',
+                guidedMilestone: ready
+                    ? 'You have gathered enough Coral Isle wisps. Pray at a Forest Shrine to awaken Moon Level 2.'
+                    : 'Collect glowing wisps drifting through Coral Isle Woods to empower the Moon.',
+                detail: `Coral Isle wisps: ${Math.min(collected, required)} / ${required}`,
+                progress: { current: Math.min(collected, required), total: required },
+                canGuide: !ready && Boolean(ctx.resolveNearestWispTarget),
+                guideCostStarlight: 1,
+                resolveTarget: () => ctx.resolveNearestWispTarget?.() ?? null,
+            };
+        },
+    },
+    {
         id: 'glass_flats_approach',
         evaluate(ctx) {
             if (ctx.moonLevel < 2 || ctx.glassFlatsTeleportUnlocked) return null;
@@ -431,6 +459,28 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
         },
     },
     {
+        id: 'glass_flats_wisps',
+        evaluate(ctx) {
+            if (ctx.moonLevel !== 2 || !ctx.glassWisps) return null;
+            const { collected, offered, required } = ctx.glassWisps;
+            if (offered >= required) return null;
+            const ready = collected >= required;
+            return {
+                id: 'glass_flats_wisps',
+                title: 'Echoes of the Salt Flats',
+                poeticHint: ready ? 'Offer Glass Flats wisps at a Shrine' : 'Gather salt-flat wisps',
+                guidedMilestone: ready
+                    ? 'All Glass Flats wisps are gathered. Offer them at a Shrine alongside the Lunar Shard.'
+                    : 'Gather wandering wisps across Glass Flats to awaken Moon Level 3.',
+                detail: `Glass Flats wisps: ${Math.min(collected, required)} / ${required}`,
+                progress: { current: Math.min(collected, required), total: required },
+                canGuide: !ready && Boolean(ctx.resolveNearestWispTarget),
+                guideCostStarlight: 1,
+                resolveTarget: () => ctx.resolveNearestWispTarget?.() ?? null,
+            };
+        },
+    },
+    {
         id: 'moon_level_3_ascension',
         evaluate(ctx) {
             if (ctx.moonLevel !== 2 || !ctx.lunarShardCollected) return null;
@@ -455,11 +505,16 @@ export class QuestSystem {
         this.definitions = definitions;
     }
 
-    public evaluate(ctx: QuestContext): QuestSnapshot | null {
+    public evaluateAll(ctx: QuestContext): QuestSnapshot[] {
+        const active: QuestSnapshot[] = [];
         for (const definition of this.definitions) {
             const snapshot = definition.evaluate(ctx);
-            if (snapshot) return snapshot;
+            if (snapshot) active.push(snapshot);
         }
-        return null;
+        return active;
+    }
+
+    public evaluate(ctx: QuestContext): QuestSnapshot | null {
+        return this.evaluateAll(ctx)[0] ?? null;
     }
 }
