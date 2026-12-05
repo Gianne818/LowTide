@@ -2497,8 +2497,8 @@ export function createPlacedProp(
     if (mirrorGateCtrl) {
         const gate = mirrorGateCtrl;
         for (const side of [-1, 1] as const) {
-            const p = localToWorldXZ(x, z, yaw, s, side * 2.15, 0);
-            colliders.push({ x: p.x, z: p.z, r: 0.82 * s, topY: finalY + 4.2 * s });
+            const p = localToWorldXZ(x, z, yaw, s, side * 2.65, 0);
+            colliders.push({ x: p.x, z: p.z, r: 0.78 * s, topY: finalY + 4.2 * s });
         }
         const sealColliders: { r: number }[] = [];
         for (const lx of [-1.05, 0, 1.05] as const) {
@@ -2506,6 +2506,32 @@ export function createPlacedProp(
             const sealCol = { x: p.x, z: p.z, r: 0.88 * s, topY: finalY + 4.0 * s };
             colliders.push(sealCol);
             sealColliders.push(sealCol);
+        }
+        if (ctx) {
+            interactables.push({
+                id: `placed_mirror_gate_${idSeed}`,
+                x,
+                z,
+                radius: 2.6 * Math.max(0.85, s),
+                cooldown: 0.8,
+                isAvailable: () => {
+                    const prog = ctx.getGlassLanternProgress?.();
+                    return !Boolean(prog && prog.total > 0 && prog.lit >= prog.total);
+                },
+                getLabel: () => {
+                    const prog = ctx.getGlassLanternProgress?.();
+                    const hint = prog ? ` (${prog.lit}/${prog.total} Mirror Lanterns)` : '';
+                    return `Mirror Gate${hint}`;
+                },
+                action: () => {
+                    const prog = ctx.getGlassLanternProgress?.();
+                    const hint = prog ? ` (${prog.lit}/${prog.total})` : '';
+                    ctx.playWindChime(0.18, 2, x, z);
+                    ctx.showToast(
+                        `Light all Glass Flats Mirror Lanterns${hint} to unseal the Mirror Gate`,
+                    );
+                },
+            });
         }
         update = (dt, t) => {
             const prog = ctx?.getGlassLanternProgress?.();
