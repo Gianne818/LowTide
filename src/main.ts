@@ -1758,7 +1758,11 @@ document.getElementById('btn-moon-guide-confirm')?.addEventListener('click', () 
 });
 
 function summonMoonGuide(questOverride?: QuestSnapshot): void {
-    dismissMoonGuideHint();
+    if (hud.isMoonGuideHintVisible('guide')) {
+        hud.setMoonGuideHintVisible(true, 'pavilion');
+    } else if (shouldShowMoonGuideHint) {
+        dismissMoonGuideHint();
+    }
     const quest = questOverride ?? activeQuest;
     if (!quest || !quest.canGuide) return;
     const target = quest.resolveTarget(buildQuestContext());

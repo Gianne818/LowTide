@@ -74,6 +74,11 @@ export class HudController {
     private readonly elQuestBody = document.getElementById('quest-pill-body');
     private readonly elMoonGuideBtn = document.getElementById('btn-moon-guide');
     private readonly elMoonGuideCoachmark = document.getElementById('moon-guide-coachmark');
+    private readonly elMoonGuideCaret = document.getElementById('moon-guide-caret');
+    private readonly elMoonGuideHintTitle = document.getElementById('moon-guide-hint-title');
+    private readonly elMoonGuideHintBody = document.getElementById('moon-guide-hint-body');
+    private readonly elMoonGuideHintTry = document.getElementById('btn-moon-guide-hint-try');
+    private readonly elMoonGuideHintDismiss = document.getElementById('btn-moon-guide-hint-dismiss');
     private readonly elQuestStaticMoon = document.getElementById('quest-pill-moon-static');
     private readonly elQuestPopup = document.getElementById('quest-popup');
     private readonly elQuestPopupMoon = document.getElementById('quest-popup-moon');
@@ -134,6 +139,7 @@ export class HudController {
     private questPopupAnims: AnimationPlaybackControls[] = [];
     private questPillAnims: AnimationPlaybackControls[] = [];
     private moonGuideHintAnim: AnimationPlaybackControls | null = null;
+    private moonGuideHintStep: 'guide' | 'pavilion' = 'guide';
     private resourcePulseTimer: number | null = null;
     private lastFogClearLabel = '';
     private hasMoved = false;
@@ -150,14 +156,20 @@ export class HudController {
         document.getElementById('btn-customize')?.addEventListener('click', callbacks.onOpenCustomize);
         document.getElementById('quest-pill-body')?.addEventListener('click', callbacks.onOpenJourney);
         document.getElementById('btn-moon-guide')?.addEventListener('click', callbacks.onSummonGuide);
-        const dismissGuideHint = (): void => {
+        const closeGuideHint = (): void => {
             this.setMoonGuideHintVisible(false);
             callbacks.onDismissMoonGuideHint?.();
         };
-        document.getElementById('btn-moon-guide-hint-close')?.addEventListener('click', dismissGuideHint);
-        document.getElementById('btn-moon-guide-hint-dismiss')?.addEventListener('click', dismissGuideHint);
-        document.getElementById('btn-moon-guide-hint-try')?.addEventListener('click', () => {
-            dismissGuideHint();
+        document.getElementById('btn-moon-guide-hint-close')?.addEventListener('click', closeGuideHint);
+        this.elMoonGuideHintDismiss?.addEventListener('click', () => {
+            if (this.moonGuideHintStep === 'guide') {
+                this.setMoonGuideHintVisible(true, 'pavilion');
+            } else {
+                closeGuideHint();
+            }
+        });
+        this.elMoonGuideHintTry?.addEventListener('click', () => {
+            this.setMoonGuideHintVisible(true, 'pavilion');
             callbacks.onSummonGuide();
         });
         this.elPrompt?.addEventListener('click', callbacks.onTriggerAction);
@@ -367,18 +379,44 @@ export class HudController {
         }
     }
 
-    public setMoonGuideHintVisible(visible: boolean): void {
+    public isMoonGuideHintVisible(step?: 'guide' | 'pavilion'): boolean {
+        if (!this.elMoonGuideCoachmark || this.elMoonGuideCoachmark.classList.contains('hidden')) {
+            return false;
+        }
+        return step ? this.moonGuideHintStep === step : true;
+    }
+
+    public setMoonGuideHintVisible(visible: boolean, step: 'guide' | 'pavilion' = 'guide'): void {
         const el = this.elMoonGuideCoachmark;
         if (!el) return;
         this.moonGuideHintAnim?.stop();
         this.moonGuideHintAnim = null;
-        this.elMoonGuideBtn?.classList.toggle('moon-guide-beacon', visible);
         if (!visible) {
+            this.elMoonGuideBtn?.classList.remove('moon-guide-beacon');
             el.classList.add('hidden');
             el.setAttribute('aria-hidden', 'true');
             el.style.opacity = '';
             el.style.transform = '';
             return;
+        }
+        this.moonGuideHintStep = step;
+        const isGuide = step === 'guide';
+        this.elMoonGuideBtn?.classList.toggle('moon-guide-beacon', isGuide);
+        this.elMoonGuideCaret?.classList.toggle('hidden', !isGuide);
+        if (this.elMoonGuideHintTitle) {
+            this.elMoonGuideHintTitle.textContent = isGuide ? 'Moon Guide' : 'The Pavilion';
+        }
+        if (this.elMoonGuideHintBody) {
+            this.elMoonGuideHintBody.innerHTML = isGuide
+                ? 'Press <kbd class="px-1.5 py-0.5 mx-0.5 rounded-md bg-white/14 border border-white/22 text-[11px] font-semibold text-[#fbf8f1]">G</kbd> or tap the moon icon above to let the Moon light your path.'
+                : 'The Pavilion is your coastal hub — ring its wind bell to shift the tides, teleport across realms, and gather with friends.';
+        }
+        this.elMoonGuideHintTry?.classList.toggle('hidden', !isGuide);
+        if (this.elMoonGuideHintDismiss) {
+            this.elMoonGuideHintDismiss.textContent = isGuide ? 'Next' : 'Got it';
+            this.elMoonGuideHintDismiss.className = isGuide
+                ? 'min-h-[36px] px-3 rounded-xl bg-white/10 hover:bg-white/18 active:scale-[0.97] border border-white/12 text-[11.5px] font-medium text-[#f6f3eb]/85 transition cursor-pointer'
+                : 'w-full min-h-[36px] px-3 rounded-xl bg-[#e9c983]/22 hover:bg-[#e9c983]/32 active:scale-[0.97] border border-[#e9c983]/45 text-[11.5px] font-semibold text-[#fff3cf] transition cursor-pointer';
         }
         el.classList.remove('hidden');
         el.setAttribute('aria-hidden', 'false');
