@@ -112,28 +112,24 @@ export class MoonDrawer {
                     'Lunar Glide, Tidewalk Mastery & Nocturnal Resonance are awakened. Touch Tidepool Mirrors to recharge.';
             } else if (view.moonLevel === 2) {
                 if (view.offeredWisps >= view.requiredWisps && view.lunarShardCollected) {
-                    this.elHint.textContent = view.isNight
-                        ? 'Ready — pray at a Shrine now to ascend the Moon to Level 3.'
-                        : 'Wisps & Lunar Shard ready — return to a Shrine at night to ascend.';
+                    this.elHint.textContent =
+                        'Ready — pray at a Shrine now to ascend the Moon to Level 3.';
                 } else if (view.carriedWisps > 0) {
-                    this.elHint.textContent = view.isNight
-                        ? 'Pray at a Shrine now to offer Glass Flats moon light.'
-                        : 'Pray at a Shrine at night to offer Glass Flats moon light.';
+                    this.elHint.textContent =
+                        'Pray at a Shrine now to offer Glass Flats moon light.';
                 } else {
                     this.elHint.textContent =
                         'Gather Glass Flats wisps and claim the Zenith Lunar Shard to ascend to Level 3.';
                 }
             } else if (view.offeredWisps >= view.requiredWisps) {
-                this.elHint.textContent = view.isNight
-                    ? 'Ready — pray at a Forest Shrine now to ascend the Moon to Level 2.'
-                    : 'Moon Level Progress full — return to a Forest Shrine at night to ascend.';
+                this.elHint.textContent =
+                    'Ready — pray at a Forest Shrine now to ascend the Moon to Level 2.';
             } else if (view.carriedWisps > 0) {
-                this.elHint.textContent = view.isNight
-                    ? 'Pray at a Forest Shrine now to offer your carried moon light.'
-                    : 'Pray at a Forest Shrine at night to offer your carried moon light.';
+                this.elHint.textContent =
+                    'Pray at a Forest Shrine now to offer your carried moon light.';
             } else {
                 this.elHint.textContent =
-                    'Gather moon light in Coral Woods and offer it at a Forest Shrine at night.';
+                    'Gather moon light in Coral Woods and offer it at a Forest Shrine.';
             }
         }
 

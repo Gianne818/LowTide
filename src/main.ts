@@ -1677,7 +1677,7 @@ function syncMoonDrawer(now = Date.now()): void {
         offeredWisps: moonLevel >= 2 ? glassFlatsOfferedWisps : offeredForestWisps,
         requiredWisps: moonLevel >= 2 ? MOON_LV3_WISP_COST : MOON_LV2_WISP_COST,
         lunarShardCollected: Boolean(saveData.lunarShardCollected),
-        isNight: canUseNightMechanics(),
+        isNight: true,
         canGuide: Boolean(activeQuest?.canGuide),
         tideLabel,
         tideDisabled: tideRemain > 0,
@@ -1696,7 +1696,7 @@ function syncMoonShrineState(): void {
         offeredWisps: moonLevel >= 2 ? glassFlatsOfferedWisps : offeredForestWisps,
         requiredWisps: moonLevel >= 2 ? MOON_LV3_WISP_COST : MOON_LV2_WISP_COST,
         lunarShardCollected: Boolean(saveData.lunarShardCollected),
-        isNight: canUseNightMechanics(),
+        isNight: true,
     });
     if (moonDrawer.isOpen()) syncMoonDrawer();
 }
@@ -1876,10 +1876,6 @@ function ascendMoonAtShrine(): void {
     if (targetLevel === 2 && offeredForestWisps < MOON_LV2_WISP_COST) return;
     if (targetLevel === 3) {
         if (glassFlatsOfferedWisps < MOON_LV3_WISP_COST || !saveData.lunarShardCollected) return;
-    }
-    if (!canUseNightMechanics()) {
-        hud.showToast('Return at night to ascend the Moon');
-        return;
     }
     const shrinePos = lastShrinePos;
     if (!shrinePos) return;
@@ -3580,7 +3576,6 @@ const zoneManager: ZoneManager = new ZoneManager({
         playShrinePrayer: (x, z) => audio.playShrinePrayer(x, z),
         openShrineModal: (shrinePos) => {
             closeAllDrawers();
-            const canOfferNight = canUseNightMechanics();
             if (shrinePos) {
                 wanderer.startPraying(shrinePos.x, shrinePos.z);
                 shrineCamAnchor ??= new THREE.Vector3();
@@ -3590,7 +3585,7 @@ const zoneManager: ZoneManager = new ZoneManager({
                 const carriedCoral = Math.max(0, coralCollected - offeredForestWisps);
                 const carriedGlass = Math.max(0, glassCollected - glassFlatsOfferedWisps);
                 const carriedTotal = moonLevel >= 2 ? carriedGlass : carriedCoral;
-                if (canOfferNight && (carriedCoral > 0 || carriedGlass > 0)) {
+                if (carriedCoral > 0 || carriedGlass > 0) {
                     forestWispSystem.launchShrineOffering(
                         wanderer.position,
                         new THREE.Vector3(shrinePos.x, shrinePos.y, shrinePos.z),

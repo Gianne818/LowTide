@@ -402,9 +402,9 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
             return {
                 id: 'moon_level_3_ascension',
                 title: 'Lunar Sovereignty',
-                poeticHint: 'Ascend the Moon at night',
+                poeticHint: 'Ascend the Moon at a Shrine',
                 guidedMilestone:
-                    'Offer Glass Flats wisps at a Shrine under starlight to awaken Moon Level 3 and Lunar Glide.',
+                    'Offer Glass Flats wisps at a Shrine to awaken Moon Level 3 and Lunar Glide.',
                 canGuide: false,
                 resolveTarget: () => null,
             };
