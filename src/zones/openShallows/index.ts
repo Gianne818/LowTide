@@ -123,7 +123,7 @@ export const openShallowsZone: ZoneDefinition = {
         let seabedTex: THREE.CanvasTexture | null = null;
         const zoneData = placedPropsData as PlacedZoneJson;
         const paintSeabed = (): void => {
-            if (!terrain.exportSurfacePaint()) {
+            if (!terrain.exportSurfacePaint() && !terrain.exportSaltPaint()) {
                 seabedTex?.dispose();
                 seabedTex = null;
                 seabedMat.map = null;
@@ -136,6 +136,7 @@ export const openShallowsZone: ZoneDefinition = {
                 getTerrainHeight: terrain.getHeight,
                 getPathFactor: () => 0,
                 getSurfacePaint: terrain.sampleSurfacePaint,
+                getSaltPaint: terrain.sampleSaltPaint,
             });
             seabedTex?.dispose();
             seabedTex = nextTex;

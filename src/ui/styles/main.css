@@ -645,13 +645,27 @@ nav {
     box-shadow: 0 0 14px rgba(255, 216, 59, 0.42);
 }
 
+.mobile-jump-btn {
+    display: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 100ms ease-out, background 140ms ease, border-color 140ms ease;
+}
+
+.mobile-jump-btn:active {
+    transform: scale(0.92);
+    border-color: rgba(255, 255, 255, 0.36);
+}
+
 @media (pointer: coarse) {
-    .mobile-stick {
+    .mobile-stick,
+    .mobile-jump-btn {
         display: flex;
     }
 }
 
-.touch-ui .mobile-stick {
+.touch-ui .mobile-stick,
+.touch-ui .mobile-jump-btn {
     display: flex;
 }
 
@@ -1174,4 +1188,131 @@ textarea {
     .entry-cta-secondary:active:not(:disabled) {
         transform: none;
     }
+
+    .water-drown-tick {
+        animation: none;
+    }
+}
+
+.moon-ability-ring {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 6px 20px rgba(8, 16, 18, 0.28);
+}
+
+.water-drown-pill {
+    height: 40px;
+    padding: 0 14px 0 7px;
+    gap: 9px;
+    border-radius: 9999px;
+    background: rgba(14, 22, 26, 0.58);
+    backdrop-filter: blur(22px) saturate(165%);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        0 10px 28px rgba(4, 10, 14, 0.30);
+    will-change: transform, opacity;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    .water-drown-pill {
+        background: rgba(14, 22, 26, 0.94);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+}
+
+@media (prefers-contrast: more) {
+    .water-drown-pill {
+        background: rgba(10, 16, 20, 0.96);
+        border-color: rgba(255, 255, 255, 0.42);
+    }
+}
+
+.water-drown-arc {
+    color: #7cf7e4;
+    transition: color 0.24s ease;
+}
+
+.water-drown-crescent {
+    color: #f6e7c2;
+    transition: color 0.24s ease;
+}
+
+.water-drown-sec {
+    min-width: 1.15rem;
+    text-align: center;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.015em;
+    color: #fcfaf5;
+    transition: color 0.24s ease;
+}
+
+.water-drown-sep {
+    width: 1px;
+    height: 14px;
+    margin: 0 2px;
+    background: rgba(255, 255, 255, 0.16);
+    flex-shrink: 0;
+}
+
+#water-drown-hud.is-salt .water-drown-arc {
+    color: #f5d38f;
+}
+
+#water-drown-hud.is-urgent .water-drown-arc,
+#water-drown-hud.is-urgent .water-drown-crescent {
+    color: #ff9482;
+}
+
+#water-drown-hud.is-urgent .water-drown-sec {
+    color: #ffd4cc;
+}
+
+.water-drown-dot {
+    width: 6.5px;
+    height: 6.5px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.18);
+    transition:
+        background 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.26s ease;
+    opacity: 0.55;
+    transform: scale(0.82);
+}
+
+.water-drown-dot.is-lit {
+    background: #7cf7e4;
+    box-shadow: 0 0 7px rgba(124, 247, 228, 0.72);
+    opacity: 1;
+    transform: scale(1);
+}
+
+#water-drown-hud.is-salt .water-drown-dot.is-lit {
+    background: #f5d38f;
+    box-shadow: 0 0 7px rgba(245, 211, 143, 0.72);
+}
+
+#water-drown-hud.is-urgent .water-drown-dot.is-lit {
+    background: #ff9482;
+    box-shadow: 0 0 8px rgba(255, 134, 114, 0.85);
+}
+
+@keyframes waterMoonTick {
+    0% {
+        transform: scale(1.1);
+    }
+
+    100% {
+        transform: scale(1);
+    }
+}
+
+.water-drown-tick {
+    animation: waterMoonTick 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }

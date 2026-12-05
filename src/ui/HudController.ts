@@ -43,6 +43,7 @@ export interface HudCallbacks {
     readonly onOpenJourney: () => void;
     readonly onSummonGuide: () => void;
     readonly onTriggerAction: () => void;
+    readonly onTriggerJump?: () => void;
     readonly onToggleSprint: () => boolean;
 }
 
@@ -58,6 +59,7 @@ export class HudController {
     private readonly elPromptText = document.getElementById('prompt-text');
     private readonly elMoveHint = document.getElementById('move-hint');
     private readonly elSprintBtn = document.getElementById('btn-sprint');
+    private readonly elMobileJumpBtn = document.getElementById('btn-mobile-jump');
     private readonly elFriendsChatBtn = document.getElementById('btn-friends-chat');
     private readonly elToast = document.getElementById('moment-toast');
     private readonly elToastText = document.getElementById('toast-text');
@@ -90,6 +92,18 @@ export class HudController {
     private readonly elSunmoteCount = document.getElementById('sunmote-count');
     private readonly elStarlightCount = document.getElementById('starlight-count');
     private readonly elMoonMenuBtn = document.getElementById('btn-moon-menu');
+    private readonly elMoonAbilityRings = document.getElementById('moon-ability-rings');
+    private readonly elMoonRingTidewalk = document.getElementById('moon-ring-tidewalk');
+    private readonly elMoonRingTidewalkArc = document.getElementById('moon-ring-tidewalk-arc') as SVGCircleElement | null;
+    private readonly elMoonRingGlide = document.getElementById('moon-ring-glide');
+    private readonly elMoonRingGlideArc = document.getElementById('moon-ring-glide-arc') as SVGCircleElement | null;
+    private readonly elWaterDrownHud = document.getElementById('water-drown-hud');
+    private readonly elWaterDrownMoon = document.getElementById('water-drown-moon');
+    private readonly elWaterDrownArc = document.getElementById('water-drown-arc') as SVGCircleElement | null;
+    private readonly elWaterDrownSec = document.getElementById('water-drown-sec');
+    private readonly elWaterDrownDots = document.getElementById('water-drown-dots');
+    private lastWaterDrownSec = -1;
+    private waterDrownVisible = false;
 
     private toastTimeout: number | null = null;
     private toastActive = false;
@@ -123,6 +137,14 @@ export class HudController {
         this.elPrompt?.addEventListener('click', callbacks.onTriggerAction);
         this.elSprintBtn?.addEventListener('click', () => {
             this.syncSprint(callbacks.onToggleSprint());
+        });
+        this.elMobileJumpBtn?.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+                navigator.vibrate?.(6);
+            }
+            callbacks.onTriggerJump?.();
         });
 
         const bumpHud = (): void => this.revealMobileHud();
@@ -695,7 +717,10 @@ export class HudController {
         this.elMoveHint?.classList.toggle('hud-cinematic-hidden', active);
         this.elMobileStick?.classList.toggle('hud-cinematic-hidden', active);
         this.elSprintBtn?.classList.toggle('hud-cinematic-hidden', active);
+        this.elMobileJumpBtn?.classList.toggle('hud-cinematic-hidden', active);
         this.elFriendsChatBtn?.classList.toggle('hud-cinematic-hidden', active);
+        this.elMoonAbilityRings?.classList.toggle('hud-cinematic-hidden', active);
+        this.elWaterDrownHud?.classList.toggle('hud-cinematic-hidden', active);
         if (active) this.setActionPrompt(null);
     }
 
@@ -708,8 +733,103 @@ export class HudController {
         this.elMoveHint?.classList.toggle('hud-interface-hidden', open);
         this.elMobileStick?.classList.toggle('hud-interface-hidden', open && hideJoystick);
         this.elSprintBtn?.classList.toggle('hud-interface-hidden', open);
+        this.elMobileJumpBtn?.classList.toggle('hud-interface-hidden', open);
         this.elFriendsChatBtn?.classList.toggle('hud-interface-hidden', open);
+        this.elMoonAbilityRings?.classList.toggle('hud-interface-hidden', open);
+        this.elWaterDrownHud?.classList.toggle('hud-interface-hidden', open);
         if (open) this.setActionPrompt(null);
+    }
+
+    public syncMoonAbilityRings(
+        tidewalkRemainMs: number,
+        tidewalkTotalMs: number,
+        glideRemainMs: number,
+        glideTotalMs: number,
+    ): void {
+        const CIRC = 2 * Math.PI * 19; // ~119.38
+        const showWalk = tidewalkRemainMs > 0 && tidewalkTotalMs > 0;
+        const showGlide = glideRemainMs > 0 && glideTotalMs > 0;
+        const anyActive = showWalk || showGlide;
+
+        if (this.elMoonAbilityRings) {
+            this.elMoonAbilityRings.classList.toggle('hidden', !anyActive);
+            this.elMoonAbilityRings.classList.toggle('flex', anyActive);
+        }
+        if (this.elMoonRingTidewalk) {
+            this.elMoonRingTidewalk.classList.toggle('hidden', !showWalk);
+            this.elMoonRingTidewalk.classList.toggle('flex', showWalk);
+        }
+        if (showWalk && this.elMoonRingTidewalkArc) {
+            const frac = Math.max(0, Math.min(1, tidewalkRemainMs / tidewalkTotalMs));
+            this.elMoonRingTidewalkArc.style.strokeDashoffset = (CIRC * (1 - frac)).toFixed(2);
+        }
+        if (this.elMoonRingGlide) {
+            this.elMoonRingGlide.classList.toggle('hidden', !showGlide);
+            this.elMoonRingGlide.classList.toggle('flex', showGlide);
+        }
+        if (showGlide && this.elMoonRingGlideArc) {
+            const frac = Math.max(0, Math.min(1, glideRemainMs / glideTotalMs));
+            this.elMoonRingGlideArc.style.strokeDashoffset = (CIRC * (1 - frac)).toFixed(2);
+        }
+    }
+
+    public syncWaterDrownTimer(
+        remainingSec: number,
+        maxSec: number,
+        isSalt = false,
+    ): void {
+        if (!this.elWaterDrownHud) return;
+        const active = remainingSec > 0 && maxSec > 0;
+        if (active !== this.waterDrownVisible) {
+            this.waterDrownVisible = active;
+            if (active) {
+                this.elWaterDrownHud.classList.remove('hidden');
+                this.elWaterDrownHud.classList.add('flex');
+                if (REDUCED_MOTION()) {
+                    animate(this.elWaterDrownHud, { opacity: [0, 1] }, { duration: 0.18 });
+                } else {
+                    animate(
+                        this.elWaterDrownHud,
+                        { opacity: [0, 1], scale: [0.92, 1], y: [-6, 0] },
+                        { type: 'spring', bounce: 0, duration: 0.34 },
+                    );
+                }
+            } else {
+                this.elWaterDrownHud.classList.add('hidden');
+                this.elWaterDrownHud.classList.remove('flex');
+                this.lastWaterDrownSec = -1;
+                return;
+            }
+        }
+        if (!active) return;
+
+        const sec = Math.max(1, Math.ceil(remainingSec));
+        const frac = Math.max(0, Math.min(1, remainingSec / maxSec));
+        this.elWaterDrownHud.classList.toggle('is-salt', isSalt);
+        this.elWaterDrownHud.classList.toggle('is-urgent', sec <= 2);
+
+        if (this.elWaterDrownArc) {
+            const ARC_CIRC = 2 * Math.PI * 12; // ~75.40
+            this.elWaterDrownArc.style.strokeDashoffset = (ARC_CIRC * (1 - frac)).toFixed(2);
+        }
+
+        if (sec !== this.lastWaterDrownSec) {
+            this.lastWaterDrownSec = sec;
+            if (this.elWaterDrownSec) this.elWaterDrownSec.textContent = String(sec);
+            if (this.elWaterDrownMoon && !REDUCED_MOTION()) {
+                this.elWaterDrownMoon.classList.remove('water-drown-tick');
+                void this.elWaterDrownMoon.offsetWidth;
+                this.elWaterDrownMoon.classList.add('water-drown-tick');
+            }
+        }
+
+        if (this.elWaterDrownDots) {
+            const dots = this.elWaterDrownDots.children;
+            for (let i = 0; i < dots.length; i++) {
+                const threshold = i / dots.length;
+                dots[i]!.classList.toggle('is-lit', frac > threshold);
+            }
+        }
     }
 
     public setZoneFade(faded: boolean): void {

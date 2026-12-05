@@ -4,6 +4,9 @@ import { createMossyBoulders, createSkipPebbleCluster } from '../assets/prefabs/
 import { CoastalPine, type CoastalPineVariant } from '../assets/prefabs/CoastalPine';
 import { CoconutTree, type CoconutTreeVariant } from '../assets/prefabs/CoconutTree';
 import { buildCrystalSpire, type CrystalSpireVariant } from '../assets/prefabs/CrystalSpire';
+import { buildDesertDecor, type DesertDecorVariant } from '../assets/prefabs/DesertDecor';
+import { buildDesertFlora, type DesertFloraVariant } from '../assets/prefabs/DesertFlora';
+import { buildDesertPlatform, type DesertPlatformBuild, type DesertPlatformVariant } from '../assets/prefabs/DesertPlatform';
 import { ForestShrine, type ForestShrineVariant } from '../assets/prefabs/ForestShrine';
 import { GlassKalimba } from '../assets/prefabs/GlassKalimba';
 import { GrassField, type FlowerSample, type GrassSample } from '../assets/prefabs/GrassField';
@@ -48,6 +51,14 @@ import {
     createPlaceholderIsland,
     type PlaceholderIslandVariant,
 } from '../assets/prefabs/PlaceholderMountainIsland';
+import {
+    createPlaceholderSaltFlatIsland,
+    type PlaceholderSaltFlatIslandVariant,
+} from '../assets/prefabs/PlaceholderSaltFlatIsland';
+import {
+    createPlaceholderDesertIsland,
+    type PlaceholderDesertIslandVariant,
+} from '../assets/prefabs/PlaceholderDesertIsland';
 import { WeepingWillowGrove } from '../assets/prefabs/WeepingWillow';
 import { createPierGeometryMath, WoodenPier, type PierMath } from '../assets/prefabs/WoodenPier';
 import { BellJellyfish, type JumpPadTrigger } from '../entities/wildlife/BellJellyfish';
@@ -92,6 +103,8 @@ export type PrefabKind =
     | 'mooringPost'
     | 'placeholderIsland'
     | 'placeholderFlatIsland'
+    | 'placeholderSaltFlatIsland'
+    | 'placeholderDesertIsland'
     | 'torii'
     | 'shrine'
     | 'pavilion'
@@ -112,7 +125,10 @@ export type PrefabKind =
     | 'scryingCrystal'
     | 'mirrorGate'
     | 'saltFlora'
-    | 'prismPad';
+    | 'prismPad'
+    | 'desertPlatform'
+    | 'desertDecor'
+    | 'desertFlora';
 
 export interface PrefabDef {
     readonly label: string;
@@ -144,6 +160,8 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
     mooringPost: { label: 'Mooring Post', variants: ['Single', 'Pair'] },
     placeholderIsland: { label: 'Mountain Island', variants: ['Small', 'Medium', 'Large'] },
     placeholderFlatIsland: { label: 'Flat Island', variants: ['Small', 'Medium', 'Large'] },
+    placeholderSaltFlatIsland: { label: 'Salt-Flat Island', variants: ['Small', 'Medium', 'Large'] },
+    placeholderDesertIsland: { label: 'Desert Mountain Island', variants: ['Small', 'Medium', 'Large'] },
     torii: { label: 'Torii Gate', variants: ['Vermilion', 'Weathered'] },
     shrine: { label: 'Forest Shrine', variants: ['Timber', 'Mossy Stone', 'Vermilion'] },
     pavilion: { label: 'Pavilion' },
@@ -168,6 +186,18 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
     mirrorGate: { label: 'Mirror Gate' },
     saltFlora: { label: 'Salt Flora', variants: ['CrystalReeds', 'SaltTuft', 'SeaGlass'] },
     prismPad: { label: 'Prism Pad' },
+    desertPlatform: {
+        label: 'Desert Platform',
+        variants: ['CliffLedge', 'StepTerrace', 'TimberDeck', 'CornerBalcony', 'CantileverSpan'],
+    },
+    desertDecor: {
+        label: 'Desert Decor',
+        variants: ['StoneCairn', 'SandstoneArch', 'SunDialPillar', 'ClayVessels'],
+    },
+    desertFlora: {
+        label: 'Desert Flora',
+        variants: ['Saguaro', 'PricklyPear', 'Agave', 'DryScrub'],
+    },
 };
 
 export interface PlacedPropSpec {
@@ -197,6 +227,7 @@ export interface PlacedZoneFile {
     readonly overrides?: Readonly<Record<string, PropTransformOverride>>;
     readonly terrainDelta?: readonly number[];
     readonly surfacePaint?: readonly number[];
+    readonly saltPaint?: readonly number[];
     readonly grassMask?: readonly number[];
     readonly fogMask?: readonly number[];
     readonly fogThickness?: number;
@@ -256,6 +287,7 @@ export function createTerrainHooks(
 ): ZoneTerrainHooks & {
     getHeight(x: number, z: number): number;
     sampleSurfacePaint(x: number, z: number): number;
+    sampleSaltPaint(x: number, z: number): number;
     isBlocked(x: number, z: number): boolean;
     update(elapsedTime: number, playerPos: THREE.Vector3, ctx: ZoneBuildContext): void;
     dispose(): void;
@@ -264,6 +296,7 @@ export function createTerrainHooks(
     const total = TERRAIN_GRID_N * TERRAIN_GRID_N;
     const delta = new Float32Array(total);
     const surfacePaint = new Float32Array(total);
+    const saltPaint = new Float32Array(total);
     const grassMask = new Float32Array(total);
     const fogMask = new Float32Array(total);
     const initialFogThickness =
@@ -284,6 +317,7 @@ export function createTerrainHooks(
 
     if (file?.terrainDelta?.length === total) delta.set(file.terrainDelta);
     if (file?.surfacePaint?.length === total) surfacePaint.set(file.surfacePaint);
+    if (file?.saltPaint?.length === total) saltPaint.set(file.saltPaint);
     if (file?.grassMask?.length === total) grassMask.set(file.grassMask);
     if (file?.fogMask?.length === total) fogMask.set(file.fogMask);
     if (file?.transitions?.cells.length === total) transitionCells.set(file.transitions.cells);
@@ -295,6 +329,9 @@ export function createTerrainHooks(
 
     const sampleSurfacePaint = (x: number, z: number): number =>
         sampleTerrainDelta(surfacePaint, worldSize, x, z);
+
+    const sampleSaltPaint = (x: number, z: number): number =>
+        sampleTerrainDelta(saltPaint, worldSize, x, z);
 
     const syncVertices = (): void => {
         const geo = mesh.geometry;
@@ -429,6 +466,7 @@ export function createTerrainHooks(
         mesh,
         delta,
         surfacePaint,
+        saltPaint,
         grassMask,
         fogMask,
         fogThickness: initialFogThickness,
@@ -441,6 +479,7 @@ export function createTerrainHooks(
         moments,
         getHeight,
         sampleSurfacePaint,
+        sampleSaltPaint,
         isBlocked,
         syncVertices,
         repaint,
@@ -458,6 +497,7 @@ export function createTerrainHooks(
         },
         exportDelta: () => exportFloatGrid(delta),
         exportSurfacePaint: () => exportFloatGrid(surfacePaint, 100),
+        exportSaltPaint: () => exportFloatGrid(saltPaint, 100),
         exportGrassMask: () => exportFloatGrid(grassMask, 100),
         exportFogMask: () => exportFloatGrid(fogMask, 100),
         exportFogThickness: () =>
@@ -691,6 +731,9 @@ export function createPlacedProp(
     let scryingCtrl: { id: string; crystal: ScryingCrystal } | undefined;
     let mirrorGateCtrl: MirrorGate | undefined;
     let prismCtrl: PrismPad | undefined;
+    let desertPlatformCtrl: { ctrl: DesertPlatformBuild; variant: DesertPlatformVariant } | undefined;
+    let desertDecorVariant: DesertDecorVariant | undefined;
+    let desertFloraVariant: DesertFloraVariant | undefined;
 
     switch (type) {
         case 'bench': {
@@ -1214,6 +1257,28 @@ export function createPlacedProp(
         case 'placeholderFlatIsland': {
             const islandVariant = (variant as PlaceholderFlatIslandVariant) || 'Medium';
             const island = createPlaceholderFlatIsland({
+                variant: islandVariant,
+                seed: idSeed * 1.7,
+            });
+            object = island.group;
+            defaultY = HIGH_TIDE_Y;
+            dispose = () => island.dispose();
+            break;
+        }
+        case 'placeholderSaltFlatIsland': {
+            const islandVariant = (variant as PlaceholderSaltFlatIslandVariant) || 'Medium';
+            const island = createPlaceholderSaltFlatIsland({
+                variant: islandVariant,
+                seed: idSeed * 1.7,
+            });
+            object = island.group;
+            defaultY = HIGH_TIDE_Y;
+            dispose = () => island.dispose();
+            break;
+        }
+        case 'placeholderDesertIsland': {
+            const islandVariant = (variant as PlaceholderDesertIslandVariant) || 'Medium';
+            const island = createPlaceholderDesertIsland({
                 variant: islandVariant,
                 seed: idSeed * 1.7,
             });
@@ -1891,6 +1956,46 @@ export function createPlacedProp(
             dispose = () => pad.dispose();
             break;
         }
+        case 'desertPlatform': {
+            const pVariant: DesertPlatformVariant =
+                variant === 'StepTerrace' ||
+                variant === 'TimberDeck' ||
+                variant === 'CornerBalcony' ||
+                variant === 'CantileverSpan'
+                    ? variant
+                    : 'CliffLedge';
+            const platform = buildDesertPlatform({ variant: pVariant, seed: idSeed });
+            desertPlatformCtrl = { ctrl: platform, variant: pVariant };
+            object = platform.group;
+            dispose = () => platform.dispose();
+            break;
+        }
+        case 'desertDecor': {
+            const dVariant: DesertDecorVariant =
+                variant === 'SandstoneArch' || variant === 'SunDialPillar' || variant === 'ClayVessels'
+                    ? variant
+                    : 'StoneCairn';
+            const decor = buildDesertDecor({ variant: dVariant, seed: idSeed });
+            desertDecorVariant = dVariant;
+            object = decor.group;
+            dispose = () => decor.dispose();
+            break;
+        }
+        case 'desertFlora': {
+            const fVariant: DesertFloraVariant =
+                variant === 'PricklyPear' || variant === 'Agave' || variant === 'DryScrub'
+                    ? variant
+                    : 'Saguaro';
+            const flora = buildDesertFlora({ variant: fVariant, seed: idSeed });
+            desertFloraVariant = fVariant;
+            object = flora.group;
+            if (flora.update) {
+                const floraUpdate = flora.update;
+                update = (dt, t) => floraUpdate(dt, t);
+            }
+            dispose = () => flora.dispose();
+            break;
+        }
     }
 
     const finalY = spec.y ?? defaultY;
@@ -2395,6 +2500,87 @@ export function createPlacedProp(
         const pad = prismCtrl;
         isRaycastable = true;
         checkJumpPad = (px, py, pz, facing, tideY) => pad.checkTrigger(px, py, pz, facing, tideY);
+    }
+
+    if (desertPlatformCtrl) {
+        const { ctrl: platform, variant: pVariant } = desertPlatformCtrl;
+        isRaycastable = true;
+        getClimbSurfaceHeight = (px, pz, playerY) => {
+            const h = platform.getClimbSurfaceHeight(px, pz);
+            if (h === null) return null;
+            if (playerY !== undefined && playerY < h - 0.22) return null;
+            return h;
+        };
+        const bottomY = finalY - 0.35 * s;
+        const pushDeckCollider = (lx: number, lz: number, r: number, topOffset: number): void => {
+            const p = localToWorldXZ(x, z, yaw, s, lx, lz);
+            colliders.push({
+                x: p.x,
+                z: p.z,
+                r: r * s,
+                topY: finalY + topOffset * s,
+                bottomY,
+            });
+        };
+        if (pVariant === 'StepTerrace') {
+            for (const lx of [-0.95, 0, 0.95] as const) {
+                pushDeckCollider(lx, -0.3, 0.76, 1.16);
+                pushDeckCollider(lx, 0.15, 0.72, 1.16);
+            }
+            for (const lx of [-0.78, 0, 0.78] as const) {
+                pushDeckCollider(lx, 1.32, 0.68, 0.5);
+            }
+        } else if (pVariant === 'TimberDeck') {
+            for (const lx of [-0.92, 0, 0.92] as const) {
+                pushDeckCollider(lx, 0.22, 0.74, 0.76);
+                pushDeckCollider(lx, 1.06, 0.74, 0.76);
+            }
+            for (const side of [-1, 1] as const) {
+                pushDeckCollider(side * 1.12, -0.45, 0.52, 0.76);
+                pushDeckCollider(side * 1.42, -0.2, 0.2, 1.35);
+            }
+        } else if (pVariant === 'CornerBalcony') {
+            pushDeckCollider(0, 0.26, 1.72, 0.66);
+            pushDeckCollider(0, -0.35, 1.32, 0.66);
+        } else if (pVariant === 'CantileverSpan') {
+            for (const lx of [-1.28, -0.42, 0.42, 1.28] as const) {
+                pushDeckCollider(lx, 0.52, 0.76, 0.72);
+            }
+            for (const side of [-1, 1] as const) {
+                pushDeckCollider(side * 1.38, -0.42, 0.72, 0.72);
+            }
+        } else {
+            // CliffLedge
+            for (const lx of [-0.85, 0, 0.85] as const) {
+                pushDeckCollider(lx, -0.2, 0.74, 0.7);
+                pushDeckCollider(lx, 0.92, 0.74, 0.7);
+            }
+        }
+    }
+
+    if (desertDecorVariant) {
+        if (desertDecorVariant === 'SandstoneArch') {
+            for (const side of [-1, 1] as const) {
+                const p = localToWorldXZ(x, z, yaw, s, side * 2.0, 0);
+                colliders.push({ x: p.x, z: p.z, r: 0.82 * s, topY: finalY + 3.2 * s });
+            }
+        } else if (desertDecorVariant === 'SunDialPillar') {
+            colliders.push({ x, z, r: 0.56 * s, topY: finalY + 2.3 * s });
+        } else if (desertDecorVariant === 'ClayVessels') {
+            colliders.push({ x, z, r: 0.58 * s, topY: finalY + 0.7 * s });
+        } else {
+            colliders.push({ x, z, r: 0.48 * s, topY: finalY + 1.05 * s });
+        }
+    }
+
+    if (desertFloraVariant) {
+        if (desertFloraVariant === 'Saguaro') {
+            colliders.push({ x, z, r: 0.36 * s, topY: finalY + 2.6 * s });
+        } else if (desertFloraVariant === 'PricklyPear') {
+            colliders.push({ x, z, r: 0.45 * s, topY: finalY + 1.1 * s });
+        } else if (desertFloraVariant === 'Agave') {
+            colliders.push({ x, z, r: 0.48 * s, topY: finalY + 0.9 * s });
+        }
     }
 
     const instance: PlacedPropInstance = {

@@ -123,6 +123,7 @@ export interface ZoneTerrainHooks {
     readonly mesh: THREE.Mesh;
     readonly delta: Float32Array;
     readonly surfacePaint: Float32Array;
+    readonly saltPaint: Float32Array;
     readonly grassMask: Float32Array;
     readonly fogMask: Float32Array;
     fogThickness: number;
@@ -141,6 +142,7 @@ export interface ZoneTerrainHooks {
     setFogClearProgress?(clear01: number): void;
     exportDelta(): number[] | undefined;
     exportSurfacePaint(): number[] | undefined;
+    exportSaltPaint(): number[] | undefined;
     exportGrassMask(): number[] | undefined;
     exportFogMask(): number[] | undefined;
     exportFogThickness(): number | undefined;
@@ -161,6 +163,7 @@ export interface PlacedWispSpot {
 
 export interface ZoneInstance {
     readonly id: ZoneId;
+    readonly theme?: TerrainTheme;
     readonly root: THREE.Group;
     readonly navigation: ZoneNavigationContext;
     readonly raycastTargets: readonly THREE.Object3D[];

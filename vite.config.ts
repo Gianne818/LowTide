@@ -6,7 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BUILTIN_ZONES = new Set(['terraceMeadow', 'openShallows']);
-const VALID_THEMES = new Set(['sand', 'meadow', 'shallows']);
+const VALID_THEMES = new Set(['sand', 'meadow', 'shallows', 'saltflats']);
 const ZONE_SLUG_RE = /^[a-zA-Z0-9_-]{1,32}$/;
 
 async function readJsonBody(req: AsyncIterable<Buffer | string>): Promise<Record<string, unknown>> {
@@ -118,6 +118,7 @@ function sceneEditorSavePlugin(): Plugin {
                         !validOverrides ||
                         !isNumArray(payload.terrainDelta) ||
                         !isNumArray(payload.surfacePaint) ||
+                        !isNumArray(payload.saltPaint) ||
                         !isNumArray(payload.grassMask) ||
                         !isNumArray(payload.fogMask) ||
                         (payload.fogThickness !== undefined &&
@@ -143,6 +144,9 @@ function sceneEditorSavePlugin(): Plugin {
                     }
                     if (Array.isArray(payload.surfacePaint) && payload.surfacePaint.length > 0) {
                         extras.surfacePaint = payload.surfacePaint;
+                    }
+                    if (Array.isArray(payload.saltPaint) && payload.saltPaint.length > 0) {
+                        extras.saltPaint = payload.saltPaint;
                     }
                     if (Array.isArray(payload.grassMask) && payload.grassMask.length > 0) {
                         extras.grassMask = payload.grassMask;

@@ -16,11 +16,37 @@ export interface TerrainPaintOptions {
     readonly getShadowMask?: (x: number, z: number) => number;
     readonly getSandbarMask?: (x: number, z: number, height: number) => number;
     readonly getSurfacePaint?: (x: number, z: number) => number;
+    readonly getSaltPaint?: (x: number, z: number) => number;
+}
+
+function applySeabedDarken(
+    r: number,
+    g: number,
+    b: number,
+    isSaltPalette: boolean,
+    sandbarMask: number,
+    wetDarken: number,
+): [number, number, number] {
+    const wetBlend = wetDarken * (1.0 - sandbarMask * 0.88);
+    return [
+        THREE.MathUtils.lerp(r, isSaltPalette ? 120 : 126, wetBlend * 0.72),
+        THREE.MathUtils.lerp(g, isSaltPalette ? 153 : 146, wetBlend * 0.66),
+        THREE.MathUtils.lerp(b, isSaltPalette ? 176 : 134, wetBlend * 0.56),
+    ];
 }
 
 export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasTexture {
     const size = options.resolution ?? 512;
-    const { worldSize, theme, getTerrainHeight, getPathFactor, getShadowMask, getSandbarMask, getSurfacePaint } = options;
+    const {
+        worldSize,
+        theme,
+        getTerrainHeight,
+        getPathFactor,
+        getShadowMask,
+        getSandbarMask,
+        getSurfacePaint,
+        getSaltPaint,
+    } = options;
     const isSaltFlats = theme === 'saltflats';
 
     const canvas = document.createElement('canvas');
@@ -39,45 +65,91 @@ export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasT
 
             const grain = Math.sin(wx * 3.7 + wz * 2.9) * Math.cos(wx * 2.1 - wz * 4.3) * 0.5 + 0.5;
             const patch = Math.sin(wx * 0.45) * Math.cos(wz * 0.42) * 0.5 + 0.5;
-
-            // Sunlit painterly sage-olive meadow grass (or crystalline salt-crust for saltflats)
-            let r = isSaltFlats ? 228 + patch * 12 + grain * 6 : 132 + patch * 22 + grain * 10;
-            let g = isSaltFlats ? 236 + patch * 10 + grain * 5 : 165 + patch * 18 + grain * 10;
-            let b = isSaltFlats ? 245 + patch * 7 + grain * 3 : 98 + patch * 10 + grain * 6;
-
-            // Deeper mossy tone under canopy / landmark zones
             const shadowMask = getShadowMask ? getShadowMask(wx, wz) : 0;
-            r -= shadowMask * (isSaltFlats ? 10 : 16);
-            g -= shadowMask * (isSaltFlats ? 8 : 12);
-            b -= shadowMask * (isSaltFlats ? 4 : 6);
-
-            // Warm sandy beach & winding sandy path color (#ddd0ad) or pale mirror-pool shallows
-            const sandR = isSaltFlats ? 186 - grain * 7 : 222 - grain * 9;
-            const sandG = isSaltFlats ? 214 - grain * 6 : 207 - grain * 9;
-            const sandB = isSaltFlats ? 228 - grain * 5 : 168 - grain * 9;
-
             const sandbarMask = getSandbarMask ? getSandbarMask(wx, wz, h) : 0;
             const shoreBlend = smoothstep(0.42, 0.06, h);
             const autoSand = Math.max(shoreBlend, sandbarMask * 0.96, pathF * smoothstep(-0.08, 0.38, h));
             const paint = getSurfacePaint ? getSurfacePaint(wx, wz) : 0;
-            const totalSand =
-                paint > 0
-                    ? Math.max(autoSand, Math.min(1, paint))
-                    : paint < 0
-                      ? autoSand * Math.max(0, 1 + paint)
-                      : autoSand;
+            const wetDarken = smoothstep(-0.08, -0.48, h);
 
-            r = THREE.MathUtils.lerp(r, sandR, totalSand);
-            g = THREE.MathUtils.lerp(g, sandG, totalSand);
-            b = THREE.MathUtils.lerp(b, sandB, totalSand);
+            // Warm sandy beach & winding desert sand (#ddd0ad)
+            const warmSandR = 222 - grain * 9;
+            const warmSandG = 207 - grain * 9;
+            const warmSandB = 168 - grain * 9;
 
-            // Underwater seabed darkening (protects warm shallow sandbars)
-            const wetSand = smoothstep(-0.08, -0.48, h);
-            const wetDarken = wetSand * (1.0 - sandbarMask * 0.88);
+            // Pale crystalline salt-crust & mirror-pool salt sand
+            const saltCrustR = 228 + patch * 12 + grain * 6 - shadowMask * 10;
+            const saltCrustG = 236 + patch * 10 + grain * 5 - shadowMask * 8;
+            const saltCrustB = 245 + patch * 7 + grain * 3 - shadowMask * 4;
+            const saltSandR = 186 - grain * 7;
+            const saltSandG = 214 - grain * 6;
+            const saltSandB = 228 - grain * 5;
 
-            r = THREE.MathUtils.lerp(r, isSaltFlats ? 120 : 126, wetDarken * 0.72);
-            g = THREE.MathUtils.lerp(g, isSaltFlats ? 153 : 146, wetDarken * 0.66);
-            b = THREE.MathUtils.lerp(b, isSaltFlats ? 176 : 134, wetDarken * 0.56);
+            let r: number;
+            let g: number;
+            let b: number;
+
+            if (isSaltFlats) {
+                const baseShore = paint < 0 ? autoSand * Math.max(0, 1 + paint) : autoSand;
+                r = THREE.MathUtils.lerp(saltCrustR, saltSandR, baseShore);
+                g = THREE.MathUtils.lerp(saltCrustG, saltSandG, baseShore);
+                b = THREE.MathUtils.lerp(saltCrustB, saltSandB, baseShore);
+
+                // Explicit Sand brush (paint > 0) paints real warm sand even on saltflats zones
+                if (paint > 0) {
+                    const warmAmt = Math.min(1, paint);
+                    r = THREE.MathUtils.lerp(r, warmSandR, warmAmt);
+                    g = THREE.MathUtils.lerp(g, warmSandG, warmAmt);
+                    b = THREE.MathUtils.lerp(b, warmSandB, warmAmt);
+                }
+
+                [r, g, b] = applySeabedDarken(r, g, b, paint <= 0.25, sandbarMask, wetDarken);
+            } else {
+                const grassR = 132 + patch * 22 + grain * 10 - shadowMask * 16;
+                const grassG = 165 + patch * 18 + grain * 10 - shadowMask * 12;
+                const grassB = 98 + patch * 10 + grain * 6 - shadowMask * 6;
+
+                const totalSand =
+                    paint > 0
+                        ? Math.max(autoSand, Math.min(1, paint))
+                        : paint < 0
+                          ? autoSand * Math.max(0, 1 + paint)
+                          : autoSand;
+
+                r = THREE.MathUtils.lerp(grassR, warmSandR, totalSand);
+                g = THREE.MathUtils.lerp(grassG, warmSandG, totalSand);
+                b = THREE.MathUtils.lerp(grassB, warmSandB, totalSand);
+                [r, g, b] = applySeabedDarken(r, g, b, false, sandbarMask, wetDarken);
+            }
+
+            // Explicit Salt Flat (> 0) / Salt Sand (< 0) brush layer on any theme
+            const sp = getSaltPaint ? Math.max(-1, Math.min(1, getSaltPaint(wx, wz))) : 0;
+            if (sp > 0.002) {
+                const [sr, sg, sb] = applySeabedDarken(
+                    saltCrustR,
+                    saltCrustG,
+                    saltCrustB,
+                    true,
+                    sandbarMask,
+                    wetDarken,
+                );
+                r = THREE.MathUtils.lerp(r, sr, sp);
+                g = THREE.MathUtils.lerp(g, sg, sp);
+                b = THREE.MathUtils.lerp(b, sb, sp);
+            } else if (sp < -0.002) {
+                const [ssr, ssg, ssb] = applySeabedDarken(
+                    saltSandR,
+                    saltSandG,
+                    saltSandB,
+                    true,
+                    sandbarMask,
+                    wetDarken,
+                );
+                const saltSandAmt = -sp;
+                r = THREE.MathUtils.lerp(r, ssr, saltSandAmt);
+                g = THREE.MathUtils.lerp(g, ssg, saltSandAmt);
+                b = THREE.MathUtils.lerp(b, ssb, saltSandAmt);
+            }
 
             const idx = (py * size + px) * 4;
             data[idx] = Math.max(0, Math.min(255, Math.round(r)));

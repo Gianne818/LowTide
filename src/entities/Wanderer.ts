@@ -111,6 +111,7 @@ export class Wanderer {
     public onPier = false;
     public waterWalkUnlocked = false;
     public lunarGlideActive = false;
+    public saltWaterMode = false;
     public sprinting = false;
     public noClip = false;
     public speedMultiplier = 1;
@@ -183,8 +184,12 @@ export class Wanderer {
     }
 
     public triggerMoonHop(tideY: number, nav: ZoneNavigationContext): boolean {
+        if (!this.lunarGlideActive) return false;
+        return this.triggerHop(tideY, nav);
+    }
+
+    public triggerHop(tideY: number, nav: ZoneNavigationContext): boolean {
         if (
-            !this.lunarGlideActive ||
             this.jumpArc ||
             this.sitting ||
             this.praying ||
@@ -195,15 +200,17 @@ export class Wanderer {
             return false;
         }
         const groundY = this.computeTargetY(this.position.x, this.position.z, this.onPier, tideY, nav);
-        if (this.position.y > groundY + 0.16) return false;
+        if (this.position.y > groundY + 0.18) return false;
+        const rawSurfaceY = nav.getSurfaceHeight(this.position.x, this.position.z, this.onPier, this.position.y);
+        const overWater = !this.onPier && !this.noClip && rawSurfaceY < tideY - 0.02;
+        if (overWater && !this.canEnterWater()) {
+            return false;
+        }
         this.onPier = false;
         this.targetQueue = [];
-        this.jumpArc = {
-            velY: 4.1,
-            riseGravity: 11.5,
-            fallGravity: 15.0,
-            elapsed: 0,
-        };
+        this.jumpArc = this.lunarGlideActive
+            ? { velY: 4.1, riseGravity: 11.5, fallGravity: 15.0, elapsed: 0 }
+            : { velY: 3.9, riseGravity: 16.5, fallGravity: 22.0, elapsed: 0 };
         return true;
     }
 
@@ -384,18 +391,116 @@ export class Wanderer {
         this.onPier = Boolean(spot.onPier);
     }
 
+    private canEnterWater(): boolean {
+        if (this.saltWaterMode) {
+            return this.waterWalkUnlocked && this.lunarGlideActive;
+        }
+        return this.waterWalkUnlocked;
+    }
+
+    private canStayAfloatOnWater(): boolean {
+        if (this.saltWaterMode) {
+            return this.waterWalkUnlocked || this.lunarGlideActive;
+        }
+        return this.waterWalkUnlocked;
+    }
+
+    private isSaltPartialOverWater(currWaterDepth: number): boolean {
+        return (
+            this.saltWaterMode &&
+            !this.onPier &&
+            !this.noClip &&
+            currWaterDepth > 0.02 &&
+            this.waterWalkUnlocked !== this.lunarGlideActive
+        );
+    }
+
     private computeTargetY(
         x: number,
         z: number,
         onPier: boolean,
         tideY: number,
         nav: ZoneNavigationContext,
+        refY = this.position.y,
     ): number {
-        const surfaceY = nav.getSurfaceHeight(x, z, onPier, this.position.y);
-        if (this.waterWalkUnlocked && !onPier) {
+        const surfaceY = nav.getSurfaceHeight(x, z, onPier, refY);
+        if (this.canStayAfloatOnWater() && !onPier) {
             return Math.max(surfaceY, tideY + 0.03);
         }
         return surfaceY;
+    }
+
+    private sampleSlopeAhead(
+        fromX: number,
+        fromZ: number,
+        toX: number,
+        toZ: number,
+        nav: ZoneNavigationContext,
+    ): { slope: number; hCurr: number; hNext: number; hProbe: number; dist: number; onElevatedProp: boolean } {
+        const dist = Math.hypot(toX - fromX, toZ - fromZ);
+        const hCurr = nav.getTerrainHeight(fromX, fromZ);
+        const hNext = nav.getTerrainHeight(toX, toZ);
+        if (dist < 1e-4) {
+            return { slope: 0, hCurr, hNext, hProbe: hNext, dist: 0, onElevatedProp: false };
+        }
+        const surfaceNext = nav.getSurfaceHeight(toX, toZ, this.onPier, this.position.y);
+        const onElevatedProp = surfaceNext > hNext + 0.12;
+        const probeDist = Math.max(0.45, dist);
+        const inv = 1 / dist;
+        const probeX = fromX + (toX - fromX) * inv * probeDist;
+        const probeZ = fromZ + (toZ - fromZ) * inv * probeDist;
+        const hProbe = nav.getTerrainHeight(probeX, probeZ);
+        const slope = Math.max((hProbe - hCurr) / probeDist, (hNext - hCurr) / Math.max(0.08, dist));
+        return { slope, hCurr, hNext, hProbe, dist, onElevatedProp };
+    }
+
+    private isStepBlockedBySlope(
+        fromX: number,
+        fromZ: number,
+        toX: number,
+        toZ: number,
+        nav: ZoneNavigationContext,
+    ): boolean {
+        if (this.noClip || this.onPier) return false;
+        const { slope, hCurr, hNext, hProbe, dist, onElevatedProp } = this.sampleSlopeAhead(
+            fromX,
+            fromZ,
+            toX,
+            toZ,
+            nav,
+        );
+        if (dist < 1e-4 || onElevatedProp) return false;
+        const isCoastLip = hCurr <= 0.45 && hProbe <= 1.15 && hNext <= 1.15;
+        if (isCoastLip) return slope > 1.65;
+        return slope > 0.50 || hNext - hCurr > Math.max(0.11, dist * 0.50);
+    }
+
+    private resolveGroundSlope(
+        fromX: number,
+        fromZ: number,
+        nextX: number,
+        nextZ: number,
+        nav: ZoneNavigationContext,
+    ): { x: number; z: number } {
+        if (!this.isStepBlockedBySlope(fromX, fromZ, nextX, nextZ, nav)) {
+            return { x: nextX, z: nextZ };
+        }
+        if (!this.isStepBlockedBySlope(fromX, fromZ, nextX, fromZ, nav)) {
+            return { x: nextX, z: fromZ };
+        }
+        if (!this.isStepBlockedBySlope(fromX, fromZ, fromX, nextZ, nav)) {
+            return { x: fromX, z: nextZ };
+        }
+        this.targetQueue = [];
+        return { x: fromX, z: fromZ };
+    }
+
+    private isAirCellBlockedByCliff(x: number, z: number, nav: ZoneNavigationContext): boolean {
+        if (this.noClip) return false;
+        const terrainY = nav.getTerrainHeight(x, z);
+        const surfaceY = nav.getSurfaceHeight(x, z, false, this.position.y);
+        if (surfaceY > terrainY + 0.12) return false;
+        return terrainY > this.position.y + 0.30;
     }
 
     private resolveCollidersAndBounds(
@@ -483,7 +588,7 @@ export class Wanderer {
         const clickedPierObj = findPierAt(nav, clampedX, clampedZ, 0.0, 0.18);
         const pier = clickedPierObj ?? findPierAt(nav, this.position.x, this.position.z, -0.35, 0.25) ?? nav.pier;
 
-        if (this.waterWalkUnlocked) {
+        if (this.canEnterWater()) {
             const destOnPier = findPierAt(nav, clampedX, clampedZ) !== null;
             this.targetQueue = [{ x: clampedX, z: clampedZ }];
             const ringY = this.computeTargetY(clampedX, clampedZ, destOnPier, tideY, nav);
@@ -510,13 +615,14 @@ export class Wanderer {
             queue.push({ x: dest.x, z: dest.z });
         } else {
             const h = nav.getTerrainHeight(clampedX, clampedZ);
+            const destSurface = nav.getSurfaceHeight(clampedX, clampedZ, false, this.position.y);
             const stonesPassable = tideY <= STEPPING_STONE_MAX_TIDE_Y;
             const onStones =
                 stonesPassable &&
                 (nav.isOnSteppingStoneCauseway(clampedX, clampedZ) ||
                     nav.getSteppingStoneHeight(clampedX, clampedZ) !== null);
 
-            if (h < tideY - 0.3 && !onStones) {
+            if (Math.max(h, destSurface) < tideY - 0.02 && !onStones) {
                 callbacks.onRipple(clampedX, clampedZ, 0.7);
                 callbacks.onPlop?.(1.1, 0.08);
                 return false;
@@ -618,8 +724,14 @@ export class Wanderer {
                     this.position.z + this.desiredDir.z * this.speed * this.speedMultiplier * airGlideMult * dt,
                     nav,
                 );
-                this.position.x = resolved.x;
-                this.position.z = resolved.z;
+                if (!this.isAirCellBlockedByCliff(resolved.x, resolved.z, nav)) {
+                    this.position.x = resolved.x;
+                    this.position.z = resolved.z;
+                } else if (!this.isAirCellBlockedByCliff(resolved.x, this.position.z, nav)) {
+                    this.position.x = resolved.x;
+                } else if (!this.isAirCellBlockedByCliff(this.position.x, resolved.z, nav)) {
+                    this.position.z = resolved.z;
+                }
 
                 const targetFacing = Math.atan2(this.desiredDir.x, this.desiredDir.z);
                 let facingDiff = targetFacing - this.facing;
@@ -628,6 +740,7 @@ export class Wanderer {
                 this.facing += facingDiff * Math.min(1, dt * 11);
             }
 
+            const prevY = this.position.y;
             const rawGravity = jump.velY >= 0 ? jump.riseGravity : jump.fallGravity;
             const gravity = this.lunarGlideActive
                 ? rawGravity * (jump.velY >= 0 ? 0.65 : 0.38)
@@ -660,6 +773,7 @@ export class Wanderer {
                     landOnPier,
                     tideY,
                     nav,
+                    Math.max(this.position.y, prevY),
                 );
                 if (this.position.y <= landY) {
                     this.position.y = landY;
@@ -692,6 +806,14 @@ export class Wanderer {
                 this.position.z,
                 0,
                 0,
+            );
+            this.effects.setLunarGlideActive(
+                this.lunarGlideActive,
+                dt,
+                elapsedTime,
+                this.position.x,
+                this.position.y,
+                this.position.z,
             );
             this.group.position.copy(this.position);
             this.group.rotation.y = this.facing;
@@ -835,9 +957,22 @@ export class Wanderer {
             Math.min(1, dt * (current ? 6.0 : 4.0)),
         );
 
+        const currSurfaceForWater = nav.getSurfaceHeight(
+            this.position.x,
+            this.position.z,
+            this.onPier,
+            this.position.y,
+        );
+        const currWaterDepth =
+            tideY - Math.max(nav.getTerrainHeight(this.position.x, this.position.z), currSurfaceForWater);
+        const saltPartialSlow = this.isSaltPartialOverWater(currWaterDepth);
+        const inWaterSlow =
+            !this.canStayAfloatOnWater() && !this.onPier && !this.noClip && currWaterDepth > 0.02;
+        const waterSlowed = inWaterSlow || saltPartialSlow;
+
         this.sprintBlend = THREE.MathUtils.lerp(
             this.sprintBlend,
-            this.sprinting && isMoving ? 1 : 0,
+            this.sprinting && isMoving && !waterSlowed ? 1 : 0,
             Math.min(1, dt * 8.0),
         );
 
@@ -850,7 +985,27 @@ export class Wanderer {
             0.45,
             1.0 + this.currentBoost * 0.75 + this.sprintBlend * 0.62 - this.currentResistance * 0.42,
         );
-        const effectiveSpeed = this.speed * speedMult * this.speedMultiplier * (this.lunarGlideActive ? 1.22 : 1.0);
+        const waterDrag = saltPartialSlow ? 0.10 : inWaterSlow ? 0.26 : 1.0;
+        let uphillSlow = 1.0;
+        if (isMoving && !this.onPier && !this.noClip) {
+            const ahead = this.sampleSlopeAhead(
+                this.position.x,
+                this.position.z,
+                this.position.x + this.desiredDir.x * 0.55,
+                this.position.z + this.desiredDir.z * 0.55,
+                nav,
+            );
+            if (!ahead.onElevatedProp && ahead.hCurr > 0.35 && ahead.slope > 0.18) {
+                uphillSlow = 1 - Math.min(0.48, (ahead.slope - 0.18) * 1.15);
+            }
+        }
+        const effectiveSpeed =
+            this.speed *
+            speedMult *
+            this.speedMultiplier *
+            uphillSlow *
+            waterDrag *
+            (this.lunarGlideActive && !saltPartialSlow ? 1.22 : 1.0);
         const hasMotion = isMoving || Math.hypot(driftX, driftZ) > 0.05;
         let windIntensity = 0.1 + this.currentBoost * 0.85;
 
@@ -869,11 +1024,12 @@ export class Wanderer {
             const activePier =
                 findPierAt(nav, this.position.x, this.position.z, -0.35, 0.25) ?? nav.pier;
 
-            if (this.waterWalkUnlocked) {
+            if (this.canEnterWater()) {
                 this.onPier = findPierAt(nav, nextX, nextZ) !== null;
                 const resolved = this.resolveCollidersAndBounds(nextX, nextZ, nav);
-                nextX = resolved.x;
-                nextZ = resolved.z;
+                const slopeSafe = this.resolveGroundSlope(this.position.x, this.position.z, resolved.x, resolved.z, nav);
+                nextX = slopeSafe.x;
+                nextZ = slopeSafe.z;
             } else if (this.onPier && activePier) {
                 const nextLoc = activePier.getLocal(nextX, nextZ);
                 const clampedV = Math.max(
@@ -918,24 +1074,45 @@ export class Wanderer {
                     }
                 }
 
-                if (!this.onPier) {
-                    const hCurr = nav.getTerrainHeight(this.position.x, this.position.z);
-                    const hNext = nav.getTerrainHeight(nextX, nextZ);
+                const resolved = this.resolveCollidersAndBounds(nextX, nextZ, nav);
+                const slopeSafe = this.resolveGroundSlope(this.position.x, this.position.z, resolved.x, resolved.z, nav);
+                nextX = slopeSafe.x;
+                nextZ = slopeSafe.z;
+
+                if (!this.onPier && !this.noClip && currWaterDepth <= 0.02) {
                     const stonesPassable = tideY <= STEPPING_STONE_MAX_TIDE_Y;
-                    const stoneH = stonesPassable ? nav.getSteppingStoneHeight(nextX, nextZ) : null;
-                    const onCauseway = stonesPassable && nav.isOnSteppingStoneCauseway(nextX, nextZ);
-                    const currDepth = tideY - hCurr;
-                    const waterDepth = tideY - Math.max(hNext, stoneH !== null ? stoneH : -99);
-                    if (waterDepth > 0.28 && !onCauseway && waterDepth >= currDepth) {
-                        nextX = this.position.x;
-                        nextZ = this.position.z;
-                        this.targetQueue = [];
+                    const sampleWaterDepth = (tx: number, tz: number): number => {
+                        const stoneH = stonesPassable ? nav.getSteppingStoneHeight(tx, tz) : null;
+                        const onCauseway = stonesPassable && nav.isOnSteppingStoneCauseway(tx, tz);
+                        if (onCauseway) return -1;
+                        const hT = nav.getTerrainHeight(tx, tz);
+                        const surfT = nav.getSurfaceHeight(tx, tz, false, this.position.y);
+                        return tideY - Math.max(hT, surfT, stoneH !== null ? stoneH : -99);
+                    };
+                    const isWaterBlocked = (tx: number, tz: number): boolean => {
+                        if (sampleWaterDepth(tx, tz) > -0.02) return true;
+                        const sdx = tx - this.position.x;
+                        const sdz = tz - this.position.z;
+                        const sdist = Math.hypot(sdx, sdz);
+                        if (sdist > 1e-4) {
+                            const probeX = tx + (sdx / sdist) * 0.16;
+                            const probeZ = tz + (sdz / sdist) * 0.16;
+                            if (sampleWaterDepth(probeX, probeZ) > 0.01) return true;
+                        }
+                        return false;
+                    };
+                    if (isWaterBlocked(nextX, nextZ)) {
+                        if (!isWaterBlocked(nextX, this.position.z)) {
+                            nextZ = this.position.z;
+                        } else if (!isWaterBlocked(this.position.x, nextZ)) {
+                            nextX = this.position.x;
+                        } else {
+                            nextX = this.position.x;
+                            nextZ = this.position.z;
+                            this.targetQueue = [];
+                        }
                     }
                 }
-
-                const resolved = this.resolveCollidersAndBounds(nextX, nextZ, nav);
-                nextX = resolved.x;
-                nextZ = resolved.z;
             }
 
             const movedDist = Math.hypot(nextX - this.position.x, nextZ - this.position.z);
@@ -955,7 +1132,9 @@ export class Wanderer {
                 const strideBoost = Math.max(this.currentBoost, this.sprintBlend * 0.75);
                 const fastMove = this.currentBoost > 0.2 || this.sprintBlend > 0.4;
                 windIntensity = 0.45 + this.currentBoost * 0.75 + this.sprintBlend * 0.5;
-                const cadence = 9.5 + (this.currentBoost + this.sprintBlend * 0.8) * 4.0 - this.currentResistance * 2.5;
+                const cadence =
+                    (9.5 + (this.currentBoost + this.sprintBlend * 0.8) * 4.0 - this.currentResistance * 2.5) *
+                    (saltPartialSlow ? 0.45 : inWaterSlow ? 0.65 : 1.0);
                 this.walkPhase += dt * cadence;
                 this.rig.updateWalkPose(dt, this.walkPhase, strideBoost, this.currentResistance);
                 if (this.playingInstrument) {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type GridLayer = 'delta' | 'surfacePaint' | 'grassMask' | 'fogMask' | 'transition' | 'blocked' | 'resource';
+export type GridLayer = 'delta' | 'surfacePaint' | 'saltPaint' | 'grassMask' | 'fogMask' | 'transition' | 'blocked' | 'resource';
 
 export interface TrackedPropEntry {
     readonly kind: string;
@@ -44,6 +44,10 @@ export type EditorAction =
           readonly layer: GridLayer;
           readonly buffer: Float32Array | Uint8Array;
           readonly changes: readonly GridCellChange[];
+          readonly secondary?: {
+              readonly buffer: Float32Array | Uint8Array;
+              readonly changes: readonly GridCellChange[];
+          };
       };
 
 const MAX_HISTORY = 50;

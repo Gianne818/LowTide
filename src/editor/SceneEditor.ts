@@ -183,6 +183,8 @@ export class SceneEditor {
     private painting = false;
     private flattenTargetY = 0;
     private strokeBefore: Map<number, number> | null = null;
+    private strokeSecondaryBefore: Map<number, number> | null = null;
+    private strokeSecondaryBuffer: Float32Array | null = null;
     private strokeLayer: GridLayer | null = null;
 
     constructor(deps: SceneEditorDeps) {
@@ -283,10 +285,20 @@ export class SceneEditor {
         sculptSec.appendChild(sculptGrid);
 
         const paintSec = this.section('Surface & Foliage');
-        const paintGrid = this.el('div', 'lt-grid-2');
+        const texGrid = this.el('div', 'lt-grid-2');
         for (const [mode, label] of [
             ['grassTex', 'Grass'],
             ['sandTex', 'Sand'],
+            ['saltTex', 'Salt Flat'],
+            ['saltSandTex', 'Salt Sand'],
+        ] as const) {
+            const b = this.btn(label, 'lt-btn', () => this.setTool(mode));
+            this.toolButtons.set(mode, b);
+            texGrid.appendChild(b);
+        }
+        const paintGrid = this.el('div', 'lt-grid-2');
+        paintGrid.style.marginTop = '6px';
+        for (const [mode, label] of [
             ['grass3d', '3D Grass'],
             ['fog', 'Fog'],
         ] as const) {
@@ -294,14 +306,22 @@ export class SceneEditor {
             this.toolButtons.set(mode, b);
             paintGrid.appendChild(b);
         }
-        const tErase = this.checkbox('Erase Brush (Grass / Fog)', false);
+        const tErase = this.checkbox('Erase Brush (Texture / 3D Grass / Fog)', false);
         this.terrainEraseInput = tErase.input;
         this.terrainEraseInput.addEventListener('change', () => {
-            if (this.terrainEraseInput.checked && this.tool !== 'grass3d' && this.tool !== 'fog') {
-                this.setTool('grass3d');
+            if (
+                this.terrainEraseInput.checked &&
+                this.tool !== 'grassTex' &&
+                this.tool !== 'sandTex' &&
+                this.tool !== 'saltTex' &&
+                this.tool !== 'saltSandTex' &&
+                this.tool !== 'grass3d' &&
+                this.tool !== 'fog'
+            ) {
+                this.setTool('saltTex');
             }
         });
-        paintSec.append(paintGrid, tErase.label);
+        paintSec.append(texGrid, paintGrid, tErase.label);
 
         const fogRow = this.el('div', 'lt-slider-row');
         const fogTop = this.el('div', 'lt-slider-top');
@@ -999,6 +1019,7 @@ export class SceneEditor {
 
     private getActiveLayer(): GridLayer {
         if (this.tool === 'grassTex' || this.tool === 'sandTex') return 'surfacePaint';
+        if (this.tool === 'saltTex' || this.tool === 'saltSandTex') return 'saltPaint';
         if (this.tool === 'grass3d') return 'grassMask';
         if (this.tool === 'fog') return 'fogMask';
         if (this.tool === 'exit') return 'transition';
@@ -1011,6 +1032,7 @@ export class SceneEditor {
         const terrain = this.deps.getZone()?.terrain;
         if (!terrain) return null;
         if (layer === 'surfacePaint') return terrain.surfacePaint;
+        if (layer === 'saltPaint') return terrain.saltPaint;
         if (layer === 'grassMask') return terrain.grassMask;
         if (layer === 'fogMask') return terrain.fogMask;
         if (layer === 'transition') return terrain.transitionCells;
@@ -1032,7 +1054,7 @@ export class SceneEditor {
             this.viewport.syncMomentMarkers(zone, this.active && this.activeTab === 'moments');
             this.viewport.syncGridOverlay(zone, this.active, this.tool);
             this.deps.onTerrainPainted?.();
-        } else if (layer === 'surfacePaint') {
+        } else if (layer === 'surfacePaint' || layer === 'saltPaint') {
             terrain.repaint?.();
         } else if (layer === 'grassMask') {
             terrain.syncGrass();
@@ -1051,7 +1073,12 @@ export class SceneEditor {
         point: THREE.Vector3,
     ): void {
         const erase =
-            this.tool === 'grass3d' || this.tool === 'fog'
+            this.tool === 'grassTex' ||
+            this.tool === 'sandTex' ||
+            this.tool === 'saltTex' ||
+            this.tool === 'saltSandTex' ||
+            this.tool === 'grass3d' ||
+            this.tool === 'fog'
                 ? this.terrainEraseInput.checked
                 : this.worldEraseInput.checked;
         this.viewport.applyBrush({
@@ -1067,6 +1094,8 @@ export class SceneEditor {
             exitTargetId: this.exitZoneSelect.value,
             resourcePaintValue: Number(this.resourceKindSelect.value) || 1,
             strokeBefore: this.strokeBefore,
+            secondaryBuffer: this.strokeSecondaryBuffer,
+            strokeSecondaryBefore: this.strokeSecondaryBefore,
         });
         if (this.tool === 'grass3d' && erase) {
             this.erasePlacedGrassNear(point);
@@ -1109,6 +1138,13 @@ export class SceneEditor {
             this.painting = true;
             this.flattenTargetY = hit.y;
             this.strokeBefore = new Map();
+            this.strokeSecondaryBuffer =
+                layer === 'surfacePaint'
+                    ? (zone.terrain?.saltPaint ?? null)
+                    : layer === 'saltPaint'
+                      ? (zone.terrain?.surfacePaint ?? null)
+                      : null;
+            this.strokeSecondaryBefore = this.strokeSecondaryBuffer ? new Map() : null;
             this.strokeLayer = layer;
             this.applyBrushAt(zone, layer, buffer, hit);
             return;
@@ -1149,14 +1185,31 @@ export class SceneEditor {
             this.painting = false;
             const layer = this.strokeLayer;
             const buffer = layer ? this.getLayerBuffer(layer) : null;
-            if (layer && buffer && this.strokeBefore && this.strokeBefore.size > 0) {
+            if (layer && buffer && this.strokeBefore && (this.strokeBefore.size > 0 || (this.strokeSecondaryBefore?.size ?? 0) > 0)) {
                 const changes: GridCellChange[] = [];
                 for (const [idx, before] of this.strokeBefore) {
                     const after = buffer[idx]!;
                     if (Math.abs(after - before) > 1e-5) changes.push({ idx, before, after });
                 }
-                if (changes.length > 0) {
-                    this.history.push({ type: 'grid', layer, buffer, changes });
+                const secBuf = this.strokeSecondaryBuffer;
+                const secondaryChanges: GridCellChange[] = [];
+                if (secBuf && this.strokeSecondaryBefore) {
+                    for (const [idx, before] of this.strokeSecondaryBefore) {
+                        const after = secBuf[idx]!;
+                        if (Math.abs(after - before) > 1e-5) secondaryChanges.push({ idx, before, after });
+                    }
+                }
+                if (changes.length > 0 || secondaryChanges.length > 0) {
+                    this.history.push({
+                        type: 'grid',
+                        layer,
+                        buffer,
+                        changes,
+                        secondary:
+                            secBuf && secondaryChanges.length > 0
+                                ? { buffer: secBuf, changes: secondaryChanges }
+                                : undefined,
+                    });
                     this.setDirty(true);
                     this.syncHistoryButtons();
                 }
@@ -1173,6 +1226,8 @@ export class SceneEditor {
                 this.commitLayerVisuals(layer);
             }
             this.strokeBefore = null;
+            this.strokeSecondaryBefore = null;
+            this.strokeSecondaryBuffer = null;
             this.strokeLayer = null;
             return;
         }
@@ -1351,6 +1406,9 @@ export class SceneEditor {
         if (!action) return;
         if (action.type === 'grid') {
             for (const c of action.changes) action.buffer[c.idx] = c.before;
+            if (action.secondary) {
+                for (const c of action.secondary.changes) action.secondary.buffer[c.idx] = c.before;
+            }
             this.commitLayerVisuals(action.layer);
         } else if (action.type === 'transform') {
             this.applySnapshot(action.object, action.before);
@@ -1373,6 +1431,9 @@ export class SceneEditor {
         if (!action) return;
         if (action.type === 'grid') {
             for (const c of action.changes) action.buffer[c.idx] = c.after;
+            if (action.secondary) {
+                for (const c of action.secondary.changes) action.secondary.buffer[c.idx] = c.after;
+            }
             this.commitLayerVisuals(action.layer);
         } else if (action.type === 'transform') {
             this.applySnapshot(action.object, action.after);
@@ -1470,6 +1531,7 @@ export class SceneEditor {
                 overrides,
                 terrainDelta: terrain?.exportDelta(),
                 surfacePaint: terrain?.exportSurfacePaint(),
+                saltPaint: terrain?.exportSaltPaint(),
                 grassMask: terrain?.exportGrassMask(),
                 fogMask: terrain?.exportFogMask(),
                 fogThickness: terrain?.exportFogThickness(),

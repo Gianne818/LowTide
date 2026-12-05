@@ -13,6 +13,8 @@ export type ToolMode =
     | 'flatten'
     | 'grassTex'
     | 'sandTex'
+    | 'saltTex'
+    | 'saltSandTex'
     | 'grass3d'
     | 'fog'
     | 'exit'
@@ -389,6 +391,8 @@ export class EditorViewport {
         exitTargetId: string;
         resourcePaintValue?: number;
         strokeBefore: Map<number, number> | null;
+        secondaryBuffer?: Float32Array | Uint8Array | null;
+        strokeSecondaryBefore?: Map<number, number> | null;
     }): void {
         const {
             zone,
@@ -403,6 +407,8 @@ export class EditorViewport {
             exitTargetId,
             resourcePaintValue = 1,
             strokeBefore,
+            secondaryBuffer,
+            strokeSecondaryBefore,
         } = params;
         const terrain = zone.terrain;
         if (!terrain) return;
@@ -438,6 +444,17 @@ export class EditorViewport {
                 if (strokeBefore && !strokeBefore.has(idx)) {
                     strokeBefore.set(idx, buffer[idx]!);
                 }
+                const recordSecondary = (): void => {
+                    if (secondaryBuffer && strokeSecondaryBefore && !strokeSecondaryBefore.has(idx)) {
+                        strokeSecondaryBefore.set(idx, secondaryBuffer[idx]!);
+                    }
+                };
+                const fadeTowardZero = (arr: Float32Array, step: number): void => {
+                    const cur = arr[idx]!;
+                    if (Math.abs(cur) <= 1e-5) return;
+                    const next = cur > 0 ? Math.max(0, cur - step) : Math.min(0, cur + step);
+                    arr[idx] = Math.abs(next) < 0.04 ? 0 : next;
+                };
 
                 if (tool === 'raise') {
                     terrain.delta[idx] = terrain.delta[idx]! + falloff * strength * cellStep;
@@ -447,10 +464,28 @@ export class EditorViewport {
                     const curH = zone.navigation.getTerrainHeight(wx, wz);
                     terrain.delta[idx] =
                         terrain.delta[idx]! + (flattenTargetY - curH) * falloff * Math.min(1, strength * 1.5);
-                } else if (tool === 'grassTex') {
-                    terrain.surfacePaint[idx] = Math.max(-1, terrain.surfacePaint[idx]! - falloff * strength * 2.2);
-                } else if (tool === 'sandTex') {
-                    terrain.surfacePaint[idx] = Math.min(1, terrain.surfacePaint[idx]! + falloff * strength * 2.2);
+                } else if (tool === 'grassTex' || tool === 'sandTex') {
+                    const step = falloff * strength * 2.2;
+                    recordSecondary();
+                    fadeTowardZero(terrain.saltPaint, step * 1.5);
+                    if (erase) {
+                        fadeTowardZero(terrain.surfacePaint, step);
+                    } else if (tool === 'grassTex') {
+                        terrain.surfacePaint[idx] = Math.max(-1, terrain.surfacePaint[idx]! - step);
+                    } else {
+                        terrain.surfacePaint[idx] = Math.min(1, terrain.surfacePaint[idx]! + step);
+                    }
+                } else if (tool === 'saltTex' || tool === 'saltSandTex') {
+                    const step = falloff * strength * 2.2;
+                    recordSecondary();
+                    fadeTowardZero(terrain.surfacePaint, step * 1.5);
+                    if (erase) {
+                        fadeTowardZero(terrain.saltPaint, step);
+                    } else if (tool === 'saltTex') {
+                        terrain.saltPaint[idx] = Math.min(1, terrain.saltPaint[idx]! + step);
+                    } else {
+                        terrain.saltPaint[idx] = Math.max(-1, terrain.saltPaint[idx]! - step);
+                    }
                 } else if (tool === 'grass3d') {
                     const dir = erase ? -1 : 1;
                     terrain.grassMask[idx] = Math.max(0, Math.min(1, terrain.grassMask[idx]! + dir * falloff * strength * 2.2));

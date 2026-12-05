@@ -83,7 +83,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
 
             let terrainTex: THREE.CanvasTexture | null = null;
             const paintTerrain = (): void => {
-                if (data.theme === 'shallows' && !terrain.exportSurfacePaint()) {
+                if (data.theme === 'shallows' && !terrain.exportSurfacePaint() && !terrain.exportSaltPaint()) {
                     terrainTex?.dispose();
                     terrainTex = null;
                     terrainMat.map = null;
@@ -97,6 +97,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                     getTerrainHeight: terrain.getHeight,
                     getPathFactor: data.theme === 'sand' ? () => 1 : () => 0,
                     getSurfacePaint: terrain.sampleSurfacePaint,
+                    getSaltPaint: terrain.sampleSaltPaint,
                 });
                 terrainTex?.dispose();
                 terrainTex = nextTex;
@@ -131,6 +132,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
 
             return {
                 id: data.id,
+                theme: data.theme,
                 root,
                 worldSize,
                 spawnPoint: terrain.spawnPoint,

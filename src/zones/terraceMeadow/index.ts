@@ -97,6 +97,7 @@ export const terraceMeadowZone: ZoneDefinition = {
                 getShadowMask: getPavilionShadowMask,
                 getSandbarMask,
                 getSurfacePaint: terrain.sampleSurfacePaint,
+                getSaltPaint: terrain.sampleSaltPaint,
             });
             terrainTex?.dispose();
             terrainTex = nextTex;

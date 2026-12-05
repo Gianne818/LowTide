@@ -140,7 +140,7 @@ export class WandererEffects {
         this.scene.add(this.waypointRing, this.trailPoints, this.blessingRing, this.blessingPoints);
 
         // Lunar Glide under-foot ring & pre-allocated InstancedMesh star-motes
-        const glideRingGeo = new THREE.RingGeometry(0.32, 0.44, 28);
+        const glideRingGeo = new THREE.RingGeometry(0.34, 0.42, 36);
         glideRingGeo.rotateX(-Math.PI / 2);
         const glideRingMat = new THREE.MeshBasicMaterial({
             color: 0x9cecff,
@@ -347,9 +347,11 @@ export class WandererEffects {
         if (!active && this.glideBlend < 0.005) this.glideBlend = 0;
 
         const shimmer = 0.88 + 0.12 * Math.sin(elapsedTime * 3.6);
-        this.glideRing.material.opacity = this.glideBlend * 0.56 * shimmer;
-        this.glideRing.scale.setScalar(0.92 + Math.sin(elapsedTime * 2.8) * 0.08);
-        this.glideRing.rotation.z = elapsedTime * 0.85;
+        this.glideRing.material.opacity = this.glideBlend * 0.48 * shimmer;
+        this.glideRing.scale.setScalar(
+            this.glideBlend > 0.01 ? (0.94 + Math.sin(elapsedTime * 2.8) * 0.06) * this.glideBlend : 0.001,
+        );
+        this.glideRing.rotation.set(0, elapsedTime * 0.85, 0);
         this.glideMoteMat.opacity = this.glideBlend * 0.85;
 
         for (let i = 0; i < GLIDE_MOTE_COUNT; i++) {
