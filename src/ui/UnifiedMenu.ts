@@ -1,5 +1,14 @@
 export type MenuTab = 'customize' | 'journey' | 'moments' | 'settings';
 
+export interface WispSubQuestView {
+    readonly visible: boolean;
+    readonly title: string;
+    readonly hint: string;
+    readonly current: number;
+    readonly total: number;
+    readonly canGuide: boolean;
+}
+
 export interface JourneyView {
     readonly hasQuest: boolean;
     readonly canGuide: boolean;
@@ -8,6 +17,7 @@ export interface JourneyView {
     readonly guidedMilestone: string;
     readonly detail: string;
     readonly progress: { readonly current: number; readonly total: number } | null;
+    readonly wispSubQuest?: WispSubQuestView;
     readonly blessings: readonly string[];
 }
 
@@ -16,6 +26,7 @@ export interface UnifiedMenuCallbacks {
     readonly onClose: () => void;
     readonly onOpenChange: (open: boolean) => void;
     readonly onSummonGuide: () => void;
+    readonly onSummonWispGuide?: () => void;
     readonly onTabChange: (tab: MenuTab) => void;
 }
 
@@ -55,7 +66,9 @@ export class UnifiedMenu {
         });
         document.getElementById('btn-summon-guide')?.addEventListener('click', () => {
             this.callbacks.onSummonGuide();
-            this.callbacks.onClose();
+        });
+        document.getElementById('btn-summon-wisp-guide')?.addEventListener('click', () => {
+            this.callbacks.onSummonWispGuide?.();
         });
 
         for (const btn of this.tabButtons) {
@@ -148,6 +161,27 @@ export class UnifiedMenu {
             if (progressFill) progressFill.style.width = `${Math.round(ratio * 100)}%`;
         } else if (progressFill) {
             progressFill.style.width = '0%';
+        }
+
+        const wispCard = document.getElementById('journey-wisp-card');
+        const wisp = view.wispSubQuest;
+        if (wispCard) {
+            wispCard.classList.toggle('hidden', !wisp?.visible);
+            if (wisp?.visible) {
+                const wTitle = document.getElementById('journey-wisp-title');
+                const wHint = document.getElementById('journey-wisp-hint');
+                const wLabel = document.getElementById('journey-wisp-progress-label');
+                const wFill = document.getElementById('journey-wisp-progress-fill');
+                const wBtn = document.getElementById('btn-summon-wisp-guide');
+                if (wTitle) wTitle.textContent = wisp.title;
+                if (wHint) wHint.textContent = wisp.hint;
+                if (wLabel) wLabel.textContent = `${wisp.current} / ${wisp.total}`;
+                if (wFill) {
+                    const ratio = Math.max(0, Math.min(1, wisp.current / Math.max(1, wisp.total)));
+                    wFill.style.width = `${Math.round(ratio * 100)}%`;
+                }
+                wBtn?.classList.toggle('hidden', !wisp.canGuide);
+            }
         }
 
         if (blessings) {

@@ -161,10 +161,15 @@ interface LowtideSave {
 const customZoneDataList = loadCustomZoneData();
 const CORAL_WOODS_LANTERN_IDS: Record<string, string[]> = {};
 const GLASS_FLATS_LANTERN_IDS: Record<string, string[]> = {};
+const CORAL_WOODS_WISP_IDS: Record<string, string[]> = {};
+const GLASS_FLATS_WISP_IDS: Record<string, string[]> = {};
 for (const zd of customZoneDataList) {
     if (CORAL_WOODS_ZONES.includes(zd.id)) {
         CORAL_WOODS_LANTERN_IDS[zd.id] = (zd.props ?? [])
             .map((p, i) => (p.type === 'lantern' ? `placed_lantern_${i + 1}` : null))
+            .filter((id): id is string => id !== null);
+        CORAL_WOODS_WISP_IDS[zd.id] = (zd.props ?? [])
+            .map((p, i) => (p.type === 'wispSpot' ? `${zd.id}:placed_wisp_${i + 1}` : null))
             .filter((id): id is string => id !== null);
     }
     if (GLASS_FLATS_ZONES.includes(zd.id)) {
@@ -176,6 +181,9 @@ for (const zd of customZoneDataList) {
                       ? `placed_lantern_${i + 1}`
                       : null,
             )
+            .filter((id): id is string => id !== null);
+        GLASS_FLATS_WISP_IDS[zd.id] = (zd.props ?? [])
+            .map((p, i) => (p.type === 'wispSpot' ? `${zd.id}:placed_wisp_${i + 1}` : null))
             .filter((id): id is string => id !== null);
     }
 }
@@ -903,6 +911,7 @@ const forestWispSystem = new ForestWispSystem(scene, (wispId) => {
     collectedForestWisps.add(wispId);
     persist();
     if (moonDrawer.isOpen()) syncMoonDrawer();
+    refreshJourneyView();
     audio.init();
     audio.playWindChime(0.14, 1);
     hud.showToast(`Forest wisp gathered (${getCarriedForestWisps()} carried)`);
@@ -1510,6 +1519,10 @@ function refreshJourneyView(): void {
     }
 
     const quest = activeQuest;
+    const { coralCollected, glassCollected } = getStageWispTotals();
+    const wispCurrent = moonLevel >= 2 ? glassCollected : coralCollected;
+    const wispTotal = moonLevel >= 2 ? MOON_LV3_WISP_COST : MOON_LV2_WISP_COST;
+    const wispDone = moonLevel >= 3 || wispCurrent >= wispTotal;
     unifiedMenu.renderJourney({
         hasQuest: Boolean(quest),
         canGuide: Boolean(quest?.canGuide),
@@ -1518,6 +1531,16 @@ function refreshJourneyView(): void {
         guidedMilestone: quest?.guidedMilestone ?? '',
         detail: quest?.detail ?? '',
         progress: quest?.progress ?? null,
+        wispSubQuest: {
+            visible: moonLevel < 3,
+            title: moonLevel >= 2 ? 'Gather Glass Flats Wisps' : 'Gather Coral Isle Wisps',
+            hint: wispDone
+                ? 'All wisps gathered — offer them at a Shrine.'
+                : 'Collect wandering wisps to empower the Moon at a Shrine.',
+            current: Math.min(wispCurrent, wispTotal),
+            total: wispTotal,
+            canGuide: !wispDone,
+        },
         blessings,
     });
 }
@@ -1578,32 +1601,100 @@ function executeMoonGuideSummon(target: { readonly x: number; readonly y?: numbe
     moonGuideWisp.summon(from, target);
 }
 
-document.getElementById('btn-moon-guide-confirm')?.addEventListener('click', () => {
-    const quest = activeQuest;
-    if (!quest || !quest.canGuide) {
-        closeAllDrawers();
-        return;
-    }
-    const cost = quest.guideCostStarlight ?? 0;
-    if (resources.starlight < cost) {
-        closeAllDrawers();
-        hud.showToast(`Need ${cost} Starlight for Moon guidance`);
-        return;
-    }
-    const target = quest.resolveTarget(buildQuestContext());
+const WISP_GUIDE_STARLIGHT_COST = 3;
+let pendingMoonGuideConfirm: {
+    readonly cost: number;
+    readonly target: { readonly x: number; readonly y?: number; readonly z: number };
+    readonly toast: string;
+} | null = null;
+
+function openMoonGuideConfirmModal(options: {
+    readonly cost: number;
+    readonly target: { readonly x: number; readonly y?: number; readonly z: number };
+    readonly description: string;
+    readonly confirmLabel: string;
+    readonly toast: string;
+}): void {
+    pendingMoonGuideConfirm = {
+        cost: options.cost,
+        target: options.target,
+        toast: options.toast,
+    };
     closeAllDrawers();
-    if (!target) {
-        hud.showToast('Move closer to the woods trail to summon guidance');
+    if (elMoonGuideConfirmDesc) elMoonGuideConfirmDesc.textContent = options.description;
+    const confirmBtn = document.getElementById('btn-moon-guide-confirm');
+    if (confirmBtn) confirmBtn.textContent = options.confirmLabel;
+    setMoonGuideConfirmOpen(true);
+    syncInterfaceChrome();
+    hud.revealMobileHud();
+}
+
+function resolveNearestWispTarget(): { readonly x: number; readonly y?: number; readonly z: number } | null {
+    const currentZone = zoneManager.getCurrent();
+    if (!currentZone) return null;
+
+    const spots = currentZone.wispSpots ?? [];
+    let bestSpot: { x: number; y: number; z: number; distSq: number } | null = null;
+    for (const s of spots) {
+        if (collectedForestWisps.has(`${currentZone.id}:${s.id}`)) continue;
+        const dx = s.x - wanderer.position.x;
+        const dz = s.z - wanderer.position.z;
+        const distSq = dx * dx + dz * dz;
+        if (!bestSpot || distSq < bestSpot.distSq) {
+            bestSpot = { x: s.x, y: s.y, z: s.z, distSq };
+        }
+    }
+    if (bestSpot) return { x: bestSpot.x, y: bestSpot.y, z: bestSpot.z };
+
+    const stageZones = moonLevel >= 2 ? GLASS_FLATS_ZONES : CORAL_WOODS_ZONES;
+    const wispIdsByZone = moonLevel >= 2 ? GLASS_FLATS_WISP_IDS : CORAL_WOODS_WISP_IDS;
+    const hubZone = moonLevel >= 2 ? 'glass_flats_basin' : 'coral_isle_woods';
+    const pointAtTransition = (targetId: ZoneId) => {
+        const pt = findTransitionCentroid(currentZone.terrain, currentZone.worldSize, targetId);
+        if (!pt) return null;
+        const gy = currentZone.navigation.getSurfaceHeight(pt.x, pt.z, false);
+        return { x: pt.x, y: gy + 1.3, z: pt.z };
+    };
+
+    for (const zId of stageZones) {
+        if (zId === currentZone.id) continue;
+        const ids = wispIdsByZone[zId] ?? [];
+        if (ids.some((id) => !collectedForestWisps.has(id))) {
+            const direct = pointAtTransition(zId);
+            if (direct) return direct;
+        }
+    }
+    if (currentZone.id !== hubZone) {
+        const hubPt = pointAtTransition(hubZone);
+        if (hubPt) return hubPt;
+    }
+    if (currentZone.id === 'terraceMeadow') return pointAtTransition('openShallows');
+    if (currentZone.id === 'openShallows') return pointAtTransition('coral_isle_beach');
+    if (currentZone.id === 'coral_isle_beach') return pointAtTransition('coral_isle_woods');
+    return null;
+}
+
+document.getElementById('btn-moon-guide-confirm')?.addEventListener('click', () => {
+    const pending = pendingMoonGuideConfirm;
+    pendingMoonGuideConfirm = null;
+    if (!pending) {
+        closeAllDrawers();
         return;
     }
-    if (cost > 0) {
-        resources.starlight -= cost;
+    if (resources.starlight < pending.cost) {
+        closeAllDrawers();
+        hud.showToast(`Need ${pending.cost} Starlight for Moon guidance`);
+        return;
+    }
+    closeAllDrawers();
+    if (pending.cost > 0) {
+        resources.starlight -= pending.cost;
         persist();
         hud.syncResources(resources.sunmotes, resources.starlight);
         shrineModal.syncBalances(resources.sunmotes, resources.starlight);
-        hud.showToast(`Offered ${cost} Starlight — follow the Moon`);
+        hud.showToast(pending.toast);
     }
-    executeMoonGuideSummon(target);
+    executeMoonGuideSummon(pending.target);
 });
 
 function summonMoonGuide(): void {
@@ -1619,16 +1710,36 @@ function summonMoonGuide(): void {
             hud.showToast(`Need ${cost} Starlight to summon Moon guidance in the woods`);
             return;
         }
-        closeAllDrawers();
-        if (elMoonGuideConfirmDesc) {
-            elMoonGuideConfirmDesc.textContent = `Sacrifice ${cost} Starlight so the Moon guides you toward the next unlit lantern?`;
-        }
-        setMoonGuideConfirmOpen(true);
-        syncInterfaceChrome();
-        hud.revealMobileHud();
+        openMoonGuideConfirmModal({
+            cost,
+            target,
+            description: `Sacrifice ${cost} Starlight so the Moon guides you toward the next unlit lantern?`,
+            confirmLabel: `Offer ${cost} Starlight`,
+            toast: `Offered ${cost} Starlight — follow the Moon`,
+        });
         return;
     }
+    closeAllDrawers();
     executeMoonGuideSummon(target);
+}
+
+function summonWispGuide(): void {
+    const target = resolveNearestWispTarget();
+    if (!target) {
+        hud.showToast('No uncollected wisps remain nearby');
+        return;
+    }
+    if (resources.starlight < WISP_GUIDE_STARLIGHT_COST) {
+        hud.showToast(`Need ${WISP_GUIDE_STARLIGHT_COST} Starlight to guide toward a wisp`);
+        return;
+    }
+    openMoonGuideConfirmModal({
+        cost: WISP_GUIDE_STARLIGHT_COST,
+        target,
+        description: `Sacrifice ${WISP_GUIDE_STARLIGHT_COST} Starlight so the Moon directs you to the nearest uncollected wisp?`,
+        confirmLabel: `Offer ${WISP_GUIDE_STARLIGHT_COST} Starlight`,
+        toast: `Offered ${WISP_GUIDE_STARLIGHT_COST} Starlight — follow the Moon to the wisp`,
+    });
 }
 
 const unifiedMenu = new UnifiedMenu({
@@ -1645,6 +1756,10 @@ const unifiedMenu = new UnifiedMenu({
     onSummonGuide: () => {
         audio.init();
         summonMoonGuide();
+    },
+    onSummonWispGuide: () => {
+        audio.init();
+        summonWispGuide();
     },
     onTabChange: (tab) => {
         if (tab === 'journey') refreshJourneyView();
