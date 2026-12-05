@@ -122,9 +122,71 @@ export default {
     },
 };
 
+interface StoredRoomWorldState {
+    lanterns: Record<string, string[]>;
+    woodsFogClearUntilMs: number;
+    stillMirrorUntilMs: number;
+}
+
 export class IslandRoom extends DurableObject<Env> {
+    private worldLoaded = false;
+    private readonly roomLanterns = new Map<string, Set<string>>();
+    private woodsFogClearUntilMs = 0;
+    private stillMirrorUntilMs = 0;
+
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
+    }
+
+    private async ensureWorldState(): Promise<void> {
+        if (this.worldLoaded) return;
+        this.worldLoaded = true;
+        const stored = await this.ctx.storage.get<StoredRoomWorldState>('worldState');
+        if (!stored || typeof stored !== 'object') return;
+        if (stored.lanterns && typeof stored.lanterns === 'object') {
+            for (const [zId, ids] of Object.entries(stored.lanterns)) {
+                if (Array.isArray(ids)) {
+                    this.roomLanterns.set(
+                        zId.slice(0, 48),
+                        new Set(ids.filter((id): id is string => typeof id === 'string').slice(0, 64)),
+                    );
+                }
+            }
+        }
+        if (typeof stored.woodsFogClearUntilMs === 'number' && Number.isFinite(stored.woodsFogClearUntilMs)) {
+            this.woodsFogClearUntilMs = Math.max(0, stored.woodsFogClearUntilMs);
+        }
+        if (typeof stored.stillMirrorUntilMs === 'number' && Number.isFinite(stored.stillMirrorUntilMs)) {
+            this.stillMirrorUntilMs = Math.max(0, stored.stillMirrorUntilMs);
+        }
+    }
+
+    private getWorldSnapshot(now: number): {
+        lanterns: Record<string, string[]>;
+        woodsFogClearRemainingMs: number;
+        stillMirrorRemainingMs: number;
+    } {
+        const lanterns: Record<string, string[]> = {};
+        for (const [zId, set] of this.roomLanterns.entries()) {
+            if (set.size > 0) lanterns[zId] = [...set];
+        }
+        return {
+            lanterns,
+            woodsFogClearRemainingMs: Math.max(0, this.woodsFogClearUntilMs - now),
+            stillMirrorRemainingMs: Math.max(0, this.stillMirrorUntilMs - now),
+        };
+    }
+
+    private async saveWorldState(): Promise<void> {
+        const lanterns: Record<string, string[]> = {};
+        for (const [zId, set] of this.roomLanterns.entries()) {
+            if (set.size > 0) lanterns[zId] = [...set];
+        }
+        await this.ctx.storage.put('worldState', {
+            lanterns,
+            woodsFogClearUntilMs: this.woodsFogClearUntilMs,
+            stillMirrorUntilMs: this.stillMirrorUntilMs,
+        });
     }
 
     async fetch(request: Request): Promise<Response> {
@@ -188,6 +250,7 @@ export class IslandRoom extends DurableObject<Env> {
         this.ctx.acceptWebSocket(server);
         server.serializeAttachment(session);
         await this.ensureAlarm();
+        await this.ensureWorldState();
 
         const players: PlayerSession[] = [];
         for (const ws of this.ctx.getWebSockets()) {
@@ -196,14 +259,16 @@ export class IslandRoom extends DurableObject<Env> {
             if (att) players.push(att);
         }
 
+        const now = Date.now();
         server.send(
             JSON.stringify({
                 type: 'welcome',
                 roomId,
                 maxPlayers: MAX_PLAYERS,
-                serverNow: Date.now(),
+                serverNow: now,
                 self: session,
                 players,
+                world: this.getWorldSnapshot(now),
             }),
         );
 
@@ -440,6 +505,112 @@ export class IslandRoom extends DurableObject<Env> {
                         undefined,
                         session.zoneId,
                     );
+                }
+                break;
+            }
+
+            case 'world_lantern': {
+                if (typeof msg.zoneId !== 'string' || typeof msg.lanternId !== 'string') return;
+                await this.ensureWorldState();
+                const zoneId = msg.zoneId.slice(0, 48);
+                const lanternId = msg.lanternId.slice(0, 64);
+                const lit = Boolean(msg.lit);
+                let set = this.roomLanterns.get(zoneId);
+                if (!set) {
+                    set = new Set();
+                    this.roomLanterns.set(zoneId, set);
+                }
+                if (lit) set.add(lanternId);
+                else set.delete(lanternId);
+                await this.saveWorldState();
+                this.broadcast(
+                    {
+                        type: 'world_lantern',
+                        fromUserId: session.userId,
+                        zoneId,
+                        lanternId,
+                        lit,
+                    },
+                    ws,
+                );
+                break;
+            }
+
+            case 'world_blessing': {
+                if (
+                    (msg.kind !== 'woodsFogClear' && msg.kind !== 'stillMirror') ||
+                    typeof msg.remainingMs !== 'number' ||
+                    !Number.isFinite(msg.remainingMs)
+                ) {
+                    return;
+                }
+                await this.ensureWorldState();
+                const remainingMs = Math.max(0, Math.min(3_600_000, msg.remainingMs));
+                const nextUntil = Date.now() + remainingMs;
+                if (msg.kind === 'woodsFogClear') {
+                    this.woodsFogClearUntilMs = Math.max(this.woodsFogClearUntilMs, nextUntil);
+                } else {
+                    this.stillMirrorUntilMs = Math.max(this.stillMirrorUntilMs, nextUntil);
+                }
+                await this.saveWorldState();
+                this.broadcast(
+                    {
+                        type: 'world_blessing',
+                        fromUserId: session.userId,
+                        kind: msg.kind,
+                        remainingMs,
+                    },
+                    ws,
+                );
+                break;
+            }
+
+            case 'world_sync': {
+                await this.ensureWorldState();
+                let changed = false;
+                if (msg.lanterns && typeof msg.lanterns === 'object') {
+                    for (const [rawZone, rawIds] of Object.entries(msg.lanterns as Record<string, unknown>)) {
+                        if (!Array.isArray(rawIds)) continue;
+                        const zoneId = rawZone.slice(0, 48);
+                        let set = this.roomLanterns.get(zoneId);
+                        if (!set) {
+                            set = new Set();
+                            this.roomLanterns.set(zoneId, set);
+                        }
+                        for (const rawId of rawIds.slice(0, 64)) {
+                            if (typeof rawId !== 'string') continue;
+                            const id = rawId.slice(0, 64);
+                            if (!set.has(id)) {
+                                set.add(id);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                const now = Date.now();
+                if (
+                    typeof msg.woodsFogClearRemainingMs === 'number' &&
+                    Number.isFinite(msg.woodsFogClearRemainingMs)
+                ) {
+                    const rem = Math.max(0, Math.min(3_600_000, msg.woodsFogClearRemainingMs));
+                    if (now + rem > this.woodsFogClearUntilMs + 1000) {
+                        this.woodsFogClearUntilMs = now + rem;
+                        changed = true;
+                    }
+                }
+                if (
+                    typeof msg.stillMirrorRemainingMs === 'number' &&
+                    Number.isFinite(msg.stillMirrorRemainingMs)
+                ) {
+                    const rem = Math.max(0, Math.min(3_600_000, msg.stillMirrorRemainingMs));
+                    if (now + rem > this.stillMirrorUntilMs + 1000) {
+                        this.stillMirrorUntilMs = now + rem;
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    await this.saveWorldState();
+                    this.broadcast({ type: 'world_state', world: this.getWorldSnapshot(now) }, ws);
                 }
                 break;
             }

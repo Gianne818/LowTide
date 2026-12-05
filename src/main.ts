@@ -97,7 +97,7 @@ import {
     upsertPlayerSave,
     type PlayerProfile,
 } from './net/supabaseClient';
-import { isRoomConfigured, RoomClient } from './net/roomClient';
+import { isRoomConfigured, RoomClient, type RoomWorldState } from './net/roomClient';
 import { VoiceChatManager } from './net/voiceChat';
 import { isScreenSignal, ScreenShareManager } from './net/screenShare';
 
@@ -1639,6 +1639,7 @@ const shrineModal = new ShrineModal({
             woodsFogClearUntilMs = Date.now() + WOODS_FOG_CLEAR_DURATION_MS;
             const remainingMs = getWoodsFogClearRemainingMs();
             persist();
+            roomClient.sendWorldBlessing('woodsFogClear', WOODS_FOG_CLEAR_DURATION_MS);
             audio.init();
             audio.playResourceChime('starlight');
             hud.syncResources(resources.sunmotes, resources.starlight);
@@ -1654,6 +1655,7 @@ const shrineModal = new ShrineModal({
             resources.starlight -= item.costStarlight;
             stillMirrorUntilMs = Date.now() + STILL_MIRROR_DURATION_MS;
             persist();
+            roomClient.sendWorldBlessing('stillMirror', STILL_MIRROR_DURATION_MS);
             audio.init();
             audio.playResourceChime('starlight');
             hud.syncResources(resources.sunmotes, resources.starlight);
@@ -3086,13 +3088,91 @@ const pushLocalRoomState = (force = false, moving = false): void => {
     );
 };
 
+function checkSharedLanternMilestones(): void {
+    const coralProg = getCoralLanternProgress();
+    if (coralProg.total > 0 && coralProg.lit >= coralProg.total && !saveData.coralTeleportUnlocked) {
+        saveData.coralTeleportUnlocked = true;
+        persist();
+        audio.playMilestoneCue();
+        hud.showToast('All Coral Isle lanterns lit — Pavilion Wayfinder Map unlocked!');
+    }
+    const glassProg = getGlassLanternProgress();
+    if (glassProg.total > 0 && glassProg.lit >= glassProg.total && !saveData.glassFlatsTeleportUnlocked) {
+        saveData.glassFlatsTeleportUnlocked = true;
+        persist();
+        audio.playMilestoneCue();
+        hud.showToast(
+            'All Glass Flats Mirror Lanterns lit — Zenith Altar & Wayfinder Map unlocked!',
+            { priority: 'high' },
+        );
+    }
+}
+
+function buildLocalWorldSnapshot(): RoomWorldState {
+    const lanterns: Record<string, string[]> = {};
+    litLanternMap.forEach((set, zId) => {
+        if (set.size > 0) lanterns[zId] = [...set];
+    });
+    return {
+        lanterns,
+        woodsFogClearRemainingMs: getWoodsFogClearRemainingMs(),
+        stillMirrorRemainingMs: getStillMirrorRemainingMs(),
+    };
+}
+
+function applySharedWorldState(world: RoomWorldState): void {
+    let lanternChanged = false;
+    if (world.lanterns && typeof world.lanterns === 'object') {
+        for (const [zId, ids] of Object.entries(world.lanterns)) {
+            if (!Array.isArray(ids)) continue;
+            let set = litLanternMap.get(zId);
+            if (!set) {
+                set = new Set();
+                litLanternMap.set(zId, set);
+            }
+            for (const id of ids) {
+                if (typeof id === 'string' && !set.has(id)) {
+                    set.add(id);
+                    lanternChanged = true;
+                }
+            }
+        }
+    }
+    const now = Date.now();
+    let blessingChanged = false;
+    if (typeof world.woodsFogClearRemainingMs === 'number' && world.woodsFogClearRemainingMs > 0) {
+        const nextUntil = now + world.woodsFogClearRemainingMs;
+        if (nextUntil > woodsFogClearUntilMs + 1000) {
+            woodsFogClearUntilMs = nextUntil;
+            const rem = getWoodsFogClearRemainingMs(now);
+            hud.syncFogClear(rem);
+            shrineModal.syncFogClearRemaining(rem);
+            blessingChanged = true;
+        }
+    }
+    if (typeof world.stillMirrorRemainingMs === 'number' && world.stillMirrorRemainingMs > 0) {
+        const nextUntil = now + world.stillMirrorRemainingMs;
+        if (nextUntil > stillMirrorUntilMs + 1000) {
+            stillMirrorUntilMs = nextUntil;
+            shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs(now));
+            blessingChanged = true;
+        }
+    }
+    if (lanternChanged || blessingChanged) {
+        persist();
+        checkSharedLanternMilestones();
+        hud.flashLanternProgress(zoneManager.getCurrent()?.getLanternProgress?.() ?? null);
+        refreshQuest();
+    }
+}
+
 const roomClient = new RoomClient({
     onStatusChange: (status) => {
         if (status === 'full') {
             hud.showToast('This island is full (max 6 wanderers)');
         }
     },
-    onWelcome: (_selfId, players, serverNow) => {
+    onWelcome: (_selfId, players, serverNow, world) => {
         if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {
             serverClockOffsetMs = serverNow - Date.now();
             cycleElapsed = getSyncedCycleSeconds();
@@ -3106,6 +3186,53 @@ const roomClient = new RoomClient({
         sendCurrentOutfit();
         pushLocalRoomState(true);
         syncFriendsChatAvailability();
+        if (world) applySharedWorldState(world);
+        roomClient.sendWorldSync(buildLocalWorldSnapshot());
+    },
+    onWorldState: (world) => {
+        applySharedWorldState(world);
+    },
+    onWorldLantern: (fromUserId, zoneId, lanternId, lit) => {
+        let set = litLanternMap.get(zoneId);
+        if (!set) {
+            set = new Set();
+            litLanternMap.set(zoneId, set);
+        }
+        const had = set.has(lanternId);
+        if (lit) set.add(lanternId);
+        else set.delete(lanternId);
+        if (had !== lit) {
+            persist();
+            checkSharedLanternMilestones();
+            if (zoneManager.getCurrent()?.id === zoneId) {
+                hud.flashLanternProgress(zoneManager.getCurrent()?.getLanternProgress?.() ?? null);
+            }
+            refreshQuest();
+            if (lit) {
+                const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'A wanderer';
+                hud.showToast(`${sender} lit a lantern`);
+            }
+        }
+    },
+    onWorldBlessing: (fromUserId, kind, remainingMs) => {
+        const now = Date.now();
+        const nextUntil = now + Math.max(0, remainingMs);
+        const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'A wanderer';
+        if (kind === 'woodsFogClear' && nextUntil > woodsFogClearUntilMs + 1000) {
+            woodsFogClearUntilMs = nextUntil;
+            const rem = getWoodsFogClearRemainingMs(now);
+            persist();
+            hud.syncFogClear(rem);
+            shrineModal.syncFogClearRemaining(rem);
+            refreshJourneyView();
+            hud.showToast(`${sender} cleared the Coral Isle woods fog`);
+        } else if (kind === 'stillMirror' && nextUntil > stillMirrorUntilMs + 1000) {
+            stillMirrorUntilMs = nextUntil;
+            persist();
+            shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs(now));
+            refreshJourneyView();
+            hud.showToast(`${sender} invoked the Still Mirror blessing`);
+        }
     },
     onPlayerJoin: (player) => {
         remoteWanderers.upsertPlayer(player);
@@ -3496,6 +3623,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             if (nextLit) set.add(lanternId);
             else set.delete(lanternId);
             persist();
+            roomClient.sendWorldLantern(zoneId, lanternId, nextLit);
             hud.flashLanternProgress(zoneManager.getCurrent()?.getLanternProgress?.() ?? null);
             refreshQuest();
             return nextLit;

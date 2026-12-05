@@ -20,11 +20,24 @@ export interface RoomPlayerState {
     wearHat: boolean;
 }
 
+export type SharedBlessingKind = 'woodsFogClear' | 'stillMirror';
+
+export interface RoomWorldState {
+    readonly lanterns: Record<string, readonly string[]>;
+    readonly woodsFogClearRemainingMs: number;
+    readonly stillMirrorRemainingMs: number;
+}
+
 export type RoomConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'full' | 'error';
 
 export interface RoomClientCallbacks {
     readonly onStatusChange?: (status: RoomConnectionStatus, roomId: string | null) => void;
-    readonly onWelcome?: (selfUserId: string, players: readonly RoomPlayerState[], serverNow?: number) => void;
+    readonly onWelcome?: (
+        selfUserId: string,
+        players: readonly RoomPlayerState[],
+        serverNow?: number,
+        world?: RoomWorldState,
+    ) => void;
     readonly onPlayerJoin?: (player: RoomPlayerState) => void;
     readonly onPlayerLeave?: (userId: string) => void;
     readonly onPlayerState?: (patch: Partial<RoomPlayerState> & { readonly userId: string }) => void;
@@ -50,6 +63,9 @@ export interface RoomClientCallbacks {
     readonly onCoopPlay?: (userA: string, userB: string, interactionId: string, zoneId: string) => void;
     readonly onRtcSignal?: (fromUserId: string, signal: unknown) => void;
     readonly onFriendshipUnlocked?: (fromUserId: string, nodeId: string) => void;
+    readonly onWorldState?: (world: RoomWorldState) => void;
+    readonly onWorldLantern?: (fromUserId: string, zoneId: string, lanternId: string, lit: boolean) => void;
+    readonly onWorldBlessing?: (fromUserId: string, kind: SharedBlessingKind, remainingMs: number) => void;
 }
 
 const RAW_WS_URL = (import.meta.env.VITE_ROOM_WS_URL ?? '').trim().replace(/\/+$/, '');
@@ -205,6 +221,18 @@ export class RoomClient {
         this.sendRaw({ type: 'friendship_unlocked', toUserId, nodeId });
     }
 
+    public sendWorldSync(world: RoomWorldState): void {
+        this.sendRaw({ type: 'world_sync', ...world });
+    }
+
+    public sendWorldLantern(zoneId: string, lanternId: string, lit: boolean): void {
+        this.sendRaw({ type: 'world_lantern', zoneId, lanternId, lit });
+    }
+
+    public sendWorldBlessing(kind: SharedBlessingKind, remainingMs: number): void {
+        this.sendRaw({ type: 'world_blessing', kind, remainingMs });
+    }
+
     private setStatus(next: RoomConnectionStatus): void {
         if (this.status === next) return;
         this.status = next;
@@ -283,8 +311,12 @@ export class RoomClient {
                 this.setStatus('connected');
                 const players = Array.isArray(msg.players) ? (msg.players as RoomPlayerState[]) : [];
                 const serverNow = typeof msg.serverNow === 'number' ? msg.serverNow : undefined;
+                const world =
+                    msg.world && typeof msg.world === 'object'
+                        ? (msg.world as RoomWorldState)
+                        : undefined;
                 if (this.selfUserId) {
-                    this.callbacks.onWelcome?.(this.selfUserId, players, serverNow);
+                    this.callbacks.onWelcome?.(this.selfUserId, players, serverNow, world);
                 }
                 break;
             }
@@ -425,6 +457,37 @@ export class RoomClient {
             case 'friendship_unlocked': {
                 if (typeof msg.fromUserId === 'string' && typeof msg.nodeId === 'string') {
                     this.callbacks.onFriendshipUnlocked?.(msg.fromUserId, msg.nodeId);
+                }
+                break;
+            }
+            case 'world_state': {
+                if (msg.world && typeof msg.world === 'object') {
+                    this.callbacks.onWorldState?.(msg.world as RoomWorldState);
+                }
+                break;
+            }
+            case 'world_lantern': {
+                if (
+                    typeof msg.fromUserId === 'string' &&
+                    typeof msg.zoneId === 'string' &&
+                    typeof msg.lanternId === 'string'
+                ) {
+                    this.callbacks.onWorldLantern?.(
+                        msg.fromUserId,
+                        msg.zoneId,
+                        msg.lanternId,
+                        Boolean(msg.lit),
+                    );
+                }
+                break;
+            }
+            case 'world_blessing': {
+                if (
+                    typeof msg.fromUserId === 'string' &&
+                    (msg.kind === 'woodsFogClear' || msg.kind === 'stillMirror') &&
+                    typeof msg.remainingMs === 'number'
+                ) {
+                    this.callbacks.onWorldBlessing?.(msg.fromUserId, msg.kind, msg.remainingMs);
                 }
                 break;
             }
