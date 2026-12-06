@@ -102,6 +102,7 @@ export class HudController {
     private readonly elResourceTracker = document.getElementById('resource-tracker');
     private readonly elHeader = document.querySelector('header');
     private readonly elHudBrand = document.getElementById('hud-brand');
+    private readonly elHudLeftPersistent = document.getElementById('hud-left-persistent');
     private readonly elNav = document.querySelector('nav');
     private readonly elAutoHideNavItems: Array<HTMLElement | null> = [
         document.getElementById('env-status'),
@@ -1035,6 +1036,7 @@ export class HudController {
     public setMoonLevel(level: 1 | 2 | 3): void {
         this.moonLevel = level;
         this.elMoonMenuBtn?.classList.toggle('hud-mobile-hidden', this.mobileHudHidden && level < 2);
+        this.syncMobileDock();
     }
 
     public setMomentsBadge(unclaimedCount: number): void {
@@ -1050,9 +1052,33 @@ export class HudController {
     }
 
     public enableMobileAutoHide(isDrawerOpen: () => boolean): void {
+        if (!this.mobileAutoHideEnabled) {
+            window.addEventListener('resize', () => {
+                if (this.mobileHudHidden) this.syncMobileDock();
+            }, { passive: true });
+        }
         this.mobileAutoHideEnabled = true;
         this.isDrawerOpen = isDrawerOpen;
         this.revealMobileHud();
+    }
+
+    private syncMobileDock(): void {
+        const dockLeft = this.mobileAutoHideEnabled && this.mobileHudHidden;
+        if (this.elHudLeftPersistent) {
+            const shiftY = dockLeft ? this.elHudLeftPersistent.offsetTop : 0;
+            this.elHudLeftPersistent.style.translate = shiftY > 0 ? `0 ${-shiftY}px` : '0 0';
+        }
+        if (this.elMoonMenuBtn && this.elNav) {
+            const dockMoon = dockLeft && this.moonLevel >= 2;
+            const shiftX = dockMoon
+                ? Math.max(
+                      0,
+                      this.elNav.clientWidth -
+                          (this.elMoonMenuBtn.offsetLeft + this.elMoonMenuBtn.offsetWidth),
+                  )
+                : 0;
+            this.elMoonMenuBtn.style.translate = shiftX > 0 ? `${shiftX}px 0` : '0 0';
+        }
     }
 
     private setMobileHudHidden(hidden: boolean): void {
@@ -1063,6 +1089,7 @@ export class HudController {
         }
         this.elMoonMenuBtn?.classList.toggle('hud-mobile-hidden', hidden && this.moonLevel < 2);
         this.elMobileStickRing?.classList.toggle('hud-mobile-hidden', hidden);
+        this.syncMobileDock();
     }
 
     public revealMobileHud(durationMs = 4000): void {

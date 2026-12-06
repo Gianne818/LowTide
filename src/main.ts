@@ -2204,6 +2204,7 @@ const moonDrawer = new MoonDrawer({
     onTideShift: useMoonTide,
     onTidewalk: activateMoonTidewalk,
     onLunarGlide: activateLunarGlide,
+    onResetCooldowns: (kind) => resetMoonCooldownsWith(kind),
 });
 
 function syncMoonDrawer(now = Date.now()): void {
@@ -2259,6 +2260,9 @@ function syncMoonDrawer(now = Date.now()): void {
         glideLabel,
         glideDisabled: glideRemain > 0 || glideCooldown > 0,
         glideActive: glideRemain > 0,
+        hasAnyCooldown: tideRemain > 0 || walkCooldown > 0 || (moonLevel >= 3 && glideCooldown > 0),
+        canResetSunmotes: resources.sunmotes >= MOON_REVIVE_COST_SUNMOTES,
+        canResetStarlight: resources.starlight >= MOON_REVIVE_COST_STARLIGHT,
     });
 }
 
@@ -2436,6 +2440,32 @@ function activateLunarGlide(): void {
     hud.showToast('Lunar Glide — low-gravity moonlight active (45s)');
 }
 
+function resetMoonCooldownsWith(kind: 'sunmotes' | 'starlight'): void {
+    if (moonLevel < 2) return;
+    const now = Date.now();
+    const hasCooldown =
+        moonTideCooldownUntilMs > now ||
+        moonWaterWalkCooldownUntilMs > now ||
+        (moonLevel >= 3 && moonGlideCooldownUntilMs > now);
+    if (!hasCooldown) return;
+    if (kind === 'sunmotes' && resources.sunmotes < MOON_REVIVE_COST_SUNMOTES) return;
+    if (kind === 'starlight' && resources.starlight < MOON_REVIVE_COST_STARLIGHT) return;
+    if (kind === 'sunmotes') resources.sunmotes -= MOON_REVIVE_COST_SUNMOTES;
+    else resources.starlight -= MOON_REVIVE_COST_STARLIGHT;
+    moonTideCooldownUntilMs = 0;
+    moonWaterWalkCooldownUntilMs = 0;
+    moonGlideCooldownUntilMs = 0;
+    moonGuideWisp.triggerOfferingEffect(kind, wanderer.position);
+    persist();
+    audio.init();
+    audio.playResourceChime(kind);
+    audio.playTidepoolMirrorRecharge(wanderer.position.x, wanderer.position.z);
+    hud.syncResources(resources.sunmotes, resources.starlight, kind);
+    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+    if (moonDrawer.isOpen()) syncMoonDrawer(now);
+    hud.showToast('The Moon absorbs your offering — cooldowns recharged!');
+}
+
 function resetTidewalkCooldown(x?: number, z?: number): void {
     if (moonLevel < 2) {
         hud.showToast('Awaken Moon Level 2 to resonate with Tidepool Mirrors');
@@ -2534,6 +2564,7 @@ function reviveMoonWith(kind: 'sunmotes' | 'starlight'): void {
     wasTimedWaterWalkActive = true;
     wanderer.setWaterWalk(true);
     moonGuideWisp.setCompanionActive(true, moonLevel);
+    moonGuideWisp.triggerOfferingEffect(kind, wanderer.position);
     water.spawnRipple(wanderer.position.x, wanderer.position.z, 1.15);
     persist();
     audio.init();

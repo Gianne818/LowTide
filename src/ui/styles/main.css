@@ -119,21 +119,37 @@ canvas {
 }
 
 header,
-nav,
-#hud-brand,
-#env-status,
-#btn-audio,
-#btn-fullscreen,
-#btn-moon-menu,
-#btn-journey,
-#btn-customize,
-#btn-menu {
+nav {
     transition: opacity 0.45s ease;
+}
+
+#hud-brand {
+    transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), translate 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#hud-brand.hud-mobile-hidden {
+    translate: 0 -6px;
+}
+
+#hud-left-persistent {
+    transition: translate 380ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: translate;
+}
+
+#btn-moon-menu {
+    transition:
+        background 0.22s ease,
+        transform 0.18s ease,
+        box-shadow 0.22s ease,
+        opacity 0.26s ease,
+        translate 380ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: translate;
 }
 
 .hud-mobile-hidden {
     opacity: 0 !important;
     pointer-events: none !important;
+    transition-duration: 200ms !important;
 }
 
 .hud-cinematic-hidden,
@@ -629,7 +645,9 @@ input[type="range"].cozy-slider::-moz-range-thumb {
     #lantern-tracker,
     #journey-progress-fill,
     .env-readout,
-    #hud-brand {
+    #hud-brand,
+    #hud-left-persistent,
+    #btn-moon-menu {
         transition-duration: 0.01ms;
     }
 

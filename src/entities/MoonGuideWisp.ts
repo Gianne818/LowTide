@@ -3,6 +3,7 @@ import type { DetailTier as GraphicsQuality } from '../ui/SettingsDrawer';
 import type { DynamicLightSink } from '../zones/ZoneTypes';
 
 export type MoonAbilityKind = 'tide' | 'tidewalk' | 'glide';
+export type MoonOfferingKind = 'sunmotes' | 'starlight';
 
 export interface MoonGuideWispOptions {
     readonly onSummon?: (x: number, y: number, z: number) => void;
@@ -13,6 +14,8 @@ const HEAD_SPARKLE_COUNT = 3;
 const SHOWER_MOTE_COUNT = 24;
 const EMERGE_MOTE_COUNT = 8;
 const GLIDE_MOTE_COUNT = 16;
+const OFFERING_MOTE_COUNT = 18;
+const SUNMOTE_ORB_COUNT = 3;
 const ACTIVE_DURATION = 6;
 const FADE_START = 4.6;
 const MAX_GLIDE_DISTANCE = 26;
@@ -186,6 +189,27 @@ export class MoonGuideWisp {
     private readonly glideRingMat: THREE.MeshBasicMaterial;
     private readonly glideMotes: THREE.InstancedMesh;
     private readonly glideMoteMat: THREE.MeshBasicMaterial;
+    private readonly offeringGroup = new THREE.Group();
+    private readonly offeringSunOrbMat: THREE.MeshBasicMaterial;
+    private readonly offeringSunOrbs: THREE.InstancedMesh;
+    private readonly offeringSunMoteMat: THREE.MeshBasicMaterial;
+    private readonly offeringSunMotes: THREE.InstancedMesh;
+    private readonly offeringSunRingMat: THREE.MeshBasicMaterial;
+    private readonly offeringSunRing: THREE.Mesh;
+    private readonly offeringStarCoreMat: THREE.MeshBasicMaterial;
+    private readonly offeringStarCore: THREE.Mesh;
+    private readonly offeringStarMoteMat: THREE.MeshBasicMaterial;
+    private readonly offeringStarMotes: THREE.InstancedMesh;
+    private readonly offeringStarRingMat: THREE.MeshBasicMaterial;
+    private readonly offeringStarRingOuter: THREE.Mesh;
+    private readonly offeringStarRingInner: THREE.Mesh;
+    private readonly offeringSeeds: Array<{ angle: number; radius: number; speed: number; orbIdx: number }> = [];
+    private offeringAge = -1;
+    private offeringKind: MoonOfferingKind = 'sunmotes';
+    private offeringImpactFired = false;
+    private offeringTempMoon = false;
+    private readonly offeringOrigin = new THREE.Vector3();
+    private readonly offeringTarget = new THREE.Vector3();
     private readonly dummy = new THREE.Object3D();
     private readonly glideSeeds: Array<{ angle: number; radius: number; speed: number }> = [];
     private emergeAge = -1;
@@ -517,6 +541,118 @@ export class MoonGuideWisp {
         scene.add(this.glideGroup);
         this.geometries.push(glideRingGeo);
         this.abilityMaterials.push(this.glideRingMat, this.glideMoteMat);
+
+        // Pre-allocated Sunmote & Starlight sacrifice offering animations (fly from player to Moon)
+        const sunOrbGeo = new THREE.OctahedronGeometry(0.11, 0);
+        this.offeringSunOrbMat = new THREE.MeshBasicMaterial({
+            color: 0xffe14d,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+        });
+        this.offeringSunOrbs = new THREE.InstancedMesh(sunOrbGeo, this.offeringSunOrbMat, SUNMOTE_ORB_COUNT);
+        this.offeringSunOrbs.count = 0;
+        this.offeringSunOrbs.frustumCulled = false;
+        this.offeringSunOrbs.renderOrder = 10;
+        this.offeringGroup.add(this.offeringSunOrbs);
+
+        this.offeringSunMoteMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.offeringSunMotes = createInstancedPool(
+            OFFERING_MOTE_COUNT,
+            this.offeringSunMoteMat,
+            this.offeringGroup,
+            9,
+            (i) => (i % 2 === 0 ? 0xffdf6b : 0xffb347),
+        );
+
+        const sunRingGeo = new THREE.RingGeometry(0.32, 0.44, 40);
+        sunRingGeo.rotateX(-Math.PI / 2);
+        this.offeringSunRingMat = new THREE.MeshBasicMaterial({
+            color: 0xffe46b,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            forceSinglePass: true,
+        });
+        this.offeringSunRing = new THREE.Mesh(sunRingGeo, this.offeringSunRingMat);
+        this.offeringSunRing.scale.setScalar(0.0001);
+        this.offeringSunRing.renderOrder = 9;
+        this.offeringGroup.add(this.offeringSunRing);
+
+        const starCoreGeo = createStarCrystalGeometry(0.17, 0.048, 0.04);
+        this.offeringStarCoreMat = new THREE.MeshBasicMaterial({
+            color: 0x89b8ff,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+        });
+        this.offeringStarCore = new THREE.Mesh(starCoreGeo, this.offeringStarCoreMat);
+        this.offeringStarCore.scale.setScalar(0.0001);
+        this.offeringStarCore.renderOrder = 10;
+        this.offeringGroup.add(this.offeringStarCore);
+
+        this.offeringStarMoteMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.offeringStarMotes = createInstancedPool(
+            OFFERING_MOTE_COUNT,
+            this.offeringStarMoteMat,
+            this.offeringGroup,
+            9,
+            (i) => (i % 2 === 0 ? 0x6ea2ff : 0xdbf0ff),
+        );
+
+        const starRingGeo = new THREE.RingGeometry(0.28, 0.36, 48);
+        this.offeringStarRingMat = new THREE.MeshBasicMaterial({
+            color: 0x9bc4ff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            forceSinglePass: true,
+        });
+        this.offeringStarRingOuter = new THREE.Mesh(starRingGeo, this.offeringStarRingMat);
+        this.offeringStarRingOuter.scale.setScalar(0.0001);
+        this.offeringStarRingOuter.renderOrder = 9;
+        this.offeringGroup.add(this.offeringStarRingOuter);
+
+        this.offeringStarRingInner = new THREE.Mesh(starRingGeo, this.offeringStarRingMat);
+        this.offeringStarRingInner.scale.setScalar(0.0001);
+        this.offeringStarRingInner.renderOrder = 9;
+        this.offeringGroup.add(this.offeringStarRingInner);
+
+        for (let i = 0; i < OFFERING_MOTE_COUNT; i++) {
+            this.offeringSeeds.push({
+                angle: (i / OFFERING_MOTE_COUNT) * Math.PI * 2 + (i % 3) * 0.5,
+                radius: 0.25 + (i % 5) * 0.14,
+                speed: 2.0 + (i % 4) * 0.55,
+                orbIdx: i % SUNMOTE_ORB_COUNT,
+            });
+        }
+        scene.add(this.offeringGroup);
+        this.geometries.push(sunOrbGeo, sunRingGeo, starCoreGeo, starRingGeo);
+        this.abilityMaterials.push(
+            this.offeringSunOrbMat,
+            this.offeringSunMoteMat,
+            this.offeringSunRingMat,
+            this.offeringStarCoreMat,
+            this.offeringStarMoteMat,
+            this.offeringStarRingMat,
+        );
+        this.instancedMeshes.push(this.offeringSunOrbs);
     }
 
     private syncLightPosition(): void {
@@ -544,7 +680,8 @@ export class MoonGuideWisp {
             this.emergeAge >= 0 ||
             this.abilityWaveAge >= 0 ||
             this.showerAge >= 0 ||
-            this.glideAge >= 0
+            this.glideAge >= 0 ||
+            this.offeringAge >= 0
         );
     }
 
@@ -800,6 +937,47 @@ export class MoonGuideWisp {
         this.trailInst.instanceMatrix.needsUpdate = true;
     }
 
+    public triggerOfferingEffect(kind: MoonOfferingKind, fromPos: THREE.Vector3): void {
+        this.offeringKind = kind;
+        this.offeringAge = 0;
+        this.offeringImpactFired = false;
+        this.offeringOrigin.set(fromPos.x, fromPos.y + 1.05, fromPos.z);
+
+        // Reset both variants so rapid re-triggers never leave stale meshes visible
+        this.offeringSunOrbs.count = 0;
+        this.offeringSunMotes.count = 0;
+        this.offeringSunOrbMat.opacity = 0;
+        this.offeringSunMoteMat.opacity = 0;
+        this.offeringSunRingMat.opacity = 0;
+        this.offeringSunRing.scale.setScalar(0.0001);
+        this.offeringStarCoreMat.opacity = 0;
+        this.offeringStarCore.scale.setScalar(0.0001);
+        this.offeringStarMotes.count = 0;
+        this.offeringStarMoteMat.opacity = 0;
+        this.offeringStarRingMat.opacity = 0;
+        this.offeringStarRingOuter.scale.setScalar(0.0001);
+        this.offeringStarRingInner.scale.setScalar(0.0001);
+
+        const visibleNow =
+            this.isCurrentlyVisible() &&
+            this.group.position.distanceToSquared(fromPos) <= 100;
+        if (visibleNow) {
+            this.offeringTempMoon = false;
+            this.offeringTarget.copy(this.group.position);
+        } else {
+            // Materialize the Moon above the player to receive the offering
+            this.offeringTempMoon = true;
+            this.offeringTarget.set(fromPos.x, fromPos.y + 2.35, fromPos.z);
+            this.group.visible = true;
+            this.group.position.copy(this.offeringTarget);
+            this.group.scale.setScalar(0.001);
+            this.vessel.rotation.set(0, 0, 0);
+            this.applyFullOpacity();
+            this.syncLightPosition();
+            this.triggerEmergeEffect(this.offeringTarget);
+        }
+    }
+
     public triggerAbilityEffect(kind: MoonAbilityKind, targetPos: THREE.Vector3): void {
         if (
             !this.getWorldPosition(this.abilityOrigin) ||
@@ -967,6 +1145,284 @@ export class MoonGuideWisp {
                     this.glideMotes.setMatrixAt(i, this.dummy.matrix);
                 }
                 this.glideMotes.instanceMatrix.needsUpdate = true;
+            }
+        }
+
+        if (this.offeringAge >= 0) {
+            this.offeringAge += dt;
+            if (!this.offeringTempMoon && this.isCurrentlyVisible()) {
+                this.offeringTarget.copy(this.group.position);
+            } else if (this.offeringTempMoon && playerPos) {
+                this.offeringTarget.set(
+                    playerPos.x,
+                    playerPos.y + 2.35 + Math.sin(elapsedTime * 2.2) * 0.1,
+                    playerPos.z,
+                );
+                this.group.position.lerp(this.offeringTarget, Math.min(1, dt * 6));
+                this.animateCore(elapsedTime);
+                this.syncLightPosition();
+            }
+
+            const duration = this.offeringKind === 'sunmotes' ? 1.45 : 1.35;
+            if (this.offeringAge >= duration) {
+                this.offeringAge = -1;
+                this.offeringSunOrbs.count = 0;
+                this.offeringSunMotes.count = 0;
+                this.offeringSunOrbMat.opacity = 0;
+                this.offeringSunMoteMat.opacity = 0;
+                this.offeringSunRingMat.opacity = 0;
+                this.offeringSunRing.scale.setScalar(0.0001);
+                this.offeringStarCoreMat.opacity = 0;
+                this.offeringStarCore.scale.setScalar(0.0001);
+                this.offeringStarMotes.count = 0;
+                this.offeringStarMoteMat.opacity = 0;
+                this.offeringStarRingMat.opacity = 0;
+                this.offeringStarRingOuter.scale.setScalar(0.0001);
+                this.offeringStarRingInner.scale.setScalar(0.0001);
+                if (this.offeringTempMoon && !this.companionEnabled && this.mode === 'hidden') {
+                    this.group.visible = false;
+                    this.headSparkleInst.count = 0;
+                    this.trailInst.count = 0;
+                    this.setLightIntensity(0);
+                }
+                this.offeringTempMoon = false;
+            } else if (this.offeringKind === 'sunmotes') {
+                // Sunmotes sacrifice: 3 golden diamond orbs spiral up into the Moon + warm solar bloom
+                const impactTime = 0.88;
+                const activeMotes = this.quality === 'low' ? OFFERING_MOTE_COUNT >> 1 : OFFERING_MOTE_COUNT;
+                this.offeringSunOrbMat.opacity = 0.96;
+                this.offeringSunOrbs.count = SUNMOTE_ORB_COUNT;
+                for (let i = 0; i < SUNMOTE_ORB_COUNT; i++) {
+                    const startAt = i * 0.12;
+                    const flightT = (this.offeringAge - startAt) / 0.64;
+                    if (flightT <= 0 || flightT >= 1) {
+                        this.dummy.scale.setScalar(0);
+                        this.dummy.updateMatrix();
+                        this.offeringSunOrbs.setMatrixAt(i, this.dummy.matrix);
+                        continue;
+                    }
+                    const ease = easeInOutCubic(flightT);
+                    const helixAngle = i * ((Math.PI * 2) / SUNMOTE_ORB_COUNT) + flightT * Math.PI * 2.6;
+                    const helixRad = Math.sin(flightT * Math.PI) * 0.68;
+                    this.dummy.position.set(
+                        THREE.MathUtils.lerp(this.offeringOrigin.x, this.offeringTarget.x, ease) +
+                            Math.cos(helixAngle) * helixRad,
+                        THREE.MathUtils.lerp(this.offeringOrigin.y, this.offeringTarget.y, ease) +
+                            Math.sin(flightT * Math.PI) * 0.32,
+                        THREE.MathUtils.lerp(this.offeringOrigin.z, this.offeringTarget.z, ease) +
+                            Math.sin(helixAngle) * helixRad,
+                    );
+                    this.dummy.rotation.set(flightT * 5.2, helixAngle, flightT * 3.1);
+                    const s = Math.max(0.0001, Math.sin(flightT * Math.PI) * 1.15);
+                    this.dummy.scale.set(s * 0.85, s * 1.25, s * 0.85);
+                    this.dummy.updateMatrix();
+                    this.offeringSunOrbs.setMatrixAt(i, this.dummy.matrix);
+                }
+                this.offeringSunOrbs.instanceMatrix.needsUpdate = true;
+
+                const burstT = (this.offeringAge - impactTime) / (duration - impactTime);
+                if (burstT >= 0) {
+                    if (!this.offeringImpactFired) {
+                        this.offeringImpactFired = true;
+                        this.setLightIntensity(3.6);
+                    }
+                    const bEase = 1 - Math.pow(1 - Math.min(1, burstT), 2.2);
+                    this.offeringSunRing.position.copy(this.offeringTarget);
+                    this.offeringSunRing.scale.setScalar(0.35 + bEase * 2.6);
+                    this.offeringSunRingMat.opacity = Math.sin(Math.min(1, burstT) * Math.PI) * 0.82;
+                    this.offeringSunMoteMat.opacity = (1 - Math.min(1, burstT)) * 0.92;
+                    this.offeringSunMotes.count = activeMotes;
+                    for (let i = 0; i < activeMotes; i++) {
+                        const seed = this.offeringSeeds[i]!;
+                        const ang = seed.angle + burstT * seed.speed;
+                        const rad = 0.15 + bEase * (0.65 + seed.radius);
+                        const lift = Math.sin(burstT * Math.PI) * 0.45 * (i % 2 === 0 ? 1 : -0.6);
+                        this.dummy.position.set(
+                            this.offeringTarget.x + Math.cos(ang) * rad,
+                            this.offeringTarget.y + lift,
+                            this.offeringTarget.z + Math.sin(ang) * rad,
+                        );
+                        this.dummy.rotation.set(ang, ang * 1.4, 0);
+                        this.dummy.scale.setScalar(Math.max(0.0001, (1 - burstT) * 0.055));
+                        this.dummy.updateMatrix();
+                        this.offeringSunMotes.setMatrixAt(i, this.dummy.matrix);
+                    }
+                    this.offeringSunMotes.instanceMatrix.needsUpdate = true;
+                } else {
+                    // Golden ember trail following the 3 orbs
+                    this.offeringSunRingMat.opacity = 0;
+                    this.offeringSunRing.scale.setScalar(0.0001);
+                    this.offeringSunMoteMat.opacity = 0.85;
+                    this.offeringSunMotes.count = activeMotes;
+                    for (let i = 0; i < activeMotes; i++) {
+                        const seed = this.offeringSeeds[i]!;
+                        const orbStart = seed.orbIdx * 0.12;
+                        const lag = 0.04 + (i / activeMotes) * 0.16;
+                        const trailT = (this.offeringAge - orbStart - lag) / 0.64;
+                        if (trailT <= 0 || trailT >= 1) {
+                            this.dummy.scale.setScalar(0);
+                            this.dummy.updateMatrix();
+                            this.offeringSunMotes.setMatrixAt(i, this.dummy.matrix);
+                            continue;
+                        }
+                        const ease = easeInOutCubic(trailT);
+                        const helixAngle =
+                            seed.orbIdx * ((Math.PI * 2) / SUNMOTE_ORB_COUNT) + trailT * Math.PI * 2.6;
+                        const helixRad = Math.sin(trailT * Math.PI) * 0.68;
+                        this.dummy.position.set(
+                            THREE.MathUtils.lerp(this.offeringOrigin.x, this.offeringTarget.x, ease) +
+                                Math.cos(helixAngle) * helixRad +
+                                Math.cos(seed.angle) * 0.08,
+                            THREE.MathUtils.lerp(this.offeringOrigin.y, this.offeringTarget.y, ease) +
+                                Math.sin(trailT * Math.PI) * 0.32,
+                            THREE.MathUtils.lerp(this.offeringOrigin.z, this.offeringTarget.z, ease) +
+                                Math.sin(helixAngle) * helixRad +
+                                Math.sin(seed.angle) * 0.08,
+                        );
+                        this.dummy.rotation.set(trailT * 4, seed.angle, 0);
+                        this.dummy.scale.setScalar(Math.max(0.0001, Math.sin(trailT * Math.PI) * 0.042));
+                        this.dummy.updateMatrix();
+                        this.offeringSunMotes.setMatrixAt(i, this.dummy.matrix);
+                    }
+                    this.offeringSunMotes.instanceMatrix.needsUpdate = true;
+                }
+
+                if (this.offeringTempMoon) {
+                    const appear = Math.min(1, this.offeringAge / 0.24);
+                    const fade = Math.max(0, 1 - Math.max(0, (this.offeringAge - (duration - 0.3)) / 0.3));
+                    const pulse = burstT >= 0 ? 1 + Math.exp(-burstT * 4.5) * 0.24 : 1;
+                    this.group.scale.setScalar(Math.max(0.001, 0.82 * appear * fade * pulse));
+                    this.setLightIntensity(2.2 * appear * fade * pulse);
+                }
+            } else {
+                // Starlight sacrifice: single 8-point prism rises, snaps into the Moon, bursts twin celestial rings
+                const hoverEnd = 0.28;
+                const impactTime = 0.66;
+                const activeMotes = this.quality === 'low' ? OFFERING_MOTE_COUNT >> 1 : OFFERING_MOTE_COUNT;
+
+                if (this.offeringAge < impactTime) {
+                    this.offeringStarCoreMat.opacity = 0.98;
+                    if (this.offeringAge < hoverEnd) {
+                        const ht = easeInOutCubic(this.offeringAge / hoverEnd);
+                        this.offeringStarCore.position.set(
+                            this.offeringOrigin.x,
+                            this.offeringOrigin.y + 0.1 + ht * 0.55,
+                            this.offeringOrigin.z,
+                        );
+                        this.offeringStarCore.scale.setScalar(0.35 + ht * 0.85);
+                    } else {
+                        const st = (this.offeringAge - hoverEnd) / (impactTime - hoverEnd);
+                        const accel = st * st * (2 - st);
+                        const startY = this.offeringOrigin.y + 0.65;
+                        this.offeringStarCore.position.set(
+                            THREE.MathUtils.lerp(this.offeringOrigin.x, this.offeringTarget.x, accel),
+                            THREE.MathUtils.lerp(startY, this.offeringTarget.y, accel),
+                            THREE.MathUtils.lerp(this.offeringOrigin.z, this.offeringTarget.z, accel),
+                        );
+                        const stretch = 1 + Math.sin(st * Math.PI) * 0.45;
+                        this.offeringStarCore.scale.set(1.15, 1.15 * stretch, 1.15);
+                    }
+                    this.offeringStarCore.rotation.set(
+                        this.offeringAge * 4.5,
+                        this.offeringAge * 9.5,
+                        this.offeringAge * 2.4,
+                    );
+
+                    // Comet wake shards trailing the starlight crystal
+                    this.offeringStarMoteMat.opacity = 0.88;
+                    this.offeringStarMotes.count = activeMotes;
+                    const wakeStart = this.offeringOrigin.y + 0.65;
+                    for (let i = 0; i < activeMotes; i++) {
+                        const seed = this.offeringSeeds[i]!;
+                        const frac = i / activeMotes;
+                        if (this.offeringAge < hoverEnd) {
+                            const ht = this.offeringAge / hoverEnd;
+                            const ang = seed.angle + this.offeringAge * 4.2;
+                            const rad = (1 - ht * 0.55) * (0.28 + seed.radius * 0.55);
+                            this.dummy.position.set(
+                                this.offeringStarCore.position.x + Math.cos(ang) * rad,
+                                this.offeringStarCore.position.y + (frac - 0.5) * 0.26,
+                                this.offeringStarCore.position.z + Math.sin(ang) * rad,
+                            );
+                            this.dummy.scale.setScalar(Math.max(0.0001, ht * 0.036));
+                        } else {
+                            const st = (this.offeringAge - hoverEnd) / (impactTime - hoverEnd);
+                            const trail = Math.max(0, st - frac * 0.32);
+                            const accel = trail * trail * (2 - trail);
+                            const jitter = (1 - trail) * 0.14;
+                            this.dummy.position.set(
+                                THREE.MathUtils.lerp(this.offeringOrigin.x, this.offeringTarget.x, accel) +
+                                    Math.cos(seed.angle) * jitter,
+                                THREE.MathUtils.lerp(wakeStart, this.offeringTarget.y, accel) +
+                                    Math.sin(seed.angle * 2) * jitter,
+                                THREE.MathUtils.lerp(this.offeringOrigin.z, this.offeringTarget.z, accel) +
+                                    Math.sin(seed.angle) * jitter,
+                            );
+                            this.dummy.scale.setScalar(Math.max(0.0001, (1 - frac * 0.65) * 0.044));
+                        }
+                        this.dummy.rotation.set(this.offeringAge * 6, seed.angle, 0);
+                        this.dummy.updateMatrix();
+                        this.offeringStarMotes.setMatrixAt(i, this.dummy.matrix);
+                    }
+                    this.offeringStarMotes.instanceMatrix.needsUpdate = true;
+                    this.offeringStarRingMat.opacity = 0;
+                    this.offeringStarRingOuter.scale.setScalar(0.0001);
+                    this.offeringStarRingInner.scale.setScalar(0.0001);
+                } else {
+                    // Celestial impact: twin tilted prism rings + radial starlight starburst
+                    if (!this.offeringImpactFired) {
+                        this.offeringImpactFired = true;
+                        this.setLightIntensity(4.0);
+                    }
+                    this.offeringStarCoreMat.opacity = 0;
+                    this.offeringStarCore.scale.setScalar(0.0001);
+
+                    const burstT = Math.min(1, (this.offeringAge - impactTime) / (duration - impactTime));
+                    const bEase = 1 - Math.pow(1 - burstT, 2.5);
+                    this.offeringStarRingMat.opacity = Math.sin(burstT * Math.PI) * 0.88;
+                    this.offeringStarRingOuter.position.copy(this.offeringTarget);
+                    this.offeringStarRingOuter.rotation.set(
+                        Math.PI * 0.36 + burstT * 0.5,
+                        burstT * 1.4,
+                        0.3,
+                    );
+                    this.offeringStarRingOuter.scale.setScalar(0.4 + bEase * 3.1);
+
+                    this.offeringStarRingInner.position.copy(this.offeringTarget);
+                    this.offeringStarRingInner.rotation.set(
+                        -Math.PI * 0.32 - burstT * 0.4,
+                        -burstT * 1.8,
+                        -0.45,
+                    );
+                    this.offeringStarRingInner.scale.setScalar(0.3 + bEase * 2.15);
+
+                    this.offeringStarMoteMat.opacity = (1 - burstT) * 0.95;
+                    this.offeringStarMotes.count = activeMotes;
+                    for (let i = 0; i < activeMotes; i++) {
+                        const seed = this.offeringSeeds[i]!;
+                        const elev = ((i % 5) - 2) * 0.34;
+                        const dist = 0.12 + bEase * (0.85 + seed.radius * 0.9);
+                        this.dummy.position.set(
+                            this.offeringTarget.x + Math.cos(seed.angle) * Math.cos(elev) * dist,
+                            this.offeringTarget.y + Math.sin(elev) * dist,
+                            this.offeringTarget.z + Math.sin(seed.angle) * Math.cos(elev) * dist,
+                        );
+                        this.dummy.rotation.set(seed.angle, burstT * 5, elev);
+                        this.dummy.scale.setScalar(Math.max(0.0001, (1 - burstT) * 0.056));
+                        this.dummy.updateMatrix();
+                        this.offeringStarMotes.setMatrixAt(i, this.dummy.matrix);
+                    }
+                    this.offeringStarMotes.instanceMatrix.needsUpdate = true;
+                }
+
+                if (this.offeringTempMoon) {
+                    const appear = Math.min(1, this.offeringAge / 0.22);
+                    const fade = Math.max(0, 1 - Math.max(0, (this.offeringAge - (duration - 0.3)) / 0.3));
+                    const postImpact = Math.max(0, this.offeringAge - impactTime);
+                    const pulse = this.offeringImpactFired ? 1 + Math.exp(-postImpact * 5.0) * 0.3 : 1;
+                    this.group.scale.setScalar(Math.max(0.001, 0.84 * appear * fade * pulse));
+                    this.setLightIntensity(2.3 * appear * fade * pulse);
+                }
             }
         }
     }
@@ -1153,6 +1609,7 @@ export class MoonGuideWisp {
         this.showerGroup.removeFromParent();
         this.emergeGroup.removeFromParent();
         this.glideGroup.removeFromParent();
+        this.offeringGroup.removeFromParent();
         for (const inst of this.instancedMeshes) {
             inst.count = 0;
             inst.dispose();

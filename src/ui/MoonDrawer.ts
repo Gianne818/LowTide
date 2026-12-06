@@ -4,6 +4,7 @@ export interface MoonDrawerCallbacks {
     readonly onTideShift: () => void;
     readonly onTidewalk: () => void;
     readonly onLunarGlide: () => void;
+    readonly onResetCooldowns: (kind: 'sunmotes' | 'starlight') => void;
 }
 
 export interface MoonDrawerView {
@@ -24,6 +25,9 @@ export interface MoonDrawerView {
     readonly glideLabel: string;
     readonly glideDisabled: boolean;
     readonly glideActive: boolean;
+    readonly hasAnyCooldown: boolean;
+    readonly canResetSunmotes: boolean;
+    readonly canResetStarlight: boolean;
 }
 
 export class MoonDrawer {
@@ -43,6 +47,13 @@ export class MoonDrawer {
     private readonly elWalkLabel = document.getElementById('moon-menu-waterwalk-label');
     private readonly elGlideBtn = document.getElementById('moon-menu-glide') as HTMLButtonElement | null;
     private readonly elGlideLabel = document.getElementById('moon-menu-glide-label');
+    private readonly elRechargeWrap = document.getElementById('moon-menu-recharge');
+    private readonly elResetSunmotesBtn = document.getElementById(
+        'moon-menu-reset-sunmotes',
+    ) as HTMLButtonElement | null;
+    private readonly elResetStarlightBtn = document.getElementById(
+        'moon-menu-reset-starlight',
+    ) as HTMLButtonElement | null;
 
     constructor(callbacks: MoonDrawerCallbacks) {
         document.getElementById('btn-close-moon')?.addEventListener('click', callbacks.onClose);
@@ -53,6 +64,14 @@ export class MoonDrawer {
         this.elTideBtn?.addEventListener('click', callbacks.onTideShift);
         this.elWalkBtn?.addEventListener('click', callbacks.onTidewalk);
         this.elGlideBtn?.addEventListener('click', callbacks.onLunarGlide);
+        this.elResetSunmotesBtn?.addEventListener('click', () => {
+            callbacks.onResetCooldowns('sunmotes');
+            callbacks.onClose();
+        });
+        this.elResetStarlightBtn?.addEventListener('click', () => {
+            callbacks.onResetCooldowns('starlight');
+            callbacks.onClose();
+        });
     }
 
     public isOpen(): boolean {
@@ -173,6 +192,24 @@ export class MoonDrawer {
             this.elGlideBtn.classList.toggle('cursor-not-allowed', disabled);
             this.elGlideBtn.classList.toggle('cursor-pointer', !disabled);
             this.elGlideBtn.classList.toggle('selected', lv3 && (view.glideActive || !disabled));
+        }
+
+        const showRecharge = lv2 && view.hasAnyCooldown;
+        this.elRechargeWrap?.classList.toggle('hidden', !showRecharge);
+        if (this.elResetSunmotesBtn) {
+            const disabled = !view.canResetSunmotes;
+            this.elResetSunmotesBtn.disabled = disabled;
+            this.elResetSunmotesBtn.classList.toggle('opacity-45', disabled);
+            this.elResetSunmotesBtn.classList.toggle('cursor-not-allowed', disabled);
+            this.elResetSunmotesBtn.classList.toggle('cursor-pointer', !disabled);
+            this.elResetSunmotesBtn.classList.toggle('selected', !disabled);
+        }
+        if (this.elResetStarlightBtn) {
+            const disabled = !view.canResetStarlight;
+            this.elResetStarlightBtn.disabled = disabled;
+            this.elResetStarlightBtn.classList.toggle('opacity-45', disabled);
+            this.elResetStarlightBtn.classList.toggle('cursor-not-allowed', disabled);
+            this.elResetStarlightBtn.classList.toggle('cursor-pointer', !disabled);
         }
     }
 }

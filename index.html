@@ -95,6 +95,7 @@
             </p>
         </div>
 
+        <div id="hud-left-persistent" class="flex flex-col items-start gap-2">
         <div id="resource-tracker" class="flex items-center gap-3.5 text-xs sm:text-[13px] text-[#f6f4ee] env-readout"
             title="Sunmotes gathered by light • Starlight found at night">
             <span class="flex items-center gap-1.5 font-medium tabular-nums">
@@ -189,6 +190,7 @@
             title="Coral Isle woods fog is cleared">
             <span class="w-1.5 h-1.5 rounded-full bg-[#89b8ff] shadow-[0_0_6px_rgba(137,184,255,0.95)]"></span>
             <span id="fog-clear-label" class="font-medium tracking-wide tabular-nums">Clear Woods 15:00</span>
+        </div>
         </div>
     </header>
 
@@ -1054,6 +1056,35 @@
                         </svg>
                         <span id="moon-menu-glide-label">Lunar Glide</span>
                     </button>
+                </div>
+                <div id="moon-menu-recharge" class="hidden pt-3 mt-1 border-t border-white/8 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11.5px] font-medium text-white/75">Reset Cooldowns</span>
+                        <span class="text-[11px] text-white/45">Offer light to the Moon</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="moon-menu-reset-sunmotes" type="button"
+                            class="hair-btn flex items-center justify-center gap-1.5 cursor-pointer"
+                            aria-label="Reset Moon cooldowns with 3 Sunmotes">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                                <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
+                                <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
+                                <circle cx="12" cy="12" r="2.2" fill="#fffbe0" />
+                            </svg>
+                            <span>3 Sunmotes</span>
+                        </button>
+                        <button id="moon-menu-reset-starlight" type="button"
+                            class="hair-btn flex items-center justify-center gap-1.5 cursor-pointer"
+                            aria-label="Reset Moon cooldowns with 1 Starlight">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M12 1.5L15.1 8.9L22.5 12L15.1 15.1L12 22.5L8.9 15.1L1.5 12L8.9 8.9Z"
+                                    fill="#547eff" />
+                                <path d="M12 1.5L15.1 8.9L22.5 12L12 12Z" fill="#89b8ff" />
+                                <circle cx="12" cy="12" r="2" fill="#e6f2ff" />
+                            </svg>
+                            <span>1 Starlight</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
