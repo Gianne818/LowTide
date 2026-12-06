@@ -447,7 +447,7 @@ input[type="range"].cozy-slider::-moz-range-thumb {
     transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@media (min-width: 640px) {
+@media (min-width: 1024px) {
     #zone-banner {
         top: max(1.75rem, calc(env(safe-area-inset-top) + 1rem));
     }
@@ -505,7 +505,7 @@ input[type="range"].cozy-slider::-moz-range-thumb {
 .quest-popup {
     position: fixed;
     left: 50%;
-    top: max(5.2rem, calc(env(safe-area-inset-top) + 3.6rem));
+    top: max(5.5rem, calc(env(safe-area-inset-top) + 4.35rem));
     z-index: 26;
     display: flex;
     align-items: center;
@@ -517,10 +517,18 @@ input[type="range"].cozy-slider::-moz-range-thumb {
     transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@media (min-width: 640px) {
+@media (min-width: 1024px) {
     .quest-popup {
         top: max(1.85rem, calc(env(safe-area-inset-top) + 1.05rem));
         gap: 0.8rem;
+    }
+
+    .touch-ui .quest-popup {
+        top: max(5.5rem, calc(env(safe-area-inset-top) + 4.35rem));
+    }
+
+    .touch-ui #zone-banner {
+        top: max(5.5rem, calc(env(safe-area-inset-top) + 4.25rem));
     }
 }
 
