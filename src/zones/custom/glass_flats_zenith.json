@@ -25502,13 +25502,13 @@
   "spawnPoint": {
     "x": 0,
     "z": 7.4,
-    "facing": 0
+    "facing": 3.14
   },
   "entrySpawns": {
     "glass_flats_basin": {
       "x": 0,
       "z": 7.4,
-      "facing": 0
+      "facing": 2.83
     }
   },
   "moments": [

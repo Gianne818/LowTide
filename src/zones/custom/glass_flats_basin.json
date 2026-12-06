@@ -136,6 +136,56 @@
       "x": 4.6,
       "y": -0.85,
       "z": 7
+    },
+    {
+      "type": "placeholderSaltFlatIsland",
+      "variant": "Small",
+      "x": 0.16,
+      "y": 0.36,
+      "z": -26.2,
+      "rotation": [
+        3.142,
+        -0.62,
+        3.142
+      ]
+    },
+    {
+      "type": "placeholderSaltFlatIsland",
+      "variant": "Small",
+      "x": -26.65,
+      "y": 0.36,
+      "z": 1.17,
+      "rotation": [
+        0,
+        1.247,
+        0
+      ]
+    },
+    {
+      "type": "placeholderSaltFlatIsland",
+      "variant": "Small",
+      "x": -0.26,
+      "y": 0.36,
+      "z": 4.32
+    },
+    {
+      "type": "placeholderSaltFlatIsland",
+      "variant": "Small",
+      "x": -0.26,
+      "y": 0.36,
+      "z": 27.65
+    },
+    {
+      "type": "placeholderSaltFlatIsland",
+      "variant": "Small",
+      "x": 28.59,
+      "y": 0.36,
+      "z": -2.24,
+      "rotation": [
+        0,
+        -1.556,
+        0
+      ]
     }
   ],
   "terrainDelta": [
@@ -21284,28 +21334,28 @@
   "spawnPoint": {
     "x": 0,
     "z": 7.4,
-    "facing": 0
+    "facing": 3.14
   },
   "entrySpawns": {
     "glass_flats_shoal": {
       "x": 0,
       "z": 7.4,
-      "facing": 0
+      "facing": 3
     },
     "glass_flats_west_wing": {
       "x": -7.4,
       "z": 0,
-      "facing": -1.57
+      "facing": 1.53
     },
     "glass_flats_east_wing": {
       "x": 7.4,
       "z": 0,
-      "facing": 1.57
+      "facing": -1.62
     },
     "glass_flats_zenith": {
       "x": 0,
       "z": -7.4,
-      "facing": 3.14
+      "facing": -0.05
     }
   },
   "moments": [

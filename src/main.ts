@@ -5245,8 +5245,8 @@ if (import.meta.env.DEV) {
         toggleBtn.textContent = 'Scene Editor';
         const topNav = document.querySelector('nav');
         toggleBtn.className = topNav
-            ? 'glass-pill rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer'
-            : 'fixed top-4 right-4 z-30 glass-pill rounded-full px-3.5 py-2 text-xs font-medium text-[#f8f6f0] cursor-pointer';
+            ? 'glass-pill pointer-events-auto rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer'
+            : 'fixed top-4 right-4 z-30 glass-pill pointer-events-auto rounded-full px-3.5 py-2 text-xs font-medium text-[#f8f6f0] cursor-pointer';
         toggleBtn.addEventListener('click', toggleEditor);
         (topNav ? topNav.prepend(toggleBtn) : document.body.appendChild(toggleBtn));
     }
