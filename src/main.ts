@@ -2204,7 +2204,7 @@ const moonDrawer = new MoonDrawer({
     onTideShift: useMoonTide,
     onTidewalk: activateMoonTidewalk,
     onLunarGlide: activateLunarGlide,
-    onResetCooldowns: (kind) => resetMoonCooldownsWith(kind),
+    onResetCooldown: (ability, kind) => resetMoonCooldownWith(ability, kind),
 });
 
 function syncMoonDrawer(now = Date.now()): void {
@@ -2242,6 +2242,10 @@ function syncMoonDrawer(now = Date.now()): void {
             : moonLevel >= 2
               ? 'Ready'
               : 'Dormant';
+    const cooldownAbilities: Array<'tide' | 'tidewalk' | 'glide'> = [];
+    if (tideRemain > 0) cooldownAbilities.push('tide');
+    if (walkRemain <= 0 && walkCooldown > 0) cooldownAbilities.push('tidewalk');
+    if (moonLevel >= 3 && glideRemain <= 0 && glideCooldown > 0) cooldownAbilities.push('glide');
     moonDrawer.render({
         moonLevel,
         waterWalkStatus,
@@ -2260,7 +2264,7 @@ function syncMoonDrawer(now = Date.now()): void {
         glideLabel,
         glideDisabled: glideRemain > 0 || glideCooldown > 0,
         glideActive: glideRemain > 0,
-        hasAnyCooldown: tideRemain > 0 || walkCooldown > 0 || (moonLevel >= 3 && glideCooldown > 0),
+        cooldownAbilities,
         canResetSunmotes: resources.sunmotes >= MOON_REVIVE_COST_SUNMOTES,
         canResetStarlight: resources.starlight >= MOON_REVIVE_COST_STARLIGHT,
     });
@@ -2440,21 +2444,26 @@ function activateLunarGlide(): void {
     hud.showToast('Lunar Glide — low-gravity moonlight active (45s)');
 }
 
-function resetMoonCooldownsWith(kind: 'sunmotes' | 'starlight'): void {
+function resetMoonCooldownWith(
+    ability: 'tide' | 'tidewalk' | 'glide',
+    kind: 'sunmotes' | 'starlight',
+): void {
     if (moonLevel < 2) return;
     const now = Date.now();
-    const hasCooldown =
-        moonTideCooldownUntilMs > now ||
-        moonWaterWalkCooldownUntilMs > now ||
-        (moonLevel >= 3 && moonGlideCooldownUntilMs > now);
-    if (!hasCooldown) return;
+    const isOnCooldown =
+        ability === 'tide'
+            ? moonTideCooldownUntilMs > now
+            : ability === 'tidewalk'
+              ? !isTimedWaterWalkActive(now) && moonWaterWalkCooldownUntilMs > now
+              : moonLevel >= 3 && !isLunarGlideActive(now) && moonGlideCooldownUntilMs > now;
+    if (!isOnCooldown) return;
     if (kind === 'sunmotes' && resources.sunmotes < MOON_REVIVE_COST_SUNMOTES) return;
     if (kind === 'starlight' && resources.starlight < MOON_REVIVE_COST_STARLIGHT) return;
     if (kind === 'sunmotes') resources.sunmotes -= MOON_REVIVE_COST_SUNMOTES;
     else resources.starlight -= MOON_REVIVE_COST_STARLIGHT;
-    moonTideCooldownUntilMs = 0;
-    moonWaterWalkCooldownUntilMs = 0;
-    moonGlideCooldownUntilMs = 0;
+    if (ability === 'tide') moonTideCooldownUntilMs = 0;
+    else if (ability === 'tidewalk') moonWaterWalkCooldownUntilMs = 0;
+    else moonGlideCooldownUntilMs = 0;
     moonGuideWisp.triggerOfferingEffect(kind, wanderer.position);
     persist();
     audio.init();
@@ -2463,7 +2472,8 @@ function resetMoonCooldownsWith(kind: 'sunmotes' | 'starlight'): void {
     hud.syncResources(resources.sunmotes, resources.starlight, kind);
     shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
     if (moonDrawer.isOpen()) syncMoonDrawer(now);
-    hud.showToast('The Moon absorbs your offering — cooldowns recharged!');
+    const label = ability === 'tide' ? 'Tide Shift' : ability === 'tidewalk' ? 'Tidewalk' : 'Lunar Glide';
+    hud.showToast(`${label} cooldown reset!`);
 }
 
 function resetTidewalkCooldown(x?: number, z?: number): void {

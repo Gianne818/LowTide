@@ -1957,6 +1957,10 @@ textarea {
     flex-shrink: 0;
 }
 
+.seg-track.hidden {
+    display: none;
+}
+
 .seg-opt {
     min-height: 34px;
     padding: 0 12px;
