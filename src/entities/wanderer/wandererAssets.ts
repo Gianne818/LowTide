@@ -161,7 +161,7 @@ export function createPleatedCloakGeometry(
     thetaLength: number,
     pleatAmp: number,
 ): THREE.CylinderGeometry {
-    const geo = new THREE.CylinderGeometry(topR, botR, height, 28, 7, true, thetaStart, thetaLength);
+    const geo = new THREE.CylinderGeometry(topR, botR, height, 32, 10, true, thetaStart, thetaLength);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
         const vx = pos.getX(i);
@@ -170,7 +170,7 @@ export function createPleatedCloakGeometry(
         const dropT = Math.max(0, Math.min(1, (height * 0.5 - vy) / height));
         const ang = Math.atan2(vx, vz);
         const flute = 1.0 + pleatAmp * Math.sin(ang * 6.0) * dropT * dropT;
-        const bell = 1.0 + 0.1 * Math.sin(dropT * Math.PI * 0.85);
+        const bell = 1.0 + 0.06 * Math.sin(dropT * Math.PI * 0.9);
         pos.setXYZ(i, vx * flute * bell, vy, vz * flute * bell);
     }
     geo.computeVertexNormals();

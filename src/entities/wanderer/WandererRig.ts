@@ -420,30 +420,30 @@ export class WandererRig {
         this.torsoGroup.add(this.cloakPivot);
 
         const cloakGeo = createPleatedCloakGeometry(
-            0.19,
-            0.415,
+            0.235,
+            0.375,
             0.7,
-            -Math.PI * 0.72,
-            Math.PI * 1.44,
-            0.045,
+            -Math.PI * 0.58,
+            Math.PI * 1.16,
+            0.042,
         );
         const cloakMesh = new THREE.Mesh(cloakGeo, this.cloakMat);
-        cloakMesh.position.y = -0.35;
+        cloakMesh.position.set(0, -0.35, -0.025);
         cloakMesh.rotation.y = Math.PI;
         cloakMesh.castShadow = true;
         cloakMesh.receiveShadow = true;
         this.cloakPivot.add(cloakMesh);
 
         const cloakLiningGeo = createPleatedCloakGeometry(
-            0.18,
-            0.398,
-            0.68,
-            -Math.PI * 0.7,
-            Math.PI * 1.4,
-            0.038,
+            0.226,
+            0.362,
+            0.685,
+            -Math.PI * 0.57,
+            Math.PI * 1.14,
+            0.036,
         );
         const cloakLiningMesh = new THREE.Mesh(cloakLiningGeo, this.cloakLiningMat);
-        cloakLiningMesh.position.y = -0.35;
+        cloakLiningMesh.position.set(0, -0.35, -0.025);
         cloakLiningMesh.rotation.y = Math.PI;
         this.cloakPivot.add(cloakLiningMesh);
 
@@ -609,7 +609,7 @@ export class WandererRig {
         this.cloakLiningMat.color.setHex(pal.lining);
     }
 
-    public setWearHat(_wearHat: boolean): void {}
+    public setWearHat(_wearHat: boolean): void { }
 
     private updateEyes(dt: number, isSitting: boolean): void {
         let desiredClosed = 0.0;
@@ -681,8 +681,8 @@ export class WandererRig {
         this.scarfTailR.rotation.x = THREE.MathUtils.lerp(
             this.scarfTailR.rotation.x,
             lift +
-                0.06 +
-                Math.cos(elapsedTime * flutterSpeed * 0.92 + 0.8) * (0.09 + windStrength * 0.15),
+            0.06 +
+            Math.cos(elapsedTime * flutterSpeed * 0.92 + 0.8) * (0.09 + windStrength * 0.15),
             Math.min(1, dt * 8),
         );
         this.scarfTailL.rotation.z = -0.12 + Math.sin(elapsedTime * 1.9) * 0.06;

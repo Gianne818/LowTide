@@ -5849,7 +5849,7 @@ const considerDynamicLight: import('./zones/ZoneTypes').DynamicLightSink = (
     if (intensity <= 0.01) return;
     const effectiveDist = fogBoost ? distance * (1 + poolFog * 0.35) : distance;
     poolSphere.center.set(x, y, z);
-    poolSphere.radius = effectiveDist;
+    poolSphere.radius = effectiveDist + 4.5;
     if (!poolFrustum.intersectsSphere(poolSphere)) return;
     const dx = x - poolPx;
     const dz = z - poolPz;
