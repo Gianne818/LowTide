@@ -1141,14 +1141,14 @@ const TELEPORT_DESTINATIONS: readonly {
     readonly label: string;
     readonly subtitle: string;
     readonly spawn: { readonly x: number; readonly z: number; readonly facing: number };
-    readonly stage?: 'coral' | 'glass';
+    readonly stage?: 'home' | 'coral' | 'glass';
 }[] = [
     {
         id: 'terraceMeadow',
         label: 'Terrace Meadow Pavilion',
         subtitle: 'Home valley tea pavilion',
         spawn: { x: -0.65, z: -3.95, facing: 3.0 },
-        stage: 'coral',
+        stage: 'home',
     },
     {
         id: 'coral_isle_innermost_woods',
@@ -1184,6 +1184,7 @@ const renderTeleportList = (): void => {
     elTeleportList.innerHTML = '';
     for (const dest of TELEPORT_DESTINATIONS) {
         if (!registeredIds.has(dest.id) || !PAVILION_ZONE_IDS.has(dest.id)) continue;
+        if (dest.stage === 'coral' && !saveData.coralTeleportUnlocked) continue;
         if (dest.stage === 'glass' && !saveData.glassFlatsTeleportUnlocked) continue;
         const isHere = dest.id === currentId;
         const btn = document.createElement('button');
@@ -4106,21 +4107,12 @@ const pushLocalRoomState = (force = false, moving = false): void => {
 
 function checkSharedLanternMilestones(): void {
     const coralProg = getCoralLanternProgress();
-    if (coralProg.total > 0 && coralProg.lit >= coralProg.total && !saveData.coralTeleportUnlocked) {
-        saveData.coralTeleportUnlocked = true;
-        persist();
-        audio.playMilestoneCue();
-        hud.showToast('All Coral Isle lanterns lit — Pavilion Wayfinder Map unlocked!');
-    }
     const glassProg = getGlassLanternProgress();
-    if (glassProg.total > 0 && glassProg.lit >= glassProg.total && !saveData.glassFlatsTeleportUnlocked) {
-        saveData.glassFlatsTeleportUnlocked = true;
-        persist();
-        audio.playMilestoneCue();
-        hud.showToast(
-            'All Glass Flats Mirror Lanterns lit — Zenith Altar & Wayfinder Map unlocked!',
-            { priority: 'high' },
-        );
+    if (
+        (coralProg.total > 0 && coralProg.lit >= coralProg.total && !saveData.coralTeleportUnlocked) ||
+        (glassProg.total > 0 && glassProg.lit >= glassProg.total && !saveData.glassFlatsTeleportUnlocked)
+    ) {
+        refreshQuest();
     }
 }
 
@@ -4966,6 +4958,23 @@ const zoneManager: ZoneManager = new ZoneManager({
             hud.revealMobileHud();
         },
         hasCoralTeleport: () => Boolean(saveData.coralTeleportUnlocked),
+        hasGlassTeleport: () => Boolean(saveData.glassFlatsTeleportUnlocked),
+        unlockCoralTeleport: () => {
+            if (saveData.coralTeleportUnlocked) return;
+            saveData.coralTeleportUnlocked = true;
+            persist();
+            audio.playMilestoneCue();
+            hud.showToast('Coral Isle Pavilion Wayfinder awakened!');
+            refreshQuest();
+        },
+        unlockGlassTeleport: () => {
+            if (saveData.glassFlatsTeleportUnlocked) return;
+            saveData.glassFlatsTeleportUnlocked = true;
+            persist();
+            audio.playMilestoneCue();
+            hud.showToast('Glass Flats Pavilion Wayfinder awakened!', { priority: 'high' });
+            refreshQuest();
+        },
         openTeleportMap: () => {
             closeAllDrawers();
             renderTeleportList();
@@ -4978,10 +4987,10 @@ const zoneManager: ZoneManager = new ZoneManager({
             if (!CORAL_WOODS_ZONES.includes(zoneId)) return;
             const prog = getCoralLanternProgress();
             if (isNowLit && prog.total > 0 && prog.lit >= prog.total && !saveData.coralTeleportUnlocked) {
-                saveData.coralTeleportUnlocked = true;
-                persist();
                 audio.playMilestoneCue();
-                hud.showToast('All Coral Isle lanterns lit — Pavilion Wayfinder Map unlocked!');
+                hud.showToast(
+                    'All Coral Isle lanterns lit — inspect the Innermost Woods Pavilion Wayfinder to unlock travel!',
+                );
             }
             refreshQuest();
         },
@@ -4996,15 +5005,13 @@ const zoneManager: ZoneManager = new ZoneManager({
                 prog.lit >= prog.total &&
                 !saveData.glassFlatsTeleportUnlocked
             ) {
-                saveData.glassFlatsTeleportUnlocked = true;
-                persist();
                 audio.playMilestoneCue();
                 hud.showToast(
-                    'All Glass Flats Mirror Lanterns lit — Zenith Altar & Wayfinder Map unlocked!',
+                    'All Glass Flats Mirror Lanterns lit — inspect the Mirror Basin Pavilion Wayfinder to unlock travel!',
                     { priority: 'high' },
                 );
-                refreshQuest();
             }
+            refreshQuest();
         },
         hasLunarShard: () => Boolean(saveData.lunarShardCollected),
         collectLunarShard: () => {

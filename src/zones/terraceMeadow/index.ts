@@ -298,15 +298,17 @@ export const terraceMeadowZone: ZoneDefinition = {
             radius: 1.55,
             cooldown: 0.6,
             getLabel: () =>
-                ctx.hasCoralTeleport?.() ? 'Open Wayfinder Map' : 'Inspect Wayfinder Map',
+                ctx.hasCoralTeleport?.() || ctx.hasGlassTeleport?.()
+                    ? 'Open Wayfinder Map'
+                    : 'Inspect Wayfinder Map',
             action: () => {
-                if (ctx.hasCoralTeleport?.()) {
+                if (ctx.hasCoralTeleport?.() || ctx.hasGlassTeleport?.()) {
                     ctx.openTeleportMap?.();
                 } else {
                     const prog = ctx.getCoralLanternProgress?.();
                     const hint = prog ? ` (${prog.lit}/${prog.total})` : '';
                     ctx.showToast(
-                        `Light all Coral Isle lanterns${hint} to awaken the Wayfinder Map`,
+                        `Light all Coral Isle lanterns${hint} and awaken its Pavilion Wayfinder`,
                     );
                 }
             },

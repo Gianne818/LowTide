@@ -107,6 +107,9 @@ export interface ZoneBuildContext {
     playShrinePrayer?(x?: number, z?: number): void;
     openShrineModal?: (shrinePos?: { x: number; y: number; z: number }, shrineKind?: ShrineKind) => void;
     hasCoralTeleport?: () => boolean;
+    hasGlassTeleport?: () => boolean;
+    unlockCoralTeleport?: () => void;
+    unlockGlassTeleport?: () => void;
     openTeleportMap?: () => void;
     getCoralLanternProgress?: () => LanternProgress;
     onCoralLanternToggled?: (zoneId: ZoneId, lanternId: string, isNowLit: boolean) => void;

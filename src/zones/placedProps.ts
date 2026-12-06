@@ -2262,22 +2262,59 @@ export function createPlacedProp(
                 },
             });
             const mapInteract = localToWorldXZ(x, z, yaw, s, 0.72, -0.22);
+            const isGlassZone = options?.lanternZoneId?.startsWith('glass_flats_') ?? false;
             interactables.push({
                 id: `placed_pavilion_map_${idSeed}`,
                 x: mapInteract.x,
                 z: mapInteract.z,
                 radius: 1.55 * Math.max(0.85, s),
                 cooldown: 0.6,
-                getLabel: () =>
-                    ctx.hasCoralTeleport?.() ? 'Open Wayfinder Map' : 'Inspect Wayfinder Map',
+                getLabel: () => {
+                    if (isGlassZone) {
+                        if (ctx.hasGlassTeleport?.()) return 'Open Wayfinder Map';
+                        const prog = ctx.getGlassLanternProgress?.();
+                        if (prog && prog.total > 0 && prog.lit >= prog.total) {
+                            return 'Awaken Salt Flats Wayfinder';
+                        }
+                        return 'Inspect Wayfinder Map';
+                    }
+                    if (ctx.hasCoralTeleport?.()) return 'Open Wayfinder Map';
+                    const prog = ctx.getCoralLanternProgress?.();
+                    if (prog && prog.total > 0 && prog.lit >= prog.total) {
+                        return 'Awaken Coral Wayfinder';
+                    }
+                    return 'Inspect Wayfinder Map';
+                },
                 action: () => {
+                    if (isGlassZone) {
+                        if (ctx.hasGlassTeleport?.()) {
+                            ctx.openTeleportMap?.();
+                            return;
+                        }
+                        const prog = ctx.getGlassLanternProgress?.();
+                        if (prog && prog.total > 0 && prog.lit >= prog.total) {
+                            ctx.unlockGlassTeleport?.();
+                            ctx.openTeleportMap?.();
+                        } else {
+                            const hint = prog ? ` (${prog.lit}/${prog.total})` : '';
+                            ctx.showToast(
+                                `Light all Glass Flats Mirror Lanterns${hint} to awaken this Wayfinder`,
+                            );
+                        }
+                        return;
+                    }
                     if (ctx.hasCoralTeleport?.()) {
                         ctx.openTeleportMap?.();
+                        return;
+                    }
+                    const prog = ctx.getCoralLanternProgress?.();
+                    if (prog && prog.total > 0 && prog.lit >= prog.total) {
+                        ctx.unlockCoralTeleport?.();
+                        ctx.openTeleportMap?.();
                     } else {
-                        const prog = ctx.getCoralLanternProgress?.();
                         const hint = prog ? ` (${prog.lit}/${prog.total})` : '';
                         ctx.showToast(
-                            `Light all Coral Isle lanterns${hint} to awaken the Wayfinder Map`,
+                            `Light all Coral Isle lanterns${hint} to awaken this Wayfinder`,
                         );
                     }
                 },

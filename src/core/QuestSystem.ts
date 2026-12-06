@@ -58,7 +58,11 @@ export interface QuestDefinition {
 const TERRACE_ZONE_ID = 'terraceMeadow';
 const CORAL_BEACH_ZONE_ID = 'coral_isle_beach';
 const CORAL_WOODS_HUB_ZONE_ID = 'coral_isle_woods';
+const CORAL_WOODS_PAVILION_ZONE_ID = 'coral_isle_innermost_woods';
+const CORAL_PAVILION_POS = { x: 0, z: -5.81 } as const;
 const FOREST_SHRINE_POS = { x: 0.4, z: -7.5 } as const;
+const GLASS_BASIN_ZONE_ID = 'glass_flats_basin';
+const GLASS_PAVILION_POS = { x: 0.89, z: -0.31 } as const;
 const ISLET_LANTERN_ID = 'islet';
 
 const TERRACE_MAIN_LANTERNS = LANTERN_PLACEMENTS.filter((l) => l.id !== ISLET_LANTERN_ID);
@@ -415,7 +419,7 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
         id: 'coral_woods_lanterns',
         evaluate(ctx) {
             if (!CORAL_WOODS_ZONES.includes(ctx.activeZoneId)) return null;
-            if (ctx.moonLevel < 2 || ctx.coralTeleportUnlocked) return null;
+            if (ctx.coralTeleportUnlocked) return null;
             const progress = ctx.getCoralLanternProgress();
             if (progress.total <= 0 || progress.lit >= progress.total) return null;
 
@@ -437,13 +441,43 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
         },
     },
     {
+        id: 'coral_woods_wayfinder',
+        evaluate(ctx) {
+            if (!CORAL_WOODS_ZONES.includes(ctx.activeZoneId)) return null;
+            if (ctx.coralTeleportUnlocked) return null;
+            const progress = ctx.getCoralLanternProgress();
+            if (progress.total <= 0 || progress.lit < progress.total) return null;
+
+            return {
+                id: 'coral_woods_wayfinder',
+                title: 'Awaken the Forest Wayfinder',
+                poeticHint: 'Awaken the pavilion wayfinder',
+                guidedMilestone:
+                    'All Coral Isle lanterns are lit. Inspect the Wayfinder Map at the Innermost Woods Tea Pavilion to unlock travel.',
+                canGuide: true,
+                resolveTarget(context) {
+                    if (!CORAL_WOODS_ZONES.includes(context.activeZoneId)) return null;
+                    if (context.activeZoneId === CORAL_WOODS_PAVILION_ZONE_ID) {
+                        const groundY =
+                            context.activeZone?.navigation.getSurfaceHeight(
+                                CORAL_PAVILION_POS.x,
+                                CORAL_PAVILION_POS.z,
+                                false,
+                            ) ?? 3.17;
+                        return { x: CORAL_PAVILION_POS.x, y: groundY + 1.2, z: CORAL_PAVILION_POS.z };
+                    }
+                    if (context.activeZoneId === CORAL_WOODS_HUB_ZONE_ID) {
+                        return transitionTarget(context, CORAL_WOODS_PAVILION_ZONE_ID);
+                    }
+                    return transitionTarget(context, CORAL_WOODS_HUB_ZONE_ID);
+                },
+            };
+        },
+    },
+    {
         id: 'glass_flats_approach',
         evaluate(ctx) {
             if (ctx.moonLevel < 2 || ctx.glassFlatsTeleportUnlocked) return null;
-            const coralProg = ctx.getCoralLanternProgress();
-            if (!ctx.coralTeleportUnlocked && coralProg.total > 0 && coralProg.lit < coralProg.total) {
-                return null;
-            }
             if (ctx.activeZoneId === 'glass_flats_beach' || GLASS_FLATS_ZONES.includes(ctx.activeZoneId)) {
                 return null;
             }
@@ -475,6 +509,34 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
         },
     },
     {
+        id: 'glass_flats_wisps',
+        evaluate(ctx) {
+            if (
+                ctx.activeZoneId !== 'glass_flats_beach' &&
+                !GLASS_FLATS_ZONES.includes(ctx.activeZoneId)
+            ) {
+                return null;
+            }
+            if (ctx.moonLevel !== 2 || !ctx.glassWisps) return null;
+            const { collected, offered, required } = ctx.glassWisps;
+            if (offered >= required) return null;
+            const ready = collected >= required;
+            return {
+                id: 'glass_flats_wisps',
+                title: 'Echoes of the Salt Flats',
+                poeticHint: ready ? 'Offer Glass Flats wisps at a Shrine' : 'Gather salt-flat wisps',
+                guidedMilestone: ready
+                    ? 'All Glass Flats wisps are gathered. Offer them at a Shrine alongside the Lunar Shard.'
+                    : 'Gather wandering wisps across Glass Flats to awaken Moon Level 3.',
+                detail: `Glass Flats wisps: ${Math.min(collected, required)} / ${required}`,
+                progress: { current: Math.min(collected, required), total: required },
+                canGuide: !ready && Boolean(ctx.resolveNearestWispTarget),
+                guideCostStarlight: 1,
+                resolveTarget: () => ctx.resolveNearestWispTarget?.() ?? null,
+            };
+        },
+    },
+    {
         id: 'glass_flats_lanterns',
         evaluate(ctx) {
             if (ctx.moonLevel < 2 || ctx.glassFlatsTeleportUnlocked) return null;
@@ -499,7 +561,45 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                 canGuide: true,
                 guideCostStarlight: 1,
                 resolveTarget: (context) =>
-                    resolveMultiZoneLanternTarget(context, GLASS_FLATS_ZONES, 'glass_flats_basin'),
+                    resolveMultiZoneLanternTarget(context, GLASS_FLATS_ZONES, GLASS_BASIN_ZONE_ID),
+            };
+        },
+    },
+    {
+        id: 'glass_flats_wayfinder',
+        evaluate(ctx) {
+            if (
+                ctx.activeZoneId !== 'glass_flats_beach' &&
+                !GLASS_FLATS_ZONES.includes(ctx.activeZoneId)
+            ) {
+                return null;
+            }
+            if (ctx.moonLevel < 2 || ctx.glassFlatsTeleportUnlocked) return null;
+            const progress = ctx.getGlassLanternProgress();
+            if (progress.total <= 0 || progress.lit < progress.total) return null;
+
+            return {
+                id: 'glass_flats_wayfinder',
+                title: 'Awaken the Salt Flats Wayfinder',
+                poeticHint: 'Awaken the basin wayfinder',
+                guidedMilestone:
+                    'All Glass Flats Mirror Lanterns are lit. Inspect the Wayfinder Map at the Starlight Mirror Basin Tea Pavilion to unlock travel.',
+                canGuide: true,
+                resolveTarget(context) {
+                    if (context.activeZoneId === GLASS_BASIN_ZONE_ID) {
+                        const groundY =
+                            context.activeZone?.navigation.getSurfaceHeight(
+                                GLASS_PAVILION_POS.x,
+                                GLASS_PAVILION_POS.z,
+                                false,
+                            ) ?? 0.96;
+                        return { x: GLASS_PAVILION_POS.x, y: groundY + 1.2, z: GLASS_PAVILION_POS.z };
+                    }
+                    if (context.activeZoneId === 'glass_flats_beach') {
+                        return transitionTarget(context, 'glass_flats_shoal');
+                    }
+                    return transitionTarget(context, GLASS_BASIN_ZONE_ID);
+                },
             };
         },
     },
@@ -518,28 +618,6 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                     'Enter the unsealed Mirror Gate in Zenith Spire and claim the Lunar Shard at its peak altar.',
                 canGuide: false,
                 resolveTarget: () => null,
-            };
-        },
-    },
-    {
-        id: 'glass_flats_wisps',
-        evaluate(ctx) {
-            if (ctx.moonLevel !== 2 || !ctx.glassWisps) return null;
-            const { collected, offered, required } = ctx.glassWisps;
-            if (offered >= required) return null;
-            const ready = collected >= required;
-            return {
-                id: 'glass_flats_wisps',
-                title: 'Echoes of the Salt Flats',
-                poeticHint: ready ? 'Offer Glass Flats wisps at a Shrine' : 'Gather salt-flat wisps',
-                guidedMilestone: ready
-                    ? 'All Glass Flats wisps are gathered. Offer them at a Shrine alongside the Lunar Shard.'
-                    : 'Gather wandering wisps across Glass Flats to awaken Moon Level 3.',
-                detail: `Glass Flats wisps: ${Math.min(collected, required)} / ${required}`,
-                progress: { current: Math.min(collected, required), total: required },
-                canGuide: !ready && Boolean(ctx.resolveNearestWispTarget),
-                guideCostStarlight: 1,
-                resolveTarget: () => ctx.resolveNearestWispTarget?.() ?? null,
             };
         },
     },
