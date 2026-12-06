@@ -1,5 +1,6 @@
 import {
     formatCountdown,
+    PAPER_BOAT_ITEM_ID,
     SHRINE_CATALOG,
     STILL_MIRROR_BLESSING_ID,
     WOODS_FOG_CLEAR_BLESSING_ID,
@@ -53,6 +54,7 @@ export class ShrineModal {
     private sunmotes = 0;
     private starlight = 0;
     private unlockedItems: ReadonlySet<string> = new Set();
+    private paperBoatCount = 0;
     private woodsFogClearRemainingMs = 0;
     private stillMirrorRemainingMs = 0;
     private lastBlessingCountdownKey = '';
@@ -113,10 +115,12 @@ export class ShrineModal {
         sunmotes: number,
         starlight: number,
         unlockedItems?: ReadonlySet<string>,
+        paperBoatCount?: number,
     ): void {
         this.sunmotes = sunmotes;
         this.starlight = starlight;
         if (unlockedItems) this.unlockedItems = unlockedItems;
+        if (typeof paperBoatCount === 'number') this.paperBoatCount = Math.max(0, paperBoatCount);
         if (this.elSunmotes) this.elSunmotes.textContent = String(sunmotes);
         if (this.elStarlight) this.elStarlight.textContent = String(starlight);
         if (this.isOpen()) this.render();
@@ -243,13 +247,15 @@ export class ShrineModal {
         for (const item of items) {
             const isFogBlessing = item.id === WOODS_FOG_CLEAR_BLESSING_ID;
             const isStillMirror = item.id === STILL_MIRROR_BLESSING_ID;
+            const isPaperBoat = item.id === PAPER_BOAT_ITEM_ID;
             const blessingRemainingMs = isFogBlessing
                 ? this.woodsFogClearRemainingMs
                 : isStillMirror
                   ? this.stillMirrorRemainingMs
                   : 0;
             const blessingActive = blessingRemainingMs > 0;
-            const owned = !isFogBlessing && !isStillMirror && this.unlockedItems.has(item.id);
+            const owned =
+                !isFogBlessing && !isStillMirror && !isPaperBoat && this.unlockedItems.has(item.id);
             const canAfford =
                 this.sunmotes >= item.costSunmotes && this.starlight >= item.costStarlight;
             const costParts: string[] = [];
@@ -262,8 +268,11 @@ export class ShrineModal {
 
             const info = document.createElement('div');
             info.className = 'min-w-0';
+            const ownedBadge = isPaperBoat
+                ? `<span class="ml-1.5 text-[10px] uppercase tracking-[0.12em] text-[#89b8ff]/90 tabular-nums">Owned: ${this.paperBoatCount}</span>`
+                : '';
             info.innerHTML = `
-                <div class="text-xs font-medium text-[#f8f5ee]">${item.label}</div>
+                <div class="text-xs font-medium text-[#f8f5ee]">${item.label}${ownedBadge}</div>
                 <div class="text-[11px] text-white/60 leading-snug mt-0.5">${item.description}</div>
             `;
             card.appendChild(info);

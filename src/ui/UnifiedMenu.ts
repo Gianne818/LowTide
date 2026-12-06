@@ -1,11 +1,12 @@
-export type MenuTab = 'settings' | 'moments';
-type MenuSection = 'camera' | 'graphics' | 'controls' | 'audio' | 'account' | 'moments';
+export type MenuTab = 'settings' | 'moments' | 'inbox';
+export type MenuSection = 'camera' | 'graphics' | 'controls' | 'audio' | 'account' | 'inbox' | 'moments';
 
 export interface UnifiedMenuCallbacks {
     readonly onBeforeOpen: () => void;
     readonly onClose: () => void;
     readonly onOpenChange: (open: boolean) => void;
     readonly onTabChange: (tab: MenuTab) => void;
+    readonly onSectionChange?: (section: MenuSection) => void;
 }
 
 interface SectionMeta {
@@ -19,6 +20,7 @@ const SECTION_META: Record<MenuSection, SectionMeta> = {
     controls: { title: 'Controls', subtitle: 'Keyboard, touch and instrument shortcuts' },
     audio: { title: 'Soundscape', subtitle: 'Balance music, tide, wind, chimes and foley' },
     account: { title: 'Account', subtitle: 'Cloud wanderer profile and journey progress' },
+    inbox: { title: 'Inbox', subtitle: 'Keepsake letters & memories saved along the tides' },
     moments: { title: 'Moments', subtitle: 'Quiet moments gathered across the valley' },
 };
 
@@ -28,6 +30,7 @@ const SECTION_ORDER: readonly MenuSection[] = [
     'controls',
     'audio',
     'account',
+    'inbox',
     'moments',
 ];
 
@@ -38,6 +41,7 @@ export class UnifiedMenu {
     private readonly elSubtitle = document.getElementById('menu-subtitle');
     private readonly elScroll = document.getElementById('menu-content-scroll');
     private readonly elMomentsDot = document.getElementById('menu-moments-dot');
+    private readonly elInboxDot = document.getElementById('menu-inbox-dot');
     private readonly navButtons = Array.from(
         document.querySelectorAll<HTMLButtonElement>('[data-menu-section]'),
     );
@@ -73,12 +77,18 @@ export class UnifiedMenu {
         this.elMomentsDot?.classList.toggle('hidden', unclaimedCount <= 0);
     }
 
+    public setInboxBadge(unreadCount: number): void {
+        this.elInboxDot?.classList.toggle('hidden', unreadCount <= 0);
+    }
+
     isOpen(): boolean {
         return this.el ? !this.el.classList.contains('panel-hidden') : false;
     }
 
     getTab(): MenuTab {
-        return this.currentSection === 'moments' ? 'moments' : 'settings';
+        if (this.currentSection === 'moments') return 'moments';
+        if (this.currentSection === 'inbox') return 'inbox';
+        return 'settings';
     }
 
     open(tab?: MenuTab): void {
@@ -103,7 +113,9 @@ export class UnifiedMenu {
     }
 
     setTab(tab: MenuTab): void {
-        this.setSection(tab === 'moments' ? 'moments' : this.lastSettingsSection);
+        if (tab === 'moments') this.setSection('moments');
+        else if (tab === 'inbox') this.setSection('inbox');
+        else this.setSection(this.lastSettingsSection);
     }
 
     private setSection(section: MenuSection): void {
@@ -128,5 +140,6 @@ export class UnifiedMenu {
 
         if (this.elScroll) this.elScroll.scrollTop = 0;
         this.callbacks.onTabChange(this.getTab());
+        this.callbacks.onSectionChange?.(section);
     }
 }

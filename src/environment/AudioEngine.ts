@@ -24,6 +24,7 @@ export type AudioQuality = 'low' | 'medium' | 'high';
 
 interface ActiveUkuleleVoice {
     readonly osc: OscillatorNode;
+    readonly extraOsc?: OscillatorNode;
     readonly env: GainNode;
     endTime: number;
 }
@@ -87,6 +88,8 @@ export class AudioEngine {
         instrumentRev: GainNode;
         instrumentIn: GainNode;
         ocarinaIn: GainNode;
+        instEchoSend: GainNode;
+        instEchoRevSend: GainNode;
     } | null = null;
 
     private gains: {
@@ -115,6 +118,7 @@ export class AudioEngine {
     private enabled = true;
     private quality: AudioQuality = 'high';
     private mix: SoundscapeMix = { ...DEFAULT_SOUNDSCAPE_MIX };
+    private instrumentEcho = 0;
     private chimeTimer = 3.5;
     private cricketTimer = 1.2;
     private waveTimer = 1.4;
@@ -239,6 +243,58 @@ export class AudioEngine {
             ocarinaIn.connect(ocarinaRevSend);
             ocarinaRevSend.connect(instrumentRev);
 
+            // Zone-driven stereo echo & reverb sustain send shared by all instruments (zero per-note nodes)
+            const instEchoSend = ctx.createGain();
+            instEchoSend.gain.value = this.instrumentEcho * 0.36;
+            const instEchoRevSend = ctx.createGain();
+            instEchoRevSend.gain.value = this.instrumentEcho * 0.42;
+
+            instBodyRes.connect(instEchoSend);
+            ocarinaIn.connect(instEchoSend);
+            instBodyRes.connect(instEchoRevSend);
+            ocarinaIn.connect(instEchoRevSend);
+            instEchoRevSend.connect(instrumentRev);
+
+            const echoDelayL = ctx.createDelay(0.6);
+            echoDelayL.delayTime.value = 0.27;
+            const echoLpL = ctx.createBiquadFilter();
+            echoLpL.type = 'lowpass';
+            echoLpL.frequency.value = 2600;
+            const echoFbL = ctx.createGain();
+            echoFbL.gain.value = 0.42;
+            const echoPanL = ctx.createStereoPanner();
+            echoPanL.pan.value = -0.38;
+
+            instEchoSend.connect(echoDelayL);
+            echoDelayL.connect(echoLpL);
+            echoLpL.connect(echoFbL);
+            echoFbL.connect(echoDelayL);
+            echoLpL.connect(echoPanL);
+            echoPanL.connect(instrument);
+
+            const echoDelayR = ctx.createDelay(0.75);
+            echoDelayR.delayTime.value = 0.41;
+            const echoLpR = ctx.createBiquadFilter();
+            echoLpR.type = 'lowpass';
+            echoLpR.frequency.value = 2150;
+            const echoFbR = ctx.createGain();
+            echoFbR.gain.value = 0.38;
+            const echoPanR = ctx.createStereoPanner();
+            echoPanR.pan.value = 0.38;
+
+            instEchoSend.connect(echoDelayR);
+            echoDelayR.connect(echoLpR);
+            echoLpR.connect(echoFbR);
+            echoFbR.connect(echoDelayR);
+            echoLpR.connect(echoPanR);
+            echoPanR.connect(instrument);
+
+            const echoToRev = ctx.createGain();
+            echoToRev.gain.value = 0.32;
+            echoLpL.connect(echoToRev);
+            echoLpR.connect(echoToRev);
+            echoToRev.connect(instrumentRev);
+
             this.buses = {
                 ambience,
                 chimes,
@@ -247,6 +303,8 @@ export class AudioEngine {
                 instrumentRev,
                 instrumentIn: instBodyRes,
                 ocarinaIn,
+                instEchoSend,
+                instEchoRevSend,
             };
             this.ukuleleWave = this.buildUkuleleWave(ctx);
             this.ocarinaWave = this.buildOcarinaWave(ctx);
@@ -1402,6 +1460,16 @@ export class AudioEngine {
         this.trackOneShot(tail + 0.12);
     }
 
+    /** Enable or disable zone-based spatial echo and note sustain for playable instruments (0 = dry, 1 = lush echo). */
+    public setInstrumentEcho(amount01: number): void {
+        const clamped = Math.max(0, Math.min(1, amount01));
+        this.instrumentEcho = clamped;
+        if (!this.ctx || !this.buses) return;
+        const now = this.ctx.currentTime;
+        this.buses.instEchoSend.gain.setTargetAtTime(clamped * 0.36, now, 0.25);
+        this.buses.instEchoRevSend.gain.setTargetAtTime(clamped * 0.42, now, 0.25);
+    }
+
     public playInstrumentNote(id: InstrumentId, midiNote: number, x?: number, z?: number): void {
         if (id === 'ocarina') {
             this.playOcarinaNote(midiNote, x, z);
@@ -1424,6 +1492,7 @@ export class AudioEngine {
                 oldest.env.gain.cancelScheduledValues(now);
                 oldest.env.gain.setTargetAtTime(0, now, 0.005);
                 oldest.osc.stop(now + 0.028);
+                oldest.extraOsc?.stop(now + 0.028);
             } catch {
                 // Ignore already-stopped oscillator
             }
@@ -1466,7 +1535,8 @@ export class AudioEngine {
         this.prepareInstrumentVoice(now, budget.maxVoices);
 
         const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
-        const decay = Math.max(0.72, Math.min(1.35, 1.3 - (midiNote - 55) * 0.014));
+        const sustainMult = 1 + this.instrumentEcho * 0.55;
+        const decay = Math.max(0.72, Math.min(1.35, 1.3 - (midiNote - 55) * 0.014)) * sustainMult;
 
         // Plucked string brightness sweep into shared wooden body resonance & reverb bus
         const pluckFilter = ctx.createBiquadFilter();
@@ -1525,7 +1595,8 @@ export class AudioEngine {
         this.prepareInstrumentVoice(now, budget.maxVoices);
 
         const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
-        const decay = 1.05;
+        const sustainMult = 1 + this.instrumentEcho * 0.55;
+        const decay = 1.05 * sustainMult;
 
         const osc = ctx.createOscillator();
         if (this.ocarinaWave) {
@@ -1578,8 +1649,10 @@ export class AudioEngine {
         this.prepareInstrumentVoice(now, budget.maxVoices);
 
         const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
-        const decay = Math.max(0.85, Math.min(1.55, 1.5 - (midiNote - 55) * 0.015));
+        const sustainMult = 1 + this.instrumentEcho * 0.55;
+        const decay = Math.max(1.15, Math.min(1.95, 1.85 - (midiNote - 55) * 0.016)) * sustainMult;
 
+        // Pure singing glass fundamental
         const osc = ctx.createOscillator();
         if (this.kalimbaWave) {
             osc.setPeriodicWave(this.kalimbaWave);
@@ -1590,17 +1663,54 @@ export class AudioEngine {
 
         const env = ctx.createGain();
         env.gain.setValueAtTime(0.0001, now);
-        env.gain.exponentialRampToValueAtTime(0.24, now + 0.0025);
-        env.gain.exponentialRampToValueAtTime(0.08, now + 0.12);
+        env.gain.exponentialRampToValueAtTime(0.21, now + 0.0035);
+        env.gain.exponentialRampToValueAtTime(0.115, now + 0.18);
         env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
 
+        // Inharmonic crystalline tine overtone (~2.92x cantilevered glass/metal tine partial)
+        const tineFreq = Math.min(9600, freq * 2.92);
+        const tineOsc = ctx.createOscillator();
+        tineOsc.type = 'sine';
+        tineOsc.frequency.setValueAtTime(tineFreq, now);
+
+        const tineDecay = Math.min(0.36, 0.24 * sustainMult);
+        const tineGain = ctx.createGain();
+        tineGain.gain.setValueAtTime(0.0001, now);
+        tineGain.gain.exponentialRampToValueAtTime(0.072, now + 0.002);
+        tineGain.gain.exponentialRampToValueAtTime(0.0001, now + tineDecay);
+
+        const voiceOut = ctx.createGain();
         osc.connect(env);
-        this.connectInstrumentOutput(env, this.buses.ocarinaIn, x, z);
+        env.connect(voiceOut);
+        tineOsc.connect(tineGain);
+        tineGain.connect(voiceOut);
+
+        // Crisp thumbnail-on-glass tine flick transient under light load
+        if (this.whiteBuf && this.ukuleleVoices.length <= budget.pluckNoiseCutoff) {
+            const flick = ctx.createBufferSource();
+            flick.buffer = this.whiteBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.value = Math.min(6400, Math.max(2600, freq * 4.8));
+            bp.Q.value = 4.2;
+            const fg = ctx.createGain();
+            fg.gain.setValueAtTime(0.0005, now);
+            fg.gain.exponentialRampToValueAtTime(0.055, now + 0.0015);
+            fg.gain.exponentialRampToValueAtTime(0.0001, now + 0.014);
+            flick.connect(bp);
+            bp.connect(fg);
+            fg.connect(voiceOut);
+            flick.start(now, Math.random() * 0.5, 0.018);
+        }
+
+        this.connectInstrumentOutput(voiceOut, this.buses.ocarinaIn, x, z);
 
         const endTime = now + decay + 0.04;
         osc.start(now);
         osc.stop(endTime);
-        this.ukuleleVoices.push({ osc, env, endTime });
+        tineOsc.start(now);
+        tineOsc.stop(now + tineDecay + 0.03);
+        this.ukuleleVoices.push({ osc, extraOsc: tineOsc, env: voiceOut, endTime });
     }
 
     public dispose(): void {
@@ -1675,12 +1785,11 @@ export class AudioEngine {
     }
 
     private buildKalimbaWave(ctx: AudioContext): PeriodicWave {
-        const real = new Float32Array(8);
-        const imag = new Float32Array(8);
+        const real = new Float32Array(4);
+        const imag = new Float32Array(4);
         imag[1] = 1.0;
-        imag[2] = 0.22;
-        imag[4] = 0.08;
-        imag[6] = 0.03;
+        imag[2] = 0.04;
+        imag[3] = 0.012;
         return ctx.createPeriodicWave(real, imag);
     }
 

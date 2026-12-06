@@ -124,8 +124,8 @@
     {
       "type": "desertFlora",
       "variant": "DryScrub",
-      "x": 8.62,
-      "y": 5.42,
+      "x": 7.9,
+      "y": 3.82,
       "z": 4.01
     },
     {
@@ -241,6 +241,20 @@
       "x": 6.72,
       "y": 0.47,
       "z": -25.87
+    },
+    {
+      "type": "paperBoat",
+      "variant": "Parchment",
+      "x": -2.6,
+      "y": 0.44,
+      "z": 8.4,
+      "rotation": [
+        0,
+        1.25,
+        0
+      ],
+      "message": "\"Quiet dunes under moonlight — proof of how far we wandered together.\"\n\n\nThree years in, and we are now in our third island. Remember that time sa IT park na ana ka kumpletuhon nato ang map mag draw tag new one every month? wla man to madayon whaha kani nalang. More new places for us to explore in our lives pud :>",
+      "specialOnly": true
     }
   ],
   "terrainDelta": [

@@ -648,6 +648,20 @@
       "x": 9.08,
       "y": 0.36,
       "z": 26.85
+    },
+    {
+      "type": "paperBoat",
+      "variant": "Starlight",
+      "x": -3.89,
+      "y": 0.44,
+      "z": -9.69,
+      "rotation": [
+        0,
+        -0.9,
+        0
+      ],
+      "message": "\"Standing at the edge of the forest, looking out toward the horizon you made silver.\"\n\nYou are the silver lining in all my horizons. If a face could launch a thousand ships, then I am to go wherever the silver lining is.",
+      "specialOnly": true
     }
   ],
   "terrainDelta": [

@@ -32,6 +32,21 @@ export interface RoomScryProp {
     readonly yaw: number;
 }
 
+export interface RoomPaperBoat {
+    readonly id: string;
+    readonly ownerUserId: string;
+    readonly ownerName: string;
+    readonly zoneId: string;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly yaw: number;
+    readonly message: string;
+    readonly visibility: 'public' | 'friends';
+    readonly variant: 'Parchment' | 'Starlight' | 'Blush';
+    readonly createdAt: number;
+}
+
 export interface RoomWorldState {
     readonly lanterns: Record<string, readonly string[]>;
     readonly woodsFogClearRemainingMs: number;
@@ -49,6 +64,7 @@ export interface RoomClientCallbacks {
         serverNow?: number,
         world?: RoomWorldState,
         scryProps?: readonly RoomScryProp[],
+        paperBoats?: readonly RoomPaperBoat[],
     ) => void;
     readonly onPlayerJoin?: (player: RoomPlayerState) => void;
     readonly onPlayerLeave?: (userId: string) => void;
@@ -81,6 +97,8 @@ export interface RoomClientCallbacks {
     readonly onWorldTide?: (fromUserId: string, highTide: boolean) => void;
     readonly onScryPropPlace?: (prop: RoomScryProp) => void;
     readonly onScryPropRemove?: (ownerUserId: string) => void;
+    readonly onPaperBoatPlace?: (boat: RoomPaperBoat) => void;
+    readonly onPaperBoatRemove?: (boatId: string) => void;
 }
 
 const RAW_WS_URL = (import.meta.env.VITE_ROOM_WS_URL ?? '').trim().replace(/\/+$/, '');
@@ -260,6 +278,16 @@ export class RoomClient {
         this.sendRaw({ type: 'scry_prop_remove' });
     }
 
+    public sendPaperBoatPlace(
+        boat: Omit<RoomPaperBoat, 'ownerUserId' | 'ownerName' | 'createdAt'>,
+    ): void {
+        this.sendRaw({ type: 'paper_boat_place', ...boat });
+    }
+
+    public sendPaperBoatRemove(boatId: string): void {
+        this.sendRaw({ type: 'paper_boat_remove', boatId });
+    }
+
     private setStatus(next: RoomConnectionStatus): void {
         if (this.status === next) return;
         this.status = next;
@@ -345,8 +373,18 @@ export class RoomClient {
                 const scryProps = Array.isArray(msg.scryProps)
                     ? (msg.scryProps as RoomScryProp[])
                     : undefined;
+                const paperBoats = Array.isArray(msg.paperBoats)
+                    ? (msg.paperBoats as RoomPaperBoat[])
+                    : undefined;
                 if (this.selfUserId) {
-                    this.callbacks.onWelcome?.(this.selfUserId, players, serverNow, world, scryProps);
+                    this.callbacks.onWelcome?.(
+                        this.selfUserId,
+                        players,
+                        serverNow,
+                        world,
+                        scryProps,
+                        paperBoats,
+                    );
                 }
                 break;
             }
@@ -553,6 +591,45 @@ export class RoomClient {
             case 'scry_prop_remove': {
                 if (typeof msg.ownerUserId === 'string') {
                     this.callbacks.onScryPropRemove?.(msg.ownerUserId);
+                }
+                break;
+            }
+            case 'paper_boat_place': {
+                const b = msg.boat as Partial<RoomPaperBoat> | undefined;
+                if (
+                    b &&
+                    typeof b.id === 'string' &&
+                    typeof b.ownerUserId === 'string' &&
+                    typeof b.zoneId === 'string' &&
+                    typeof b.message === 'string' &&
+                    typeof b.x === 'number' &&
+                    typeof b.y === 'number' &&
+                    typeof b.z === 'number' &&
+                    typeof b.yaw === 'number'
+                ) {
+                    this.callbacks.onPaperBoatPlace?.({
+                        id: b.id,
+                        ownerUserId: b.ownerUserId,
+                        ownerName: typeof b.ownerName === 'string' ? b.ownerName : 'Wanderer',
+                        zoneId: b.zoneId,
+                        x: b.x,
+                        y: b.y,
+                        z: b.z,
+                        yaw: b.yaw,
+                        message: b.message,
+                        visibility: b.visibility === 'friends' ? 'friends' : 'public',
+                        variant:
+                            b.variant === 'Starlight' || b.variant === 'Blush'
+                                ? b.variant
+                                : 'Parchment',
+                        createdAt: typeof b.createdAt === 'number' ? b.createdAt : Date.now(),
+                    });
+                }
+                break;
+            }
+            case 'paper_boat_remove': {
+                if (typeof msg.boatId === 'string') {
+                    this.callbacks.onPaperBoatRemove?.(msg.boatId);
                 }
                 break;
             }

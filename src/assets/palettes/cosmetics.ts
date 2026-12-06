@@ -33,6 +33,9 @@ export const OCARINA_COST_STARLIGHT = 15;
 export const SCRYING_CRYSTAL_ITEM_ID = 'scryingCrystal';
 export const SCRYING_CRYSTAL_COST_STARLIGHT = 20;
 
+export const PAPER_BOAT_ITEM_ID = 'paperBoat';
+export const PAPER_BOAT_COST_STARLIGHT = 1;
+
 export const INSTRUMENT_IDS = ['ukulele', 'ocarina', 'glassKalimba'] as const;
 
 export type InstrumentId = (typeof INSTRUMENT_IDS)[number];
@@ -201,6 +204,24 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         description: 'Placeable reflection glass — set it down in the world and invite Level 3 friends to watch along',
         costSunmotes: 0,
         costStarlight: SCRYING_CRYSTAL_COST_STARLIGHT,
+    },
+    {
+        id: PAPER_BOAT_ITEM_ID,
+        category: 'blessings',
+        shrineKind: 'forest',
+        label: 'Paper Boat',
+        description: 'Fold a note (up to 200 characters) and set it afloat on the water for friends or all wanderers',
+        costSunmotes: 0,
+        costStarlight: PAPER_BOAT_COST_STARLIGHT,
+    },
+    {
+        id: PAPER_BOAT_ITEM_ID,
+        category: 'blessings',
+        shrineKind: 'salt',
+        label: 'Paper Boat',
+        description: 'Fold a note (up to 200 characters) and set it afloat on the water for friends or all wanderers',
+        costSunmotes: 0,
+        costStarlight: PAPER_BOAT_COST_STARLIGHT,
     },
 ];
 

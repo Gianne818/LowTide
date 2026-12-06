@@ -1022,6 +1022,20 @@
       "x": -83.46,
       "y": 0.24,
       "z": -10.33
+    },
+    {
+      "type": "paperBoat",
+      "variant": "Blush",
+      "x": -4.2,
+      "y": 0.44,
+      "z": 5.48,
+      "rotation": [
+        0,
+        -0.45,
+        0
+      ],
+      "message": "\"Warm sand, drifting shells, and the hush of a new island waiting ahead.\nThere's no other person I'd wish to experience this with more than you.\"\n\nIn all the joys and sorrows that we have experienced together, the moments of longing kay gimingaw nimo, and times where we are angry and fighting, I only want to share all those experiences with you.",
+      "specialOnly": true
     }
   ],
   "terrainDelta": [

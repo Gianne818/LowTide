@@ -75,8 +75,8 @@
     {
       "type": "minnows",
       "x": 1.45,
-      "y": 0,
-      "z": 3.25
+      "y": -0.03,
+      "z": 5.49
     },
     {
       "type": "starfish",
@@ -113,6 +113,20 @@
       "x": -3.94,
       "y": -0.36,
       "z": 3.57
+    },
+    {
+      "type": "paperBoat",
+      "variant": "Starlight",
+      "x": 1.17,
+      "y": 0.44,
+      "z": 2.5,
+      "rotation": [
+        0,
+        0.35,
+        0
+      ],
+      "message": "\"Sky and sea folding into one mirror beneath our feet.\"\n\nMe and you and you and me and we. We've been together for so long  nga murag feel ko female version ka nako and ako male version nimo hwahaha",
+      "specialOnly": true
     }
   ],
   "terrainDelta": [

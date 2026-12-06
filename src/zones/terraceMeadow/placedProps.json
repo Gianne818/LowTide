@@ -39,6 +39,20 @@
       "x": 16.54,
       "y": -0.25,
       "z": 22.77
+    },
+    {
+      "type": "paperBoat",
+      "variant": "Parchment",
+      "x": 1.15,
+      "y": 0.44,
+      "z": 7.1,
+      "rotation": [
+        0,
+        0.55,
+        0
+      ],
+      "message": "\"Where the first lantern woke by the shore, where the first gifts of our moments began — every step since then began right here.\"\n\nHappy 3rd anniversary my love! Hope you enjoyed the gameplay (hopefully not so labad sa ulo), and hope you'll enjoy this little traceback style hehe. Bear with me here whahahah.",
+      "specialOnly": true
     }
   ],
   "fogMask": [

@@ -56,6 +56,10 @@ export interface SceneEditorDeps {
     readonly getTimeOfDaySeconds?: () => number | null;
     readonly getLiveCycleSeconds?: () => number;
     readonly setTimeOfDaySeconds?: (seconds: number | null) => void;
+    readonly getMoonLevel?: () => 1 | 2 | 3;
+    readonly setMoonLevel?: (level: 1 | 2 | 3) => void;
+    readonly isSpecialBoatPlayer?: () => boolean;
+    readonly replayQuest?: (questId: string) => void;
     readonly onBeforeSave?: () => void;
     readonly onSaveError?: () => void;
 }
@@ -92,6 +96,11 @@ export function serializePlacedProp(
     const p = entry.object.position;
     const rotation = serializeRotation(entry.object);
     const scale = r2(entry.object.scale.x);
+    const boatMsg =
+        typeof entry.object.userData.boatMessage === 'string'
+            ? entry.object.userData.boatMessage.trim()
+            : '';
+    const specialOnly = Boolean(entry.object.userData.specialBoatOnly);
     return {
         type: entry.kind as PrefabKind,
         ...(entry.variant ? { variant: entry.variant } : {}),
@@ -100,6 +109,8 @@ export function serializePlacedProp(
         z: r2(p.z),
         ...(rotation ? { rotation } : {}),
         ...(Math.abs(scale - 1) > 0.005 ? { scale } : {}),
+        ...(boatMsg ? { message: boatMsg } : {}),
+        ...(specialOnly ? { specialOnly: true } : {}),
     };
 }
 
@@ -133,6 +144,10 @@ export class SceneEditor {
     private readonly snapInput: HTMLInputElement;
     private readonly propReadout: HTMLPreElement;
     private readonly propDeleteBtn: HTMLButtonElement;
+    private readonly boatMsgCard: HTMLDivElement;
+    private readonly boatMsgInput: HTMLTextAreaElement;
+    private readonly boatSpecialInput: HTMLInputElement;
+    private readonly moonLevelButtons = new Map<1 | 2 | 3, HTMLButtonElement>();
 
     private readonly terrainEraseInput: HTMLInputElement;
     private readonly fogThicknessInput: HTMLInputElement;
@@ -264,7 +279,36 @@ export class SceneEditor {
         this.propReadout = this.el('pre', 'lt-readout');
         this.propDeleteBtn = this.btn('Delete Selected', 'lt-btn lt-btn-danger', () => this.deleteSelected());
         this.propDeleteBtn.style.display = 'none';
-        selCard.append(this.propReadout, this.propDeleteBtn);
+
+        this.boatMsgCard = this.el('div', 'lt-card');
+        this.boatMsgCard.style.display = 'none';
+        this.boatMsgInput = this.el('textarea', 'lt-textarea');
+        this.boatMsgInput.placeholder = 'Paper boat message...';
+        this.boatMsgInput.maxLength = 400;
+        this.boatMsgInput.rows = 3;
+        this.boatMsgInput.addEventListener('input', () => {
+            if (!this.selected) return;
+            this.selected.userData.boatMessage = this.boatMsgInput.value;
+            const entry = this.tracked.get(this.selected);
+            if (entry) entry.dirty = true;
+            this.setDirty(true);
+        });
+        const specialCheck = this.checkbox('Special quest emails only', false);
+        this.boatSpecialInput = specialCheck.input;
+        this.boatSpecialInput.addEventListener('change', () => {
+            if (!this.selected) return;
+            this.selected.userData.specialBoatOnly = this.boatSpecialInput.checked;
+            const entry = this.tracked.get(this.selected);
+            if (entry) entry.dirty = true;
+            this.setDirty(true);
+        });
+        this.boatMsgCard.append(
+            this.textEl('span', 'lt-label', 'Paper Boat Note'),
+            this.boatMsgInput,
+            specialCheck.label,
+        );
+
+        selCard.append(this.propReadout, this.boatMsgCard, this.propDeleteBtn);
 
         propsPane.append(spawnSec, xformSec, selCard);
         this.tabPanes.set('props', propsPane);
@@ -496,6 +540,36 @@ export class SceneEditor {
         this.starlightInput = starRow.input;
         resCard.append(sunRow.row, starRow.row);
 
+        const moonCard = this.el('div', 'lt-card');
+        moonCard.append(this.textEl('span', 'lt-label', 'Moon Level'));
+        const moonGrid = this.el('div', 'lt-grid-3');
+        for (const lv of [1, 2, 3] as const) {
+            const b = this.btn(`Lv ${lv}`, 'lt-btn', () => {
+                this.deps.setMoonLevel?.(lv);
+                this.syncMoonLevelUi();
+            });
+            this.moonLevelButtons.set(lv, b);
+            moonGrid.appendChild(b);
+        }
+        moonCard.append(moonGrid);
+
+        const questReplayCard = this.el('div', 'lt-card');
+        questReplayCard.append(this.textEl('span', 'lt-label', 'Replay Quest'));
+        const questReplayRow = this.el('div', 'lt-row');
+        const questSelect = this.selectEl();
+        questSelect.add(new Option('Trace Back Your Steps (Paper Boats)', 'trace_steps_paper_boats'));
+        questSelect.add(new Option('Terrace Meadow Lanterns', 'terrace_main_lanterns'));
+        questSelect.add(new Option('Coral Isle Woods (Moon Lv 2)', 'coral_woods_wisps'));
+        questSelect.add(new Option('Glass Flats & Shard (Moon Lv 3)', 'glass_flats_approach'));
+        questReplayRow.append(
+            questSelect,
+            this.btn('Replay', 'lt-btn lt-btn-primary', () => {
+                this.deps.replayQuest?.(questSelect.value);
+                this.syncMoonLevelUi();
+            }),
+        );
+        questReplayCard.append(questReplayRow);
+
         const resetCooldownBtn = this.btn('Reset Moon Cooldowns', 'lt-btn', () => {
             this.deps.resetCooldowns?.();
         });
@@ -548,7 +622,7 @@ export class SceneEditor {
             timePresets.append(b);
         });
         timeCard.append(timeHeader, timeSliderRow, timePresets);
-        previewSec.append(walkRow.label, noClipRow.label, tideRow.label, speedRow, resCard, resetCooldownBtn, timeCard);
+        previewSec.append(walkRow.label, noClipRow.label, tideRow.label, speedRow, resCard, moonCard, questReplayCard, resetCooldownBtn, timeCard);
 
         worldPane.append(zoneSec, previewSec, regionSec, spSec);
         this.tabPanes.set('world', worldPane);
@@ -686,6 +760,7 @@ export class SceneEditor {
             this.starlightInput.value = String(res.starlight);
         }
         this.highTideInput.checked = this.deps.getHighTide?.() ?? true;
+        this.syncMoonLevelUi();
         this.syncTimeOfDayUi();
         this.hydrateZoneProps();
         this.syncZoneDropdowns();
@@ -711,9 +786,18 @@ export class SceneEditor {
         this.viewport.syncGridOverlay(zone, this.active, this.tool);
         this.spawnToggleBtn.classList.toggle('active', showSpawns);
         if (zone) {
+            const isSpecialPlayer = Boolean(this.deps.isSpecialBoatPlayer?.());
             zone.root.traverse((obj) => {
                 if (obj.userData.editorOnlyVisual) obj.visible = this.active;
+                if (obj.userData.specialBoatOnly) obj.visible = this.active || isSpecialPlayer;
             });
+        }
+    }
+
+    private syncMoonLevelUi(): void {
+        const cur = this.deps.getMoonLevel?.() ?? 1;
+        for (const [lv, btn] of this.moonLevelButtons) {
+            btn.classList.toggle('active', lv === cur);
         }
     }
 
@@ -1266,6 +1350,7 @@ export class SceneEditor {
         this.spawnFromCard.style.display = 'none';
         this.momentForm.style.display = 'none';
         this.propDeleteBtn.style.display = 'none';
+        this.boatMsgCard.style.display = 'none';
 
         if (!obj) {
             this.viewport.controls.detach();
@@ -1298,7 +1383,13 @@ export class SceneEditor {
             }
         } else {
             if (this.activeTab !== 'props') this.setTab('props');
-            this.propDeleteBtn.style.display = this.tracked.get(obj)?.saveable ? 'inline-flex' : 'none';
+            const entry = this.tracked.get(obj);
+            this.propDeleteBtn.style.display = entry?.saveable ? 'inline-flex' : 'none';
+            if (entry?.kind === 'paperBoat') {
+                this.boatMsgCard.style.display = 'flex';
+                this.boatMsgInput.value = String(obj.userData.boatMessage ?? '');
+                this.boatSpecialInput.checked = Boolean(obj.userData.specialBoatOnly);
+            }
         }
         this.renderMomentList();
         this.updateReadout();

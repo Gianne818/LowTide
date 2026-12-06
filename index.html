@@ -636,6 +636,16 @@
                     </svg>
                     <span>Account</span>
                 </button>
+                <button type="button" class="menu-nav-item" data-menu-section="inbox" role="tab"
+                    aria-selected="false">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                        <path d="M3 8l9 6 9-6" />
+                    </svg>
+                    <span>Inbox</span>
+                    <span id="menu-inbox-dot" class="menu-nav-dot hidden" aria-hidden="true"></span>
+                </button>
                 <span class="menu-nav-divider" aria-hidden="true"></span>
                 <button type="button" class="menu-nav-item" data-menu-section="moments" role="tab"
                     aria-selected="false">
@@ -903,6 +913,22 @@
                         <button id="btn-reset-progress" type="button" class="menu-action-btn is-danger">Reset
                             Progress</button>
                     </div>
+                </div>
+
+                <!-- Inbox -->
+                <div id="menu-section-inbox" class="menu-section hidden">
+                    <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/8">
+                        <span class="text-[13px] text-[#f4f1e8]/65">Saved Keepsake Letters</span>
+                        <span id="inbox-summary" class="text-[13px] text-[#89b8ff] tabular-nums font-medium">0
+                            archived</span>
+                    </div>
+                    <div id="inbox-empty" class="py-8 text-center">
+                        <p class="serif-title text-lg text-[#fbf8f1]">Your inbox is quiet</p>
+                        <p class="text-xs leading-relaxed text-white/55 mt-1.5 max-w-[280px] mx-auto">
+                            Keepsake notes gathered along special journeys will be archived here.
+                        </p>
+                    </div>
+                    <div id="inbox-list" class="space-y-3"></div>
                 </div>
 
                 <!-- Moments -->
@@ -1219,6 +1245,125 @@
                     Share Screen
                 </button>
             </div>
+        </div>
+    </aside>
+
+    <!-- Paper Boat Compose Modal (Placeable Note Boat) -->
+    <aside id="paper-boat-compose-modal" role="dialog" aria-modal="true" aria-labelledby="paper-boat-compose-title"
+        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-2rem)] max-w-[420px] max-h-[calc(100dvh-2rem)] overflow-y-auto cozy-scroll glass-drawer p-5 sm:p-6 panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-3.5 mb-4 border-b border-white/8">
+            <div>
+                <h2 id="paper-boat-compose-title" class="serif-title text-[24px] font-medium text-[#fcfaf5] leading-tight">
+                    Fold a Paper Boat
+                </h2>
+                <p id="paper-boat-compose-subtitle" class="text-[12.5px] text-white/60 mt-0.5">
+                    Leave a note drifting on the tide
+                </p>
+            </div>
+            <button id="btn-close-paper-boat-compose" type="button" aria-label="Close Paper Boat Composer"
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <form id="paper-boat-compose-form" class="space-y-4">
+            <div>
+                <div class="flex items-center justify-between mb-1.5">
+                    <label for="paper-boat-compose-input"
+                        class="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">
+                        Message
+                    </label>
+                    <span id="paper-boat-char-count" class="text-[11px] text-white/50 tabular-nums">0 / 200</span>
+                </div>
+                <textarea id="paper-boat-compose-input" maxlength="200" rows="4"
+                    placeholder="Write a message to drift on the water…"
+                    class="w-full rounded-xl bg-white/6 border border-white/12 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[#f8f5ee] placeholder:text-white/35 focus:outline-none focus:border-[#89b8ff]/60 resize-none transition-colors"></textarea>
+            </div>
+
+            <div>
+                <div class="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60 mb-1.5">
+                    Visibility
+                </div>
+                <div id="paper-boat-visibility-toggle" class="grid grid-cols-2 gap-2" role="radiogroup"
+                    aria-label="Paper Boat Visibility">
+                    <button type="button" data-boat-vis="public" aria-pressed="true"
+                        class="seg-opt selected text-xs py-2">
+                        Public
+                    </button>
+                    <button type="button" data-boat-vis="friends" aria-pressed="false"
+                        class="seg-opt text-xs py-2">
+                        Friends Only
+                    </button>
+                </div>
+                <p id="paper-boat-vis-hint" class="text-[11px] text-white/45 mt-1.5">
+                    Everyone in this room can see and read this boat.
+                </p>
+            </div>
+
+            <div>
+                <div class="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60 mb-1.5">
+                    Paper Tint
+                </div>
+                <div id="paper-boat-variant-toggle" class="grid grid-cols-3 gap-2">
+                    <button type="button" data-boat-variant="Parchment" class="seg-opt selected text-xs py-1.5">
+                        Parchment
+                    </button>
+                    <button type="button" data-boat-variant="Starlight" class="seg-opt text-xs py-1.5">
+                        Starlight
+                    </button>
+                    <button type="button" data-boat-variant="Blush" class="seg-opt text-xs py-1.5">
+                        Blush
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-white/8">
+                <button id="btn-cancel-paper-boat-compose" type="button" class="menu-action-btn">
+                    Cancel
+                </button>
+                <button id="btn-submit-paper-boat" type="submit" class="menu-action-btn is-accent">
+                    Set Afloat
+                </button>
+            </div>
+        </form>
+    </aside>
+
+    <!-- Paper Boat Read Modal (View Note Inside Boat) -->
+    <aside id="paper-boat-read-modal" role="dialog" aria-modal="true" aria-labelledby="paper-boat-read-title"
+        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-2rem)] max-w-[400px] max-h-[calc(100dvh-2rem)] overflow-y-auto cozy-scroll glass-drawer p-5 sm:p-6 panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-3.5 mb-4 border-b border-white/8">
+            <div class="min-w-0">
+                <h2 id="paper-boat-read-title" class="serif-title text-[24px] font-medium text-[#fcfaf5] leading-tight">
+                    Paper Boat
+                </h2>
+                <p id="paper-boat-read-meta" class="text-[12px] text-[#89b8ff]/85 mt-0.5">
+                    Drifting note
+                </p>
+            </div>
+            <button id="btn-close-paper-boat-read" type="button" aria-label="Close Paper Boat Note"
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <div class="rounded-xl p-4 bg-[#fff9ec]/8 border border-[#f5dfa8]/18 mb-4">
+            <p id="paper-boat-read-message"
+                class="text-[14.5px] leading-relaxed text-[#fbf6ea] whitespace-pre-wrap break-words"></p>
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+            <button id="btn-pickup-paper-boat" type="button" class="hidden menu-action-btn is-danger">
+                Pick Up
+            </button>
+            <button id="btn-done-paper-boat-read" type="button" class="menu-action-btn is-accent ml-auto">
+                Close
+            </button>
         </div>
     </aside>
 

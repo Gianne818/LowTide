@@ -132,6 +132,21 @@ export interface RoomScryProp {
     yaw: number;
 }
 
+export interface RoomPaperBoat {
+    id: string;
+    ownerUserId: string;
+    ownerName: string;
+    zoneId: string;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    message: string;
+    visibility: 'public' | 'friends';
+    variant: 'Parchment' | 'Starlight' | 'Blush';
+    createdAt: number;
+}
+
 interface StoredRoomWorldState {
     lanterns: Record<string, string[]>;
     woodsFogClearUntilMs: number;
@@ -139,12 +154,16 @@ interface StoredRoomWorldState {
     highTide?: boolean;
     highTideSet?: boolean;
     scryProps?: Record<string, RoomScryProp>;
+    paperBoats?: Record<string, RoomPaperBoat>;
 }
+
+const MAX_ROOM_PAPER_BOATS = 60;
 
 export class IslandRoom extends DurableObject<Env> {
     private worldLoaded = false;
     private readonly roomLanterns = new Map<string, Set<string>>();
     private readonly roomScryProps = new Map<string, RoomScryProp>();
+    private readonly roomPaperBoats = new Map<string, RoomPaperBoat>();
     private woodsFogClearUntilMs = 0;
     private stillMirrorUntilMs = 0;
     private highTide = true;
@@ -194,6 +213,23 @@ export class IslandRoom extends DurableObject<Env> {
                 }
             }
         }
+        if (stored.paperBoats && typeof stored.paperBoats === 'object') {
+            for (const [bid, b] of Object.entries(stored.paperBoats)) {
+                if (
+                    b &&
+                    typeof b.id === 'string' &&
+                    typeof b.ownerUserId === 'string' &&
+                    typeof b.zoneId === 'string' &&
+                    typeof b.message === 'string' &&
+                    Number.isFinite(b.x) &&
+                    Number.isFinite(b.y) &&
+                    Number.isFinite(b.z) &&
+                    Number.isFinite(b.yaw)
+                ) {
+                    this.roomPaperBoats.set(bid, b);
+                }
+            }
+        }
     }
 
     private getWorldSnapshot(now: number): {
@@ -223,6 +259,10 @@ export class IslandRoom extends DurableObject<Env> {
         for (const [uid, p] of this.roomScryProps.entries()) {
             scryProps[uid] = p;
         }
+        const paperBoats: Record<string, RoomPaperBoat> = {};
+        for (const [bid, b] of this.roomPaperBoats.entries()) {
+            paperBoats[bid] = b;
+        }
         await this.ctx.storage.put('worldState', {
             lanterns,
             woodsFogClearUntilMs: this.woodsFogClearUntilMs,
@@ -230,6 +270,7 @@ export class IslandRoom extends DurableObject<Env> {
             highTide: this.highTide,
             highTideSet: this.highTideSet,
             scryProps,
+            paperBoats,
         });
     }
 
@@ -328,6 +369,7 @@ export class IslandRoom extends DurableObject<Env> {
                 players,
                 world: this.getWorldSnapshot(now),
                 scryProps: [...this.roomScryProps.values()],
+                paperBoats: [...this.roomPaperBoats.values()],
             }),
         );
 
@@ -731,6 +773,67 @@ export class IslandRoom extends DurableObject<Env> {
                 if (this.roomScryProps.delete(session.userId)) {
                     await this.saveWorldState();
                     this.broadcast({ type: 'scry_prop_remove', ownerUserId: session.userId }, ws);
+                }
+                break;
+            }
+
+            case 'paper_boat_place': {
+                if (
+                    typeof msg.id !== 'string' ||
+                    typeof msg.zoneId !== 'string' ||
+                    typeof msg.message !== 'string' ||
+                    typeof msg.x !== 'number' ||
+                    typeof msg.y !== 'number' ||
+                    typeof msg.z !== 'number' ||
+                    typeof msg.yaw !== 'number' ||
+                    !Number.isFinite(msg.x) ||
+                    !Number.isFinite(msg.y) ||
+                    !Number.isFinite(msg.z) ||
+                    !Number.isFinite(msg.yaw)
+                ) {
+                    return;
+                }
+                await this.ensureWorldState();
+                const boatId = msg.id.slice(0, 64);
+                const visibility: 'public' | 'friends' =
+                    msg.visibility === 'friends' ? 'friends' : 'public';
+                const variant: 'Parchment' | 'Starlight' | 'Blush' =
+                    msg.variant === 'Starlight' || msg.variant === 'Blush' ? msg.variant : 'Parchment';
+                const boat: RoomPaperBoat = {
+                    id: boatId,
+                    ownerUserId: session.userId,
+                    ownerName: session.displayName,
+                    zoneId: msg.zoneId.slice(0, 48),
+                    x: Math.max(-256, Math.min(256, msg.x)),
+                    y: Math.max(-32, Math.min(64, msg.y)),
+                    z: Math.max(-256, Math.min(256, msg.z)),
+                    yaw: msg.yaw,
+                    message: msg.message.trim().slice(0, 200),
+                    visibility,
+                    variant,
+                    createdAt: Date.now(),
+                };
+                if (this.roomPaperBoats.size >= MAX_ROOM_PAPER_BOATS && !this.roomPaperBoats.has(boatId)) {
+                    const oldestKey = this.roomPaperBoats.keys().next().value;
+                    if (oldestKey) {
+                        this.roomPaperBoats.delete(oldestKey);
+                        this.broadcast({ type: 'paper_boat_remove', boatId: oldestKey });
+                    }
+                }
+                this.roomPaperBoats.set(boatId, boat);
+                await this.saveWorldState();
+                this.broadcast({ type: 'paper_boat_place', boat }, ws);
+                break;
+            }
+
+            case 'paper_boat_remove': {
+                if (typeof msg.boatId !== 'string') return;
+                await this.ensureWorldState();
+                const existing = this.roomPaperBoats.get(msg.boatId);
+                if (existing && existing.ownerUserId === session.userId) {
+                    this.roomPaperBoats.delete(msg.boatId);
+                    await this.saveWorldState();
+                    this.broadcast({ type: 'paper_boat_remove', boatId: msg.boatId }, ws);
                 }
                 break;
             }

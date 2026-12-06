@@ -16,6 +16,7 @@ import {
     MOON_TIDE_COOLDOWN_MS,
     MOON_WATERWALK_COOLDOWN_MS,
     MOON_WATERWALK_DURATION_MS,
+    PAPER_BOAT_ITEM_ID,
     SCRYING_CRYSTAL_ITEM_ID,
     SHRINE_APPEARANCE_IDS,
     STILL_MIRROR_BLESSING_ID,
@@ -35,7 +36,14 @@ import {
     updateFogClearLights,
     type FogClearPoint,
 } from './assets/prefabs/MistField';
+import { PaperBoat, type PaperBoatVariant } from './assets/prefabs/PaperBoat';
 import { ScryingCrystal } from './assets/prefabs/ScryingCrystal';
+import {
+    isSpecialBoatEmail,
+    SPECIAL_BOAT_ZONES,
+    SpecialMusicPlayer,
+    type InboxCategoryEntry,
+} from './core/specialBoatQuest';
 import { AtmosphereSystem } from './environment/AtmosphereSystem';
 import {
     AudioEngine,
@@ -83,6 +91,7 @@ import {
     type ShadowTier,
 } from './ui/SettingsDrawer';
 import { FieldJournal } from './ui/FieldJournal';
+import { InboxPanel } from './ui/InboxPanel';
 import { UnifiedMenu } from './ui/UnifiedMenu';
 import { JourneyDrawer } from './ui/JourneyDrawer';
 import { QuestSystem, findTransitionCentroid, type QuestContext, type QuestSnapshot } from './core/QuestSystem';
@@ -112,6 +121,7 @@ import {
 import {
     isRoomConfigured,
     RoomClient,
+    type RoomPaperBoat,
     type RoomScryProp,
     type RoomWorldState,
 } from './net/roomClient';
@@ -198,6 +208,12 @@ interface LowtideSave {
     moonWaterWalkCooldownUntilMs?: number;
     moonGlideUntilMs?: number;
     moonGlideCooldownUntilMs?: number;
+    paperBoatCount?: number;
+    specialBoatStarted?: boolean;
+    specialBoatQuestCompleted?: boolean;
+    specialBoatMessages?: Record<string, string>;
+    inboxCategories?: InboxCategoryEntry[];
+    readSpecialBoatZones?: string[];
 }
 
 const customZoneManifest = getCustomZoneManifest();
@@ -271,6 +287,12 @@ function loadSave(): LowtideSave {
         moonWaterWalkCooldownUntilMs: 0,
         moonGlideUntilMs: 0,
         moonGlideCooldownUntilMs: 0,
+        paperBoatCount: 0,
+        specialBoatStarted: false,
+        specialBoatQuestCompleted: false,
+        specialBoatMessages: {},
+        inboxCategories: [],
+        readSpecialBoatZones: [],
     };
     try {
         const raw = localStorage.getItem(SAVE_KEY);
@@ -419,6 +441,41 @@ function loadSave(): LowtideSave {
                 Number.isFinite(parsed.moonGlideCooldownUntilMs)
                     ? Math.max(0, parsed.moonGlideCooldownUntilMs)
                     : 0,
+            paperBoatCount:
+                typeof parsed.paperBoatCount === 'number' &&
+                Number.isFinite(parsed.paperBoatCount)
+                    ? Math.max(0, Math.floor(parsed.paperBoatCount))
+                    : 0,
+            specialBoatStarted:
+                typeof parsed.specialBoatStarted === 'boolean'
+                    ? parsed.specialBoatStarted
+                    : false,
+            specialBoatQuestCompleted:
+                typeof parsed.specialBoatQuestCompleted === 'boolean'
+                    ? parsed.specialBoatQuestCompleted
+                    : false,
+            specialBoatMessages:
+                parsed.specialBoatMessages &&
+                typeof parsed.specialBoatMessages === 'object' &&
+                !Array.isArray(parsed.specialBoatMessages)
+                    ? (parsed.specialBoatMessages as Record<string, string>)
+                    : {},
+            inboxCategories: Array.isArray(parsed.inboxCategories)
+                ? parsed.inboxCategories.filter(
+                      (e): e is InboxCategoryEntry =>
+                          Boolean(
+                              e &&
+                                  typeof e === 'object' &&
+                                  typeof e.id === 'string' &&
+                                  typeof e.category === 'string' &&
+                                  typeof e.sender === 'string' &&
+                                  Array.isArray(e.notes),
+                          ),
+                  )
+                : [],
+            readSpecialBoatZones: Array.isArray(parsed.readSpecialBoatZones)
+                ? parsed.readSpecialBoatZones.filter((x): x is string => typeof x === 'string')
+                : [],
         };
     } catch {
         return fallback;
@@ -874,11 +931,43 @@ function buildSavePayload(): LowtideSave {
         moonWaterWalkCooldownUntilMs,
         moonGlideUntilMs,
         moonGlideCooldownUntilMs,
+        paperBoatCount,
+        specialBoatStarted,
+        specialBoatQuestCompleted,
+        specialBoatMessages: { ...specialBoatMessages },
+        inboxCategories: [...inboxCategories],
+        readSpecialBoatZones: Array.from(readSpecialBoatZones),
     };
 }
 
 let activeUserId: string | null = null;
+let activeUserEmail: string | null = null;
 let activeProfile: PlayerProfile | null = null;
+let paperBoatCount = saveData.paperBoatCount ?? 0;
+let specialBoatStarted = Boolean(saveData.specialBoatStarted);
+let specialBoatQuestCompleted = Boolean(saveData.specialBoatQuestCompleted);
+const specialBoatMessages: Record<string, string> = { ...(saveData.specialBoatMessages ?? {}) };
+let inboxCategories: InboxCategoryEntry[] = [...(saveData.inboxCategories ?? [])];
+const readSpecialBoatZones = new Set<ZoneId>(saveData.readSpecialBoatZones ?? []);
+const specialMusic = new SpecialMusicPlayer();
+
+function isSpecialBoatPlayer(): boolean {
+    return isSpecialBoatEmail(activeUserEmail) && moonLevel >= 3;
+}
+
+function areSpecialBoatsVisible(): boolean {
+    return isSpecialBoatPlayer() && specialBoatStarted && !specialBoatQuestCompleted;
+}
+
+function syncZoneSpecialBoatVisibility(zone: ZoneInstance | null | undefined): void {
+    if (!zone) return;
+    const show = areSpecialBoatsVisible() || Boolean(sceneEditor?.isActive);
+    zone.root.traverse((obj) => {
+        if (obj.userData.specialBoatOnly) {
+            obj.visible = show;
+        }
+    });
+}
 let cloudSyncTimer: number | null = null;
 
 function scheduleCloudSave(): void {
@@ -1255,6 +1344,91 @@ document
     .getElementById('btn-moon-guide-cancel')
     ?.addEventListener('click', () => closeAllDrawers());
 
+// Paper Boat Compose & Read Modals
+const elPaperBoatComposeModal = document.getElementById('paper-boat-compose-modal');
+const elPaperBoatComposeSubtitle = document.getElementById('paper-boat-compose-subtitle');
+const elPaperBoatComposeForm = document.getElementById('paper-boat-compose-form') as HTMLFormElement | null;
+const elPaperBoatComposeInput = document.getElementById('paper-boat-compose-input') as HTMLTextAreaElement | null;
+const elPaperBoatCharCount = document.getElementById('paper-boat-char-count');
+const elPaperBoatVisHint = document.getElementById('paper-boat-vis-hint');
+const paperBoatVisBtns = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('#paper-boat-visibility-toggle button[data-boat-vis]'),
+);
+const paperBoatVariantBtns = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('#paper-boat-variant-toggle button[data-boat-variant]'),
+);
+
+const elPaperBoatReadModal = document.getElementById('paper-boat-read-modal');
+const elPaperBoatReadTitle = document.getElementById('paper-boat-read-title');
+const elPaperBoatReadMeta = document.getElementById('paper-boat-read-meta');
+const elPaperBoatReadMessage = document.getElementById('paper-boat-read-message');
+const btnPickupPaperBoat = document.getElementById('btn-pickup-paper-boat') as HTMLButtonElement | null;
+
+let composeBoatVisibility: 'public' | 'friends' = 'public';
+let composeBoatVariant: PaperBoatVariant = 'Parchment';
+let activeReadBoatId: string | null = null;
+let headphonesHintShown = false;
+
+function showHeadphonesHintOnce(): void {
+    if (headphonesHintShown || readSpecialBoatZones.size > 0) return;
+    headphonesHintShown = true;
+    hud.showToast('Headphones recommended before beginning this journey');
+}
+
+const isPaperBoatComposeOpen = (): boolean =>
+    elPaperBoatComposeModal?.classList.contains('panel-visible') ?? false;
+const setPaperBoatComposeOpen = (open: boolean): void => {
+    if (!elPaperBoatComposeModal) return;
+    elPaperBoatComposeModal.classList.toggle('panel-visible', open);
+    elPaperBoatComposeModal.classList.toggle('panel-hidden', !open);
+};
+const isPaperBoatReadOpen = (): boolean =>
+    elPaperBoatReadModal?.classList.contains('panel-visible') ?? false;
+const setPaperBoatReadOpen = (open: boolean): void => {
+    if (!elPaperBoatReadModal) return;
+    elPaperBoatReadModal.classList.toggle('panel-visible', open);
+    elPaperBoatReadModal.classList.toggle('panel-hidden', !open);
+    if (!open) activeReadBoatId = null;
+};
+
+document.getElementById('btn-close-paper-boat-compose')?.addEventListener('click', () => closeAllDrawers());
+document.getElementById('btn-cancel-paper-boat-compose')?.addEventListener('click', () => closeAllDrawers());
+document.getElementById('btn-close-paper-boat-read')?.addEventListener('click', () => closeAllDrawers());
+document.getElementById('btn-done-paper-boat-read')?.addEventListener('click', () => closeAllDrawers());
+
+elPaperBoatComposeInput?.addEventListener('input', () => {
+    const len = elPaperBoatComposeInput.value.length;
+    if (elPaperBoatCharCount) elPaperBoatCharCount.textContent = `${len} / 200`;
+});
+
+for (const btn of paperBoatVisBtns) {
+    btn.addEventListener('click', () => {
+        const vis = btn.dataset.boatVis === 'friends' ? 'friends' : 'public';
+        composeBoatVisibility = vis;
+        for (const b of paperBoatVisBtns) {
+            const active = b.dataset.boatVis === vis;
+            b.classList.toggle('selected', active);
+            b.setAttribute('aria-pressed', String(active));
+        }
+        if (elPaperBoatVisHint) {
+            elPaperBoatVisHint.textContent =
+                vis === 'friends'
+                    ? 'Only you and your friends in this room can see and read this boat.'
+                    : 'Everyone in this room can see and read this boat.';
+        }
+    });
+}
+
+for (const btn of paperBoatVariantBtns) {
+    btn.addEventListener('click', () => {
+        const v = btn.dataset.boatVariant;
+        composeBoatVariant = v === 'Starlight' || v === 'Blush' ? v : 'Parchment';
+        for (const b of paperBoatVariantBtns) {
+            b.classList.toggle('selected', b.dataset.boatVariant === composeBoatVariant);
+        }
+    });
+}
+
 const hasBlockingModalOpen = (): boolean =>
     entryPortal.isOpen() ||
     unifiedMenu.isOpen() ||
@@ -1266,7 +1440,9 @@ const hasBlockingModalOpen = (): boolean =>
     friendsDrawer.isOpen() ||
     isTeleportOpen() ||
     isScryingOpen() ||
-    isMoonGuideConfirmOpen();
+    isMoonGuideConfirmOpen() ||
+    isPaperBoatComposeOpen() ||
+    isPaperBoatReadOpen();
 
 const hasOpenInterface = (): boolean =>
     hasBlockingModalOpen() ||
@@ -1317,6 +1493,8 @@ const closeAllDrawers = () => {
     setTeleportOpen(false);
     setScryingOpen(false);
     setMoonGuideConfirmOpen(false);
+    setPaperBoatComposeOpen(false);
+    setPaperBoatReadOpen(false);
     instrumentOverlay.setOpen(false);
     wanderer.setPlayingInstrument(null);
     customizeDrawer.syncInstruments(unlockedInstruments, null);
@@ -1398,6 +1576,7 @@ const hud = new HudController({
         audio.init();
         audioEnabled = !audioEnabled;
         audio.setEnabled(audioEnabled);
+        specialMusic.syncAudioSettings(audioEnabled, mix.music);
         syncHudWeather();
     },
     onToggleFullscreen: () => {
@@ -1410,7 +1589,13 @@ const hud = new HudController({
             closeAllDrawers();
         } else {
             closeAllDrawers();
-            unifiedMenu.open(getTotalUnclaimedMomentRewards() > 0 ? 'moments' : 'settings');
+            unifiedMenu.open(
+                getTotalUnclaimedMomentRewards() > 0
+                    ? 'moments'
+                    : getUnreadInboxCount() > 0
+                      ? 'inbox'
+                      : 'settings',
+            );
             syncInterfaceChrome();
             hud.revealMobileHud();
         }
@@ -1534,13 +1719,19 @@ const settingsDrawer = new SettingsDrawer({
         audio.init();
         mix[channel] = val;
         audio.setMix({ [channel]: val });
+        if (channel === 'music') {
+            specialMusic.syncAudioSettings(audioEnabled, val);
+        }
     },
     onAccountAction: () => {
         audio.init();
         if (activeUserId) {
             void signOutAccount().then(() => {
                 activeUserId = null;
+                activeUserEmail = null;
                 activeProfile = null;
+                specialMusic.stop();
+                syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
                 activeAccessToken = null;
                 friendUnlocksMap.clear();
                 clearOutgoingOffer(false);
@@ -1594,6 +1785,14 @@ const settingsDrawer = new SettingsDrawer({
         woodsFogClearBlend = 0;
         stillMirrorUntilMs = 0;
         moonLevel = 1;
+        paperBoatCount = 0;
+        specialBoatStarted = false;
+        specialBoatQuestCompleted = false;
+        for (const k of Object.keys(specialBoatMessages)) delete specialBoatMessages[k];
+        inboxCategories = [];
+        readSpecialBoatZones.clear();
+        headphonesHintShown = false;
+        specialMusic.stop();
         collectedForestWisps.clear();
         offeredForestWisps = 0;
         glassFlatsOfferedWisps = 0;
@@ -1632,7 +1831,7 @@ const settingsDrawer = new SettingsDrawer({
         syncHudWeather();
         hud.syncResources(resources.sunmotes, resources.starlight);
         hud.syncFogClear(0);
-        shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+        shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
         shrineModal.syncFogClearRemaining(0);
         shrineModal.syncStillMirrorRemaining(0);
         syncMoonShrineState();
@@ -1693,6 +1892,10 @@ const customizeDrawer = new CustomizationDrawer({
     onOpenScryProp: () => {
         audio.init();
         openScryingModal();
+    },
+    onOpenPaperBoatCompose: () => {
+        audio.init();
+        openPaperBoatComposeModal();
     },
 });
 
@@ -1802,6 +2005,21 @@ const getZoneDisplayName = (zoneId: ZoneId): string => {
     return definition?.name ?? zoneId;
 };
 
+const INSTRUMENT_ECHO_BY_ZONE: Partial<Record<ZoneId, number>> = {
+    coral_isle_woods: 0.78,
+    coral_isle_innermost_woods: 0.92,
+    glass_flats_shallows: 0.85,
+    glass_flats_shoal: 0.9,
+    glass_flats_basin: 1.0,
+    glass_flats_west_wing: 0.95,
+    glass_flats_east_wing: 0.95,
+    glass_flats_zenith: 1.0,
+};
+
+function getZoneInstrumentEcho(zoneId: ZoneId): number {
+    return INSTRUMENT_ECHO_BY_ZONE[zoneId] ?? 0;
+}
+
 function getZoneLanternProgress(zoneId: ZoneId): { lit: number; total: number } {
     const ids = CORAL_WOODS_LANTERN_IDS[zoneId] ?? [];
     const litSet = litLanternMap.get(zoneId);
@@ -1847,6 +2065,10 @@ function buildQuestContext(): QuestContext {
             required: MOON_LV3_WISP_COST,
         },
         resolveNearestWispTarget,
+        isSpecialBoatPlayer: isSpecialBoatPlayer(),
+        specialBoatStarted,
+        specialBoatQuestCompleted,
+        readSpecialBoatZones,
     };
 }
 
@@ -1941,6 +2163,12 @@ function refreshQuest(): void {
         hud.showQuest(null);
     } else if (changed) {
         if (quest) {
+            if (
+                quest.id === 'trace_steps_paper_boats_pavilion' ||
+                quest.id === 'trace_steps_paper_boats'
+            ) {
+                showHeadphonesHintOnce();
+            }
             hud.revealQuestWithPopup({ poeticHint: quest.poeticHint, canGuide: quest.canGuide });
         } else {
             hud.showQuest(null);
@@ -2091,6 +2319,12 @@ function summonMoonGuide(questOverride?: QuestSnapshot): void {
         return;
     }
     closeAllDrawers();
+    if (
+        quest.id === 'trace_steps_paper_boats_pavilion' ||
+        quest.id === 'trace_steps_paper_boats'
+    ) {
+        showHeadphonesHintOnce();
+    }
     executeMoonGuideSummon(target);
 }
 
@@ -2100,6 +2334,12 @@ const journeyDrawer = new JourneyDrawer({
         audio.init();
         trackedQuestId = questId;
         refreshQuest();
+        if (
+            questId === 'trace_steps_paper_boats_pavilion' ||
+            questId === 'trace_steps_paper_boats'
+        ) {
+            showHeadphonesHintOnce();
+        }
     },
     onSummonGuideForQuest: (questId) => {
         audio.init();
@@ -2109,6 +2349,65 @@ const journeyDrawer = new JourneyDrawer({
         summonMoonGuide(chosen);
     },
 });
+
+const inboxPanel = new InboxPanel({
+    onReplayQuest: (questId) => {
+        if (questId === 'trace_steps_paper_boats') {
+            audio.init();
+            replaySpecialBoatQuest(true);
+        }
+    },
+});
+
+function getUnreadInboxCount(): number {
+    return inboxCategories.filter((c) => c.unread).length;
+}
+
+function syncInboxUi(): void {
+    inboxPanel.render(inboxCategories);
+    const unread = getUnreadInboxCount();
+    unifiedMenu.setInboxBadge(unread);
+    syncMomentRewardsUi(zoneManager.getCurrent());
+}
+
+function markInboxAsRead(): void {
+    let changed = false;
+    inboxCategories = inboxCategories.map((c) => {
+        if (!c.unread) return c;
+        changed = true;
+        return { ...c, unread: false };
+    });
+    if (changed) {
+        persist();
+        syncInboxUi();
+    }
+}
+
+function replaySpecialBoatQuest(closeMenuAfter = false): void {
+    if (moonLevel < 3) {
+        moonLevel = 3;
+        saveData.moonLevel = 3;
+        saveData.lunarShardCollected = true;
+        moonGuideWisp.setMoonLevel(3);
+        hud.setMoonLevel(3);
+    }
+    specialBoatQuestCompleted = false;
+    specialBoatStarted = false;
+    readSpecialBoatZones.clear();
+    headphonesHintShown = false;
+    specialMusic.stop();
+    trackedQuestId = 'trace_steps_paper_boats_pavilion';
+    persist();
+    syncMoonShrineState();
+    syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
+    refreshQuest();
+    if (closeMenuAfter) closeAllDrawers();
+    hud.showToast(
+        isSpecialBoatEmail(activeUserEmail)
+            ? 'Replaying Trace Back Your Steps — step onto Terrace Meadow Pavilion'
+            : 'Quest reset (sign in as a special quest email to see quest boats)',
+    );
+}
 
 const unifiedMenu = new UnifiedMenu({
     onBeforeOpen: () => {
@@ -2122,6 +2421,11 @@ const unifiedMenu = new UnifiedMenu({
     },
     onTabChange: () => {
         // Settings and Moments are synced on change.
+    },
+    onSectionChange: (section) => {
+        if (section === 'inbox') {
+            markInboxAsRead();
+        }
     },
 });
 
@@ -2142,7 +2446,7 @@ const shrineModal = new ShrineModal({
             audio.playResourceChime('starlight');
             hud.syncResources(resources.sunmotes, resources.starlight);
             hud.syncFogClear(remainingMs);
-            shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+            shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
             shrineModal.syncFogClearRemaining(remainingMs);
             hud.showToast('Coral Isle woods fog cleared for 15 minutes');
             return true;
@@ -2157,9 +2461,22 @@ const shrineModal = new ShrineModal({
             audio.init();
             audio.playResourceChime('starlight');
             hud.syncResources(resources.sunmotes, resources.starlight);
-            shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+            shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
             shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs());
             hud.showToast('Still Mirror blessing active for 15 minutes');
+            return true;
+        }
+        if (item.id === PAPER_BOAT_ITEM_ID) {
+            resources.sunmotes -= item.costSunmotes;
+            resources.starlight -= item.costStarlight;
+            paperBoatCount += 1;
+            persist();
+            audio.init();
+            audio.playResourceChime('starlight');
+            hud.syncResources(resources.sunmotes, resources.starlight);
+            shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
+            syncCustomizeProps();
+            hud.showToast(`Obtained a Paper Boat (${paperBoatCount} ready in Customize › Props)`);
             return true;
         }
         if (unlockedItems.has(item.id)) return false;
@@ -2182,7 +2499,7 @@ const shrineModal = new ShrineModal({
         audio.init();
         audio.playResourceChime(item.costStarlight > 0 ? 'starlight' : 'sunmotes');
         hud.syncResources(resources.sunmotes, resources.starlight);
-        shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+        shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
         customizeDrawer.syncUnlockedItems(unlockedItems);
         if (item.id === SCRYING_CRYSTAL_ITEM_ID) {
             syncCustomizeProps();
@@ -2471,7 +2788,7 @@ function resetMoonCooldownWith(
     audio.playResourceChime(kind);
     audio.playTidepoolMirrorRecharge(wanderer.position.x, wanderer.position.z);
     hud.syncResources(resources.sunmotes, resources.starlight, kind);
-    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
     if (moonDrawer.isOpen()) syncMoonDrawer(now);
     const label = ability === 'tide' ? 'Tide Shift' : ability === 'tidewalk' ? 'Tidewalk' : 'Lunar Glide';
     hud.showToast(`${label} cooldown reset!`);
@@ -2581,7 +2898,7 @@ function reviveMoonWith(kind: 'sunmotes' | 'starlight'): void {
     audio.init();
     audio.playResourceChime(kind);
     hud.syncResources(resources.sunmotes, resources.starlight, kind);
-    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
     hud.showToast('The Moon renews your blessing!');
 }
 
@@ -2679,6 +2996,7 @@ function ascendMoonAtShrine(): void {
             moonGuideWisp.setMoonLevel(targetLevel);
             hud.setMoonLevel(targetLevel);
             syncMoonShrineState();
+            syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
         syncMomentRewardsUi(zoneManager.getCurrent());
             persist();
             const burst = new THREE.Vector3();
@@ -3087,6 +3405,43 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     ) {
         moonGlideCooldownUntilMs = Math.max(0, raw.moonGlideCooldownUntilMs);
     }
+    if (typeof raw.paperBoatCount === 'number' && Number.isFinite(raw.paperBoatCount)) {
+        paperBoatCount = Math.max(0, Math.floor(raw.paperBoatCount));
+    }
+    if (typeof raw.specialBoatStarted === 'boolean') {
+        specialBoatStarted = raw.specialBoatStarted;
+    }
+    if (typeof raw.specialBoatQuestCompleted === 'boolean') {
+        specialBoatQuestCompleted = raw.specialBoatQuestCompleted;
+    }
+    if (
+        raw.specialBoatMessages &&
+        typeof raw.specialBoatMessages === 'object' &&
+        !Array.isArray(raw.specialBoatMessages)
+    ) {
+        for (const [k, v] of Object.entries(raw.specialBoatMessages as Record<string, unknown>)) {
+            if (typeof v === 'string') specialBoatMessages[k] = v;
+        }
+    }
+    if (Array.isArray(raw.inboxCategories)) {
+        inboxCategories = (raw.inboxCategories as unknown[]).filter(
+            (e): e is InboxCategoryEntry =>
+                Boolean(
+                    e &&
+                        typeof e === 'object' &&
+                        typeof (e as InboxCategoryEntry).id === 'string' &&
+                        typeof (e as InboxCategoryEntry).category === 'string' &&
+                        typeof (e as InboxCategoryEntry).sender === 'string' &&
+                        Array.isArray((e as InboxCategoryEntry).notes),
+                ),
+        );
+    }
+    if (Array.isArray(raw.readSpecialBoatZones)) {
+        readSpecialBoatZones.clear();
+        for (const z of raw.readSpecialBoatZones) {
+            if (typeof z === 'string') readSpecialBoatZones.add(z as ZoneId);
+        }
+    }
     resources.sunmotes = Math.max(0, Math.floor(cloudSunmotes));
     resources.starlight = Math.max(0, Math.floor(cloudStarlight));
     wasTimedWaterWalkActive = isTimedWaterWalkActive();
@@ -3096,7 +3451,9 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     const fogRem = getWoodsFogClearRemainingMs();
     hud.syncResources(resources.sunmotes, resources.starlight);
     hud.syncFogClear(fogRem);
-    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
+    syncCustomizeProps();
+    syncInboxUi();
     shrineModal.syncFogClearRemaining(fogRem);
     shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs());
     syncMoonShrineState();
@@ -3412,7 +3769,7 @@ const commitFriendshipUnlock = async (
 
     writeSave(buildSavePayload());
     hud.syncResources(resources.sunmotes, resources.starlight);
-    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
     friendshipModal.syncBalances(resources.sunmotes, resources.starlight);
     friendshipModal.syncUnlocksFor(targetUserId, unlocked);
     roomClient.sendFriendshipUnlocked(targetUserId, node.id);
@@ -3518,12 +3875,351 @@ function resolveScryingState(): { readonly texture: THREE.Texture | null; readon
 function syncCustomizeProps(): void {
     const ownProp = getOwnScryProp();
     const curZoneId = zoneManager.getCurrent()?.id ?? null;
+    let placedPaperBoatsInZone = 0;
+    if (curZoneId) {
+        const localKey = getLocalScryOwnerKey();
+        for (const b of roomPaperBoats.values()) {
+            if (b.zoneId === curZoneId && (b.ownerUserId === localKey || b.ownerUserId === 'local')) {
+                placedPaperBoatsInZone++;
+            }
+        }
+    }
     customizeDrawer.syncProps({
         ownsScryCrystal: unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID),
         placedZoneLabel: ownProp ? getZoneDisplayName(ownProp.zoneId) : null,
         isInCurrentZone: Boolean(ownProp && curZoneId && ownProp.zoneId === curZoneId),
+        paperBoatCount,
+        placedPaperBoatsInZone,
     });
 }
+
+// Player-placed Paper Boats (room-synced + visibility filtered)
+const roomPaperBoats = new Map<string, RoomPaperBoat>();
+const activePaperBoatVisuals = new Map<
+    string,
+    {
+        readonly id: string;
+        readonly interactId: string;
+        readonly boat: PaperBoat;
+        readonly data: RoomPaperBoat;
+    }
+>();
+
+function canSeeRoomPaperBoat(boat: RoomPaperBoat): boolean {
+    if (boat.visibility === 'public') return true;
+    const localKey = getLocalScryOwnerKey();
+    if (boat.ownerUserId === localKey || boat.ownerUserId === 'local') return true;
+    return friendUnlocksMap.has(boat.ownerUserId);
+}
+
+function unmountPaperBoatVisual(id: string): void {
+    const vis = activePaperBoatVisuals.get(id);
+    if (!vis) return;
+    interactables.remove(vis.interactId);
+    scene.remove(vis.boat.group);
+    vis.boat.dispose();
+    activePaperBoatVisuals.delete(id);
+}
+
+function clearActivePaperBoatVisuals(): void {
+    for (const id of [...activePaperBoatVisuals.keys()]) {
+        unmountPaperBoatVisual(id);
+    }
+}
+
+function openPaperBoatReadModal(opts: {
+    readonly title: string;
+    readonly meta: string;
+    readonly message: string;
+    readonly ownBoatId?: string | null;
+}): void {
+    audio.init();
+    audio.playWindChime(0.22, 2);
+    closeAllDrawers();
+    if (elPaperBoatReadTitle) elPaperBoatReadTitle.textContent = opts.title;
+    if (elPaperBoatReadMeta) elPaperBoatReadMeta.textContent = opts.meta;
+    if (elPaperBoatReadMessage) {
+        elPaperBoatReadMessage.textContent =
+            opts.message.trim() || 'A quiet paper boat drifting gently on the tide.';
+    }
+    activeReadBoatId = opts.ownBoatId ?? null;
+    btnPickupPaperBoat?.classList.toggle('hidden', !activeReadBoatId);
+    setPaperBoatReadOpen(true);
+    syncInterfaceChrome();
+    hud.revealMobileHud();
+    document.getElementById('btn-done-paper-boat-read')?.focus();
+}
+
+function openSpecialBoatAndStartMusic(boat: {
+    readonly id: string;
+    readonly message: string;
+    readonly specialOnly: boolean;
+    readonly x: number;
+    readonly z: number;
+}): void {
+    const zone = zoneManager.getCurrent();
+    const zoneId = zone?.id ?? 'terraceMeadow';
+
+    // Set music to 100% and start persistent special music on first boat interaction
+    if (!specialMusic.isPlaying() || readSpecialBoatZones.size === 0) {
+        audioEnabled = true;
+        audio.init();
+        audio.setEnabled(true);
+        mix.music = 1.0;
+        audio.setMix({ music: 1.0 });
+        settingsDrawer.syncMix(mix);
+        syncHudWeather();
+        specialMusic.syncAudioSettings(true, 1.0);
+        specialMusic.triggerFromFirstBoat();
+    }
+
+    const stop = SPECIAL_BOAT_ZONES.find((s) => s.zoneId === zoneId);
+    const resolvedMessage = (boat.message || stop?.defaultMessage || '').trim();
+    if (resolvedMessage) {
+        specialBoatMessages[zoneId] = resolvedMessage;
+    }
+
+    const wasRead = readSpecialBoatZones.has(zoneId);
+    if (!wasRead) {
+        readSpecialBoatZones.add(zoneId);
+        sparkBursts.spawn(boat.x, tide.currentY + 0.35, boat.z, 0xffe4a8);
+    }
+    const total = SPECIAL_BOAT_ZONES.length;
+    const readCount = SPECIAL_BOAT_ZONES.filter((s) => readSpecialBoatZones.has(s.zoneId)).length;
+    const justCompleted = !wasRead && readCount >= total;
+
+    if (justCompleted) {
+        specialBoatQuestCompleted = true;
+        specialBoatStarted = false;
+        const archiveEntry: InboxCategoryEntry = {
+            id: 'gianne818_trace_steps',
+            category: 'Trace Back Your Steps',
+            sender: 'Gianne818',
+            subtitle: 'Paper boat memories gathered across the tides',
+            replayQuestId: 'trace_steps_paper_boats',
+            receivedAt: Date.now(),
+            unread: true,
+            notes: SPECIAL_BOAT_ZONES.map((s) => ({
+                id: s.zoneId,
+                title: s.label,
+                message: specialBoatMessages[s.zoneId] || s.defaultMessage,
+            })),
+        };
+        inboxCategories = [
+            archiveEntry,
+            ...inboxCategories.filter((c) => c.id !== archiveEntry.id),
+        ];
+        syncZoneSpecialBoatVisibility(zone);
+        syncInboxUi();
+    }
+
+    if (!wasRead) {
+        persist();
+        refreshQuest();
+    }
+
+    const zoneLabel = stop?.label ?? getZoneDisplayName(zoneId);
+    openPaperBoatReadModal({
+        title: 'A Drifting Memory',
+        meta: `${zoneLabel} · ${readCount} / ${total}`,
+        message: resolvedMessage,
+    });
+    if (justCompleted) {
+        hud.showToast(
+            'All notes saved to Settings › Inbox under Gianne818',
+            { priority: 'high' },
+        );
+    }
+}
+
+function handleZonePaperBoatInteract(boat: {
+    readonly id: string;
+    readonly message: string;
+    readonly specialOnly: boolean;
+    readonly x: number;
+    readonly z: number;
+}): void {
+    const zone = zoneManager.getCurrent();
+    const zoneId = zone?.id ?? 'terraceMeadow';
+
+    if (boat.specialOnly && areSpecialBoatsVisible()) {
+        openSpecialBoatAndStartMusic(boat);
+        return;
+    }
+
+    openPaperBoatReadModal({
+        title: 'Paper Boat',
+        meta: getZoneDisplayName(zoneId),
+        message: boat.message,
+    });
+}
+
+function syncScenePaperBoatsForZone(
+    zone: ZoneInstance | null | undefined,
+    animateBoatId?: string,
+): void {
+    clearActivePaperBoatVisuals();
+    if (!zone) return;
+    const localKey = getLocalScryOwnerKey();
+    for (const boatData of roomPaperBoats.values()) {
+        if (boatData.zoneId !== zone.id) continue;
+        if (!canSeeRoomPaperBoat(boatData)) continue;
+        const boat = new PaperBoat({ variant: boatData.variant, special: false });
+        boat.group.position.set(boatData.x, boatData.y, boatData.z);
+        boat.group.rotation.y = boatData.yaw;
+        boat.group.userData.baseY = boatData.y;
+        applyFogClearingToObject(boat.group, 0.55);
+        if (animateBoatId && boatData.id === animateBoatId) {
+            boat.playPlaceAnimation();
+        }
+        scene.add(boat.group);
+
+        const interactId = `placed_user_boat_${boatData.id}`;
+        const isOwn = boatData.ownerUserId === localKey || boatData.ownerUserId === 'local';
+        interactables.add({
+            id: interactId,
+            x: boatData.x,
+            z: boatData.z,
+            radius: 2.65,
+            getLabel: () =>
+                isOwn ? 'Read Your Paper Boat' : `Read ${boatData.ownerName}'s Paper Boat`,
+            action: () => {
+                const visLabel = boatData.visibility === 'friends' ? 'Friends Only' : 'Public';
+                openPaperBoatReadModal({
+                    title: isOwn ? 'Your Paper Boat' : `${boatData.ownerName}'s Paper Boat`,
+                    meta: `${visLabel} · ${getZoneDisplayName(boatData.zoneId)}`,
+                    message: boatData.message,
+                    ownBoatId: isOwn ? boatData.id : null,
+                });
+            },
+        });
+        activePaperBoatVisuals.set(boatData.id, {
+            id: boatData.id,
+            interactId,
+            boat,
+            data: boatData,
+        });
+    }
+}
+
+function openPaperBoatComposeModal(): void {
+    if (paperBoatCount <= 0) {
+        hud.showToast('Purchase a Paper Boat at any Shrine for 1 Starlight first');
+        return;
+    }
+    closeAllDrawers();
+    if (elPaperBoatComposeSubtitle) {
+        elPaperBoatComposeSubtitle.textContent = `${paperBoatCount} ready · Up to 200 characters`;
+    }
+    if (elPaperBoatComposeInput) {
+        elPaperBoatComposeInput.value = '';
+    }
+    if (elPaperBoatCharCount) elPaperBoatCharCount.textContent = '0 / 200';
+    setPaperBoatComposeOpen(true);
+    syncInterfaceChrome();
+    hud.revealMobileHud();
+    elPaperBoatComposeInput?.focus();
+}
+
+function placePaperBoatWithMessage(
+    rawMessage: string,
+    visibility: 'public' | 'friends',
+    variant: PaperBoatVariant,
+): boolean {
+    if (paperBoatCount <= 0) {
+        hud.showToast('No Paper Boats left — purchase more at a Shrine for 1 Starlight');
+        return false;
+    }
+    const zone = zoneManager.getCurrent();
+    if (!zone) return false;
+    const message = rawMessage.trim().slice(0, 200);
+    if (!message) {
+        hud.showToast('Write a short message before setting the boat afloat');
+        elPaperBoatComposeInput?.focus();
+        return false;
+    }
+
+    const distAhead = 1.85;
+    let px = wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
+    let pz = wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
+    const limit = zone.worldSize * 0.48;
+    px = Math.max(-limit, Math.min(limit, px));
+    pz = Math.max(-limit, Math.min(limit, pz));
+    const groundY = zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y);
+    const py = Math.max(groundY, tide.currentY - 0.02);
+
+    const boatId = `boat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const localKey = getLocalScryOwnerKey();
+    const boatData: RoomPaperBoat = {
+        id: boatId,
+        ownerUserId: localKey,
+        ownerName: activeProfile?.displayName ?? 'You',
+        zoneId: zone.id,
+        x: px,
+        y: py,
+        z: pz,
+        yaw: wanderer.facing,
+        message,
+        visibility,
+        variant,
+        createdAt: Date.now(),
+    };
+
+    paperBoatCount = Math.max(0, paperBoatCount - 1);
+    roomPaperBoats.set(boatId, boatData);
+    persist();
+    roomClient.sendPaperBoatPlace({
+        id: boatData.id,
+        zoneId: boatData.zoneId,
+        x: boatData.x,
+        y: boatData.y,
+        z: boatData.z,
+        yaw: boatData.yaw,
+        message: boatData.message,
+        visibility: boatData.visibility,
+        variant: boatData.variant,
+    });
+
+    closeAllDrawers();
+    syncScenePaperBoatsForZone(zone, boatId);
+    syncCustomizeProps();
+    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
+
+    // Tactile placement feedback: water ripple + sparkle burst + water plop + chime
+    water.spawnRipple(px, pz, 1.35);
+    sparkBursts.spawn(px, py + 0.25, pz, variant === 'Starlight' ? 0x89b8ff : variant === 'Blush' ? 0xffc6c6 : 0xffe4a8);
+    audio.init();
+    audio.playWaterPlop(1.08, 0.45, px, pz);
+    audio.playWindChime(0.24, 2, px, pz);
+    hud.showToast(
+        visibility === 'friends'
+            ? 'Paper boat set afloat (Friends Only)'
+            : 'Paper boat set afloat on the tide',
+    );
+    return true;
+}
+
+elPaperBoatComposeForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    placePaperBoatWithMessage(
+        elPaperBoatComposeInput?.value ?? '',
+        composeBoatVisibility,
+        composeBoatVariant,
+    );
+});
+
+btnPickupPaperBoat?.addEventListener('click', () => {
+    if (!activeReadBoatId) return;
+    const id = activeReadBoatId;
+    if (roomPaperBoats.delete(id)) {
+        roomClient.sendPaperBoatRemove(id);
+        syncScenePaperBoatsForZone(zoneManager.getCurrent());
+        syncCustomizeProps();
+        audio.playWindChime(0.16, 1);
+        hud.showToast('Picked up your paper boat');
+    }
+    closeAllDrawers();
+});
 
 function unmountScryVisual(key: string): void {
     const vis = activeScryVisuals.get(key);
@@ -4201,7 +4897,7 @@ const roomClient = new RoomClient({
             hud.showToast('This island is full (max 6 wanderers)');
         }
     },
-    onWelcome: (_selfId, players, serverNow, world, scryProps) => {
+    onWelcome: (_selfId, players, serverNow, world, scryProps, paperBoats) => {
         if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {
             serverClockOffsetMs = serverNow - Date.now();
             cycleElapsed = getSyncedCycleSeconds();
@@ -4235,6 +4931,12 @@ const roomClient = new RoomClient({
             });
         }
         syncSceneScryPropsForZone(zoneManager.getCurrent());
+        if (paperBoats) {
+            for (const b of paperBoats) {
+                roomPaperBoats.set(b.id, b);
+            }
+        }
+        syncScenePaperBoatsForZone(zoneManager.getCurrent());
         syncCustomizeProps();
         sendCurrentOutfit();
         pushLocalRoomState(true);
@@ -4303,6 +5005,17 @@ const roomClient = new RoomClient({
         if (roomScryProps.delete(ownerUserId)) {
             syncSceneScryPropsForZone(zoneManager.getCurrent());
             if (isScryingOpen()) syncScryingModal();
+        }
+    },
+    onPaperBoatPlace: (boat) => {
+        roomPaperBoats.set(boat.id, boat);
+        syncScenePaperBoatsForZone(zoneManager.getCurrent(), boat.id);
+        syncCustomizeProps();
+    },
+    onPaperBoatRemove: (boatId) => {
+        if (roomPaperBoats.delete(boatId)) {
+            syncScenePaperBoatsForZone(zoneManager.getCurrent());
+            syncCustomizeProps();
         }
     },
     onPlayerJoin: (player) => {
@@ -4531,6 +5244,7 @@ const roomClient = new RoomClient({
 const entryPortal = new EntryPortal({
     onEnterWithSession: async (session) => {
         activeUserId = session.user.id;
+        activeUserEmail = session.user.email ?? null;
         activeAccessToken = session.access_token;
         const metaName =
             typeof session.user.user_metadata?.display_name === 'string' &&
@@ -4583,7 +5297,10 @@ const entryPortal = new EntryPortal({
                 friendUnlocksMap.set(f.userId, new Set(f.unlockedNodes));
             }
             syncFriendsChatAvailability();
+            syncScenePaperBoatsForZone(zoneManager.getCurrent());
         });
+        syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
+        refreshQuest();
         syncInterfaceChrome();
         hud.revealMobileHud();
         hud.showToast(`Welcome back, ${name}`);
@@ -4607,7 +5324,16 @@ const entryPortal = new EntryPortal({
                 roomScryProps.delete(key);
             }
         }
+        for (const [id, b] of [...roomPaperBoats.entries()]) {
+            if (b.ownerUserId !== 'local' && b.ownerUserId !== getLocalScryOwnerKey()) {
+                roomPaperBoats.delete(id);
+            }
+        }
+        activeUserEmail = null;
+        specialMusic.stop();
+        syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
         syncSceneScryPropsForZone(zoneManager.getCurrent());
+        syncScenePaperBoatsForZone(zoneManager.getCurrent());
         syncCustomizeProps();
         settingsDrawer.syncAccount(null);
         syncInterfaceChrome();
@@ -4728,8 +5454,10 @@ function syncMomentRewardsUi(zone: ZoneInstance | null = zoneManager.getCurrent(
         if (!claimedMoments.has(id)) totalUnclaimedSunmotes++;
     }
     const totalUnclaimed = totalUnclaimedSunmotes + pendingStarlightZones.size;
-    hud.setMomentsBadge(totalUnclaimed);
+    const unreadInbox = getUnreadInboxCount();
+    hud.setMomentsBadge(totalUnclaimed + unreadInbox);
     unifiedMenu.setMomentsBadge(totalUnclaimed);
+    unifiedMenu.setInboxBadge(unreadInbox);
     if (!zone) return;
 
     let currentUnclaimedSunmotes = 0;
@@ -4948,7 +5676,7 @@ const zoneManager: ZoneManager = new ZoneManager({
                     }
                 }
             }
-            shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+            shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
             shrineModal.syncFogClearRemaining(getWoodsFogClearRemainingMs());
             shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs());
             syncMoonShrineState();
@@ -5046,6 +5774,8 @@ const zoneManager: ZoneManager = new ZoneManager({
         },
         isEditorActive: () => Boolean(sceneEditor?.isActive),
         getMoonWorldPosition: (out) => moonGuideWisp.getWorldPosition(out),
+        isSpecialBoatPlayer: () => areSpecialBoatsVisible(),
+        onPaperBoatInteract: (boat) => handleZonePaperBoatInteract(boat),
     },
     onZoneLoaded: (zone) => {
         const wasMoonFollowing = moonLinkFollowingTransition;
@@ -5076,6 +5806,7 @@ const zoneManager: ZoneManager = new ZoneManager({
         syncInterfaceChrome();
         const zoneDisplayName = getZoneDisplayName(zone.id);
         hud.setZoneName(zoneDisplayName);
+        audio.setInstrumentEcho(getZoneInstrumentEcho(zone.id));
         if (!entryPortal.isOpen()) awaitingZoneBanner = true;
         if (CORAL_WOODS_ZONES.includes(zone.id) && !saveData.coralIsleReached) {
             saveData.coralIsleReached = true;
@@ -5119,6 +5850,8 @@ const zoneManager: ZoneManager = new ZoneManager({
         );
         forestWispSystem.loadForZone(zone, collectedForestWisps);
         syncSceneScryPropsForZone(zone);
+        syncScenePaperBoatsForZone(zone);
+        syncZoneSpecialBoatVisibility(zone);
         syncCustomizeProps();
         sceneEditor?.clearOnZoneChange();
     },
@@ -5216,6 +5949,90 @@ if (import.meta.env.DEV) {
                         syncHudWeather();
                         syncMoonShrineState();
         syncMomentRewardsUi(zoneManager.getCurrent());
+                    },
+                    getMoonLevel: () => moonLevel,
+                    setMoonLevel: (level) => {
+                        moonLevel = level;
+                        saveData.moonLevel = level;
+                        if (level >= 3) {
+                            saveData.lunarShardCollected = true;
+                        }
+                        moonGuideWisp.setMoonLevel(level);
+                        hud.setMoonLevel(level);
+                        syncMoonShrineState();
+                        syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
+                        syncMomentRewardsUi(zoneManager.getCurrent());
+                        persist();
+                        refreshQuest();
+                        hud.showToast(`Moon Level set to ${level}`);
+                    },
+                    isSpecialBoatPlayer: () => areSpecialBoatsVisible(),
+                    replayQuest: (questId) => {
+                        if (questId === 'trace_steps_paper_boats') {
+                            replaySpecialBoatQuest(false);
+                        } else if (questId === 'terrace_main_lanterns') {
+                            moonLevel = 1;
+                            saveData.moonLevel = 1;
+                            saveData.waterWalkUnlocked = false;
+                            saveData.coralIsleReached = false;
+                            saveData.coralTeleportUnlocked = false;
+                            wanderer.setWaterWalk(false);
+                            litLanternMap.set(
+                                'terraceMeadow',
+                                new Set(getDefaultLitLanterns().terraceMeadow ?? []),
+                            );
+                            moonGuideWisp.setMoonLevel(1);
+                            hud.setMoonLevel(1);
+                            trackedQuestId = 'terrace_main_lanterns';
+                            persist();
+                            syncMoonShrineState();
+                            zoneManager.loadZone('terraceMeadow');
+                            refreshQuest();
+                            hud.showToast('Replaying Terrace Meadow Lanterns');
+                        } else if (questId === 'coral_woods_wisps') {
+                            moonLevel = 1;
+                            saveData.moonLevel = 1;
+                            saveData.waterWalkUnlocked = true;
+                            saveData.coralIsleReached = true;
+                            wanderer.setWaterWalk(true);
+                            offeredForestWisps = 0;
+                            for (const z of CORAL_WOODS_ZONES) {
+                                for (const wId of CORAL_WOODS_WISP_IDS[z] ?? []) {
+                                    collectedForestWisps.delete(wId);
+                                }
+                            }
+                            moonGuideWisp.setMoonLevel(1);
+                            hud.setMoonLevel(1);
+                            trackedQuestId = 'coral_woods_wisps';
+                            persist();
+                            syncMoonShrineState();
+                            zoneManager.loadZone('coral_isle_woods');
+                            refreshQuest();
+                            hud.showToast('Replaying Coral Isle Woods (Moon Lv 2)');
+                        } else if (questId === 'glass_flats_approach') {
+                            moonLevel = 2;
+                            saveData.moonLevel = 2;
+                            saveData.waterWalkUnlocked = true;
+                            saveData.coralIsleReached = true;
+                            saveData.glassFlatsTeleportUnlocked = false;
+                            saveData.lunarShardCollected = false;
+                            wanderer.setWaterWalk(true);
+                            glassFlatsOfferedWisps = 0;
+                            for (const z of GLASS_FLATS_ZONES) {
+                                litLanternMap.delete(z);
+                                for (const wId of GLASS_FLATS_WISP_IDS[z] ?? []) {
+                                    collectedForestWisps.delete(wId);
+                                }
+                            }
+                            moonGuideWisp.setMoonLevel(2);
+                            hud.setMoonLevel(2);
+                            trackedQuestId = 'glass_flats_approach';
+                            persist();
+                            syncMoonShrineState();
+                            zoneManager.loadZone('coral_isle_threshold');
+                            refreshQuest();
+                            hud.showToast('Replaying Glass Flats & Shard (Moon Lv 3)');
+                        }
                     },
                     onBeforeSave: () => {
                         const z = zoneManager.getCurrent();
@@ -5322,7 +6139,7 @@ hud.setMoonLevel(moonLevel);
 syncMomentRewardsUi(zoneManager.getCurrent());
 const initFogClearRemainingMs = getWoodsFogClearRemainingMs();
 hud.syncFogClear(initFogClearRemainingMs);
-shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
+shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
 shrineModal.syncFogClearRemaining(initFogClearRemainingMs);
 syncMoonShrineState();
 settingsDrawer.syncFollow(followCamera);
@@ -5333,6 +6150,7 @@ customizeDrawer.syncUnlockedItems(unlockedItems);
 customizeDrawer.syncInstruments(unlockedInstruments, null);
 customizeDrawer.syncInstrumentScale(instrumentOverlay.getScale());
 syncCustomizeProps();
+syncInboxUi();
 settingsDrawer.syncMix(mix);
 settingsDrawer.syncGraphics(graphicsQuality, fpsCap, graphicsSettings, renderer.getPixelRatio());
 settingsDrawer.syncAccount(null);
@@ -5962,6 +6780,11 @@ function animate(now: number): void {
             vis.crystal.update(dt, elapsedTime, scrySt.active);
         }
     }
+    if (activePaperBoatVisuals.size > 0) {
+        for (const vis of activePaperBoatVisuals.values()) {
+            vis.boat.update(dt, elapsedTime, tideY);
+        }
+    }
     const fogClearRemainingMs = getWoodsFogClearRemainingMs();
     if (woodsFogClearUntilMs > 0 && fogClearRemainingMs === 0) {
         woodsFogClearUntilMs = 0;
@@ -6351,6 +7174,28 @@ function animate(now: number): void {
                 : null;
         if (activePavilion) {
             lastPavilionAnchor = activePavilion;
+            if (
+                zone?.id === 'terraceMeadow' &&
+                !specialBoatStarted &&
+                !specialBoatQuestCompleted &&
+                isSpecialBoatPlayer()
+            ) {
+                specialBoatStarted = true;
+                persist();
+                syncZoneSpecialBoatVisibility(zone);
+                audio.playWindChime(0.28, 3, activePavilion.x, activePavilion.z);
+                sparkBursts.spawn(
+                    wanderer.position.x,
+                    wanderer.position.y + 1.1,
+                    wanderer.position.z,
+                    0xffe4a8,
+                );
+                hud.showToast(
+                    'Drifting paper boats have appeared across the waters — follow the Moon Guide to trace back your steps',
+                    { priority: 'high' },
+                );
+                refreshQuest();
+            }
         }
         pavilionCamBlend = moveBlendToward(pavilionCamBlend, activePavilion ? 1.0 : 0.0, blendStep);
 

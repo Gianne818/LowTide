@@ -46,8 +46,8 @@
     },
     {
       "type": "prismPad",
-      "x": 2.4,
-      "y": 0.61,
+      "x": 2.59,
+      "y": 0.58,
       "z": 2
     },
     {
@@ -130,6 +130,71 @@
       "x": 0,
       "y": 0.36,
       "z": 27.97
+    },
+    {
+      "type": "paperBoat",
+      "variant": "Starlight",
+      "x": 4.35,
+      "y": 0.44,
+      "z": 3.55,
+      "rotation": [
+        0,
+        -0.65,
+        0
+      ],
+      "message": "\"Post script will never be gone!\"\n\nwhahaha ps time, spent like two weeks ani niya everyday and its meant to be a place where we can hang out together and all since maglabad imong ulo tungod sa mga camera angles in most 3d games. So i made this with a diorama view in mind, 3d siya but character ra mostly mag move and not the camera. ekis nlng ni siya kung maglabad ghapon imo ulo haha",
+      "specialOnly": true
+    },
+    {
+      "type": "paperBoat",
+      "variant": "Blush",
+      "x": 6.09,
+      "y": 0.35,
+      "z": 3.88,
+      "message": "\"This is part 2 of post script. read the previous one if you haven't yet!\"\n\nIz not finish pa i wanted to add music sa every zone unta but like its too hard diay and i had like it was saturday when i finished with this level here and no more time diay for the music kay lisod haha. and I also wanted to add minigames and all nga we can play together same sa subway surfers and jetpack joyride haha.",
+      "specialOnly": true
+    },
+    {
+      "type": "paperBoat",
+      "variant": "Parchment",
+      "x": 8,
+      "y": 0.53,
+      "z": 5,
+      "rotation": [
+        -3.142,
+        1.389,
+        -3.142
+      ],
+      "message": "\"This is part 3!!! Go back to the previous ones if you haven't read them yet!\"\n\nthe gameplay of this game is sortof like a puzzle game pud pero ig its too confusing if wlay mga hint which was the initial concept hahaha. ANd iyang lore is nag flood ang earth kay gi bring down ang moon. so i level up ang moon para ma balik siya sa sky haha.",
+      "specialOnly": true
+    },
+    {
+      "type": "paperBoat",
+      "variant": "Starlight",
+      "x": 8.81,
+      "y": 0.66,
+      "z": 6.34,
+      "rotation": [
+        0,
+        0.603,
+        0
+      ],
+      "message": "\"This is part 4!!! Go back to the previous ones if you haven't read them yet instead of rushing!\"\n\nAnd the music is inspired by that time nga wla pay kita whahha crush pa tika. We played that one game nga nag trending, and i remember i put a note in a bottle \"If a man could be two places at one time, I'd be with you\".",
+      "specialOnly": true
+    },
+    {
+      "type": "paperBoat",
+      "variant": "Blush",
+      "x": 8.51,
+      "y": 0.41,
+      "z": 7.7,
+      "rotation": [
+        -3.142,
+        1.011,
+        -3.142
+      ],
+      "message": "\"This is the last parttt!! Go back to the previous ones if you haven't read them yet instead of rushing!\"\n\nSo mao ra toooo thank you for reading and playinggg. Goodluck to us bbbb in all our endevours and take care ka alwaysss. i love you vvvv much always and all ways.\n\n- Charlone Gianne V. Cruz \nGrade VI-Toblerone",
+      "specialOnly": true
     }
   ],
   "terrainDelta": [

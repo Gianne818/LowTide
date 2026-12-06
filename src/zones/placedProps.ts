@@ -14,6 +14,7 @@ import { MirageBridge } from '../assets/prefabs/MirageBridge';
 import { MirrorGate } from '../assets/prefabs/MirrorGate';
 import { MirrorLantern } from '../assets/prefabs/MirrorLantern';
 import { MistField, type MistSample } from '../assets/prefabs/MistField';
+import { PaperBoat, type PaperBoatVariant } from '../assets/prefabs/PaperBoat';
 import { PrismPad } from '../assets/prefabs/PrismPad';
 import { buildSaltFlora, type SaltFloraVariant } from '../assets/prefabs/SaltFlora';
 import { SaltShrine, type SaltShrineVariant } from '../assets/prefabs/SaltShrine';
@@ -131,7 +132,8 @@ export type PrefabKind =
     | 'prismPad'
     | 'desertPlatform'
     | 'desertDecor'
-    | 'desertFlora';
+    | 'desertFlora'
+    | 'paperBoat';
 
 export interface PrefabDef {
     readonly label: string;
@@ -202,6 +204,10 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
         label: 'Desert Flora',
         variants: ['Saguaro', 'PricklyPear', 'Agave', 'DryScrub'],
     },
+    paperBoat: {
+        label: 'Paper Boat',
+        variants: ['Parchment', 'Starlight', 'Blush'],
+    },
 };
 
 export interface PlacedPropSpec {
@@ -213,6 +219,8 @@ export interface PlacedPropSpec {
     readonly rotation?: readonly number[];
     readonly rotationY?: number;
     readonly scale?: number;
+    readonly message?: string;
+    readonly specialOnly?: boolean;
 }
 
 export interface PropTransformOverride {
@@ -222,6 +230,8 @@ export interface PropTransformOverride {
     readonly rotation?: readonly number[];
     readonly rotationY?: number;
     readonly scale?: number;
+    readonly message?: string;
+    readonly specialOnly?: boolean;
 }
 
 export const TERRAIN_GRID_N = 65;
@@ -739,6 +749,7 @@ export function createPlacedProp(
     let desertPlatformCtrl: { ctrl: DesertPlatformBuild; variant: DesertPlatformVariant } | undefined;
     let desertDecorVariant: DesertDecorVariant | undefined;
     let desertFloraVariant: DesertFloraVariant | undefined;
+    let paperBoatCtrl: { id: string; boat: PaperBoat } | undefined;
 
     switch (type) {
         case 'bench': {
@@ -2019,6 +2030,25 @@ export function createPlacedProp(
             dispose = () => flora.dispose();
             break;
         }
+        case 'paperBoat': {
+            const bVariant: PaperBoatVariant =
+                variant === 'Starlight' || variant === 'Blush' ? variant : 'Parchment';
+            const specialOnly = Boolean(spec.specialOnly);
+            const boat = new PaperBoat({ variant: bVariant, special: specialOnly });
+            const boatId = `placed_paper_boat_${idSeed}`;
+            paperBoatCtrl = { id: boatId, boat };
+            object = boat.group;
+            defaultY = Math.max(groundY, HIGH_TIDE_Y - 0.02);
+            object.userData.boatMessage = spec.message ?? '';
+            object.userData.specialBoatOnly = specialOnly;
+            object.userData.baseY = spec.y ?? defaultY;
+            if (specialOnly && !ctx?.isSpecialBoatPlayer?.() && !ctx?.isEditorActive?.()) {
+                object.visible = false;
+            }
+            update = (dt, t, tideY) => boat.update(dt, t, tideY);
+            dispose = () => boat.dispose();
+            break;
+        }
     }
 
     const finalY = spec.y ?? defaultY;
@@ -2671,6 +2701,31 @@ export function createPlacedProp(
         } else if (desertFloraVariant === 'Agave') {
             colliders.push({ x, z, r: 0.48 * s, topY: finalY + 0.9 * s });
         }
+    }
+
+    if (paperBoatCtrl && ctx) {
+        const boatId = paperBoatCtrl.id;
+        interactables.push({
+            id: boatId,
+            x,
+            z,
+            radius: 2.65,
+            isAvailable: () => {
+                const specialOnly = Boolean(object.userData.specialBoatOnly);
+                if (!specialOnly) return true;
+                return Boolean(ctx.isSpecialBoatPlayer?.());
+            },
+            getLabel: () => 'Read Paper Boat',
+            action: () => {
+                ctx.onPaperBoatInteract?.({
+                    id: boatId,
+                    message: String(object.userData.boatMessage ?? ''),
+                    specialOnly: Boolean(object.userData.specialBoatOnly),
+                    x: object.position.x,
+                    z: object.position.z,
+                });
+            },
+        });
     }
 
     const instance: PlacedPropInstance = {

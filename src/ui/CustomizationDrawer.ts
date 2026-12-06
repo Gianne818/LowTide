@@ -22,12 +22,15 @@ export interface CustomizationDrawerCallbacks {
     readonly onPlaceScryProp?: () => void;
     readonly onPickupScryProp?: () => void;
     readonly onOpenScryProp?: () => void;
+    readonly onOpenPaperBoatCompose?: () => void;
 }
 
 export interface PropDrawerState {
     readonly ownsScryCrystal: boolean;
     readonly placedZoneLabel: string | null;
     readonly isInCurrentZone: boolean;
+    readonly paperBoatCount?: number;
+    readonly placedPaperBoatsInZone?: number;
 }
 
 export class CustomizationDrawer {
@@ -277,6 +280,45 @@ export class CustomizationDrawer {
 
         card.appendChild(actions);
         this.elPropList.appendChild(card);
+
+        // Paper Boat placeable prop card
+        const boatCount = this.propState.paperBoatCount ?? 0;
+        const boatsHere = this.propState.placedPaperBoatsInZone ?? 0;
+        const boatCard = document.createElement('div');
+        boatCard.className =
+            'rounded-xl p-2.5 border border-white/12 bg-white/6 flex items-center justify-between gap-2.5';
+        const boatInfo = document.createElement('div');
+        boatInfo.className = 'min-w-0';
+        const boatSub =
+            boatCount > 0
+                ? boatsHere > 0
+                    ? `${boatCount} ready · ${boatsHere} afloat in this zone`
+                    : `${boatCount} ready · Fold a note & set afloat`
+                : 'Purchase at any Shrine for 1 Starlight';
+        boatInfo.innerHTML = `
+            <div class="text-xs font-medium text-[#f8f5ee] flex items-center gap-1.5">
+                <span>Paper Boat</span>
+                ${boatCount > 0 ? `<span class="text-[10px] uppercase tracking-[0.12em] text-[#89b8ff]/90 tabular-nums">×${boatCount}</span>` : ''}
+            </div>
+            <div class="text-[11px] text-white/55 leading-snug mt-0.5">${boatSub}</div>
+        `;
+        boatCard.appendChild(boatInfo);
+
+        const boatBtn = document.createElement('button');
+        boatBtn.type = 'button';
+        if (boatCount > 0) {
+            boatBtn.className = 'hair-btn selected shrink-0';
+            boatBtn.textContent = 'Place';
+            boatBtn.addEventListener('click', () => {
+                this.callbacks.onOpenPaperBoatCompose?.();
+            });
+        } else {
+            boatBtn.className = 'hair-btn opacity-45 cursor-not-allowed shrink-0';
+            boatBtn.disabled = true;
+            boatBtn.textContent = '0 Owned';
+        }
+        boatCard.appendChild(boatBtn);
+        this.elPropList.appendChild(boatCard);
     }
 
     isOpen(): boolean {

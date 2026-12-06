@@ -6,8 +6,9 @@ import type {
     ZoneTerrainHooks,
 } from '../zones/ZoneTypes';
 import { CORAL_WOODS_ZONES, GLASS_FLATS_ZONES } from '../zones/customZone';
+import { SPECIAL_BOAT_ZONES } from './specialBoatQuest';
 import { LANTERN_PLACEMENTS } from '../zones/terraceMeadow/layout';
-import { PIER_CONFIG, PIER_MATH } from '../zones/terraceMeadow/terrain';
+import { PAVILION_POS, PIER_CONFIG, PIER_MATH } from '../zones/terraceMeadow/terrain';
 
 export interface QuestContext {
     readonly activeZoneId: ZoneId;
@@ -30,6 +31,10 @@ export interface QuestContext {
     readonly coralWisps?: { readonly collected: number; readonly offered: number; readonly required: number };
     readonly glassWisps?: { readonly collected: number; readonly offered: number; readonly required: number };
     readonly resolveNearestWispTarget?: () => QuestTarget | null;
+    readonly isSpecialBoatPlayer?: boolean;
+    readonly specialBoatStarted?: boolean;
+    readonly specialBoatQuestCompleted?: boolean;
+    readonly readSpecialBoatZones?: ReadonlySet<ZoneId>;
 }
 
 export interface QuestTarget {
@@ -203,6 +208,42 @@ function resolveMultiZoneLanternTarget(
     if (ctx.activeZoneId === 'openShallows') return transitionTarget(ctx, CORAL_BEACH_ZONE_ID);
     if (ctx.activeZoneId === 'glass_flats_beach') return transitionTarget(ctx, 'glass_flats_shoal');
     return transitionTarget(ctx, hubZone);
+}
+
+const ZONE_NAV_SPINE: readonly ZoneId[] = [
+    'terraceMeadow',
+    'openShallows',
+    'coral_isle_beach',
+    'coral_isle_woods',
+    'coral_isle_inner_woods',
+    'coral_isle_threshold',
+    'glass_flats_shallows',
+    'glass_flats_beach',
+    'glass_flats_shoal',
+    'glass_flats_basin',
+    'glass_flats_zenith',
+];
+
+function resolveZoneHopTarget(context: QuestContext, destinationZone: ZoneId): QuestTarget | null {
+    const direct = transitionTarget(context, destinationZone);
+    if (direct) return direct;
+    const curIdx = ZONE_NAV_SPINE.indexOf(context.activeZoneId);
+    const dstIdx = ZONE_NAV_SPINE.indexOf(destinationZone);
+    if (curIdx !== -1 && dstIdx !== -1 && curIdx !== dstIdx) {
+        const hop = ZONE_NAV_SPINE[curIdx + (dstIdx > curIdx ? 1 : -1)]!;
+        const hopTarget = transitionTarget(context, hop);
+        if (hopTarget) return hopTarget;
+    }
+    if (context.activeZoneId === 'coral_isle_innermost_woods') {
+        return transitionTarget(context, 'coral_isle_inner_woods');
+    }
+    if (
+        context.activeZoneId === 'glass_flats_east_wing' ||
+        context.activeZoneId === 'glass_flats_west_wing'
+    ) {
+        return transitionTarget(context, 'glass_flats_basin');
+    }
+    return null;
 }
 
 const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
@@ -634,6 +675,100 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                     'Offer Glass Flats wisps at a Shrine to awaken Moon Level 3 and Lunar Glide.',
                 canGuide: false,
                 resolveTarget: () => null,
+            };
+        },
+    },
+    {
+        id: 'trace_steps_paper_boats_pavilion',
+        evaluate(ctx) {
+            if (
+                !ctx.isSpecialBoatPlayer ||
+                ctx.moonLevel < 3 ||
+                ctx.specialBoatStarted ||
+                ctx.specialBoatQuestCompleted
+            ) {
+                return null;
+            }
+            return {
+                id: 'trace_steps_paper_boats_pavilion',
+                title: 'Trace Back Your Steps',
+                poeticHint:
+                    ctx.activeZoneId === TERRACE_ZONE_ID
+                        ? 'Step onto the Terrace Meadow Pavilion'
+                        : 'Return to Terrace Meadow Pavilion',
+                guidedMilestone:
+                    'Headphones recommended. Gather at the Terrace Meadow Tea Pavilion to awaken the drifting paper boats.',
+                canGuide: true,
+                resolveTarget(context) {
+                    if (context.activeZoneId === TERRACE_ZONE_ID) {
+                        const groundY =
+                            context.activeZone?.navigation.getSurfaceHeight(
+                                PAVILION_POS.x,
+                                PAVILION_POS.z,
+                                false,
+                            ) ?? 1.72;
+                        return { x: PAVILION_POS.x, y: groundY + 1.25, z: PAVILION_POS.z };
+                    }
+                    return resolveZoneHopTarget(context, TERRACE_ZONE_ID);
+                },
+            };
+        },
+    },
+    {
+        id: 'trace_steps_paper_boats',
+        evaluate(ctx) {
+            if (
+                !ctx.isSpecialBoatPlayer ||
+                ctx.moonLevel < 3 ||
+                !ctx.specialBoatStarted ||
+                ctx.specialBoatQuestCompleted
+            ) {
+                return null;
+            }
+            const visited = ctx.readSpecialBoatZones;
+            const total = SPECIAL_BOAT_ZONES.length;
+            const count = visited
+                ? SPECIAL_BOAT_ZONES.filter((s) => visited.has(s.zoneId)).length
+                : 0;
+            if (count >= total) return null;
+
+            const remainingHere = SPECIAL_BOAT_ZONES.find(
+                (s) => s.zoneId === ctx.activeZoneId && !visited?.has(s.zoneId),
+            );
+            const nextStop =
+                remainingHere ??
+                SPECIAL_BOAT_ZONES.find((s) => !visited?.has(s.zoneId)) ??
+                SPECIAL_BOAT_ZONES[0]!;
+
+            return {
+                id: 'trace_steps_paper_boats',
+                title: 'Trace Back Your Steps',
+                poeticHint: remainingHere
+                    ? count === 0
+                        ? 'Put on headphones & find the paper boat on the water'
+                        : 'Find the drifting paper boat on the water'
+                    : `Seek the paper boat in ${nextStop.label}`,
+                guidedMilestone:
+                    'Headphones recommended before reading your first note. Follow the Moon Guide to trace back your steps across every paper boat.',
+                detail: `Paper boats read: ${count} / ${total}`,
+                progress: { current: count, total },
+                canGuide: true,
+                resolveTarget(context) {
+                    if (remainingHere && context.activeZone) {
+                        let found: QuestTarget | null = null;
+                        context.activeZone.root.traverse((obj) => {
+                            if (!found && obj.userData.specialBoatOnly) {
+                                found = {
+                                    x: obj.position.x,
+                                    y: obj.position.y + 0.9,
+                                    z: obj.position.z,
+                                };
+                            }
+                        });
+                        if (found) return found;
+                    }
+                    return resolveZoneHopTarget(context, nextStop.zoneId);
+                },
             };
         },
     },

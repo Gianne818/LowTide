@@ -126,6 +126,14 @@ export interface ZoneBuildContext {
     collectInstrument?: (id: InstrumentId) => void;
     isEditorActive?: () => boolean;
     getMoonWorldPosition?: (out: THREE.Vector3) => THREE.Vector3 | null;
+    isSpecialBoatPlayer?: () => boolean;
+    onPaperBoatInteract?: (boat: {
+        readonly id: string;
+        readonly message: string;
+        readonly specialOnly: boolean;
+        readonly x: number;
+        readonly z: number;
+    }) => void;
 }
 
 export interface TransitionGridData {

@@ -166,13 +166,6 @@
       "variant": "Small",
       "x": -0.26,
       "y": 0.36,
-      "z": 4.32
-    },
-    {
-      "type": "placeholderSaltFlatIsland",
-      "variant": "Small",
-      "x": -0.26,
-      "y": 0.36,
       "z": 27.65
     },
     {
@@ -186,6 +179,20 @@
         -1.556,
         0
       ]
+    },
+    {
+      "type": "paperBoat",
+      "variant": "Blush",
+      "x": -3.6,
+      "y": 0.44,
+      "z": 5.2,
+      "rotation": [
+        0,
+        0.4,
+        0
+      ],
+      "message": "\"All our steps reflected in still water — thank you for walking every tide with me.\"\n\nThank you bb for being with me all these years. I pray that we be given even more years to spend together. And I hope in all your years, you would choose to spend it with me as I would with you. I love you very much hehe and take care always bbb. I look forward to walking more tides with you :>",
+      "specialOnly": true
     }
   ],
   "terrainDelta": [
