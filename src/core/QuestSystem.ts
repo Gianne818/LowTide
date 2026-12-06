@@ -6,7 +6,7 @@ import type {
     ZoneTerrainHooks,
 } from '../zones/ZoneTypes';
 import { CORAL_WOODS_ZONES, GLASS_FLATS_ZONES } from '../zones/customZone';
-import { SPECIAL_BOAT_ZONES } from './specialBoatQuest';
+import { makeSpecialBoatKey, SPECIAL_BOAT_STOPS } from './specialBoatQuest';
 import { LANTERN_PLACEMENTS } from '../zones/terraceMeadow/layout';
 import { PAVILION_POS, PIER_CONFIG, PIER_MATH } from '../zones/terraceMeadow/terrain';
 
@@ -34,7 +34,7 @@ export interface QuestContext {
     readonly isSpecialBoatPlayer?: boolean;
     readonly specialBoatStarted?: boolean;
     readonly specialBoatQuestCompleted?: boolean;
-    readonly readSpecialBoatZones?: ReadonlySet<ZoneId>;
+    readonly readSpecialBoats?: ReadonlySet<string>;
 }
 
 export interface QuestTarget {
@@ -725,20 +725,20 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
             ) {
                 return null;
             }
-            const visited = ctx.readSpecialBoatZones;
-            const total = SPECIAL_BOAT_ZONES.length;
+            const visited = ctx.readSpecialBoats;
+            const total = SPECIAL_BOAT_STOPS.length;
             const count = visited
-                ? SPECIAL_BOAT_ZONES.filter((s) => visited.has(s.zoneId)).length
+                ? SPECIAL_BOAT_STOPS.filter((s) => visited.has(s.key)).length
                 : 0;
-            if (count >= total) return null;
+            if (total === 0 || count >= total) return null;
 
-            const remainingHere = SPECIAL_BOAT_ZONES.find(
-                (s) => s.zoneId === ctx.activeZoneId && !visited?.has(s.zoneId),
+            const remainingHere = SPECIAL_BOAT_STOPS.find(
+                (s) => s.zoneId === ctx.activeZoneId && !visited?.has(s.key),
             );
             const nextStop =
                 remainingHere ??
-                SPECIAL_BOAT_ZONES.find((s) => !visited?.has(s.zoneId)) ??
-                SPECIAL_BOAT_ZONES[0]!;
+                SPECIAL_BOAT_STOPS.find((s) => !visited?.has(s.key)) ??
+                SPECIAL_BOAT_STOPS[0]!;
 
             return {
                 id: 'trace_steps_paper_boats',
@@ -747,7 +747,7 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                     ? count === 0
                         ? 'Put on headphones & find the paper boat on the water'
                         : 'Find the drifting paper boat on the water'
-                    : `Seek the paper boat in ${nextStop.label}`,
+                    : `Seek the paper boat in ${nextStop.zoneLabel}`,
                 guidedMilestone:
                     'Headphones recommended before reading your first note. Follow the Moon Guide to trace back your steps across every paper boat.',
                 detail: `Paper boats read: ${count} / ${total}`,
@@ -755,17 +755,32 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                 canGuide: true,
                 resolveTarget(context) {
                     if (remainingHere && context.activeZone) {
-                        let found: QuestTarget | null = null;
+                        let exact: QuestTarget | null = null;
+                        let fallback: QuestTarget | null = null;
                         context.activeZone.root.traverse((obj) => {
-                            if (!found && obj.userData.specialBoatOnly) {
-                                found = {
+                            if (!obj.userData.specialBoatOnly) return;
+                            const bid =
+                                typeof obj.userData.specialBoatId === 'string'
+                                    ? obj.userData.specialBoatId
+                                    : '';
+                            if (bid === remainingHere.boatId) {
+                                exact = {
+                                    x: obj.position.x,
+                                    y: obj.position.y + 0.9,
+                                    z: obj.position.z,
+                                };
+                            } else if (
+                                !fallback &&
+                                (!bid || !visited?.has(makeSpecialBoatKey(context.activeZoneId, bid)))
+                            ) {
+                                fallback = {
                                     x: obj.position.x,
                                     y: obj.position.y + 0.9,
                                     z: obj.position.z,
                                 };
                             }
                         });
-                        if (found) return found;
+                        if (exact ?? fallback) return exact ?? fallback;
                     }
                     return resolveZoneHopTarget(context, nextStop.zoneId);
                 },

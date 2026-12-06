@@ -2041,6 +2041,7 @@ export function createPlacedProp(
             defaultY = Math.max(groundY, HIGH_TIDE_Y - 0.02);
             object.userData.boatMessage = spec.message ?? '';
             object.userData.specialBoatOnly = specialOnly;
+            object.userData.specialBoatId = boatId;
             object.userData.baseY = spec.y ?? defaultY;
             if (specialOnly && !ctx?.isSpecialBoatPlayer?.() && !ctx?.isEditorActive?.()) {
                 object.visible = false;

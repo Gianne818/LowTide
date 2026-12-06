@@ -40,7 +40,8 @@ import { PaperBoat, type PaperBoatVariant } from './assets/prefabs/PaperBoat';
 import { ScryingCrystal } from './assets/prefabs/ScryingCrystal';
 import {
     isSpecialBoatEmail,
-    SPECIAL_BOAT_ZONES,
+    makeSpecialBoatKey,
+    SPECIAL_BOAT_STOPS,
     SpecialMusicPlayer,
     type InboxCategoryEntry,
 } from './core/specialBoatQuest';
@@ -214,6 +215,7 @@ interface LowtideSave {
     specialBoatMessages?: Record<string, string>;
     inboxCategories?: InboxCategoryEntry[];
     readSpecialBoatZones?: string[];
+    readSpecialBoats?: string[];
 }
 
 const customZoneManifest = getCustomZoneManifest();
@@ -293,6 +295,7 @@ function loadSave(): LowtideSave {
         specialBoatMessages: {},
         inboxCategories: [],
         readSpecialBoatZones: [],
+        readSpecialBoats: [],
     };
     try {
         const raw = localStorage.getItem(SAVE_KEY);
@@ -475,6 +478,9 @@ function loadSave(): LowtideSave {
                 : [],
             readSpecialBoatZones: Array.isArray(parsed.readSpecialBoatZones)
                 ? parsed.readSpecialBoatZones.filter((x): x is string => typeof x === 'string')
+                : [],
+            readSpecialBoats: Array.isArray(parsed.readSpecialBoats)
+                ? parsed.readSpecialBoats.filter((x): x is string => typeof x === 'string')
                 : [],
         };
     } catch {
@@ -936,7 +942,8 @@ function buildSavePayload(): LowtideSave {
         specialBoatQuestCompleted,
         specialBoatMessages: { ...specialBoatMessages },
         inboxCategories: [...inboxCategories],
-        readSpecialBoatZones: Array.from(readSpecialBoatZones),
+        readSpecialBoatZones: [],
+        readSpecialBoats: Array.from(readSpecialBoats),
     };
 }
 
@@ -946,9 +953,33 @@ let activeProfile: PlayerProfile | null = null;
 let paperBoatCount = saveData.paperBoatCount ?? 0;
 let specialBoatStarted = Boolean(saveData.specialBoatStarted);
 let specialBoatQuestCompleted = Boolean(saveData.specialBoatQuestCompleted);
+let boatsStillVisibleUntilZoneChange = false;
 const specialBoatMessages: Record<string, string> = { ...(saveData.specialBoatMessages ?? {}) };
 let inboxCategories: InboxCategoryEntry[] = [...(saveData.inboxCategories ?? [])];
-const readSpecialBoatZones = new Set<ZoneId>(saveData.readSpecialBoatZones ?? []);
+
+function normalizeReadSpecialBoats(
+    perBoatKeys: readonly string[] | undefined,
+    legacyZoneIds: readonly string[] | undefined,
+): string[] {
+    const out = new Set<string>();
+    for (const k of perBoatKeys ?? []) {
+        if (typeof k === 'string' && k.includes(':')) out.add(k);
+    }
+    for (const z of legacyZoneIds ?? []) {
+        if (typeof z !== 'string') continue;
+        if (z.includes(':')) {
+            out.add(z);
+        } else {
+            const firstMatch = SPECIAL_BOAT_STOPS.find((s) => s.zoneId === z);
+            if (firstMatch) out.add(firstMatch.key);
+        }
+    }
+    return [...out];
+}
+
+const readSpecialBoats = new Set<string>(
+    normalizeReadSpecialBoats(saveData.readSpecialBoats, saveData.readSpecialBoatZones),
+);
 const specialMusic = new SpecialMusicPlayer();
 
 function isSpecialBoatPlayer(): boolean {
@@ -956,7 +987,9 @@ function isSpecialBoatPlayer(): boolean {
 }
 
 function areSpecialBoatsVisible(): boolean {
-    return isSpecialBoatPlayer() && specialBoatStarted && !specialBoatQuestCompleted;
+    if (!isSpecialBoatPlayer()) return false;
+    if (boatsStillVisibleUntilZoneChange) return true;
+    return specialBoatStarted && !specialBoatQuestCompleted;
 }
 
 function syncZoneSpecialBoatVisibility(zone: ZoneInstance | null | undefined): void {
@@ -1370,7 +1403,7 @@ let activeReadBoatId: string | null = null;
 let headphonesHintShown = false;
 
 function showHeadphonesHintOnce(): void {
-    if (headphonesHintShown || readSpecialBoatZones.size > 0) return;
+    if (headphonesHintShown || readSpecialBoats.size > 0) return;
     headphonesHintShown = true;
     hud.showToast('Headphones recommended before beginning this journey');
 }
@@ -1788,9 +1821,10 @@ const settingsDrawer = new SettingsDrawer({
         paperBoatCount = 0;
         specialBoatStarted = false;
         specialBoatQuestCompleted = false;
+        boatsStillVisibleUntilZoneChange = false;
         for (const k of Object.keys(specialBoatMessages)) delete specialBoatMessages[k];
         inboxCategories = [];
-        readSpecialBoatZones.clear();
+        readSpecialBoats.clear();
         headphonesHintShown = false;
         specialMusic.stop();
         collectedForestWisps.clear();
@@ -2068,7 +2102,7 @@ function buildQuestContext(): QuestContext {
         isSpecialBoatPlayer: isSpecialBoatPlayer(),
         specialBoatStarted,
         specialBoatQuestCompleted,
-        readSpecialBoatZones,
+        readSpecialBoats,
     };
 }
 
@@ -2393,7 +2427,8 @@ function replaySpecialBoatQuest(closeMenuAfter = false): void {
     }
     specialBoatQuestCompleted = false;
     specialBoatStarted = false;
-    readSpecialBoatZones.clear();
+    boatsStillVisibleUntilZoneChange = false;
+    readSpecialBoats.clear();
     headphonesHintShown = false;
     specialMusic.stop();
     trackedQuestId = 'trace_steps_paper_boats_pavilion';
@@ -3436,11 +3471,17 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
                 ),
         );
     }
-    if (Array.isArray(raw.readSpecialBoatZones)) {
-        readSpecialBoatZones.clear();
-        for (const z of raw.readSpecialBoatZones) {
-            if (typeof z === 'string') readSpecialBoatZones.add(z as ZoneId);
-        }
+    if (Array.isArray(raw.readSpecialBoats) || Array.isArray(raw.readSpecialBoatZones)) {
+        readSpecialBoats.clear();
+        const normalized = normalizeReadSpecialBoats(
+            Array.isArray(raw.readSpecialBoats)
+                ? raw.readSpecialBoats.filter((x): x is string => typeof x === 'string')
+                : undefined,
+            Array.isArray(raw.readSpecialBoatZones)
+                ? raw.readSpecialBoatZones.filter((x): x is string => typeof x === 'string')
+                : undefined,
+        );
+        for (const k of normalized) readSpecialBoats.add(k);
     }
     resources.sunmotes = Math.max(0, Math.floor(cloudSunmotes));
     resources.starlight = Math.max(0, Math.floor(cloudStarlight));
@@ -3961,7 +4002,7 @@ function openSpecialBoatAndStartMusic(boat: {
     const zoneId = zone?.id ?? 'terraceMeadow';
 
     // Set music to 100% and start persistent special music on first boat interaction
-    if (!specialMusic.isPlaying() || readSpecialBoatZones.size === 0) {
+    if (!specialMusic.isPlaying() || readSpecialBoats.size === 0) {
         audioEnabled = true;
         audio.init();
         audio.setEnabled(true);
@@ -3973,24 +4014,28 @@ function openSpecialBoatAndStartMusic(boat: {
         specialMusic.triggerFromFirstBoat();
     }
 
-    const stop = SPECIAL_BOAT_ZONES.find((s) => s.zoneId === zoneId);
+    const boatKey = makeSpecialBoatKey(zoneId, boat.id);
+    const stop =
+        SPECIAL_BOAT_STOPS.find((s) => s.key === boatKey) ??
+        SPECIAL_BOAT_STOPS.find((s) => s.zoneId === zoneId);
     const resolvedMessage = (boat.message || stop?.defaultMessage || '').trim();
     if (resolvedMessage) {
-        specialBoatMessages[zoneId] = resolvedMessage;
+        specialBoatMessages[boatKey] = resolvedMessage;
     }
 
-    const wasRead = readSpecialBoatZones.has(zoneId);
+    const wasRead = readSpecialBoats.has(boatKey);
     if (!wasRead) {
-        readSpecialBoatZones.add(zoneId);
+        readSpecialBoats.add(boatKey);
         sparkBursts.spawn(boat.x, tide.currentY + 0.35, boat.z, 0xffe4a8);
     }
-    const total = SPECIAL_BOAT_ZONES.length;
-    const readCount = SPECIAL_BOAT_ZONES.filter((s) => readSpecialBoatZones.has(s.zoneId)).length;
-    const justCompleted = !wasRead && readCount >= total;
+    const total = SPECIAL_BOAT_STOPS.length;
+    const readCount = SPECIAL_BOAT_STOPS.filter((s) => readSpecialBoats.has(s.key)).length;
+    const justCompleted = !wasRead && total > 0 && readCount >= total;
 
     if (justCompleted) {
         specialBoatQuestCompleted = true;
         specialBoatStarted = false;
+        boatsStillVisibleUntilZoneChange = true;
         const archiveEntry: InboxCategoryEntry = {
             id: 'gianne818_trace_steps',
             category: 'Trace Back Your Steps',
@@ -3999,17 +4044,16 @@ function openSpecialBoatAndStartMusic(boat: {
             replayQuestId: 'trace_steps_paper_boats',
             receivedAt: Date.now(),
             unread: true,
-            notes: SPECIAL_BOAT_ZONES.map((s) => ({
-                id: s.zoneId,
+            notes: SPECIAL_BOAT_STOPS.map((s) => ({
+                id: s.key,
                 title: s.label,
-                message: specialBoatMessages[s.zoneId] || s.defaultMessage,
+                message: specialBoatMessages[s.key] || s.defaultMessage,
             })),
         };
         inboxCategories = [
             archiveEntry,
             ...inboxCategories.filter((c) => c.id !== archiveEntry.id),
         ];
-        syncZoneSpecialBoatVisibility(zone);
         syncInboxUi();
     }
 
@@ -5778,6 +5822,10 @@ const zoneManager: ZoneManager = new ZoneManager({
         onPaperBoatInteract: (boat) => handleZonePaperBoatInteract(boat),
     },
     onZoneLoaded: (zone) => {
+        boatsStillVisibleUntilZoneChange = false;
+        if (specialBoatQuestCompleted && specialMusic.isPlaying()) {
+            specialMusic.fadeOutAndStop(1500);
+        }
         const wasMoonFollowing = moonLinkFollowingTransition;
         moonLinkFollowingTransition = false;
         cinematic.cancel();

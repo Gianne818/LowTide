@@ -1,5 +1,8 @@
 import ifVocalUrl from '../assets/music/If.m4a';
 import ifInstrumentalUrl from '../assets/music/If_Instrumental.mp3';
+import { getCustomZoneManifest } from '../zones/customZone';
+import openShallowsPlacedProps from '../zones/openShallows/placedProps.json';
+import terracePlacedProps from '../zones/terraceMeadow/placedProps.json';
 import type { ZoneId } from '../zones/ZoneTypes';
 
 export const SPECIAL_BOAT_EMAILS: readonly string[] = [
@@ -7,68 +10,109 @@ export const SPECIAL_BOAT_EMAILS: readonly string[] = [
     'test01@gmail.com',
 ];
 
-export interface SpecialBoatZoneStop {
+export interface SpecialBoatStop {
+    readonly key: string;
     readonly zoneId: ZoneId;
+    readonly boatId: string;
+    readonly zoneLabel: string;
     readonly label: string;
     readonly defaultMessage: string;
 }
 
-export const SPECIAL_BOAT_ZONES: readonly SpecialBoatZoneStop[] = [
-    {
-        zoneId: 'terraceMeadow',
-        label: 'Terrace Meadow',
-        defaultMessage: 'Where the first lantern woke by the shore — every step since then began right here.',
-    },
-    {
-        zoneId: 'openShallows',
-        label: 'Open Shallows',
-        defaultMessage: 'Across the quiet tide where we first trusted the water to carry us forward.',
-    },
-    {
-        zoneId: 'coral_isle_beach',
-        label: 'Coral Isle Beach',
-        defaultMessage: 'Warm sand, drifting shells, and the hush of a new island waiting ahead.',
-    },
-    {
-        zoneId: 'coral_isle_woods',
-        label: 'Coral Isle Woods',
-        defaultMessage: 'Beneath the lanterns and cedar shade, even the mist felt gentle with you.',
-    },
-    {
-        zoneId: 'coral_isle_threshold',
-        label: 'Coral Isle Threshold',
-        defaultMessage: 'Standing at the edge of the forest, looking out toward the silver horizon.',
-    },
-    {
-        zoneId: 'glass_flats_shallows',
-        label: 'Outer Glass Shallows',
-        defaultMessage: 'Sky and sea folding into one mirror beneath our feet.',
-    },
-    {
-        zoneId: 'glass_flats_beach',
-        label: 'Moonlit Salt Desert',
-        defaultMessage: 'Quiet dunes under moonlight — proof of how far we wandered together.',
-    },
-    {
-        zoneId: 'glass_flats_zenith',
-        label: 'Zenith Spire',
-        defaultMessage: 'At the highest spire, where the lunar shard caught the last of the stars.',
-    },
-    {
-        zoneId: 'glass_flats_basin',
-        label: 'Starlight Mirror Basin',
-        defaultMessage: 'All our steps reflected in still water — thank you for walking every tide with me.',
-    },
+interface RawPlacedPropLite {
+    readonly type?: string;
+    readonly specialOnly?: boolean;
+    readonly message?: string;
+}
+
+const ORDERED_ZONE_FLOW: readonly { readonly zoneId: ZoneId; readonly label: string }[] = [
+    { zoneId: 'terraceMeadow', label: 'Terrace Meadow' },
+    { zoneId: 'openShallows', label: 'Open Shallows' },
+    { zoneId: 'coral_isle_beach', label: 'Coral Isle Beach' },
+    { zoneId: 'coral_isle_woods', label: 'Coral Isle Woods' },
+    { zoneId: 'coral_isle_threshold', label: 'Coral Isle Threshold' },
+    { zoneId: 'glass_flats_shallows', label: 'Outer Glass Shallows' },
+    { zoneId: 'glass_flats_beach', label: 'Moonlit Salt Desert' },
+    { zoneId: 'glass_flats_basin', label: 'Starlight Mirror Basin' },
+    { zoneId: 'glass_flats_zenith', label: 'Zenith Spire' },
 ];
 
-export const SPECIAL_BOAT_ZONE_IDS: ReadonlySet<ZoneId> = new Set(
-    SPECIAL_BOAT_ZONES.map((z) => z.zoneId),
-);
+function extractBuiltinSpecialBoats(raw: unknown): Array<{ id: string; message: string }> {
+    const props = Array.isArray(raw)
+        ? (raw as RawPlacedPropLite[])
+        : ((raw as { props?: RawPlacedPropLite[] })?.props ?? []);
+    const out: Array<{ id: string; message: string }> = [];
+    for (let i = 0; i < props.length; i++) {
+        const p = props[i];
+        if (p?.type === 'paperBoat' && p.specialOnly) {
+            out.push({
+                id: `placed_paper_boat_${i + 1}`,
+                message: typeof p.message === 'string' ? p.message : '',
+            });
+        }
+    }
+    return out;
+}
 
-export function isSpecialBoatEmail(email: string | null | undefined): boolean {
-    if (!email) return false;
-    const normalized = email.trim().toLowerCase();
-    return SPECIAL_BOAT_EMAILS.includes(normalized);
+function buildSpecialBoatStops(): SpecialBoatStop[] {
+    const customManifest = getCustomZoneManifest();
+    const byZone = new Map<
+        ZoneId,
+        { label: string; boats: readonly { readonly id: string; readonly message: string }[] }
+    >();
+
+    byZone.set('terraceMeadow', {
+        label: 'Terrace Meadow',
+        boats: extractBuiltinSpecialBoats(terracePlacedProps),
+    });
+    byZone.set('openShallows', {
+        label: 'Open Shallows',
+        boats: extractBuiltinSpecialBoats(openShallowsPlacedProps),
+    });
+
+    for (const zm of customManifest) {
+        const boats = zm.specialBoats ?? [];
+        if (boats.length > 0) {
+            byZone.set(zm.id, { label: zm.name, boats });
+        }
+    }
+
+    const orderedStops: SpecialBoatStop[] = [];
+    const seenZones = new Set<ZoneId>();
+
+    const pushZone = (zoneId: ZoneId, labelOverride?: string): void => {
+        if (seenZones.has(zoneId)) return;
+        seenZones.add(zoneId);
+        const entry = byZone.get(zoneId);
+        if (!entry || entry.boats.length === 0) return;
+        const zoneLabel = labelOverride ?? entry.label;
+        const count = entry.boats.length;
+        entry.boats.forEach((b, idx) => {
+            orderedStops.push({
+                key: `${zoneId}:${b.id}`,
+                zoneId,
+                boatId: b.id,
+                zoneLabel,
+                label: count > 1 ? `${zoneLabel} (${idx + 1}/${count})` : zoneLabel,
+                defaultMessage: b.message,
+            });
+        });
+    };
+
+    for (const z of ORDERED_ZONE_FLOW) {
+        pushZone(z.zoneId, z.label);
+    }
+    for (const zId of byZone.keys()) {
+        pushZone(zId);
+    }
+
+    return orderedStops;
+}
+
+export const SPECIAL_BOAT_STOPS: readonly SpecialBoatStop[] = buildSpecialBoatStops();
+
+export function makeSpecialBoatKey(zoneId: ZoneId, boatId: string): string {
+    return `${zoneId}:${boatId}`;
 }
 
 export interface InboxNoteItem {
@@ -86,6 +130,12 @@ export interface InboxCategoryEntry {
     readonly receivedAt: number;
     readonly unread: boolean;
     readonly notes: readonly InboxNoteItem[];
+}
+
+export function isSpecialBoatEmail(email: string | null | undefined): boolean {
+    if (!email) return false;
+    const normalized = email.trim().toLowerCase();
+    return SPECIAL_BOAT_EMAILS.includes(normalized);
 }
 
 /**
@@ -195,6 +245,39 @@ export class SpecialMusicPlayer {
                 this.fadeRaf = requestAnimationFrame(step);
             } else {
                 this.fadeRaf = 0;
+            }
+        };
+        this.fadeRaf = requestAnimationFrame(step);
+    }
+
+    public fadeOutAndStop(durationMs = 1500): void {
+        if (this.phase === 'idle') return;
+        if (this.delayTimer) {
+            window.clearTimeout(this.delayTimer);
+            this.delayTimer = 0;
+        }
+        const activeEl =
+            this.phase === 'vocal'
+                ? this.vocalAudio
+                : this.phase === 'instrumental'
+                  ? this.instrumentalAudio
+                  : null;
+        this.phase = 'idle';
+        if (!activeEl || activeEl.paused || activeEl.volume <= 0.005) {
+            this.stop();
+            return;
+        }
+        if (this.fadeRaf) cancelAnimationFrame(this.fadeRaf);
+        const start = performance.now();
+        const startVol = activeEl.volume;
+        const step = (now: number): void => {
+            const p = Math.min(1, (now - start) / durationMs);
+            activeEl.volume = Math.max(0, startVol * (1 - p));
+            if (p < 1) {
+                this.fadeRaf = requestAnimationFrame(step);
+            } else {
+                this.fadeRaf = 0;
+                this.stop();
             }
         };
         this.fadeRaf = requestAnimationFrame(step);

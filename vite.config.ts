@@ -40,6 +40,7 @@ function customZoneManifestPlugin(): Plugin {
                 wispIds: string[];
                 defaultLitLanternIds: string[];
                 hasPavilion: boolean;
+                specialBoats: Array<{ id: string; message: string }>;
             }> = [];
 
             for (const file of files) {
@@ -47,13 +48,19 @@ function customZoneManifestPlugin(): Plugin {
                 const zd = JSON.parse(raw) as {
                     id?: string;
                     name?: string;
-                    props?: Array<{ type?: string; variant?: string }>;
+                    props?: Array<{
+                        type?: string;
+                        variant?: string;
+                        specialOnly?: boolean;
+                        message?: string;
+                    }>;
                 };
                 if (typeof zd.id !== 'string' || typeof zd.name !== 'string') continue;
                 const props = Array.isArray(zd.props) ? zd.props : [];
                 const lanternIds: string[] = [];
                 const wispIds: string[] = [];
                 const defaultLitLanternIds: string[] = [];
+                const specialBoats: Array<{ id: string; message: string }> = [];
                 let hasPavilion = false;
                 for (let i = 0; i < props.length; i++) {
                     const p = props[i];
@@ -74,6 +81,11 @@ function customZoneManifestPlugin(): Plugin {
                         wispIds.push(`${zd.id}:placed_wisp_${i + 1}`);
                     } else if (p.type === 'pavilion') {
                         hasPavilion = true;
+                    } else if (p.type === 'paperBoat' && p.specialOnly) {
+                        specialBoats.push({
+                            id: `placed_paper_boat_${i + 1}`,
+                            message: typeof p.message === 'string' ? p.message : '',
+                        });
                     }
                 }
                 manifest.push({
@@ -83,6 +95,7 @@ function customZoneManifestPlugin(): Plugin {
                     wispIds,
                     defaultLitLanternIds,
                     hasPavilion,
+                    specialBoats,
                 });
             }
 
