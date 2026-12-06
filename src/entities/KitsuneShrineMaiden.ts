@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { DetailTier as GraphicsQuality } from '../ui/SettingsDrawer';
+import type { DynamicLightSink } from '../zones/ZoneTypes';
 
 const ORBIT_WISP_COUNT = 14;
 
@@ -32,7 +32,10 @@ export class KitsuneShrineMaiden {
     private readonly sealInner: THREE.Mesh;
     private readonly wispMesh: THREE.InstancedMesh;
     private readonly wispDummy = new THREE.Object3D();
-    private readonly auraLight: THREE.PointLight;
+    private auraLightX = 0;
+    private auraLightY = 1.25;
+    private auraLightZ = 0.35;
+    private auraLightIntensity = 0;
 
     private readonly spiritMat: THREE.MeshStandardMaterial;
     private readonly hakamaMat: THREE.MeshStandardMaterial;
@@ -496,10 +499,7 @@ export class KitsuneShrineMaiden {
         this.wispMesh.instanceMatrix.needsUpdate = true;
         this.group.add(this.wispMesh);
 
-        // Kept permanently on scene root at intensity 0 so NUM_POINT_LIGHTS never changes mid-frame.
-        this.auraLight = new THREE.PointLight(0x6cf7e2, 0, 8.5, 1.65);
-        this.auraLight.position.set(0, 1.25, 0.35);
-        scene.add(this.auraLight);
+        // Aura light is emitted into the shared dynamic light pool rather than holding its own PointLight.
 
         this.geos.push(
             hakamaGeo,
@@ -545,13 +545,15 @@ export class KitsuneShrineMaiden {
         this.group.scale.setScalar(1);
         this.group.position.set(x, y, z);
         this.group.rotation.y = facing;
-        this.auraLight.position.set(x, y + 1.35, z + 0.25);
+        this.auraLightX = x;
+        this.auraLightY = y + 1.35;
+        this.auraLightZ = z + 0.25;
     }
 
     public hide(): void {
         this.active = false;
         this.group.scale.setScalar(0.0001);
-        this.auraLight.intensity = 0;
+        this.auraLightIntensity = 0;
         this.spiritMat.opacity = 0;
         this.hakamaMat.opacity = 0;
         this.trimMat.opacity = 0;
@@ -564,14 +566,19 @@ export class KitsuneShrineMaiden {
         this.wispMat.opacity = 0;
     }
 
-    public setQuality(quality: GraphicsQuality): boolean {
-        const nextVisible = quality !== 'low';
-        if (this.auraLight.visible === nextVisible) return false;
-        this.auraLight.visible = nextVisible;
-        if (!nextVisible) {
-            this.auraLight.intensity = 0;
+    public emitDynamicLights(sink: DynamicLightSink): void {
+        if (this.auraLightIntensity > 0.01) {
+            sink(
+                this.auraLightX,
+                this.auraLightY,
+                this.auraLightZ,
+                0x6cf7e2,
+                8.5,
+                this.auraLightIntensity,
+                false,
+                100,
+            );
         }
-        return true;
     }
 
     /**
@@ -616,9 +623,7 @@ export class KitsuneShrineMaiden {
         this.spiritMat.emissiveIntensity = 0.72 + peakPulse * 1.15;
         this.tailMat.emissiveIntensity = 0.78 + peakPulse * 1.1;
         this.goldMat.emissiveIntensity = 0.65 + suzuShakeEnv * 0.55 + peakPulse * 0.8;
-        if (this.auraLight.visible) {
-            this.auraLight.intensity = alpha * (2.4 + peakPulse * 3.2);
-        }
+        this.auraLightIntensity = alpha * (2.4 + peakPulse * 3.2);
 
         // Ethereal hover + rise from seal + peak ascension
         const riseOffset = THREE.MathUtils.lerp(-0.18, 0.24, fadeIn);
@@ -702,7 +707,6 @@ export class KitsuneShrineMaiden {
 
     public dispose(): void {
         this.scene.remove(this.group);
-        this.auraLight.removeFromParent();
         for (const g of this.geos) g.dispose();
         for (const m of this.mats) m.dispose();
     }

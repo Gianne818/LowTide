@@ -143,6 +143,7 @@ export class SettingsDrawer {
             });
         }
 
+        this.bindMixSlider('music', 'mix-music', 'mix-music-v', callbacks.onChangeMix);
         this.bindMixSlider('waves', 'mix-waves', 'mix-waves-v', callbacks.onChangeMix);
         this.bindMixSlider('breeze', 'mix-breeze', 'mix-breeze-v', callbacks.onChangeMix);
         this.bindMixSlider('chimes', 'mix-chimes', 'mix-chimes-v', callbacks.onChangeMix);

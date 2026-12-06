@@ -174,7 +174,9 @@ interface LowtideSave {
     glassFlatsTeleportUnlocked?: boolean;
     coralIsleReached?: boolean;
     moments: string[];
+    claimedMoments?: string[];
     completedMomentZones?: string[];
+    pendingStarlightZones?: string[];
     litLanterns: Record<string, string[]>;
     resources?: { sunmotes: number; starlight: number };
     collectedCaches?: Record<string, string[]>;
@@ -244,7 +246,9 @@ function loadSave(): LowtideSave {
         glassFlatsTeleportUnlocked: false,
         coralIsleReached: false,
         moments: [],
+        claimedMoments: [],
         completedMomentZones: [],
+        pendingStarlightZones: [],
         litLanterns: getDefaultLitLanterns(),
         resources: { sunmotes: 0, starlight: 0 },
         collectedSpots: {},
@@ -273,6 +277,15 @@ function loadSave(): LowtideSave {
         if (!raw) return fallback;
         const parsed = JSON.parse(raw) as Partial<LowtideSave>;
         const resRaw = parsed.resources;
+        const moments = Array.isArray(parsed.moments)
+            ? parsed.moments.filter((x): x is string => typeof x === 'string')
+            : [];
+        const claimedMoments = Array.isArray(parsed.claimedMoments)
+            ? parsed.claimedMoments.filter((x): x is string => typeof x === 'string')
+            : [...moments];
+        const pendingStarlightZones = Array.isArray(parsed.pendingStarlightZones)
+            ? parsed.pendingStarlightZones.filter((x): x is string => typeof x === 'string')
+            : [];
         const sunmotes =
             resRaw && typeof resRaw.sunmotes === 'number' && Number.isFinite(resRaw.sunmotes)
                 ? Math.max(0, Math.floor(resRaw.sunmotes))
@@ -322,10 +335,12 @@ function loadSave(): LowtideSave {
                 typeof parsed.coralIsleReached === 'boolean'
                     ? parsed.coralIsleReached
                     : fallback.coralIsleReached,
-            moments: Array.isArray(parsed.moments) ? parsed.moments.filter((x) => typeof x === 'string') : [],
+            moments,
+            claimedMoments,
             completedMomentZones: Array.isArray(parsed.completedMomentZones)
                 ? parsed.completedMomentZones.filter((x): x is string => typeof x === 'string')
                 : [],
+            pendingStarlightZones,
             litLanterns:
                 parsed.litLanterns && typeof parsed.litLanterns === 'object'
                     ? { ...fallback.litLanterns, ...parsed.litLanterns }
@@ -619,7 +634,9 @@ let fixedCamTarget = camTarget.clone();
 // Runtime state
 const saveData = loadSave();
 const unlockedMoments = new Set<string>(saveData.moments);
+const claimedMoments = new Set<string>(saveData.claimedMoments ?? saveData.moments);
 const completedMomentZones = new Set<string>(saveData.completedMomentZones ?? []);
+const pendingStarlightZones = new Set<string>(saveData.pendingStarlightZones ?? []);
 const litLanternMap = new Map<string, Set<string>>();
 for (const [zoneKey, ids] of Object.entries(saveData.litLanterns)) {
     litLanternMap.set(zoneKey, new Set(ids));
@@ -834,7 +851,9 @@ function buildSavePayload(): LowtideSave {
         glassFlatsTeleportUnlocked: saveData.glassFlatsTeleportUnlocked,
         coralIsleReached: saveData.coralIsleReached,
         moments: Array.from(unlockedMoments),
+        claimedMoments: Array.from(claimedMoments),
         completedMomentZones: Array.from(completedMomentZones),
+        pendingStarlightZones: Array.from(pendingStarlightZones),
         litLanterns: litObj,
         resources: { ...resources },
         collectedSpots: spotsObj,
@@ -892,7 +911,7 @@ atmosphere.syncInstant(cycleElapsed);
 timeMode = atmosphere.getCurrentPhase(cycleElapsed);
 hudRainState = atmosphere.getRainFactor() >= 0.25;
 
-const MAX_WARM_LIGHTS = 8;
+const MAX_WARM_LIGHTS = 6;
 const warmLightPool: THREE.PointLight[] = Array.from(
     { length: MAX_WARM_LIGHTS },
     () => new THREE.PointLight(0xffbb66, 0, 7.5, 1.8),
@@ -901,7 +920,7 @@ for (const l of warmLightPool) scene.add(l);
 
 function getWarmLightSlots(tier: DetailTier): number {
     if (tier === 'low') return 2;
-    if (tier === 'medium') return 5;
+    if (tier === 'medium') return 4;
     return MAX_WARM_LIGHTS;
 }
 
@@ -941,14 +960,10 @@ function applyGraphicsQuality(
         }
     }
 
-    if (CurrentMinnows.setGlobalQuality(resolvedSettings.lights)) lightCountChanged = true;
     MistField.setGlobalQuality(resolvedSettings.effects);
     weather.setQuality(resolvedSettings.effects);
     if (systemsReadyForQuality) {
-        if (moonGuideWisp.setQuality(resolvedSettings.lights)) lightCountChanged = true;
-        if (forestWispSystem.setQuality(resolvedSettings.lights)) lightCountChanged = true;
-        if (resourceSystem.setQuality(resolvedSettings.lights)) lightCountChanged = true;
-        if (kitsuneMaiden.setQuality(resolvedSettings.lights)) lightCountChanged = true;
+        moonGuideWisp.setQuality(resolvedSettings.effects);
     }
 
     const shadowCfg = SHADOW_CONFIG[resolvedSettings.shadows];
@@ -977,6 +992,95 @@ const startWithPortal = initWithEditorParam !== '1' && initWithEditorParam !== '
 applyGraphicsQuality(startWithPortal ? 'low' : graphicsQuality, false);
 if (startWithPortal) minFrameMs = 1000 / 30;
 const audioRightVec = new THREE.Vector3(1, 0, 0);
+const WAVE_SAMPLE_DIRS = Array.from({ length: 8 }, (_, i) => {
+    const a = (i / 8) * Math.PI * 2;
+    return [Math.cos(a), Math.sin(a)] as const;
+});
+const WAVE_SAMPLE_RINGS = [1.8, 4.0, 6.8, 10.2] as const;
+const WAVE_MAX_DIST = 11.5;
+let waveSampleCooldown = 0;
+const cachedWaveSample = { proximity: 0, x: 0, z: 0, isBoulder: false };
+
+function updateWaveProximitySample(
+    dt: number,
+    zone: ZoneInstance | null,
+    px: number,
+    pz: number,
+    tideY: number,
+): typeof cachedWaveSample | null {
+    if (!zone) return null;
+    waveSampleCooldown -= dt;
+    if (waveSampleCooldown > 0) return cachedWaveSample;
+    waveSampleCooldown = 0.16;
+
+    const getH = zone.navigation.getTerrainHeight;
+    const d0 = getH(px, pz) - tideY;
+    let bestDist = Infinity;
+    let bestX = px;
+    let bestZ = pz;
+    let isBoulder = false;
+
+    if (Math.abs(d0) < 0.08) {
+        bestDist = 0;
+        // Pick the direction toward deeper water for stereo panning
+        let deepest = d0;
+        for (const [dx, dz] of WAVE_SAMPLE_DIRS) {
+            const sx = px + dx * 2.0;
+            const sz = pz + dz * 2.0;
+            const hd = getH(sx, sz) - tideY;
+            if (hd < deepest) {
+                deepest = hd;
+                bestX = sx;
+                bestZ = sz;
+            }
+        }
+    } else {
+        for (const [dx, dz] of WAVE_SAMPLE_DIRS) {
+            let prevR = 0;
+            let prevD = d0;
+            for (const r of WAVE_SAMPLE_RINGS) {
+                const sx = px + dx * r;
+                const sz = pz + dz * r;
+                const curD = getH(sx, sz) - tideY;
+                if ((prevD > 0 && curD <= 0) || (prevD <= 0 && curD > 0)) {
+                    const frac = Math.abs(prevD) / Math.max(0.0001, Math.abs(prevD - curD));
+                    const crossR = prevR + (r - prevR) * frac;
+                    if (crossR < bestDist) {
+                        bestDist = crossR;
+                        bestX = px + dx * crossR;
+                        bestZ = pz + dz * crossR;
+                        isBoulder = false;
+                    }
+                    break;
+                }
+                prevR = r;
+                prevD = curD;
+            }
+        }
+    }
+
+    const boulders = zone.waterBoulders;
+    if (boulders && boulders.length > 0) {
+        for (let i = 0; i < boulders.length; i++) {
+            const b = boulders[i]!;
+            if (b.groundY >= tideY + 0.14 || b.topY <= tideY - 0.12) continue;
+            const edgeDist = Math.max(0, Math.hypot(px - b.x, pz - b.z) - b.r);
+            if (edgeDist < bestDist || (edgeDist < bestDist + 0.6 && edgeDist < 1.8)) {
+                bestDist = edgeDist;
+                bestX = b.x;
+                bestZ = b.z;
+                isBoulder = true;
+            }
+        }
+    }
+
+    cachedWaveSample.proximity =
+        bestDist < WAVE_MAX_DIST ? Math.pow(Math.max(0, 1 - bestDist / WAVE_MAX_DIST), 1.35) : 0;
+    cachedWaveSample.x = bestX;
+    cachedWaveSample.z = bestZ;
+    cachedWaveSample.isBoulder = isBoulder;
+    return cachedWaveSample;
+}
 const projectiles = new ProjectileSystem(scene);
 const interactables = new InteractableManager();
 const cinematic = new CinematicDirector();
@@ -1305,7 +1409,7 @@ const hud = new HudController({
             closeAllDrawers();
         } else {
             closeAllDrawers();
-            unifiedMenu.open('settings');
+            unifiedMenu.open(getTotalUnclaimedMomentRewards() > 0 ? 'moments' : 'settings');
             syncInterfaceChrome();
             hud.revealMobileHud();
         }
@@ -1473,7 +1577,9 @@ const settingsDrawer = new SettingsDrawer({
         wanderer.setWaterWalk(false);
         wanderer.setLunarGlide(false);
         unlockedMoments.clear();
+        claimedMoments.clear();
         completedMomentZones.clear();
+        pendingStarlightZones.clear();
         litLanternMap.clear();
         for (const [zoneKey, ids] of Object.entries(getDefaultLitLanterns())) {
             litLanternMap.set(zoneKey, new Set(ids));
@@ -1502,6 +1608,7 @@ const settingsDrawer = new SettingsDrawer({
         wanderer.setDrowning(false);
         closeMoonReviveModal();
         moonGuideWisp.setMoonLevel(1);
+        hud.setMoonLevel(1);
         moonGuideWisp.vanish();
         removeOwnScryProp(true);
         shouldShowMoonGuideHint = true;
@@ -1528,6 +1635,7 @@ const settingsDrawer = new SettingsDrawer({
         shrineModal.syncFogClearRemaining(0);
         shrineModal.syncStillMirrorRemaining(0);
         syncMoonShrineState();
+        syncMomentRewardsUi(zoneManager.getCurrent());
         customizeDrawer.syncUnlockedItems(unlockedItems);
         customizeDrawer.syncInstruments(unlockedInstruments, null);
         syncCustomizeProps();
@@ -1601,7 +1709,69 @@ const instrumentOverlay = new InstrumentOverlay({
     onClose: closeInstrument,
 });
 
-const fieldJournal = new FieldJournal();
+const fieldJournal = new FieldJournal({
+    onClaimMoment: (momentId) => {
+        if (!unlockedMoments.has(momentId) || claimedMoments.has(momentId)) return;
+        claimedMoments.add(momentId);
+        resources.sunmotes += 1;
+        persist();
+        audio.init();
+        audio.playResourceChime('sunmotes');
+        hud.syncResources(resources.sunmotes, resources.starlight, 'sunmotes');
+        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+        syncMomentRewardsUi();
+        const found = zoneManager.getCurrent()?.moments.find((m) => m.id === momentId);
+        hud.showToast(found ? `Collected +1 Sunmote — ${found.title}` : 'Collected +1 Sunmote');
+    },
+    onClaimZoneStarlight: (zoneId) => {
+        if (!pendingStarlightZones.has(zoneId) || completedMomentZones.has(zoneId)) return;
+        pendingStarlightZones.delete(zoneId);
+        completedMomentZones.add(zoneId);
+        resources.starlight += 1;
+        persist();
+        audio.init();
+        audio.playResourceChime('starlight');
+        hud.syncResources(resources.sunmotes, resources.starlight, 'starlight');
+        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+        syncMomentRewardsUi();
+        hud.showToast('Area moments complete — Collected +1 Starlight');
+    },
+    onClaimOtherRewards: () => {
+        const curZone = zoneManager.getCurrent();
+        const curIds = new Set(curZone?.moments.map((m) => m.id) ?? []);
+        let gainedSunmotes = 0;
+        let gainedStarlight = 0;
+        for (const id of unlockedMoments) {
+            if (!claimedMoments.has(id) && !curIds.has(id)) {
+                claimedMoments.add(id);
+                gainedSunmotes += 1;
+            }
+        }
+        for (const zId of Array.from(pendingStarlightZones)) {
+            if (curZone && zId === curZone.id) continue;
+            pendingStarlightZones.delete(zId);
+            completedMomentZones.add(zId);
+            gainedStarlight += 1;
+        }
+        if (gainedSunmotes === 0 && gainedStarlight === 0) return;
+        resources.sunmotes += gainedSunmotes;
+        resources.starlight += gainedStarlight;
+        persist();
+        audio.init();
+        audio.playResourceChime(gainedStarlight > 0 ? 'starlight' : 'sunmotes');
+        hud.syncResources(
+            resources.sunmotes,
+            resources.starlight,
+            gainedStarlight > 0 ? 'starlight' : 'sunmotes',
+        );
+        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+        syncMomentRewardsUi(curZone);
+        const parts: string[] = [];
+        if (gainedSunmotes > 0) parts.push(`+${gainedSunmotes} Sunmote${gainedSunmotes === 1 ? '' : 's'}`);
+        if (gainedStarlight > 0) parts.push(`+${gainedStarlight} Starlight`);
+        hud.showToast(`Collected ${parts.join(' and ')}`);
+    },
+});
 
 // ---------------------------------------------------------------------------
 // Guidance: quest milestones, journey view & the Guiding Moon Wisp
@@ -2465,7 +2635,9 @@ function ascendMoonAtShrine(): void {
             moonLevel = targetLevel;
             saveData.moonLevel = targetLevel;
             moonGuideWisp.setMoonLevel(targetLevel);
+            hud.setMoonLevel(targetLevel);
             syncMoonShrineState();
+        syncMomentRewardsUi(zoneManager.getCurrent());
             persist();
             const burst = new THREE.Vector3();
             const mp = moonGuideWisp.getWorldPosition(burst) ?? shrinePos;
@@ -2770,10 +2942,26 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
             if (typeof m === 'string') unlockedMoments.add(m);
         }
     }
+    claimedMoments.clear();
+    if (Array.isArray(raw.claimedMoments)) {
+        for (const m of raw.claimedMoments) {
+            if (typeof m === 'string') claimedMoments.add(m);
+        }
+    } else {
+        for (const m of unlockedMoments) claimedMoments.add(m);
+    }
     if (Array.isArray(raw.completedMomentZones)) {
         completedMomentZones.clear();
         for (const z of raw.completedMomentZones) {
             if (typeof z === 'string') completedMomentZones.add(z);
+        }
+    }
+    pendingStarlightZones.clear();
+    if (Array.isArray(raw.pendingStarlightZones)) {
+        for (const z of raw.pendingStarlightZones) {
+            if (typeof z === 'string' && !completedMomentZones.has(z)) {
+                pendingStarlightZones.add(z);
+            }
         }
     }
     if (Array.isArray(raw.unlockedItems)) {
@@ -2816,6 +3004,7 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
         moonLevel = raw.moonLevel;
         saveData.moonLevel = moonLevel;
         moonGuideWisp.setMoonLevel(moonLevel);
+        hud.setMoonLevel(moonLevel);
     }
     if (Array.isArray(raw.collectedForestWisps)) {
         collectedForestWisps.clear();
@@ -2871,8 +3060,11 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     syncMoonShrineState();
     const curZone = zoneManager.getCurrent();
     if (curZone) {
-        fieldJournal.render(curZone.moments, unlockedMoments);
+        syncZonePendingStarlight(curZone);
+        syncMomentRewardsUi(curZone);
         refreshQuest();
+    } else {
+        syncMomentRewardsUi(null);
     }
     writeSave(buildSavePayload());
 }
@@ -4476,12 +4668,53 @@ function getCoralLanternProgress(): { lit: number; total: number } {
     return { lit, total };
 }
 
-function tryAwardZoneCompletion(zone: ZoneInstance): boolean {
-    if (zone.moments.length === 0 || completedMomentZones.has(zone.id)) return false;
+function getTotalUnclaimedMomentRewards(): number {
+    let unclaimedMoments = 0;
+    for (const id of unlockedMoments) {
+        if (!claimedMoments.has(id)) unclaimedMoments++;
+    }
+    return unclaimedMoments + pendingStarlightZones.size;
+}
+
+function syncZonePendingStarlight(zone: ZoneInstance): boolean {
+    if (
+        zone.moments.length === 0 ||
+        completedMomentZones.has(zone.id) ||
+        pendingStarlightZones.has(zone.id)
+    ) {
+        return false;
+    }
     if (!zone.moments.every((m) => unlockedMoments.has(m.id))) return false;
-    completedMomentZones.add(zone.id);
-    resources.starlight += 1;
+    pendingStarlightZones.add(zone.id);
     return true;
+}
+
+function syncMomentRewardsUi(zone: ZoneInstance | null = zoneManager.getCurrent()): void {
+    let totalUnclaimedSunmotes = 0;
+    for (const id of unlockedMoments) {
+        if (!claimedMoments.has(id)) totalUnclaimedSunmotes++;
+    }
+    const totalUnclaimed = totalUnclaimedSunmotes + pendingStarlightZones.size;
+    hud.setMomentsBadge(totalUnclaimed);
+    unifiedMenu.setMomentsBadge(totalUnclaimed);
+    if (!zone) return;
+
+    let currentUnclaimedSunmotes = 0;
+    for (const m of zone.moments) {
+        if (unlockedMoments.has(m.id) && !claimedMoments.has(m.id)) {
+            currentUnclaimedSunmotes++;
+        }
+    }
+    const currentZoneStarlightPending = pendingStarlightZones.has(zone.id) ? 1 : 0;
+    fieldJournal.render({
+        zoneId: zone.id,
+        moments: zone.moments,
+        unlockedIds: unlockedMoments,
+        claimedIds: claimedMoments,
+        zoneStarlightClaimed: completedMomentZones.has(zone.id),
+        otherUnclaimedSunmotes: Math.max(0, totalUnclaimedSunmotes - currentUnclaimedSunmotes),
+        otherUnclaimedStarlight: Math.max(0, pendingStarlightZones.size - currentZoneStarlightPending),
+    });
 }
 
 const zoneManager: ZoneManager = new ZoneManager({
@@ -4582,36 +4815,30 @@ const zoneManager: ZoneManager = new ZoneManager({
         unlockMoment: (momentId: string) => {
             if (unlockedMoments.has(momentId)) return false;
             unlockedMoments.add(momentId);
-            resources.sunmotes += 1;
             const currentZone = zoneManager.getCurrent();
-            const zoneCompleted = currentZone ? tryAwardZoneCompletion(currentZone) : false;
+            const zoneReady = currentZone ? syncZonePendingStarlight(currentZone) : false;
             persist();
             audio.init();
-            if (zoneCompleted) {
+            if (zoneReady) {
                 audio.playMilestoneCue();
             } else {
-                audio.playResourceChime('sunmotes');
+                audio.playWindChime(0.2, 2);
             }
-            hud.syncResources(
-                resources.sunmotes,
-                resources.starlight,
-                zoneCompleted ? 'starlight' : 'sunmotes',
-            );
-            shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+            syncMomentRewardsUi(currentZone);
+            hud.revealMobileHud();
             if (currentZone) {
-                fieldJournal.render(currentZone.moments, unlockedMoments);
                 const found = currentZone.moments.find((m) => m.id === momentId);
-                if (zoneCompleted) {
+                if (zoneReady) {
                     hud.showToast(
                         found
-                            ? `Moment Recorded: ${found.title} — Zone Complete! (+1 Sunmote, +1 Starlight)`
-                            : 'All zone moments complete! (+1 Sunmote, +1 Starlight)',
+                            ? `Moment Recorded: ${found.title} — Collect Sunmote & Starlight in Moments`
+                            : 'All area moments complete — Collect rewards in Moments',
                     );
                 } else {
                     hud.showToast(
                         found
-                            ? `Moment Recorded: ${found.title} (+1 Sunmote)`
-                            : 'Moment Recorded (+1 Sunmote)',
+                            ? `Moment Recorded: ${found.title} — Collect Sunmote in Moments`
+                            : 'Moment Recorded — Collect Sunmote in Moments',
                     );
                 }
             }
@@ -4692,6 +4919,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             shrineModal.syncFogClearRemaining(getWoodsFogClearRemainingMs());
             shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs());
             syncMoonShrineState();
+        syncMomentRewardsUi(zoneManager.getCurrent());
             shrineModal.setOpen(true);
             syncInterfaceChrome();
             hud.revealMobileHud();
@@ -4749,6 +4977,7 @@ const zoneManager: ZoneManager = new ZoneManager({
                 priority: 'high',
             });
             syncMoonShrineState();
+        syncMomentRewardsUi(zoneManager.getCurrent());
             refreshQuest();
         },
         isStillMirrorActive: () => getStillMirrorRemainingMs() > 0,
@@ -4818,13 +5047,11 @@ const zoneManager: ZoneManager = new ZoneManager({
             });
         }
         syncZoomLimits(zone.worldSize);
-        fieldJournal.render(zone.moments, unlockedMoments);
-        if (tryAwardZoneCompletion(zone)) {
+        if (syncZonePendingStarlight(zone)) {
             persist();
-            hud.syncResources(resources.sunmotes, resources.starlight, 'starlight');
-            shrineModal.syncBalances(resources.sunmotes, resources.starlight);
-            hud.showToast(`All ${zone.moments.length} moments complete! (+1 Starlight)`);
+            hud.showToast(`All ${zone.moments.length} moments found — Collect Starlight in Moments`);
         }
+        syncMomentRewardsUi(zone);
         refreshQuest();
         if (!entryPortal.isOpen()) {
             beginZoneIntroSequence(zoneDisplayName);
@@ -4940,6 +5167,7 @@ if (import.meta.env.DEV) {
                         timeMode = atmosphere.getCurrentPhase(cycleElapsed);
                         syncHudWeather();
                         syncMoonShrineState();
+        syncMomentRewardsUi(zoneManager.getCurrent());
                     },
                     onBeforeSave: () => {
                         const z = zoneManager.getCurrent();
@@ -5042,6 +5270,8 @@ document.addEventListener('webkitfullscreenchange', syncFsIcon);
 // Sync initial UI
 syncHudWeather();
 hud.syncResources(resources.sunmotes, resources.starlight);
+hud.setMoonLevel(moonLevel);
+syncMomentRewardsUi(zoneManager.getCurrent());
 const initFogClearRemainingMs = getWoodsFogClearRemainingMs();
 hud.syncFogClear(initFogClearRemainingMs);
 shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems);
@@ -5550,49 +5780,102 @@ let lastTime = performance.now();
 let rafId = 0;
 let initialRenderDone = false;
 
-const topWarmIdx = new Array<number>(MAX_WARM_LIGHTS).fill(-1);
-const topWarmDistSq = new Array<number>(MAX_WARM_LIGHTS).fill(Infinity);
+const poolSlotX = new Float64Array(MAX_WARM_LIGHTS);
+const poolSlotY = new Float64Array(MAX_WARM_LIGHTS);
+const poolSlotZ = new Float64Array(MAX_WARM_LIGHTS);
+const poolSlotColor = new Uint32Array(MAX_WARM_LIGHTS);
+const poolSlotDist = new Float64Array(MAX_WARM_LIGHTS);
+const poolSlotIntensity = new Float64Array(MAX_WARM_LIGHTS);
+const poolSlotScore = new Float64Array(MAX_WARM_LIGHTS);
+const poolFrustum = new THREE.Frustum();
+const poolProjScreenMat = new THREE.Matrix4();
+const poolSphere = new THREE.Sphere();
+let poolActiveSlots = 2;
+let poolPx = 0;
+let poolPz = 0;
+let poolFog = 0;
+
+const considerDynamicLight: import('./zones/ZoneTypes').DynamicLightSink = (
+    x,
+    y,
+    z,
+    color,
+    distance,
+    intensity,
+    fogBoost = false,
+    priorityBias = 0,
+) => {
+    if (intensity <= 0.01) return;
+    const effectiveDist = fogBoost ? distance * (1 + poolFog * 0.35) : distance;
+    poolSphere.center.set(x, y, z);
+    poolSphere.radius = effectiveDist;
+    if (!poolFrustum.intersectsSphere(poolSphere)) return;
+    const dx = x - poolPx;
+    const dz = z - poolPz;
+    const score = dx * dx + dz * dz - priorityBias;
+    for (let slot = 0; slot < poolActiveSlots; slot++) {
+        if (score < poolSlotScore[slot]!) {
+            for (let shift = poolActiveSlots - 1; shift > slot; shift--) {
+                poolSlotScore[shift] = poolSlotScore[shift - 1]!;
+                poolSlotX[shift] = poolSlotX[shift - 1]!;
+                poolSlotY[shift] = poolSlotY[shift - 1]!;
+                poolSlotZ[shift] = poolSlotZ[shift - 1]!;
+                poolSlotColor[shift] = poolSlotColor[shift - 1]!;
+                poolSlotDist[shift] = poolSlotDist[shift - 1]!;
+                poolSlotIntensity[shift] = poolSlotIntensity[shift - 1]!;
+            }
+            poolSlotScore[slot] = score;
+            poolSlotX[slot] = x;
+            poolSlotY[slot] = y;
+            poolSlotZ[slot] = z;
+            poolSlotColor[slot] = color;
+            poolSlotDist[slot] = effectiveDist;
+            poolSlotIntensity[slot] = fogBoost ? intensity * (1 + poolFog * 0.45) : intensity;
+            break;
+        }
+    }
+};
 
 function updateWarmLightPool(
     sources: readonly import('./zones/ZoneTypes').WarmLightSource[] | undefined,
-    px: number,
-    pz: number,
+    viewCamera: THREE.Camera,
+    focusX: number,
+    focusZ: number,
     fogThickness = 0,
 ): void {
-    const activeSlots = getWarmLightSlots(activeGraphicsSettings.lights);
-    topWarmIdx.fill(-1, 0, activeSlots);
-    topWarmDistSq.fill(Infinity, 0, activeSlots);
+    viewCamera.updateMatrixWorld();
+    poolProjScreenMat.multiplyMatrices(viewCamera.projectionMatrix, viewCamera.matrixWorldInverse);
+    poolFrustum.setFromProjectionMatrix(poolProjScreenMat);
+
+    poolActiveSlots = getWarmLightSlots(activeGraphicsSettings.lights);
+    poolPx = focusX;
+    poolPz = focusZ;
+    poolFog = fogThickness;
+    poolSlotScore.fill(Infinity, 0, poolActiveSlots);
+    poolSlotIntensity.fill(0, 0, poolActiveSlots);
 
     if (sources && sources.length > 0) {
         for (let i = 0; i < sources.length; i++) {
             const s = sources[i]!;
-            if (s.getIntensity() <= 0.01) continue;
-            const dx = s.getX() - px;
-            const dz = s.getZ() - pz;
-            const d2 = dx * dx + dz * dz;
-            for (let slot = 0; slot < activeSlots; slot++) {
-                if (d2 < topWarmDistSq[slot]!) {
-                    for (let shift = activeSlots - 1; shift > slot; shift--) {
-                        topWarmDistSq[shift] = topWarmDistSq[shift - 1]!;
-                        topWarmIdx[shift] = topWarmIdx[shift - 1]!;
-                    }
-                    topWarmDistSq[slot] = d2;
-                    topWarmIdx[slot] = i;
-                    break;
-                }
-            }
+            const intensity = s.getIntensity();
+            if (intensity <= 0.01) continue;
+            considerDynamicLight(s.getX(), s.getY(), s.getZ(), s.color, s.distance, intensity, true, 0);
         }
     }
 
+    moonGuideWisp.emitDynamicLights(considerDynamicLight);
+    kitsuneMaiden.emitDynamicLights(considerDynamicLight);
+    forestWispSystem.emitDynamicLights(considerDynamicLight);
+    resourceSystem.emitDynamicLights(considerDynamicLight);
+    CurrentMinnows.emitDynamicLights(considerDynamicLight);
+
     for (let slot = 0; slot < warmLightPool.length; slot++) {
         const light = warmLightPool[slot]!;
-        const srcIdx = slot < activeSlots ? topWarmIdx[slot]! : -1;
-        if (srcIdx >= 0 && sources) {
-            const src = sources[srcIdx]!;
-            light.position.set(src.getX(), src.getY(), src.getZ());
-            light.color.setHex(src.color);
-            light.distance = src.distance * (1 + fogThickness * 0.35);
-            light.intensity = src.getIntensity() * (1 + fogThickness * 0.45);
+        if (slot < poolActiveSlots && poolSlotIntensity[slot]! > 0.01) {
+            light.position.set(poolSlotX[slot]!, poolSlotY[slot]!, poolSlotZ[slot]!);
+            light.color.setHex(poolSlotColor[slot]!);
+            light.distance = poolSlotDist[slot]!;
+            light.intensity = poolSlotIntensity[slot]!;
         } else {
             light.intensity = 0;
         }
@@ -5680,6 +5963,7 @@ function animate(now: number): void {
         hudRainState = nextRainHud;
         syncHudWeather();
         syncMoonShrineState();
+        syncMomentRewardsUi(zoneManager.getCurrent());
     }
     weather.update(dt, elapsedTime, timeCfg, tideY, (x, z, s) => water.spawnRipple(x, z, s));
 
@@ -5904,14 +6188,6 @@ function animate(now: number): void {
             !cinematic.isPlaying && !wanderer.sitting,
         );
         zone.update(dt, elapsedTime, tideY, timeCfg, wanderer.position);
-        if (!isEditorMode) {
-            updateWarmLightPool(
-                zone.warmLights,
-                wanderer.position.x,
-                wanderer.position.z,
-                effectiveFogThickness,
-            );
-        }
         const resClear = resourceSystem.getFogClearPoints();
         const wispClear = forestWispSystem.getFogClearPoints();
         let fogClearPoints: readonly FogClearPoint[] = resClear;
@@ -6210,6 +6486,13 @@ function animate(now: number): void {
     sceneEditor?.syncCamera(activeCamera);
     updateMoonFrame(dt);
     audioRightVec.set(1, 0, 0).applyQuaternion(activeCamera.quaternion);
+    const nearestWave = updateWaveProximitySample(
+        dt,
+        zone,
+        wanderer.position.x,
+        wanderer.position.z,
+        tideY,
+    );
     audio.update(dt, timeMode, tide.highTide, atmosphere.getRainFactor(), {
         x: wanderer.position.x,
         z: wanderer.position.z,
@@ -6217,7 +6500,17 @@ function animate(now: number): void {
         rightZ: audioRightVec.z,
         nearestLitLantern:
             zone?.getNearestLitLantern?.(wanderer.position.x, wanderer.position.z) ?? null,
+        nearestWave,
     });
+    if (zone && !isEditorMode) {
+        updateWarmLightPool(
+            zone.warmLights,
+            activeCamera,
+            camTarget.x,
+            camTarget.z,
+            effectiveFogThickness,
+        );
+    }
     renderer.render(scene, activeCamera);
     perfOverlay?.update(dt, now, renderer, scene, activeQuality);
 

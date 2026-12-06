@@ -4,6 +4,24 @@ import { applyFogLightClearing } from './MistField';
 // Matches r128 point-light warmth under modern Three.js physical lighting
 const POINT_LIGHT_SCALE = 2.6;
 
+let sharedLanternGlowTex: THREE.CanvasTexture | null = null;
+export function getLanternGlowTexture(): THREE.CanvasTexture {
+    if (sharedLanternGlowTex) return sharedLanternGlowTex;
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+    grad.addColorStop(0.35, 'rgba(255,255,255,0.4)');
+    grad.addColorStop(0.68, 'rgba(255,255,255,0.12)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    sharedLanternGlowTex = new THREE.CanvasTexture(canvas);
+    return sharedLanternGlowTex;
+}
+
 export interface StoneLanternOptions {
     readonly id: string;
     readonly name: string;
@@ -22,6 +40,7 @@ export class StoneLantern {
     public readonly group: THREE.Group;
 
     private readonly glowMat: THREE.MeshStandardMaterial;
+    private readonly groundGlowMat: THREE.MeshBasicMaterial;
     private readonly light: THREE.PointLight | null;
     private readonly phase: number;
     private readonly disposables: THREE.BufferGeometry[] = [];
@@ -84,6 +103,22 @@ export class StoneLantern {
 
         const initIntensity = options.initialLit ? 1.5 * POINT_LIGHT_SCALE : 0;
         this.currentLightIntensity = initIntensity;
+
+        const groundGlowGeo = new THREE.PlaneGeometry(3.4, 3.4);
+        groundGlowGeo.rotateX(-Math.PI / 2);
+        this.groundGlowMat = new THREE.MeshBasicMaterial({
+            map: getLanternGlowTexture(),
+            color: 0xffc66e,
+            transparent: true,
+            opacity: options.initialLit ? 0.24 : 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        const groundGlow = new THREE.Mesh(groundGlowGeo, this.groundGlowMat);
+        groundGlow.position.y = 0.09;
+        groundGlow.renderOrder = 2;
+        this.group.add(groundGlow);
+
         if (options.useOwnLight !== false) {
             this.light = new THREE.PointLight(0xffbb66, initIntensity, 7.5, 1.8);
             this.light.position.set(0, 1.05, 0);
@@ -92,7 +127,7 @@ export class StoneLantern {
             this.light = null;
         }
 
-        this.disposables.push(baseGeo, shaftGeo, trayGeo, coreGeo, roofGeo, knobGeo);
+        this.disposables.push(baseGeo, shaftGeo, trayGeo, coreGeo, roofGeo, knobGeo, groundGlowGeo);
         // Attach shared stoneMat reference for cleanup
         this.group.userData.stoneMat = stoneMat;
     }
@@ -120,6 +155,10 @@ export class StoneLantern {
         if (!isLit && this.currentLightIntensity <= 0.015) {
             this.currentLightIntensity = 0;
         }
+        this.groundGlowMat.opacity =
+            this.currentLightIntensity > 0
+                ? Math.min(0.32, (this.currentLightIntensity / (1.5 * POINT_LIGHT_SCALE)) * 0.24)
+                : 0;
         if (this.light) {
             this.light.intensity = this.currentLightIntensity;
         }
@@ -128,6 +167,7 @@ export class StoneLantern {
     public dispose(): void {
         for (const geo of this.disposables) geo.dispose();
         this.glowMat.dispose();
+        this.groundGlowMat.dispose();
         (this.group.userData.stoneMat as THREE.Material | undefined)?.dispose();
     }
 }

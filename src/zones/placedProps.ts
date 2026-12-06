@@ -76,6 +76,7 @@ import type {
     SpawnPoint,
     TransitionGridData,
     WarmLightSource,
+    WaterBoulder,
     ZoneBuildContext,
     ZoneId,
     ZoneLanternPoint,
@@ -576,6 +577,7 @@ export interface PlacedPropInstance {
     };
     readonly resourceSpot?: PlacedResourceSpot;
     readonly wispSpot?: PlacedWispSpot;
+    readonly boulder?: WaterBoulder;
     readonly pierMath?: PierMath;
     readonly colliders?: readonly WalkableCollider[];
     readonly interactables?: readonly Interactable[];
@@ -1295,7 +1297,7 @@ export function createPlacedProp(
             const weathered = variant === 'Weathered';
             let mainMatRef!: THREE.MeshStandardMaterial;
             let capMatRef!: THREE.MeshStandardMaterial;
-            let absorbLight: THREE.PointLight | null = null;
+            let absorbLightIntensity = 0;
             let siphonOrbs: THREE.InstancedMesh | null = null;
             let siphonMat: THREE.MeshBasicMaterial | null = null;
             let departRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null = null;
@@ -1349,11 +1351,6 @@ export function createPlacedProp(
                 g.add(subBeam);
 
                 if (weathered) {
-                    absorbLight = new THREE.PointLight(0xeefaff, 0, 7.5, 1.8);
-                    absorbLight.position.set(0, 2.15, 0);
-                    // Keep visible = true at intensity 0 so enabling the glow never changes NUM_POINT_LIGHTS mid-frame.
-                    g.add(absorbLight);
-
                     const orbGeo = new THREE.SphereGeometry(0.085, 8, 8);
                     siphonMat = new THREE.MeshBasicMaterial({
                         color: 0xf4fdff,
@@ -1395,6 +1392,16 @@ export function createPlacedProp(
                 }
             });
             object = built.group;
+            if (weathered) {
+                warmLight = {
+                    getX: () => object.position.x,
+                    getY: () => object.position.y + 2.15,
+                    getZ: () => object.position.z,
+                    color: 0xeefaff,
+                    distance: 7.5,
+                    getIntensity: () => absorbLightIntensity,
+                };
+            }
             let wasUnder = false;
             let chimeCooldown = 0;
             let absorbTimer = -1;
@@ -1468,9 +1475,7 @@ export function createPlacedProp(
                         }
                         mainMatRef.emissiveIntensity = boost * 1.25;
                         capMatRef.emissiveIntensity = boost * 1.45;
-                        if (absorbLight) {
-                            absorbLight.intensity = boost * 5.6;
-                        }
+                        absorbLightIntensity = boost * 5.6;
 
                         if (siphonOrbs && siphonMat) {
                             if (departRing) {
@@ -1531,18 +1536,14 @@ export function createPlacedProp(
                             absorbTimer = -1;
                             mainMatRef.emissiveIntensity = 0;
                             capMatRef.emissiveIntensity = 0;
-                            if (absorbLight) {
-                                absorbLight.intensity = 0;
-                            }
+                            absorbLightIntensity = 0;
                             if (siphonMat) siphonMat.opacity = 0;
                             if (departRing) departRing.material.opacity = 0;
                         }
                     } else {
                         mainMatRef.emissiveIntensity = 0;
                         capMatRef.emissiveIntensity = 0;
-                        if (absorbLight) {
-                            absorbLight.intensity = 0;
-                        }
+                        absorbLightIntensity = 0;
                     }
                 }
             };
@@ -2082,12 +2083,14 @@ export function createPlacedProp(
         }
     }
 
+    let boulderInfo: WaterBoulder | undefined;
     if (boulderMeta) {
         const meta = boulderMeta;
         const climbR = meta.r * 0.92 * s + 0.25;
         const topY = finalY + meta.r * meta.sy * 1.38 * s;
         const bottomY =
             finalY > groundY + 0.85 ? finalY - meta.r * meta.sy * 0.58 * s : undefined;
+        boulderInfo = { x, z, r: climbR, groundY, topY };
         colliders.push({
             x,
             z,
@@ -2662,6 +2665,7 @@ export function createPlacedProp(
                 z,
             }
             : undefined,
+        boulder: boulderInfo,
         pierMath,
         colliders: colliders.length > 0 ? colliders : undefined,
         interactables: interactables.length > 0 ? interactables : undefined,
@@ -2908,6 +2912,9 @@ export function mountPlacedProps(
     const wispSpots: PlacedWispSpot[] = items
         .map((item) => item.wispSpot)
         .filter((s): s is PlacedWispSpot => s !== undefined);
+    const boulders: WaterBoulder[] = items
+        .map((item) => item.boulder)
+        .filter((b): b is WaterBoulder => b !== undefined);
     const interactables: Interactable[] = items.flatMap((item) => item.interactables ?? []);
     const colliders: WalkableCollider[] = [
         ...batchedColliders,
@@ -2932,6 +2939,7 @@ export function mountPlacedProps(
         warmLights,
         resourceSpots,
         wispSpots,
+        boulders,
         interactables,
         colliders,
         piers,

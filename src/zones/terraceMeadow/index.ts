@@ -419,6 +419,19 @@ export const terraceMeadowZone: ZoneDefinition = {
             moments: [...TERRACE_MOMENTS, ...terrain.moments],
             resourceSpots: placedProps.resourceSpots,
             wispSpots: placedProps.wispSpots,
+            waterBoulders: [
+                ...BOULDERS.map((b) => {
+                    const gy = terrain.getHeight(b.x, b.z);
+                    return {
+                        x: b.x,
+                        z: b.z,
+                        r: b.r * 0.92 + 0.25,
+                        groundY: gy,
+                        topY: gy + b.r * b.sy * 1.38,
+                    };
+                }),
+                ...placedProps.boulders,
+            ],
             terrain,
             warmLights,
             lanternPoints,

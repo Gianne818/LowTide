@@ -1,12 +1,11 @@
 import * as THREE from 'three';
-import type { DetailTier as GraphicsQuality } from '../../ui/SettingsDrawer';
+import type { DynamicLightSink } from '../../zones/ZoneTypes';
 
 const WAKE_NODE_COUNT = 10;
 const FORWARD_NODE_COUNT = 6;
 const WAKE_LIFETIME = 2.4;
 
 const activeMinnowInstances = new Set<CurrentMinnows>();
-let currentMinnowQuality: GraphicsQuality = 'high';
 
 export interface CurrentSample {
     readonly tangentX: number;
@@ -127,8 +126,14 @@ export class CurrentMinnows {
     private readonly ribbonMat: THREE.ShaderMaterial;
     private readonly ribbonMesh: THREE.Mesh;
 
-    private readonly playerEnvLight: THREE.PointLight;
-    private readonly pathEnvLight: THREE.PointLight;
+    private playerLightX = 0;
+    private playerLightY = 0;
+    private playerLightZ = 0;
+    private playerLightIntensity = 0;
+    private pathLightX = 0;
+    private pathLightY = 0;
+    private pathLightZ = 0;
+    private pathLightIntensity = 0;
 
     private playerInStream = false;
     private surgeFactor = 0;
@@ -354,42 +359,36 @@ export class CurrentMinnows {
         if (this.minnowInst.instanceColor) this.minnowInst.instanceColor.needsUpdate = true;
         this.group.add(this.minnowInst);
 
-        // 3. Soft cyan-blue bioluminescent point lights that illuminate nearby boulders, Wanderer, & water
-        this.playerEnvLight = new THREE.PointLight(0x6bc7ff, 0, 8.5, 1.65);
-        this.pathEnvLight = new THREE.PointLight(0x5bb8f5, 0, 7.5, 1.75);
-        this.group.add(this.playerEnvLight, this.pathEnvLight);
-
         activeMinnowInstances.add(this);
-        this.setQuality(currentMinnowQuality);
     }
 
-    public setQuality(quality: GraphicsQuality): boolean {
-        const visible = quality !== 'low';
-        let changed = false;
-        if (this.playerEnvLight.visible !== visible) {
-            this.playerEnvLight.visible = visible;
-            changed = true;
-        }
-        if (this.pathEnvLight.visible !== visible) {
-            this.pathEnvLight.visible = visible;
-            changed = true;
-        }
-        if (!visible) {
-            this.playerEnvLight.intensity = 0;
-            this.pathEnvLight.intensity = 0;
-        }
-        return changed;
-    }
-
-    public static setGlobalQuality(quality: GraphicsQuality): boolean {
-        currentMinnowQuality = quality;
-        let changed = false;
+    public static emitDynamicLights(sink: DynamicLightSink): void {
         for (const inst of activeMinnowInstances) {
-            if (inst.setQuality(quality)) {
-                changed = true;
+            if (inst.playerLightIntensity > 0.01) {
+                sink(
+                    inst.playerLightX,
+                    inst.playerLightY,
+                    inst.playerLightZ,
+                    0x6bc7ff,
+                    8.5,
+                    inst.playerLightIntensity,
+                    false,
+                    16,
+                );
+            }
+            if (inst.pathLightIntensity > 0.01) {
+                sink(
+                    inst.pathLightX,
+                    inst.pathLightY,
+                    inst.pathLightZ,
+                    0x5bb8f5,
+                    7.5,
+                    inst.pathLightIntensity,
+                    false,
+                    8,
+                );
             }
         }
-        return changed;
     }
 
     private findNearestSample(x: number, z: number): { idx: number; distSq: number } {
@@ -598,31 +597,31 @@ export class CurrentMinnows {
 
         this.minnowMat.emissiveIntensity = 0.56 + this.surgeFactor * 0.48;
 
-        // Update environment-illuminating blue PointLights
-        if (this.playerEnvLight.visible) {
-            if (inStreamNow && playerPos) {
-                this.playerEnvLight.position.set(playerX, tideY + 0.55, playerZ);
-            }
-            const targetPlayerLight = this.playerGlow * (2.6 + this.moveEnergy * 1.4);
-            this.playerEnvLight.intensity = THREE.MathUtils.lerp(
-                this.playerEnvLight.intensity,
-                targetPlayerLight,
-                Math.min(1, dt * 6.5),
-            );
+        // Update virtual cyan-blue bioluminescent light state for shared pool
+        if (inStreamNow && playerPos) {
+            this.playerLightX = playerX;
+            this.playerLightY = tideY + 0.55;
+            this.playerLightZ = playerZ;
         }
+        const targetPlayerLight = this.playerGlow * (2.6 + this.moveEnergy * 1.4);
+        this.playerLightIntensity = THREE.MathUtils.lerp(
+            this.playerLightIntensity,
+            targetPlayerLight,
+            Math.min(1, dt * 6.5),
+        );
 
-        if (this.pathEnvLight.visible) {
-            if (this.forwardGlow > 0.02) {
-                const lead = this.forwardUniforms[1]!;
-                this.pathEnvLight.position.set(lead.x, tideY + 0.5, lead.z);
-            }
-            const targetPathLight = this.forwardGlow * 2.1;
-            this.pathEnvLight.intensity = THREE.MathUtils.lerp(
-                this.pathEnvLight.intensity,
-                targetPathLight,
-                Math.min(1, dt * 5.0),
-            );
+        if (this.forwardGlow > 0.02) {
+            const lead = this.forwardUniforms[1]!;
+            this.pathLightX = lead.x;
+            this.pathLightY = tideY + 0.5;
+            this.pathLightZ = lead.z;
         }
+        const targetPathLight = this.forwardGlow * 2.1;
+        this.pathLightIntensity = THREE.MathUtils.lerp(
+            this.pathLightIntensity,
+            targetPathLight,
+            Math.min(1, dt * 5.0),
+        );
 
         const forwardUSpan = (1.4 + this.forwardGlow * 6.8) / this.curveLength;
 

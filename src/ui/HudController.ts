@@ -101,7 +101,16 @@ export class HudController {
     private readonly elFogClearLabel = document.getElementById('fog-clear-label');
     private readonly elResourceTracker = document.getElementById('resource-tracker');
     private readonly elHeader = document.querySelector('header');
+    private readonly elHudBrand = document.getElementById('hud-brand');
     private readonly elNav = document.querySelector('nav');
+    private readonly elAutoHideNavItems: Array<HTMLElement | null> = [
+        document.getElementById('env-status'),
+        document.getElementById('btn-audio'),
+        document.getElementById('btn-fullscreen'),
+        document.getElementById('btn-journey'),
+        document.getElementById('btn-customize'),
+        document.getElementById('btn-menu'),
+    ];
     private readonly elFullscreenBtn = document.getElementById('btn-fullscreen');
     private readonly elFullscreenIcon = document.getElementById('fullscreen-icon');
     private readonly elMobileStick = document.getElementById('mobile-stick');
@@ -110,6 +119,8 @@ export class HudController {
     private readonly elSunmoteCount = document.getElementById('sunmote-count');
     private readonly elStarlightCount = document.getElementById('starlight-count');
     private readonly elMoonMenuBtn = document.getElementById('btn-moon-menu');
+    private readonly elMenuBtn = document.getElementById('btn-menu');
+    private readonly elMomentsDot = document.getElementById('hud-moments-dot');
     private readonly elMoonAbilityRings = document.getElementById('moon-ability-rings');
     private readonly elMoonRingTidewalk = document.getElementById('moon-ring-tidewalk');
     private readonly elMoonRingTidewalkArc = document.getElementById('moon-ring-tidewalk-arc') as SVGCircleElement | null;
@@ -152,6 +163,8 @@ export class HudController {
     private lastFogClearLabel = '';
     private hasMoved = false;
     private mobileAutoHideEnabled = false;
+    private mobileHudHidden = false;
+    private moonLevel: 1 | 2 | 3 = 1;
     private mobileHudTimer: number | null = null;
     private isDrawerOpen: () => boolean = () => false;
 
@@ -1019,6 +1032,23 @@ export class HudController {
         }, 700);
     }
 
+    public setMoonLevel(level: 1 | 2 | 3): void {
+        this.moonLevel = level;
+        this.elMoonMenuBtn?.classList.toggle('hud-mobile-hidden', this.mobileHudHidden && level < 2);
+    }
+
+    public setMomentsBadge(unclaimedCount: number): void {
+        this.elMomentsDot?.classList.toggle('hidden', unclaimedCount <= 0);
+        if (this.elMenuBtn) {
+            this.elMenuBtn.setAttribute(
+                'aria-label',
+                unclaimedCount > 0
+                    ? `Open Settings and Moments (${unclaimedCount} reward${unclaimedCount === 1 ? '' : 's'} ready)`
+                    : 'Open Settings',
+            );
+        }
+    }
+
     public enableMobileAutoHide(isDrawerOpen: () => boolean): void {
         this.mobileAutoHideEnabled = true;
         this.isDrawerOpen = isDrawerOpen;
@@ -1026,9 +1056,12 @@ export class HudController {
     }
 
     private setMobileHudHidden(hidden: boolean): void {
-        this.elHeader?.classList.toggle('hud-mobile-hidden', hidden);
-        this.elNav?.classList.toggle('hud-mobile-hidden', hidden);
-        this.elResourceTracker?.classList.toggle('hud-mobile-hidden', hidden);
+        this.mobileHudHidden = hidden;
+        this.elHudBrand?.classList.toggle('hud-mobile-hidden', hidden);
+        for (const el of this.elAutoHideNavItems) {
+            el?.classList.toggle('hud-mobile-hidden', hidden);
+        }
+        this.elMoonMenuBtn?.classList.toggle('hud-mobile-hidden', hidden && this.moonLevel < 2);
         this.elMobileStickRing?.classList.toggle('hud-mobile-hidden', hidden);
     }
 

@@ -221,6 +221,16 @@ export const openShallowsZone: ZoneDefinition = {
             moments: [...terrain.moments],
             resourceSpots: placedProps.resourceSpots,
             wispSpots: placedProps.wispSpots,
+            waterBoulders: [
+                ...SEA_BOULDERS.map((b) => ({
+                    x: b.x,
+                    z: b.z,
+                    r: b.r * 0.92 + 0.25,
+                    groundY: BOULDER_ANCHOR_Y,
+                    topY: BOULDER_ANCHOR_Y + b.r * b.sy * 1.38,
+                })),
+                ...placedProps.boulders,
+            ],
             terrain,
             warmLights: placedProps.warmLights,
             getNearestLitLantern: (px, pz) => placedProps.getNearestLitLantern(px, pz),

@@ -67,6 +67,17 @@ export interface WarmLightSource {
     readonly getIntensity: () => number;
 }
 
+export type DynamicLightSink = (
+    x: number,
+    y: number,
+    z: number,
+    color: number,
+    distance: number,
+    intensity: number,
+    fogBoost?: boolean,
+    priorityBias?: number,
+) => void;
+
 export interface ZoneBuildContext {
     readonly scene: THREE.Scene;
     isLanternLit(zoneId: ZoneId, lanternId: string): boolean;
@@ -161,6 +172,14 @@ export interface PlacedWispSpot {
     readonly z: number;
 }
 
+export interface WaterBoulder {
+    readonly x: number;
+    readonly z: number;
+    readonly r: number;
+    readonly groundY: number;
+    readonly topY: number;
+}
+
 export interface ZoneInstance {
     readonly id: ZoneId;
     readonly theme?: TerrainTheme;
@@ -171,6 +190,7 @@ export interface ZoneInstance {
     readonly moments: readonly MomentEntry[];
     readonly resourceSpots?: readonly PlacedResourceSpot[];
     readonly wispSpots?: readonly PlacedWispSpot[];
+    readonly waterBoulders?: readonly WaterBoulder[];
     readonly spawnPoint: SpawnPoint;
     readonly fixedCameraTarget: THREE.Vector3;
     readonly worldSize: number;

@@ -87,7 +87,7 @@
 
     <header
         class="fixed top-4 left-4 sm:top-6 sm:left-6 z-20 pointer-events-none select-none flex flex-col items-start gap-2">
-        <div>
+        <div id="hud-brand">
             <h1 class="serif-title text-2xl sm:text-3xl font-medium text-[#fcfaf5] leading-none">LOWTIDE</h1>
             <p id="hud-subtitle"
                 class="subtitle-track text-[10px] sm:text-[11px] font-medium uppercase text-[#f4f1e8]/85 mt-1.5">
@@ -222,9 +222,9 @@
         </div>
     </div>
 
-    <nav class="fixed top-4 right-4 sm:top-6 sm:right-6 z-20 flex items-center gap-2 sm:gap-2.5">
+    <nav class="fixed top-4 right-4 sm:top-6 sm:right-6 z-20 pointer-events-none flex items-center gap-2 sm:gap-2.5">
         <div id="env-status"
-            class="env-readout flex items-center gap-2 sm:gap-2.5 pr-1 sm:pr-1.5 text-[11px] sm:text-[13px] font-medium text-[#f8f6f0]/92 select-none cursor-default whitespace-nowrap"
+            class="env-readout pointer-events-auto flex items-center gap-2 sm:gap-2.5 pr-1 sm:pr-1.5 text-[11px] sm:text-[13px] font-medium text-[#f8f6f0]/92 select-none cursor-default whitespace-nowrap"
             title="Shared valley time, weather &amp; tide">
             <span class="flex items-center gap-1.5">
                 <span id="time-icon" class="w-4 h-4 flex items-center justify-center opacity-90"></span>
@@ -242,19 +242,19 @@
         </div>
 
         <button id="btn-audio" type="button"
-            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
+            class="glass-pill pointer-events-auto rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
             title="Toggle Ambient Soundscape" aria-label="Toggle Sound">
             <span id="audio-icon"></span>
         </button>
 
         <button id="btn-fullscreen" type="button"
-            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 hidden items-center justify-center text-[#f8f6f0] cursor-pointer"
+            class="glass-pill pointer-events-auto rounded-full w-9 h-9 sm:w-10 sm:h-10 hidden items-center justify-center text-[#f8f6f0] cursor-pointer"
             title="Toggle Fullscreen" aria-label="Toggle Fullscreen">
             <span id="fullscreen-icon"></span>
         </button>
 
         <button id="btn-moon-menu" type="button"
-            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8e7be] cursor-pointer"
+            class="glass-pill pointer-events-auto rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8e7be] cursor-pointer"
             title="Moon &amp; Lunar Abilities (M)" aria-label="Open Moon Menu">
             <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -263,7 +263,7 @@
         </button>
 
         <button id="btn-journey" type="button"
-            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
+            class="glass-pill pointer-events-auto rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
             title="Journey" aria-label="Open Journey">
             <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -273,7 +273,7 @@
         </button>
 
         <button id="btn-customize" type="button"
-            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
+            class="glass-pill pointer-events-auto rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
             title="Customize" aria-label="Open Customize">
             <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -283,7 +283,7 @@
         </button>
 
         <button id="btn-menu" type="button"
-            class="glass-pill rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
+            class="glass-pill pointer-events-auto relative rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
             title="Settings &amp; Moments" aria-label="Open Settings">
             <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -291,6 +291,7 @@
                 <path
                     d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
+            <span id="hud-moments-dot" class="hud-red-dot hidden" aria-hidden="true"></span>
         </button>
     </nav>
 
@@ -588,31 +589,23 @@
                 <span class="serif-title text-lg tracking-[0.22em] text-[#fcfaf5] uppercase">Lowtide</span>
             </div>
             <div class="menu-nav-list">
-                <button type="button" class="menu-nav-item is-active" data-menu-section="graphics" role="tab"
+                <button type="button" class="menu-nav-item is-active" data-menu-section="camera" role="tab"
                     aria-selected="true">
-                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="3" y="4" width="18" height="12" rx="2" />
-                        <path d="M8 20h8M12 16v4" />
-                    </svg>
-                    <span>Graphics</span>
-                </button>
-                <button type="button" class="menu-nav-item" data-menu-section="audio" role="tab" aria-selected="false">
-                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                    </svg>
-                    <span>Soundscape</span>
-                </button>
-                <button type="button" class="menu-nav-item" data-menu-section="camera" role="tab" aria-selected="false">
                     <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                         stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="12" cy="12" r="3" />
                         <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" />
                     </svg>
                     <span>Camera</span>
+                </button>
+                <button type="button" class="menu-nav-item" data-menu-section="graphics" role="tab"
+                    aria-selected="false">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="12" rx="2" />
+                        <path d="M8 20h8M12 16v4" />
+                    </svg>
+                    <span>Graphics</span>
                 </button>
                 <button type="button" class="menu-nav-item" data-menu-section="controls" role="tab"
                     aria-selected="false">
@@ -622,6 +615,15 @@
                         <path d="M6 12h4M8 10v4M15 11h.01M18 13h.01" />
                     </svg>
                     <span>Controls</span>
+                </button>
+                <button type="button" class="menu-nav-item" data-menu-section="audio" role="tab" aria-selected="false">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                    </svg>
+                    <span>Soundscape</span>
                 </button>
                 <button type="button" class="menu-nav-item" data-menu-section="account" role="tab"
                     aria-selected="false">
@@ -640,6 +642,7 @@
                         <path d="M20.2 14.1A8.4 8.4 0 1 1 9.9 3.8a6.6 6.6 0 0 0 10.3 10.3z" />
                     </svg>
                     <span>Moments</span>
+                    <span id="menu-moments-dot" class="menu-nav-dot hidden" aria-hidden="true"></span>
                 </button>
             </div>
         </nav>
@@ -650,9 +653,9 @@
                 <div class="min-w-0">
                     <h2 id="menu-title"
                         class="serif-title text-[26px] sm:text-[30px] font-medium text-[#fcfaf5] leading-tight">
-                        Graphics</h2>
+                        Camera</h2>
                     <p id="menu-subtitle" class="text-[13px] text-[#f4f1e8]/58 mt-1">
-                        Resolution, shadows, lighting and frame pacing</p>
+                        Diorama perspective, follow mode and zoom</p>
                 </div>
                 <button id="btn-close-menu" type="button" aria-label="Close Menu"
                     class="menu-close-btn cursor-pointer shrink-0">
@@ -664,8 +667,45 @@
             </header>
 
             <div id="menu-content-scroll" class="flex-1 overflow-y-auto cozy-scroll px-5 sm:px-8 pb-7">
+                <!-- Camera -->
+                <div id="menu-section-camera" class="menu-section">
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Follow Character</span>
+                            <span class="setting-desc">Off keeps the steady full-island diorama framing</span>
+                        </div>
+                        <button id="toggle-follow" type="button" class="toggle-track" role="switch" aria-checked="false"
+                            aria-label="Follow Character">
+                            <span class="toggle-thumb"></span>
+                        </button>
+                    </div>
+
+                    <div class="setting-row setting-row-slider">
+                        <div class="setting-label">
+                            <span class="setting-name">Camera Zoom</span>
+                            <span class="setting-desc">Scroll wheel or two-finger pinch also zooms</span>
+                        </div>
+                        <div class="setting-slider-wrap">
+                            <button id="btn-zoom-out" type="button" aria-label="Zoom out"
+                                class="menu-step-btn">&minus;</button>
+                            <input id="slider-zoom" type="range" min="0.8" max="2.2" step="0.05" value="1.0"
+                                class="cozy-slider" aria-label="Camera Zoom" />
+                            <button id="btn-zoom-in" type="button" aria-label="Zoom in" class="menu-step-btn">+</button>
+                            <span id="zoom-val" class="setting-val tabular-nums">1.0x</span>
+                        </div>
+                    </div>
+
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Diorama Framing</span>
+                            <span class="setting-desc">Restore default camera angle and zoom level</span>
+                        </div>
+                        <button id="btn-reset-view" type="button" class="menu-action-btn">Reset View</button>
+                    </div>
+                </div>
+
                 <!-- Graphics -->
-                <div id="menu-section-graphics" class="menu-section">
+                <div id="menu-section-graphics" class="menu-section hidden">
                     <div class="setting-row">
                         <div class="setting-label">
                             <span class="setting-name">Quality Preset</span>
@@ -743,14 +783,53 @@
                     </div>
                 </div>
 
+                <!-- Controls -->
+                <div id="menu-section-controls" class="menu-section hidden">
+                    <div class="setting-row">
+                        <span class="setting-name">Move</span>
+                        <span class="setting-bind">WASD, Arrows, Click, Touch Stick</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Interact &amp; Sit</span>
+                        <span class="setting-bind">F, Tap Prompt</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Jump</span>
+                        <span class="setting-bind">Space, Right-Side Jump Button</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Orbit &amp; Zoom</span>
+                        <span class="setting-bind">Right-Drag, Scroll, Pinch</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Moon Guide</span>
+                        <span class="setting-bind">G, or Quest Crescent</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Instrument (Scale)</span>
+                        <span class="setting-bind">6–0, 1–5, Q–T, A–G, Z–B, Y–P</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Instrument (12-Tone)</span>
+                        <span class="setting-bind">Q–U + 2 3 5 6 7 / Z–M + S D G H J</span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Octave &amp; Close</span>
+                        <span class="setting-bind">Shift (+1 Oct), [ / ] Range, Esc</span>
+                    </div>
+                </div>
+
                 <!-- Soundscape -->
                 <div id="menu-section-audio" class="menu-section hidden">
-                    <div class="setting-row">
+                    <div class="setting-row setting-row-slider">
                         <div class="setting-label">
-                            <span class="setting-name">Ambience Profile</span>
-                            <span class="setting-desc">Driven automatically by valley time and weather</span>
+                            <span class="setting-name">Music</span>
                         </div>
-                        <span id="audio-status-tag" class="text-[13px] font-medium text-[#e9c983]">Gentle</span>
+                        <div class="setting-slider-wrap">
+                            <input id="mix-music" type="range" min="0" max="1" step="0.05" value="0.75"
+                                class="cozy-slider" aria-label="Music volume" />
+                            <span id="mix-music-v" class="setting-val tabular-nums">75%</span>
+                        </div>
                     </div>
                     <div class="setting-row setting-row-slider">
                         <div class="setting-label">
@@ -804,79 +883,6 @@
                     </div>
                 </div>
 
-                <!-- Camera -->
-                <div id="menu-section-camera" class="menu-section hidden">
-                    <div class="setting-row">
-                        <div class="setting-label">
-                            <span class="setting-name">Follow Character</span>
-                            <span class="setting-desc">Off keeps the steady full-island diorama framing</span>
-                        </div>
-                        <button id="toggle-follow" type="button" class="toggle-track" role="switch" aria-checked="false"
-                            aria-label="Follow Character">
-                            <span class="toggle-thumb"></span>
-                        </button>
-                    </div>
-
-                    <div class="setting-row setting-row-slider">
-                        <div class="setting-label">
-                            <span class="setting-name">Camera Zoom</span>
-                            <span class="setting-desc">Scroll wheel or two-finger pinch also zooms</span>
-                        </div>
-                        <div class="setting-slider-wrap">
-                            <button id="btn-zoom-out" type="button" aria-label="Zoom out"
-                                class="menu-step-btn">&minus;</button>
-                            <input id="slider-zoom" type="range" min="0.8" max="2.2" step="0.05" value="1.0"
-                                class="cozy-slider" aria-label="Camera Zoom" />
-                            <button id="btn-zoom-in" type="button" aria-label="Zoom in" class="menu-step-btn">+</button>
-                            <span id="zoom-val" class="setting-val tabular-nums">1.0x</span>
-                        </div>
-                    </div>
-
-                    <div class="setting-row">
-                        <div class="setting-label">
-                            <span class="setting-name">Diorama Framing</span>
-                            <span class="setting-desc">Restore default camera angle and zoom level</span>
-                        </div>
-                        <button id="btn-reset-view" type="button" class="menu-action-btn">Reset View</button>
-                    </div>
-                </div>
-
-                <!-- Controls -->
-                <div id="menu-section-controls" class="menu-section hidden">
-                    <div class="setting-row">
-                        <span class="setting-name">Move</span>
-                        <span class="setting-bind">WASD, Arrows, Click, Touch Stick</span>
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-name">Interact &amp; Sit</span>
-                        <span class="setting-bind">F, Tap Prompt</span>
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-name">Jump</span>
-                        <span class="setting-bind">Space, Right-Side Jump Button</span>
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-name">Orbit &amp; Zoom</span>
-                        <span class="setting-bind">Right-Drag, Scroll, Pinch</span>
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-name">Moon Guide</span>
-                        <span class="setting-bind">G, or Quest Crescent</span>
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-name">Instrument (Scale)</span>
-                        <span class="setting-bind">6–0, 1–5, Q–T, A–G, Z–B, Y–P</span>
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-name">Instrument (12-Tone)</span>
-                        <span class="setting-bind">Q–U + 2 3 5 6 7 / Z–M + S D G H J</span>
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-name">Octave &amp; Close</span>
-                        <span class="setting-bind">Shift (+1 Oct), [ / ] Range, Esc</span>
-                    </div>
-                </div>
-
                 <!-- Account -->
                 <div id="menu-section-account" class="menu-section hidden">
                     <div class="setting-row">
@@ -904,6 +910,7 @@
                         <span id="moments-summary" class="text-[13px] text-[#e9c983] tabular-nums font-medium">0 /
                             0</span>
                     </div>
+                    <div id="moments-rewards-banner" class="space-y-2.5 mb-3"></div>
                     <div id="journal-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
                 </div>
             </div>

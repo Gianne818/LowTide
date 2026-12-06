@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { applyFogLightClearing } from './MistField';
 import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
+import { getLanternGlowTexture } from './StoneLantern';
 
 const POINT_LIGHT_SCALE = 2.6;
 const MOTE_COUNT = 10;
@@ -61,6 +62,7 @@ export class MirrorLantern {
 
     private readonly coreMat: THREE.MeshStandardMaterial;
     private readonly auraMat: THREE.MeshBasicMaterial;
+    private readonly groundGlowMat: THREE.MeshBasicMaterial;
     private readonly coreMesh: THREE.Mesh;
     private readonly auraMesh: THREE.Mesh;
     private readonly light: THREE.PointLight | null;
@@ -200,7 +202,23 @@ export class MirrorLantern {
         this.auraMesh.visible = true;
         this.group.add(this.auraMesh);
 
-        this.geos.push(coreGeo, auraGeo);
+        const groundGlowGeo = new THREE.PlaneGeometry(3.6, 3.6);
+        groundGlowGeo.rotateX(-Math.PI / 2);
+        this.groundGlowMat = new THREE.MeshBasicMaterial({
+            map: getLanternGlowTexture(),
+            color: 0x7ef6e8,
+            transparent: true,
+            opacity: options.initialLit ? 0.24 : 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        const groundGlow = new THREE.Mesh(groundGlowGeo, this.groundGlowMat);
+        groundGlow.position.y = 0.09;
+        groundGlow.renderOrder = 2;
+        this.group.add(groundGlow);
+        this.mats.push(this.groundGlowMat);
+
+        this.geos.push(coreGeo, auraGeo, groundGlowGeo);
 
         // --- Permanent PointLight (visible always true) ---
         const initIntensity = options.initialLit ? 1.4 * POINT_LIGHT_SCALE : 0;
@@ -250,6 +268,7 @@ export class MirrorLantern {
 
         this.coreMat.emissiveIntensity = 1.35 * shimmer * this.litFactor;
         this.auraMat.opacity = 0.28 * shimmer * this.litFactor;
+        this.groundGlowMat.opacity = 0.24 * shimmer * this.litFactor;
 
         this.coreMesh.rotation.y = elapsedTime * 0.65 + this.phase;
         this.auraMesh.rotation.y = -elapsedTime * 0.35 + this.phase;

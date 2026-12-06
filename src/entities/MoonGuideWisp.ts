@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { DetailTier as GraphicsQuality } from '../ui/SettingsDrawer';
+import type { DynamicLightSink } from '../zones/ZoneTypes';
 
 export type MoonAbilityKind = 'tide' | 'tidewalk' | 'glide';
 
@@ -152,7 +153,10 @@ export class MoonGuideWisp {
     private readonly crescent: THREE.Mesh;
     private readonly crescentAura: THREE.Mesh;
     private readonly halo: THREE.Sprite;
-    private readonly light: THREE.PointLight;
+    private lightX = 0;
+    private lightY = 0.1;
+    private lightZ = 0;
+    private lightIntensity = 0;
     private readonly lv2Ring: THREE.Mesh;
     private readonly lv3Ring: THREE.Mesh;
 
@@ -410,11 +414,7 @@ export class MoonGuideWisp {
             (i) => (i % 2 === 0 ? 0xffea9f : 0xbedaff),
         );
 
-        // Kept on the scene root (not inside the toggled group) so the renderer's
-        // point-light count never changes when the Moon appears or vanishes.
-        this.light = new THREE.PointLight(0xffdf8d, 0, 6.2, 1.8);
-        this.light.position.set(0, 0.1, 0);
-        scene.add(this.light);
+        // Emits into the shared scene dynamic light pool rather than holding its own PointLight.
 
         // Pre-allocated Moon-originated ability VFX (kept mounted with 0 opacity/scale when dormant)
         const waveGeo = new THREE.RingGeometry(0.988, 1.0, 96);
@@ -520,33 +520,23 @@ export class MoonGuideWisp {
     }
 
     private syncLightPosition(): void {
-        if (!this.light.visible) return;
-        this.light.position.set(
-            this.group.position.x,
-            this.group.position.y + 0.1,
-            this.group.position.z,
-        );
+        this.lightX = this.group.position.x;
+        this.lightY = this.group.position.y + 0.1;
+        this.lightZ = this.group.position.z;
     }
 
     private setLightIntensity(intensity: number): void {
-        if (this.light.visible) {
-            this.light.intensity = intensity;
-        }
+        this.lightIntensity = intensity;
     }
 
-    public setQuality(quality: GraphicsQuality): boolean {
+    public setQuality(quality: GraphicsQuality): void {
         this.quality = quality;
-        const nextVisible = quality !== 'low';
-        if (this.light.visible === nextVisible) {
-            return false;
+    }
+
+    public emitDynamicLights(sink: DynamicLightSink): void {
+        if (this.lightIntensity > 0.01) {
+            sink(this.lightX, this.lightY, this.lightZ, 0xffdf8d, 6.2, this.lightIntensity, false, 25);
         }
-        this.light.visible = nextVisible;
-        if (!nextVisible || this.mode === 'hidden') {
-            this.light.intensity = 0;
-        } else {
-            this.syncLightPosition();
-        }
-        return true;
     }
 
     private hasActiveVfx(): boolean {
@@ -1159,7 +1149,6 @@ export class MoonGuideWisp {
     public dispose(): void {
         this.cancel();
         this.group.removeFromParent();
-        this.light.removeFromParent();
         this.abilityWaveMesh.removeFromParent();
         this.showerGroup.removeFromParent();
         this.emergeGroup.removeFromParent();

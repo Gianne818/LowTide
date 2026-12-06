@@ -1,5 +1,5 @@
 export type MenuTab = 'settings' | 'moments';
-type MenuSection = 'graphics' | 'audio' | 'camera' | 'controls' | 'account' | 'moments';
+type MenuSection = 'camera' | 'graphics' | 'controls' | 'audio' | 'account' | 'moments';
 
 export interface UnifiedMenuCallbacks {
     readonly onBeforeOpen: () => void;
@@ -14,19 +14,19 @@ interface SectionMeta {
 }
 
 const SECTION_META: Record<MenuSection, SectionMeta> = {
-    graphics: { title: 'Graphics', subtitle: 'Resolution, shadows, lighting and frame pacing' },
-    audio: { title: 'Soundscape', subtitle: 'Balance the valley wind, tide, chimes and foley' },
     camera: { title: 'Camera', subtitle: 'Diorama perspective, follow mode and zoom' },
+    graphics: { title: 'Graphics', subtitle: 'Resolution, shadows, lighting and frame pacing' },
     controls: { title: 'Controls', subtitle: 'Keyboard, touch and instrument shortcuts' },
+    audio: { title: 'Soundscape', subtitle: 'Balance music, tide, wind, chimes and foley' },
     account: { title: 'Account', subtitle: 'Cloud wanderer profile and journey progress' },
     moments: { title: 'Moments', subtitle: 'Quiet moments gathered across the valley' },
 };
 
 const SECTION_ORDER: readonly MenuSection[] = [
-    'graphics',
-    'audio',
     'camera',
+    'graphics',
     'controls',
+    'audio',
     'account',
     'moments',
 ];
@@ -37,6 +37,7 @@ export class UnifiedMenu {
     private readonly elTitle = document.getElementById('menu-title');
     private readonly elSubtitle = document.getElementById('menu-subtitle');
     private readonly elScroll = document.getElementById('menu-content-scroll');
+    private readonly elMomentsDot = document.getElementById('menu-moments-dot');
     private readonly navButtons = Array.from(
         document.querySelectorAll<HTMLButtonElement>('[data-menu-section]'),
     );
@@ -45,8 +46,8 @@ export class UnifiedMenu {
     );
     private readonly callbacks: UnifiedMenuCallbacks;
 
-    private currentSection: MenuSection = 'graphics';
-    private lastSettingsSection: Exclude<MenuSection, 'moments'> = 'graphics';
+    private currentSection: MenuSection = 'camera';
+    private lastSettingsSection: Exclude<MenuSection, 'moments'> = 'camera';
 
     constructor(callbacks: UnifiedMenuCallbacks) {
         this.callbacks = callbacks;
@@ -65,7 +66,11 @@ export class UnifiedMenu {
             });
         }
 
-        this.setSection('graphics');
+        this.setSection('camera');
+    }
+
+    public setMomentsBadge(unclaimedCount: number): void {
+        this.elMomentsDot?.classList.toggle('hidden', unclaimedCount <= 0);
     }
 
     isOpen(): boolean {

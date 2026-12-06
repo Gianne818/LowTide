@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { FogClearPoint } from '../assets/prefabs/MistField';
-import type { DetailTier as GraphicsQuality } from '../ui/SettingsDrawer';
-import type { ZoneInstance } from '../zones/ZoneTypes';
+import type { DynamicLightSink, ZoneInstance } from '../zones/ZoneTypes';
 
 interface ActiveWisp {
     readonly id: string;
@@ -33,6 +32,14 @@ interface OfferingFlightWisp {
     duration: number;
     arc: number;
     phase: number;
+}
+
+interface WispLightState {
+    x: number;
+    y: number;
+    z: number;
+    color: number;
+    intensity: number;
 }
 
 const MAX_WISPS = 32;
@@ -82,7 +89,13 @@ export class ForestWispSystem {
     private readonly sparkMat: THREE.MeshBasicMaterial;
     private readonly sparkMesh: THREE.InstancedMesh;
 
-    private readonly glowLights: THREE.PointLight[] = [];
+    private readonly lightStates: WispLightState[] = Array.from({ length: WISP_LIGHT_POOL }, () => ({
+        x: 0,
+        y: -100,
+        z: 0,
+        color: 0x42f5cb,
+        intensity: 0,
+    }));
 
     private readonly corePhases = new Float32Array(MAX_WISPS);
     private readonly coreVariants = new Float32Array(MAX_WISPS);
@@ -101,7 +114,6 @@ export class ForestWispSystem {
     private readonly wisps: ActiveWisp[] = [];
     private readonly flights: OfferingFlightWisp[] = [];
     private readonly fogClearPoints: FogClearPoint[] = [];
-    private activeLightSlots = WISP_LIGHT_POOL;
 
     constructor(scene: THREE.Scene, onCollect: (wispId: string) => void) {
         this.scene = scene;
@@ -381,14 +393,6 @@ export class ForestWispSystem {
         this.sparkMesh.frustumCulled = false;
         this.sparkMesh.renderOrder = 7;
 
-        // 6. Pre-warmed point light pool for dynamic environment illumination
-        for (let i = 0; i < WISP_LIGHT_POOL; i++) {
-            const light = new THREE.PointLight(0x42f5cb, 0, 4.2, 1.8);
-            light.position.set(0, -100, 0);
-            scene.add(light);
-            this.glowLights.push(light);
-        }
-
         this.scene.add(this.groundMesh, this.haloMesh, this.mantleMesh, this.coreMesh, this.sparkMesh);
         this.resetInstances();
     }
@@ -412,7 +416,7 @@ export class ForestWispSystem {
         this.haloMesh.instanceMatrix.needsUpdate = true;
         this.groundMesh.instanceMatrix.needsUpdate = true;
         this.sparkMesh.instanceMatrix.needsUpdate = true;
-        for (const l of this.glowLights) l.intensity = 0;
+        for (const l of this.lightStates) l.intensity = 0;
     }
 
     public loadForZone(zone: ZoneInstance, collectedIds: ReadonlySet<string>): void {
@@ -474,22 +478,13 @@ export class ForestWispSystem {
         return this.fogClearPoints;
     }
 
-    public setQuality(quality: GraphicsQuality): boolean {
-        const slots = quality === 'low' ? 0 : quality === 'medium' ? 2 : WISP_LIGHT_POOL;
-        this.activeLightSlots = slots;
-        let changed = false;
-        for (let i = 0; i < this.glowLights.length; i++) {
-            const light = this.glowLights[i]!;
-            const nextVisible = i < slots;
-            if (light.visible !== nextVisible) {
-                light.visible = nextVisible;
-                changed = true;
-            }
-            if (!nextVisible) {
-                light.intensity = 0;
+    public emitDynamicLights(sink: DynamicLightSink): void {
+        for (let i = 0; i < this.lightStates.length; i++) {
+            const l = this.lightStates[i]!;
+            if (l.intensity > 0.01) {
+                sink(l.x, l.y, l.z, l.color, 4.2, l.intensity, false, 0);
             }
         }
-        return changed;
     }
 
     private writeWispInstance(
@@ -641,19 +636,19 @@ export class ForestWispSystem {
             }
         }
 
-        // Assign point light pool to nearest wisps
-        if (this.activeLightSlots > 0) {
-            activeCandidates.sort((a, b) => a.distSq - b.distSq);
-            for (let l = 0; l < this.activeLightSlots; l++) {
-                const light = this.glowLights[l]!;
-                const c = activeCandidates[l];
-                if (c && c.distSq < 400) {
-                    light.position.set(c.x, c.y, c.z);
-                    light.color.setHex(c.variant > 0.5 ? 0x22c55e : 0x38bdf8);
-                    light.intensity = THREE.MathUtils.lerp(light.intensity, 1.85, dt * 6.0);
-                } else {
-                    light.intensity = THREE.MathUtils.lerp(light.intensity, 0, dt * 6.0);
-                }
+        // Assign virtual wisp light slots to nearest wisps
+        activeCandidates.sort((a, b) => a.distSq - b.distSq);
+        for (let l = 0; l < this.lightStates.length; l++) {
+            const state = this.lightStates[l]!;
+            const c = activeCandidates[l];
+            if (c && c.distSq < 400) {
+                state.x = c.x;
+                state.y = c.y;
+                state.z = c.z;
+                state.color = c.variant > 0.5 ? 0x22c55e : 0x38bdf8;
+                state.intensity = THREE.MathUtils.lerp(state.intensity, 1.85, dt * 6.0);
+            } else {
+                state.intensity = THREE.MathUtils.lerp(state.intensity, 0, dt * 6.0);
             }
         }
 
@@ -695,10 +690,6 @@ export class ForestWispSystem {
             this.coreMesh,
             this.sparkMesh,
         );
-        for (const l of this.glowLights) {
-            l.removeFromParent();
-            l.dispose();
-        }
         this.coreGeo.dispose();
         this.coreMat.dispose();
         this.mantleGeo.dispose();

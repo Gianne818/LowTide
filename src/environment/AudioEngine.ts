@@ -2,6 +2,7 @@ import type { TimeMode } from '../assets/palettes/timePalettes';
 import type { InstrumentId, ResourceKind } from '../assets/palettes/cosmetics';
 
 export interface SoundscapeMix {
+    music: number;
     waves: number;
     breeze: number;
     chimes: number;
@@ -10,6 +11,7 @@ export interface SoundscapeMix {
 }
 
 export const DEFAULT_SOUNDSCAPE_MIX: Readonly<SoundscapeMix> = {
+    music: 0.75,
     waves: 0.7,
     breeze: 0.55,
     chimes: 0.6,
@@ -41,6 +43,12 @@ export interface AudioListenerFrame {
     readonly rightX: number;
     readonly rightZ: number;
     readonly nearestLitLantern?: { readonly x: number; readonly z: number; readonly distSq: number } | null;
+    readonly nearestWave?: {
+        readonly proximity: number;
+        readonly x: number;
+        readonly z: number;
+        readonly isBoulder: boolean;
+    } | null;
 }
 
 /** Dynamic world-driven ambience scaling per TimeMode (never mutates user sliders). */
@@ -76,6 +84,7 @@ export class AudioEngine {
         chimes: GainNode;
         sfx: GainNode;
         instrument: GainNode;
+        instrumentRev: GainNode;
         instrumentIn: GainNode;
         ocarinaIn: GainNode;
     } | null = null;
@@ -108,6 +117,8 @@ export class AudioEngine {
     private mix: SoundscapeMix = { ...DEFAULT_SOUNDSCAPE_MIX };
     private chimeTimer = 3.5;
     private cricketTimer = 1.2;
+    private waveTimer = 1.4;
+    private lapTimer = 0.8;
     private listener: AudioListenerFrame = { x: 0, z: 0, rightX: 1, rightZ: 0 };
     private readonly activeVoiceEnds: number[] = [];
     private readonly ukuleleVoices: ActiveUkuleleVoice[] = [];
@@ -207,6 +218,9 @@ export class AudioEngine {
             this.syncReverbMode();
 
             // Shared ukulele wooden body resonance + reverb send on instrument bus
+            const instrumentRev = ctx.createGain();
+            instrumentRev.connect(reverbBus);
+
             const instBodyRes = ctx.createBiquadFilter();
             instBodyRes.type = 'peaking';
             instBodyRes.frequency.value = 450;
@@ -216,16 +230,24 @@ export class AudioEngine {
             instRevSend.gain.value = 0.22;
             instBodyRes.connect(instrument);
             instBodyRes.connect(instRevSend);
-            instRevSend.connect(reverbBus);
+            instRevSend.connect(instrumentRev);
 
             const ocarinaIn = ctx.createGain();
             const ocarinaRevSend = ctx.createGain();
             ocarinaRevSend.gain.value = 0.28;
             ocarinaIn.connect(instrument);
             ocarinaIn.connect(ocarinaRevSend);
-            ocarinaRevSend.connect(reverbBus);
+            ocarinaRevSend.connect(instrumentRev);
 
-            this.buses = { ambience, chimes, sfx, instrument, instrumentIn: instBodyRes, ocarinaIn };
+            this.buses = {
+                ambience,
+                chimes,
+                sfx,
+                instrument,
+                instrumentRev,
+                instrumentIn: instBodyRes,
+                ocarinaIn,
+            };
             this.ukuleleWave = this.buildUkuleleWave(ctx);
             this.ocarinaWave = this.buildOcarinaWave(ctx);
             this.kalimbaWave = this.buildKalimbaWave(ctx);
@@ -235,28 +257,35 @@ export class AudioEngine {
             this.whiteBuf = this.buildWhiteNoiseBuffer(ctx, 1.5);
             this.crackleBuf = this.buildEmberCrackleBuffer(ctx, 3.0);
 
-            // Channel 1: Ocean Tide Waves
+            // Channel 1: Deep Ocean Undertow Bed (rolling surf crests are scheduled organically in update())
             const waveSrc = ctx.createBufferSource();
             waveSrc.buffer = this.pinkBuf;
             waveSrc.loop = true;
             const waveFilter = ctx.createBiquadFilter();
             waveFilter.type = 'lowpass';
-            waveFilter.frequency.value = 340;
-            waveFilter.Q.value = 0.7;
+            waveFilter.frequency.value = 165;
+            waveFilter.Q.value = 0.55;
 
+            const waveSwellMod = ctx.createGain();
+            waveSwellMod.gain.value = 1.0;
             const waveGain = ctx.createGain();
-            waveGain.gain.value = 0.36 * sliderGain(this.mix.waves);
+            waveGain.gain.value = 0.13 * sliderGain(this.mix.waves);
 
             const waveLfo = ctx.createOscillator();
-            waveLfo.frequency.value = 0.11;
+            waveLfo.frequency.value = 0.095;
+            const waveLfoFreq = ctx.createGain();
+            waveLfoFreq.gain.value = 38;
             const waveLfoAmp = ctx.createGain();
-            waveLfoAmp.gain.value = 140;
+            waveLfoAmp.gain.value = 0.24;
+            waveLfo.connect(waveLfoFreq);
+            waveLfoFreq.connect(waveFilter.frequency);
             waveLfo.connect(waveLfoAmp);
-            waveLfoAmp.connect(waveFilter.frequency);
+            waveLfoAmp.connect(waveSwellMod.gain);
             waveLfo.start();
 
             waveSrc.connect(waveFilter);
-            waveFilter.connect(waveGain);
+            waveFilter.connect(waveSwellMod);
+            waveSwellMod.connect(waveGain);
             waveGain.connect(ambience);
             waveSrc.start();
 
@@ -267,10 +296,10 @@ export class AudioEngine {
             const breezeFilter = ctx.createBiquadFilter();
             breezeFilter.type = 'bandpass';
             breezeFilter.frequency.value = 950;
-            breezeFilter.Q.value = 1.1;
+            breezeFilter.Q.value = 0.85;
 
             const breezeGain = ctx.createGain();
-            breezeGain.gain.value = 0.16 * sliderGain(this.mix.breeze);
+            breezeGain.gain.value = 0.105 * sliderGain(this.mix.breeze);
 
             const breezeLfo = ctx.createOscillator();
             breezeLfo.frequency.value = 0.075;
@@ -364,6 +393,8 @@ export class AudioEngine {
 
         const profile = AMBIENCE_PROFILES[timeMode];
         const rainMix = Math.max(timeMode === 'drizzle' ? 1 : 0, rainFactor);
+        const waveInfo = this.listener.nearestWave;
+        const shoreProx = waveInfo ? Math.max(0, Math.min(1, waveInfo.proximity)) : 0;
 
         // Throttle continuous AudioParam automation to ~12 Hz to avoid per-frame param queues
         this.paramSyncCooldown -= dt;
@@ -372,15 +403,21 @@ export class AudioEngine {
             const masterTarget = this.enabled ? 0.62 : 0.0;
             this.master.gain.setTargetAtTime(masterTarget, now, 0.2);
 
-            const tideBoost = highTide ? 1.28 : 1.0;
-            const waveGain = 0.36 * sliderGain(this.mix.waves) * profile.waves * tideBoost * (1 + rainMix * 0.12);
-            const breezeGain = 0.16 * sliderGain(this.mix.breeze) * (profile.breeze + rainMix * 0.22);
-            const waveCutoff = profile.waveCutoff + (highTide ? 45 : 0) + rainMix * 55;
+            const tideBoost = highTide ? 1.24 : 1.0;
+            const waveBedGain =
+                0.24 *
+                sliderGain(this.mix.waves) *
+                profile.waves *
+                tideBoost *
+                (0.7 + shoreProx * 0.65) *
+                (1 + rainMix * 0.12);
+            const breezeGain = 0.11 * sliderGain(this.mix.breeze) * (profile.breeze + rainMix * 0.2);
+            const waveCutoff = 195 + shoreProx * 85 + (highTide ? 28 : 0) + rainMix * 30;
             const breezeCutoff = profile.breezeCutoff + rainMix * 180;
 
-            this.gains.waves.gain.setTargetAtTime(waveGain, now, 0.8);
+            this.gains.waves.gain.setTargetAtTime(waveBedGain, now, 0.45);
             this.gains.breeze.gain.setTargetAtTime(breezeGain, now, 0.8);
-            this.filters?.waves.frequency.setTargetAtTime(waveCutoff, now, 1.2);
+            this.filters?.waves.frequency.setTargetAtTime(waveCutoff, now, 0.75);
             this.filters?.breeze.frequency.setTargetAtTime(breezeCutoff, now, 1.2);
 
             const rainLevel = rainMix * 0.36 * sliderGain(this.mix.nature);
@@ -400,6 +437,33 @@ export class AudioEngine {
         }
 
         if (!this.enabled) return;
+
+        // Organic rolling ocean wave swells & foamy surf crests
+        if (this.mix.waves > 0.04) {
+            this.waveTimer -= dt;
+            if (this.waveTimer <= 0) {
+                const cadence = highTide ? 0.88 : 1.0;
+                this.waveTimer = (3.2 + Math.random() * 2.6) * cadence;
+                const waveIntensity = profile.waves * (highTide ? 1.18 : 0.96) * (1 + rainMix * 0.1);
+                const pan =
+                    waveInfo && shoreProx > 0.08
+                        ? this.computePan(waveInfo.x, waveInfo.z) * (0.45 + shoreProx * 0.45)
+                        : (Math.random() - 0.5) * 0.6;
+                this.playOceanWave(waveIntensity, shoreProx, pan);
+            }
+
+            // Gentle shoreline & water-boulder lapping when close to water's edge
+            if (shoreProx > 0.14) {
+                this.lapTimer -= dt;
+                if (this.lapTimer <= 0) {
+                    this.lapTimer = 0.95 + Math.random() * 1.25 - shoreProx * 0.28;
+                    const pan = waveInfo ? this.computePan(waveInfo.x, waveInfo.z) * 0.85 : 0;
+                    this.playShoreLap(shoreProx, pan, Boolean(waveInfo?.isBoulder));
+                }
+            } else {
+                this.lapTimer = Math.min(this.lapTimer, 0.5);
+            }
+        }
 
         // Chimes tuck softly under rain and respond to diurnal breeze energy
         const chimeDensity = Math.max(0.45, profile.chimeRate * (1 - rainMix * 0.35));
@@ -426,6 +490,142 @@ export class AudioEngine {
                     this.playDistantBird(0.055 * sliderGain(this.mix.nature), offsetX, offsetZ);
                 }
             }
+        }
+    }
+
+    /**
+     * Synthesizes one asymmetric coastal wave cycle: deep rolling swell -> foamy surf crest -> receding wash.
+     * Scales volume and foam brightness smoothly with shoreline / water-boulder proximity.
+     */
+    private playOceanWave(intensity: number, shoreProx: number, pan: number): void {
+        if (!this.ctx || !this.buses || !this.pinkBuf || !this.whiteBuf) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const waveSlider = sliderGain(this.mix.waves);
+        if (waveSlider <= 0.001) return;
+
+        const buildT = 1.85 + Math.random() * 0.95;
+        const recedeT = 3.1 + Math.random() * 1.55;
+        const totalT = buildT + recedeT;
+
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
+        panner.connect(this.buses.ambience);
+
+        // 1. Warm rolling ocean swell body ("woosh" roll)
+        const swellSrc = ctx.createBufferSource();
+        swellSrc.buffer = this.pinkBuf;
+        swellSrc.loop = true;
+
+        const swellFilter = ctx.createBiquadFilter();
+        swellFilter.type = 'lowpass';
+        swellFilter.Q.value = 0.65;
+        const peakCutoff = 420 + shoreProx * 480 + Math.random() * 75;
+        swellFilter.frequency.setValueAtTime(135, now);
+        swellFilter.frequency.exponentialRampToValueAtTime(peakCutoff, now + buildT);
+        swellFilter.frequency.exponentialRampToValueAtTime(160, now + totalT);
+
+        const swellGain = ctx.createGain();
+        const swellPeak = Math.min(0.62, 0.36 * waveSlider * intensity * (0.55 + shoreProx * 0.95));
+        swellGain.gain.setValueAtTime(0.0005, now);
+        swellGain.gain.exponentialRampToValueAtTime(Math.max(0.001, swellPeak), now + buildT);
+        swellGain.gain.exponentialRampToValueAtTime(0.0004, now + totalT);
+
+        swellSrc.connect(swellFilter);
+        swellFilter.connect(swellGain);
+        swellGain.connect(panner);
+        swellSrc.start(now, Math.random() * 2.5, totalT + 0.06);
+
+        // 2. Soft surf wash crest (pink noise mid-band for warm ocean wash without harsh static hiss)
+        const foamStart = now + buildT * 0.52;
+        const foamRise = buildT * 0.48 + 0.12;
+        const foamTail = recedeT * 0.9;
+        const foamDur = foamRise + foamTail;
+
+        const foamSrc = ctx.createBufferSource();
+        foamSrc.buffer = this.pinkBuf;
+        foamSrc.loop = true;
+
+        const foamFilter = ctx.createBiquadFilter();
+        foamFilter.type = 'bandpass';
+        foamFilter.Q.value = 0.7;
+        const foamCrestHz = 780 + shoreProx * 480 + Math.random() * 140;
+        foamFilter.frequency.setValueAtTime(420, foamStart);
+        foamFilter.frequency.exponentialRampToValueAtTime(foamCrestHz, foamStart + foamRise);
+        foamFilter.frequency.exponentialRampToValueAtTime(340, foamStart + foamDur);
+
+        const foamGain = ctx.createGain();
+        const foamPeak = Math.min(0.34, 0.16 * waveSlider * intensity * (0.28 + shoreProx * 1.15));
+        foamGain.gain.setValueAtTime(0.0004, foamStart);
+        foamGain.gain.exponentialRampToValueAtTime(Math.max(0.001, foamPeak), foamStart + foamRise);
+        foamGain.gain.exponentialRampToValueAtTime(0.0003, foamStart + foamDur);
+
+        foamSrc.connect(foamFilter);
+        foamFilter.connect(foamGain);
+        foamGain.connect(panner);
+        foamSrc.start(foamStart, Math.random() * 2.5, foamDur + 0.06);
+    }
+
+    /**
+     * Soft localized water-edge lapping against the shoreline or a boulder standing in the water.
+     */
+    private playShoreLap(shoreProx: number, pan: number, isBoulder: boolean): void {
+        if (!this.ctx || !this.buses || !this.pinkBuf) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const waveSlider = sliderGain(this.mix.waves);
+        if (waveSlider <= 0.001) return;
+
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = Math.max(-0.9, Math.min(0.9, pan));
+        panner.connect(this.buses.ambience);
+
+        const dur = 0.48 + Math.random() * 0.38;
+        const rise = dur * 0.36;
+        const boulderBoost = isBoulder ? 1.32 : 1.0;
+
+        // Warm water lap wash (pink noise mid-low band)
+        const src = ctx.createBufferSource();
+        src.buffer = this.pinkBuf;
+        src.loop = true;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.Q.value = isBoulder ? 0.95 : 0.78;
+        const peakHz = (isBoulder ? 840 : 680) + Math.random() * 180;
+        filter.frequency.setValueAtTime(320, now);
+        filter.frequency.exponentialRampToValueAtTime(peakHz, now + rise);
+        filter.frequency.exponentialRampToValueAtTime(250, now + dur);
+
+        const gain = ctx.createGain();
+        const peak = Math.min(0.24, 0.095 * waveSlider * shoreProx * boulderBoost);
+        gain.gain.setValueAtTime(0.0004, now);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.001, peak), now + rise);
+        gain.gain.exponentialRampToValueAtTime(0.0003, now + dur);
+
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(panner);
+        src.start(now, Math.random() * 2.5, dur + 0.04);
+
+        // Subtle watery rock-slosh resonance (skipped on low audio quality)
+        if (this.quality !== 'low') {
+            const osc = ctx.createOscillator();
+            const oscGain = ctx.createGain();
+            osc.type = 'sine';
+            const f0 = (isBoulder ? 290 : 230) + Math.random() * 85;
+            osc.frequency.setValueAtTime(f0, now);
+            osc.frequency.exponentialRampToValueAtTime(f0 * 0.48, now + 0.24);
+
+            const oscPeak = Math.min(0.06, 0.022 * waveSlider * shoreProx * (isBoulder ? 1.45 : 0.85));
+            oscGain.gain.setValueAtTime(0.0003, now);
+            oscGain.gain.exponentialRampToValueAtTime(Math.max(0.0006, oscPeak), now + 0.045);
+            oscGain.gain.exponentialRampToValueAtTime(0.0002, now + 0.24);
+
+            osc.connect(oscGain);
+            oscGain.connect(panner);
+            osc.start(now);
+            osc.stop(now + 0.26);
         }
     }
 
@@ -1487,9 +1687,11 @@ export class AudioEngine {
     private applyBusTargets(tau: number): void {
         if (!this.ctx || !this.buses) return;
         const now = this.ctx.currentTime;
+        const musicGain = sliderGain(this.mix.music);
         this.buses.chimes.gain.setTargetAtTime(sliderGain(this.mix.chimes), now, tau);
         this.buses.sfx.gain.setTargetAtTime(sliderGain(this.mix.sfx), now, tau);
-        this.buses.instrument.gain.setTargetAtTime(Math.max(0.45, sliderGain(this.mix.sfx)), now, tau);
+        this.buses.instrument.gain.setTargetAtTime(musicGain, now, tau);
+        this.buses.instrumentRev.gain.setTargetAtTime(musicGain, now, tau);
     }
 
     private canPlayOneShot(): boolean {

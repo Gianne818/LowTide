@@ -7,8 +7,7 @@ import {
     type TimeConfig,
 } from '../assets/palettes/timePalettes';
 import { TERRAIN_GRID_N } from '../zones/placedProps';
-import type { DetailTier as GraphicsQuality } from '../ui/SettingsDrawer';
-import type { PlacedResourceSpot, ZoneInstance } from '../zones/ZoneTypes';
+import type { DynamicLightSink, PlacedResourceSpot, ZoneInstance } from '../zones/ZoneTypes';
 
 export const FULL_DAY_CYCLE_SECONDS = PHASE_DURATION_SECONDS * DIURNAL_PHASES.length;
 
@@ -20,6 +19,14 @@ const NIGHT_STARLIGHT_CAP = 3;
 const SUNMOTE_LIGHT_POOL = 3;
 const MAGNET_RADIUS = 1.4;
 const ABSORB_DURATION = 0.38;
+
+interface ResourceLightState {
+    x: number;
+    y: number;
+    z: number;
+    color: number;
+    intensity: number;
+}
 
 interface ResourceNode {
     readonly kind: ResourceKind;
@@ -91,7 +98,13 @@ export class ResourceSystem {
     private readonly starlightSparkleGeo: THREE.OctahedronGeometry;
     private readonly starlightSparkleMat: THREE.MeshBasicMaterial;
     private readonly starlightSparkleMesh: THREE.InstancedMesh;
-    private readonly glowLights: THREE.PointLight[] = [];
+    private readonly lightStates: ResourceLightState[] = Array.from({ length: SUNMOTE_LIGHT_POOL }, () => ({
+        x: 0,
+        y: 0,
+        z: 0,
+        color: 0xffcf40,
+        intensity: 0,
+    }));
     private readonly dummy = new THREE.Object3D();
 
     private readonly nodes: ResourceNode[] = [];
@@ -101,7 +114,6 @@ export class ResourceSystem {
     private lastCycleIndex = 0;
     private sunmoteSpawnTimer = 28;
     private starlightSpawnTimer = 10;
-    private activeLightSlots = SUNMOTE_LIGHT_POOL;
 
     constructor(scene: THREE.Scene, callbacks: ResourceSystemCallbacks) {
         this.scene = scene;
@@ -180,12 +192,6 @@ export class ResourceSystem {
         this.starlightSparkleMesh.frustumCulled = false;
         this.starlightSparkleMesh.renderOrder = 5;
 
-        for (let i = 0; i < SUNMOTE_LIGHT_POOL; i++) {
-            const light = new THREE.PointLight(0xffcf40, 0, 5.2, 1.7);
-            this.glowLights.push(light);
-            this.scene.add(light);
-        }
-
         this.clearMeshInstances(this.sunmoteMesh, MAX_SUNMOTES);
         this.clearMeshInstances(this.sunmoteAuraMesh, MAX_SUNMOTES);
         this.clearMeshInstances(this.starlightMesh, MAX_STARLIGHT);
@@ -210,6 +216,7 @@ export class ResourceSystem {
         this.collectedCycles = collectedCycles;
         this.lastCycleIndex = cycleIndex;
         this.nodes.length = 0;
+        for (const l of this.lightStates) l.intensity = 0;
         this.sunmoteSpawnTimer = 35 + Math.random() * 25;
         this.starlightSpawnTimer = 24 + Math.random() * 20;
 
@@ -311,22 +318,13 @@ export class ResourceSystem {
         return this.fogClearPoints;
     }
 
-    public setQuality(quality: GraphicsQuality): boolean {
-        const slots = quality === 'low' ? 0 : quality === 'medium' ? 2 : SUNMOTE_LIGHT_POOL;
-        this.activeLightSlots = slots;
-        let changed = false;
-        for (let i = 0; i < this.glowLights.length; i++) {
-            const light = this.glowLights[i]!;
-            const nextVisible = i < slots;
-            if (light.visible !== nextVisible) {
-                light.visible = nextVisible;
-                changed = true;
-            }
-            if (!nextVisible) {
-                light.intensity = 0;
+    public emitDynamicLights(sink: DynamicLightSink): void {
+        for (let i = 0; i < this.lightStates.length; i++) {
+            const l = this.lightStates[i]!;
+            if (l.intensity > 0.01) {
+                sink(l.x, l.y, l.z, l.color, 5.2, l.intensity, false, 0);
             }
         }
-        return changed;
     }
 
     private spawnPermanentSpots(zone: ZoneInstance, cycleIndex: number, isRaining: boolean): void {
@@ -359,7 +357,6 @@ export class ResourceSystem {
             this.starlightMesh,
             this.starlightAuraMesh,
             this.starlightSparkleMesh,
-            ...this.glowLights,
         );
         this.sunmoteGeo.dispose();
         this.sunmoteMat.dispose();
@@ -603,9 +600,7 @@ export class ResourceSystem {
         playerPos: THREE.Vector3,
         lanternBoost: number,
     ): void {
-        if (this.activeLightSlots <= 0) return;
-
-        const pool = this.activeLightSlots;
+        const pool = this.lightStates.length;
         const nearest: Array<{ node: ResourceNode; distSq: number }> = [];
         for (const n of this.nodes) {
             if (n.absorbing) continue;
@@ -622,23 +617,25 @@ export class ResourceSystem {
         }
 
         for (let i = 0; i < pool; i++) {
-            const light = this.glowLights[i]!;
+            const state = this.lightStates[i]!;
             const pick = nearest[i];
             if (!pick) {
-                light.intensity = 0;
+                state.intensity = 0;
                 continue;
             }
             const n = pick.node;
             const bob = Math.sin(elapsedTime * 2.5 + n.phase) * 0.11;
             const descendDropY = n.descendT < 1 ? (1 - (1 - Math.pow(1 - n.descendT, 3))) * 3.0 : 0;
             const flicker = 0.9 + 0.1 * Math.sin(elapsedTime * 4.4 + n.phase);
-            light.position.set(n.x, n.y + bob + descendDropY, n.z);
+            state.x = n.x;
+            state.y = n.y + bob + descendDropY;
+            state.z = n.z;
             if (n.kind === 'starlight') {
-                light.color.setHex(0x557fff);
-                light.intensity = (4.5 + lanternBoost * 2.2) * flicker;
+                state.color = 0x557fff;
+                state.intensity = (4.5 + lanternBoost * 2.2) * flicker;
             } else {
-                light.color.setHex(0xffcf40);
-                light.intensity = (3.6 + lanternBoost * 2.1) * flicker;
+                state.color = 0xffcf40;
+                state.intensity = (3.6 + lanternBoost * 2.1) * flicker;
             }
         }
     }

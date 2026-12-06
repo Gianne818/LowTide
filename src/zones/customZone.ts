@@ -143,6 +143,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                 moments: [...terrain.moments],
                 resourceSpots: placedProps.resourceSpots,
                 wispSpots: placedProps.wispSpots,
+                waterBoulders: placedProps.boulders,
                 terrain,
                 warmLights: placedProps.warmLights,
                 lanternPoints: placedProps.lanternPoints,
