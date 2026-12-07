@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export const DEEP_TIDE_Y = -1.2;
+export const DEEP_TIDE_Y = -2.6;
 export const LOW_TIDE_Y = 0.0;
 export const HIGH_TIDE_Y = 0.36;
 export const STEPPING_STONE_MAX_TIDE_Y = 0.16;

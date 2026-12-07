@@ -1,6 +1,6 @@
 # LowTide — Architecture
 
-**Updated:** 2026-12-04 · [GDD](GDD.md)
+**Updated:** 2026-12-08 · [GDD](GDD.md)
 
 ## 1. Stack
 
@@ -28,21 +28,24 @@ Boot (index.html #loading-screen)
 Zones transition seamlessly via grid triggers (`TransitionGridData`) painted in terrain or pier triggers:
 ```
 terraceMeadow ⇄ openShallows ⇄ coral_isle_beach ⇄ coral_isle_woods ⇄ coral_isle_inner_woods ⇄ coral_isle_threshold
-                                                         │   ▲                     │                     │
-                                                         ▼   │                     ▼                     ▼
-                                                 terraceMeadow ◄──── coral_isle_innermost_woods    glass_flats_shallows
-                                                                                                         │
-                                                                                                         ▼
-                                                                                                   glass_flats_beach
-                                                                                                         │
-                                                                                                         ▼
-                                                                                                   glass_flats_shoal
-                                                                                                         │
-                                                                                                         ▼
-                                                  glass_flats_west_wing ◄──────────────────────► glass_flats_basin ◄──► glass_flats_east_wing
-                                                                                                         │
-                                                                                                         ▼
-                                                                                                  glass_flats_zenith
+                 │                                       │   ▲                     │                     │
+                 │                                       ▼   │                     ▼                     ▼
+                 │                               terraceMeadow ◄──── coral_isle_innermost_woods    glass_flats_shallows
+                 │                                                                                       │
+                 ▼                                                                                       ▼
+         southern_current                                                                          glass_flats_beach
+                 │                                                                                       │
+                 ▼                                                                                       ▼
+         valley_bell_islet                                                                         glass_flats_shoal
+                 │                                                                                       │
+                 ▼                                                                                       ▼
+          sunken_paddies ⇄ sunken_village_edge ⇄ sunken_hamlet ⇄ sunken_canal     glass_flats_west_wing ◄► glass_flats_basin ◄► glass_flats_east_wing
+                                                                       │                                 │
+                                                                       ▼                                 ▼
+                                                              sunken_schoolyard                    glass_flats_zenith
+                                                                       │
+                                                                       ▼
+                                                                sunken_sluice ⇄ sunken_cedar_ridge ⇄ sunken_valley_heart
 ```
 - **Scripted zones:** `terraceMeadow` ([index.ts](file:///Users/gianne/Development/Web%20Development/LowTide/src/zones/terraceMeadow/index.ts)) and `openShallows` ([index.ts](file:///Users/gianne/Development/Web%20Development/LowTide/src/zones/openShallows/index.ts)).
 - **Custom JSON zones (`loadCustomZoneDefinitions()`):** Loaded eagerly via `import.meta.glob('./custom/*.json')` in [customZone.ts](file:///Users/gianne/Development/Web%20Development/LowTide/src/zones/customZone.ts) and hydrated with prefabs via [placedProps.ts](file:///Users/gianne/Development/Web%20Development/LowTide/src/zones/placedProps.ts).
@@ -53,12 +56,12 @@ terraceMeadow ⇄ openShallows ⇄ coral_isle_beach ⇄ coral_isle_woods ⇄ cor
 | Module / folder | Responsibility |
 |---|---|
 | `src/main.ts` | Entry point, renderer setup, graphics presets, FPS cap loop, camera/orbit/sit rig, input, save v2 |
-| `src/zones/` | `ZoneManager` (fade transitions), `ZoneTypes`, built-in zones, `customZone.ts`, `placedProps.ts` prefab registry (`42` prop types) |
-| `src/net/` | `supabaseClient.ts` (auth, saves, friendships), `roomClient.ts` (WebSocket sync), `voiceChat.ts`, `screenShare.ts` |
-| `src/assets/prefabs/` | Procedural 3D meshes + foliage batching helper (`mergeParts.ts`) |
-| `src/assets/palettes/` | `timePalettes.ts` (4 diurnal phases + drizzle palette + cycle math) and `cosmetics.ts` |
+| `src/zones/` | `ZoneManager` (fade transitions), `ZoneTypes`, built-in zones, `customZone.ts` (`22` custom JSONs), `placedProps.ts` prefab registry (`58` prop types) |
+| `src/net/` | `supabaseClient.ts` (auth, saves, friendships), `roomClient.ts` (WebSocket sync incl. 3-state `world_tide`), `voiceChat.ts`, `screenShare.ts` |
+| `src/assets/prefabs/` | Procedural 3D meshes, foliage batching (`mergeParts.ts`), `ValleyMemoryApparition.ts` |
+| `src/assets/palettes/` | `timePalettes.ts` (4 diurnal phases + drizzle palette + cycle math) and `cosmetics.ts` (`Moon Lv1–Lv4`, `VALLEY_ARTIFACTS`) |
 | `src/assets/shaders/` | Custom GLSL ocean surface (`water.vert.glsl`, `water.frag.glsl`) |
-| `src/environment/` | `AtmosphereSystem` (sky/fog/lights/sun/random rain), `WaterSystem`, `TideSystem`, `WeatherParticles`, `ResourceSystem`, `AudioEngine` |
+| `src/environment/` | `AtmosphereSystem` (sky/fog/lights/sun/random rain), `WaterSystem`, `TideSystem` (`high`/`low`/`deep`), `WeatherParticles`, `ResourceSystem`, `AudioEngine` |
 | `src/entities/` | `Wanderer` (+ `WandererRig`, `WandererEffects`, modular `hair/`), `InteractableManager`, `Projectiles`, `wildlife/` |
 | `src/core/CinematicDirector.ts` | Scripted non-blocking camera orbit + Wanderer pose timeline (`blessing`, callbacks) |
 | `src/ui/` | `HudController` (loading dismissal, mobile auto-hide, resource counters, prompts/toasts), `SettingsDrawer`, `FieldJournal`, `ShrineModal`, `TouchJoystick` |

@@ -910,24 +910,39 @@ export class SceneEditor {
             'Other Zones',
         ] as const;
 
+        const editorZoneMarker: Record<string, string> = {
+            valley_bell_islet: '[Upper]',
+            sunken_paddies: '[Lower]',
+            sunken_village_edge: '[Upper]',
+            sunken_hamlet: '[Lower]',
+            sunken_canal: '[Upper]',
+            sunken_schoolyard: '[Lower]',
+            sunken_cedar_ridge: '[Upper]',
+            sunken_sluice: '[Lower]',
+            sunken_valley_rim: '[Upper]',
+            sunken_valley_heart: '[Lower]',
+        };
+
         const populateGroupedZones = (
             select: HTMLSelectElement,
             list: readonly { readonly id: string; readonly name: string }[],
         ): void => {
             select.innerHTML = '';
-            const buckets = new Map<string, Array<{ readonly id: string; readonly name: string }>>();
+            const buckets = new Map<string, Array<{ readonly id: string; readonly name: string; readonly label: string }>>();
             for (const area of areaOrder) buckets.set(area, []);
             for (const z of list) {
-                buckets.get(classifyZoneArea(z.id))?.push(z);
+                const marker = editorZoneMarker[z.id];
+                const label = marker ? `${z.name} ${marker}` : z.name;
+                buckets.get(classifyZoneArea(z.id))?.push({ ...z, label });
             }
             for (const area of areaOrder) {
                 const items = buckets.get(area);
                 if (!items || items.length === 0) continue;
-                items.sort((a, b) => a.name.localeCompare(b.name));
+                items.sort((a, b) => a.label.localeCompare(b.label));
                 const og = document.createElement('optgroup');
                 og.label = area;
                 for (const z of items) {
-                    og.appendChild(new Option(z.name, z.id));
+                    og.appendChild(new Option(z.label, z.id));
                 }
                 select.appendChild(og);
             }

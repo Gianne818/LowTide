@@ -102,29 +102,43 @@ export class BambooSpringArch {
         this.group.rotation.y = yaw;
         this.launchForwardDir.set(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
 
-        // 1. Mossy Stone Culvert Abutments (Merged Draw Call 1)
+        // 1. Mossy Stone Culvert Abutments + Launch Guide Posts (Merged Draw Call 1)
         const stoneParts: THREE.BufferGeometry[] = [];
         for (const zPos of [-1.1, 1.1]) {
             // Main lower culvert block (-0.05 to 0.24 m)
             stoneParts.push(
                 bakeColoredPart(
-                    new THREE.BoxGeometry(1.36, 0.29, 0.38),
-                    0x4b5748,
-                    0x6a7368,
+                    new THREE.BoxGeometry(1.42, 0.3, 0.42),
+                    0x465444,
+                    0x6a7568,
                     -0.05,
-                    0.24,
-                    makeMatrix(0, 0.095, zPos),
+                    0.25,
+                    makeMatrix(0, 0.1, zPos),
                 ),
-                // Beveled upper coping ledge (0.22 to 0.30 m)
+                // Beveled upper coping ledge (0.22 to 0.32 m)
                 bakeColoredPart(
-                    new THREE.BoxGeometry(1.28, 0.09, 0.3),
+                    new THREE.BoxGeometry(1.32, 0.1, 0.32),
                     0x5c6959,
-                    0x6f776e,
-                    0.21,
-                    0.3,
-                    makeMatrix(0, 0.255, zPos),
+                    0x798276,
+                    0.22,
+                    0.32,
+                    makeMatrix(0, 0.27, zPos),
                 ),
             );
+            // Corner timber/stone bridge bollards framing the arch
+            for (const xSide of [-0.66, 0.66]) {
+                const postH = zPos > 0 ? 0.68 : 0.46;
+                stoneParts.push(
+                    bakeColoredPart(
+                        new THREE.CylinderGeometry(0.065, 0.08, postH, 6),
+                        0x4a382b,
+                        0x735946,
+                        0.2,
+                        0.2 + postH,
+                        makeMatrix(xSide, 0.2 + postH * 0.5, zPos),
+                    ),
+                );
+            }
         }
 
         const stoneGeo = mergeGeometryParts(stoneParts);

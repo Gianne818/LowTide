@@ -1,8 +1,8 @@
 # The Sunken Valley & Moon Level 4 (Stage 3 / Area 4)
 
-**Status:** idea · **Updated:** 2026-12-08 · [GDD](../../GDD.md)
+**Status:** implemented · **Updated:** 2026-12-08 · [GDD](../../GDD.md)
 
-Area 4 expands LowTide southward from **Open Shallows** into **The Sunken Valley** — a submerged rural countryside of terraced rice paddies, half-drowned cedar farmhouses, stone canals, an overgrown schoolyard, and mossy floodwalls. Rather than teleporting players or using artificial barriers, the southern current naturally gates progression through wide sea-stack gaps and elevated **Watchtower Bells** that require **Moon Level 3's Lunar Glide** and **Springy Bamboo Arches**. Across **9 compact fixed-camera zones** (5 descending levels), players trigger drastic **Deep Tide Shifts** (`-1.2 m`), uncover **5 everyday artifacts** paired with spectral memory apparitions, unlock a mid-valley **Teleportation Pavilion** (Level 3), and reach the **Valley Shrine** (Level 5) to claim **Moon Level 4**.
+Area 4 expands LowTide southward from **Open Shallows** into **The Sunken Valley** — a submerged rural countryside of terraced rice paddies, half-drowned cedar farmhouses, stone canals, an overgrown schoolyard, and mossy floodwalls. Rather than teleporting players or using artificial barriers, the southern current naturally gates progression through wide sea-stack gaps and elevated **Watchtower Bells** that require **Moon Level 3's Lunar Glide** and **Springy Bamboo Arches**. Across **10 compact fixed-camera zones** (5 descending levels), players trigger drastic **Deep Tide Shifts** (`-1.2 m`), uncover **5 everyday artifacts** paired with spectral memory apparitions, unlock a mid-valley **Teleportation Pavilion** (Level 3), and reach the **Valley Shrine** (Level 5) to claim **Moon Level 4**.
 
 Related technical guide for implementing Area 4's procedural 3D assets: [3D Modeling & Prefab Style Guide](../../3D_MODELING_STYLE_GUIDE.md).
 
@@ -38,11 +38,10 @@ openShallows ("Open Shallows" — snagged bamboo satchel + visible southern curr
   │        ▼  [Light all Level 4 lanterns -> Ring Bell 4 -> Deep Tide exposes valley basin floor]
   │
   └─ Level 5 (Finale & Moon Level 4 Ascension)
-     (Integrated finale in 9b / dedicated 10th zone `sunken_valley_heart` — "Heart of the Valley":
-      final Lanterns, Watchtower Bell 5, Artifact 5 Pocket Console, and the Valley Shrine)
+     10. sunken_valley_heart  ("Heart of the Valley" — final Lanterns, Watchtower Bell 5, Artifact 5 Pocket Console, and Valley Shrine)
 ```
 
-*(Note: `southern_current` + `valley_bell_islet` + 7 valley zones across Levels 1–5 = **9 zones** if `valley_bell_islet` doubles as the high crest of `sunken_paddies`, or **10 zones** if `valley_bell_islet` is standalone. Final zone count locks during Phase 2 blockout while keeping every zone strictly inside `|x| ≤ 11.5`, `|z| ≤ 11.5`.)*
+*(Locked at **10 compact zones** — `southern_current`, `valley_bell_islet`, and 8 valley level zones across Levels 1–5 — all staying strictly inside `|x| ≤ 11.5`, `|z| ≤ 11.5`.)*
 
 * **Discovery Hook (`openShallows`):** A waterlogged woven bamboo satchel/rucksack snagged on a southern boulder beside a subtle animated current trail streaming from the south boundary. Inspecting it starts the Sunken Valley quest arc without blocking earlier players from swimming down to explore.
 * **Natural Lunar Glide Gating:** `southern_current` spaces its sea-stacks and broken stone embankments just beyond normal jump/walk reach, so players without Moon Lv3 can see the distant Watchtower Bell silhouette and naturally realize they need Lunar Glide's extended jump range and slow-gravity fall.

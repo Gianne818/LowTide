@@ -123,9 +123,9 @@ export class SunkenFarmhouse {
         for (const p of windowParts) p.dispose();
         const windowMat = new THREE.MeshStandardMaterial({
             vertexColors: true,
-            emissive: 0x8f5d24,
-            emissiveIntensity: 0.28,
-            roughness: 0.45,
+            emissive: 0xd9923b,
+            emissiveIntensity: 0.52,
+            roughness: 0.42,
             metalness: 0.05,
         });
         applyFogLightClearing(windowMat, 0.35);

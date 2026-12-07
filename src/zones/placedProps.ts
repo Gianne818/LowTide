@@ -78,6 +78,7 @@ import {
 } from '../assets/prefabs/ValleyDecor';
 import { ValleyFlora, type ValleyFloraVariant } from '../assets/prefabs/ValleyFlora';
 import { ValleyLantern } from '../assets/prefabs/ValleyLantern';
+import { ValleyBasin } from '../assets/prefabs/ValleyBasin';
 import { ValleyShrine } from '../assets/prefabs/ValleyShrine';
 import { WatchtowerBell } from '../assets/prefabs/WatchtowerBell';
 import { WeepingWillowGrove } from '../assets/prefabs/WeepingWillow';
@@ -157,6 +158,7 @@ export type PrefabKind =
     | 'bambooSpringArch'
     | 'sunkenFarmhouse'
     | 'valleyLantern'
+    | 'valleyBasin'
     | 'valleyShrine'
     | 'valleyDecor'
     | 'valleyArtifact'
@@ -264,6 +266,7 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
 
     // Sunken Valley
     bambooSpringArch: { label: 'Bamboo Spring Arch', group: 'Sunken Valley' },
+    valleyBasin: { label: 'Spring Basin', group: 'Sunken Valley' },
     sunkenFarmhouse: { label: 'Sunken Farmhouse', group: 'Sunken Valley', variants: ['cottage', 'longhouse'] },
     valleyArtifact: {
         label: 'Valley Artifact',
@@ -617,8 +620,10 @@ export function createTerrainHooks(
                 exitArmed = true;
                 activeZoneTarget = null;
             } else if (exitArmed && dest !== activeZoneTarget) {
-                activeZoneTarget = dest;
-                ctx.requestZoneTransition(dest);
+                const triggered = ctx.requestZoneTransition(dest);
+                if (triggered !== false) {
+                    activeZoneTarget = dest;
+                }
             }
         },
         dispose(): void {
@@ -834,6 +839,7 @@ export function createPlacedProp(
     let bambooArchCtrl: BambooSpringArch | undefined;
     let farmhouseCtrl: SunkenFarmhouse | undefined;
     let valleyLanternCtrl: { id: string; lantern: ValleyLantern } | undefined;
+    let valleyBasinCtrl: ValleyBasin | undefined;
     let valleyShrineCtrl: ValleyShrine | undefined;
     let valleyArtifactCtrl: { id: string; variant: ValleyArtifactVariant; artifact: ValleyArtifact } | undefined;
 
@@ -1687,7 +1693,16 @@ export function createPlacedProp(
             const pavilion = new TeaPavilion({ x: 0, z: 0, baseY: 0 });
             pavilionCtrl = pavilion;
             object = pavilion.group;
-            update = (dt, t) => pavilion.update(dt, t, Boolean(ctx?.hasCoralTeleport?.()));
+            update = (dt, t) => {
+                const zId = options?.lanternZoneId;
+                const unlocked =
+                    zId === 'sunken_schoolyard'
+                        ? Boolean(ctx?.hasValleyTeleport?.())
+                        : zId === 'glass_flats_basin'
+                          ? Boolean(ctx?.hasGlassTeleport?.())
+                          : Boolean(ctx?.hasCoralTeleport?.());
+                pavilion.update(dt, t, unlocked);
+            };
             dispose = () => pavilion.dispose();
             break;
         }
@@ -2182,6 +2197,24 @@ export function createPlacedProp(
             dispose = () => lantern.dispose();
             break;
         }
+        case 'valleyBasin': {
+            const basin = new ValleyBasin({
+                useOwnLight: !ctx?.batchStaticFoliage?.(),
+            });
+            valleyBasinCtrl = basin;
+            object = basin.group;
+            warmLight = {
+                getX: () => object.position.x,
+                getY: () => object.position.y + 0.92,
+                getZ: () => object.position.z,
+                color: 0x6eead8,
+                distance: 6.2,
+                getIntensity: () => basin.getLightIntensity(),
+            };
+            update = (dt, t) => basin.update(t, dt);
+            dispose = () => basin.dispose();
+            break;
+        }
         case 'valleyShrine': {
             const shrine = new ValleyShrine({
                 useOwnLight: !ctx?.batchStaticFoliage?.(),
@@ -2208,7 +2241,7 @@ export function createPlacedProp(
             } else if (variant === 'TimberSluice') {
                 const prop = new TimberSluice();
                 object = prop.group;
-                update = (dt) => prop.update(dt, ctx?.getTideLevel?.() === 'deep' ? 1.4 : 0.25);
+                update = (dt) => prop.update(dt, ctx?.getTideLevel?.() === 'deep' ? 1.15 : 0.0);
                 dispose = () => prop.dispose();
             } else {
                 const prop = new DriftingSatchel();
@@ -2855,12 +2888,12 @@ export function createPlacedProp(
             lastLaunchAt = nowMs;
             arch.triggerLaunch();
             ctx?.playBambooSpring?.(x, z);
-            const launchDist = 5.6 * s;
+            const launchDist = 3.1 * s;
             return {
                 targetX: x + fwdX * launchDist,
                 targetZ: z + fwdZ * launchDist,
-                peakHeight: finalY + 3.45 * s,
-                duration: 1.05,
+                peakHeight: 2.05 * s,
+                duration: 0.88,
             };
         };
     }
@@ -2876,22 +2909,32 @@ export function createPlacedProp(
         };
         if (ctx) {
             const zId = options?.lanternZoneId;
+            const deckMinY = finalY + bell.deckHeight * s - 0.55;
             interactables.push({
                 id: `watchtower_bell_${idSeed}`,
                 x,
                 z,
-                radius: 2.0 * s,
+                radius: 1.85 * s,
                 cooldown: 2.0,
+                isAvailable: () => (ctx.getPlayerY?.() ?? Infinity) >= deckMinY,
                 getLabel: () => {
+                    if (ctx.getTideLevel?.() === 'deep') return 'Ring Watchtower Bell (Raise Tide)';
                     const unlocked = zId && ctx.isValleyBellUnlocked ? ctx.isValleyBellUnlocked(zId) : true;
-                    return unlocked ? 'Ring Watchtower Bell' : 'Inspect Watchtower Bell';
+                    return unlocked ? 'Ring Watchtower Bell (Draw Deep Tide)' : 'Inspect Watchtower Bell';
                 },
                 action: () => {
-                    if (zId && ctx.onValleyBellRung && !ctx.onValleyBellRung(zId)) return;
+                    const isDeep = ctx.getTideLevel?.() === 'deep';
+                    if (!isDeep && zId && ctx.onValleyBellRung && !ctx.onValleyBellRung(zId)) return;
                     bell.triggerRing();
                     ctx.playWatchtowerBell?.(x, z);
-                    ctx.setDeepTide?.();
-                    ctx.showToast('The Watchtower Bell draws the deep tide away');
+                    const nextLevel = zId && ctx.toggleDeepTide
+                        ? ctx.toggleDeepTide(zId, undefined, { x, y: finalY, z })
+                        : (ctx.setDeepTide?.() ?? 'deep');
+                    ctx.showToast(
+                        nextLevel === 'deep'
+                            ? 'The Watchtower Bell draws the deep tide away'
+                            : 'The Watchtower Bell calls the tide back in',
+                    );
                 },
             });
         }
@@ -2927,6 +2970,23 @@ export function createPlacedProp(
                 },
             });
         }
+    }
+
+    if (valleyBasinCtrl && ctx) {
+        const basin = valleyBasinCtrl;
+        colliders.push({ x, z, r: 0.72 * s, topY: finalY + 0.9 * s });
+        interactables.push({
+            id: `valley_basin_${idSeed}`,
+            x,
+            z,
+            radius: 1.9 * s,
+            cooldown: 1.2,
+            getLabel: () => 'Touch Spring Basin (Recharge Moon)',
+            action: () => {
+                basin.triggerRecharge();
+                ctx.resetTidewalkCooldown?.(x, z);
+            },
+        });
     }
 
     if (valleyShrineCtrl && ctx) {

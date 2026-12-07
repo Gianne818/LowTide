@@ -86,14 +86,20 @@ export interface ZoneBuildContext {
     areAllLanternsLit(zoneId: ZoneId, lanternIds: readonly string[]): boolean;
     isHighTide(): boolean;
     getTideLevel?: () => TideLevel;
+    getPlayerY?: () => number;
     toggleTide(onCameraReady?: () => void): boolean;
     setDeepTide?: (onCameraReady?: () => void) => TideLevel;
+    toggleDeepTide?: (
+        zoneId: ZoneId,
+        onCameraReady?: () => void,
+        bellOrigin?: { readonly x: number; readonly y: number; readonly z: number },
+    ) => TideLevel;
     hasWaterWalk(): boolean;
     unlockWaterWalk(): void;
     revokeWaterWalk(silent?: boolean): void;
     showToast(message: string, options?: ToastOptions): void;
     playCinematic(spec: CinematicSequenceSpec): void;
-    requestZoneTransition(targetZone: ZoneId, spawnOverride?: SpawnPoint): void;
+    requestZoneTransition(targetZone: ZoneId, spawnOverride?: SpawnPoint): boolean | void;
     unlockMoment(momentId: string): boolean;
     toggleSit(spot: SitSpot): void;
     isPlayerSitting(): boolean;

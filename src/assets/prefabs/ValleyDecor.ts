@@ -334,13 +334,26 @@ export class UtilityPole {
                     makeMatrix(armX, armY, 0.08, 0, 0, tiltZ),
                 ),
             );
+            // Diagonal wooden crossarm struts
+            for (const dir of [-1, 1]) {
+                parts.push(
+                    bakeColoredPart(
+                        new THREE.BoxGeometry(0.045, 0.44, 0.045),
+                        0x453428,
+                        0x5e4939,
+                        armY - 0.35,
+                        armY,
+                        makeMatrix(armX + dir * (armW * 0.2), armY - 0.18, 0.08, 0, 0, tiltZ - dir * 0.65),
+                    ),
+                );
+            }
             // Ceramic insulators
             for (const ix of [-armW * 0.4, armW * 0.4]) {
                 parts.push(
                     bakeColoredPart(
                         new THREE.CylinderGeometry(0.032, 0.042, 0.1, 6),
-                        0xb8c2ba,
-                        0xe0e8e2,
+                        0xc8d2ca,
+                        0xf0f6f2,
                         armY + 0.03,
                         armY + 0.14,
                         makeMatrix(armX + ix, armY + 0.085, 0.08, 0, 0, tiltZ),
@@ -558,28 +571,36 @@ export class TimberSluice {
             );
         }
 
-        // Iron crank wheel & vertical screw rod
+        // Iron winch gearbox & vertical threaded lift rod (no floating ring)
         frameParts.push(
             bakeColoredPart(
-                new THREE.CylinderGeometry(0.038, 0.038, 1.75, 8),
-                0x3e4542,
-                0x5c6662,
-                0.95,
-                2.7,
-                makeMatrix(0, 1.82, 0.06),
+                new THREE.CylinderGeometry(0.042, 0.042, 1.55, 8),
+                0x3b4240,
+                0x5a6360,
+                1.0,
+                2.55,
+                makeMatrix(0, 1.78, 0.06),
             ),
             bakeColoredPart(
-                new THREE.TorusGeometry(0.28, 0.032, 6, 12),
-                0x47524d,
-                0x6e7872,
-                2.22,
+                new THREE.BoxGeometry(0.32, 0.24, 0.28),
+                0x3e4643,
+                0x5c6662,
+                2.52,
                 2.78,
-                makeMatrix(0.32, 2.5, 0.22, 0, Math.PI / 2, 0),
+                makeMatrix(0, 2.66, 0.04),
+            ),
+            // Raised stone waterwheel support pier on the +X side
+            bakeColoredPart(
+                new THREE.BoxGeometry(0.34, 1.2, 0.42),
+                0x414f40,
+                0x6c7769,
+                -0.06,
+                1.14,
+                makeMatrix(1.88, 0.54, 0.12),
             ),
         );
 
         const frameGeo = mergeGeometryParts(frameParts);
-        for (const p of frameParts) p.dispose();
         const frameMat = new THREE.MeshStandardMaterial({
             vertexColors: true,
             roughness: 0.85,
@@ -592,33 +613,59 @@ export class TimberSluice {
         this.ownedGeometries.push(frameGeo);
         this.ownedMaterials.push(frameMat);
 
-        // Draw Call 2: Half-submerged cedar paddle wheel
-        this.paddlePivot.position.set(0, -0.15, 0.54);
+        // Draw Call 2: Raised side-mounted spoked cedar waterwheel (y = 0.92, never buried in mud)
+        this.paddlePivot.position.set(1.68, 0.92, 0.12);
         const wheelParts: THREE.BufferGeometry[] = [
+            // Horizontal axle connecting sluice pier to wheel hub
             bakeColoredPart(
-                new THREE.CylinderGeometry(0.08, 0.08, 1.56, 8),
-                0x473629,
-                0x5e4939,
-                -0.1,
-                0.1,
-                makeMatrix(0, 0, 0, 0, 0, Math.PI / 2),
+                new THREE.CylinderGeometry(0.085, 0.085, 0.62, 8),
+                0x3f2f23,
+                0x5c4737,
+                -0.12,
+                0.12,
+                makeMatrix(0.04, 0, 0, 0, 0, Math.PI / 2),
+            ),
+            // Twin wooden wheel rims
+            bakeColoredPart(
+                new THREE.TorusGeometry(0.68, 0.045, 6, 16),
+                0x4a382a,
+                0x6e5542,
+                -0.72,
+                0.72,
+                makeMatrix(-0.14, 0, 0, 0, Math.PI / 2, 0),
+            ),
+            bakeColoredPart(
+                new THREE.TorusGeometry(0.68, 0.045, 6, 16),
+                0x4a382a,
+                0x6e5542,
+                -0.72,
+                0.72,
+                makeMatrix(0.14, 0, 0, 0, Math.PI / 2, 0),
             ),
         ];
-        for (let i = 0; i < 6; i++) {
-            const a = (i / 6) * Math.PI * 2;
+        // 8 radial spokes + horizontal bucket paddles
+        for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2;
             wheelParts.push(
                 bakeColoredPart(
-                    new THREE.BoxGeometry(1.42, 0.26, 0.06),
-                    0x403125,
+                    new THREE.BoxGeometry(0.05, 1.32, 0.05),
+                    0x473629,
                     0x634d3d,
-                    -0.65,
-                    0.65,
-                    makeMatrix(0, Math.sin(a) * 0.56, Math.cos(a) * 0.56, -a, 0, 0),
+                    -0.66,
+                    0.66,
+                    makeMatrix(0, 0, 0, a, 0, 0),
+                ),
+                bakeColoredPart(
+                    new THREE.BoxGeometry(0.36, 0.05, 0.22),
+                    0x3d2e23,
+                    0x664f3e,
+                    -0.72,
+                    0.72,
+                    makeMatrix(0, Math.sin(a) * 0.68, Math.cos(a) * 0.68, -a, 0, 0),
                 ),
             );
         }
         const wheelGeo = mergeGeometryParts(wheelParts);
-        for (const p of wheelParts) p.dispose();
         const wheelMesh = new THREE.Mesh(wheelGeo, frameMat);
         wheelMesh.castShadow = true;
         this.paddlePivot.add(wheelMesh);
@@ -626,8 +673,10 @@ export class TimberSluice {
         this.ownedGeometries.push(wheelGeo);
     }
 
-    public update(dt: number, drainSpeed = 0.65): void {
-        this.paddlePivot.rotation.x += dt * drainSpeed;
+    public update(dt: number, drainSpeed = 0.0): void {
+        if (drainSpeed > 0.01) {
+            this.paddlePivot.rotation.x += dt * drainSpeed;
+        }
     }
 
     public dispose(): void {
@@ -797,57 +846,102 @@ export class ValleyArtifact {
                 );
                 break;
 
-            case 'pocketWatch':
-                // Flat river stone cradle
+            case 'pocketWatch': {
+                // Low mossy cedar stump display perch
                 parts.push(
                     bakeColoredPart(
-                        new THREE.CylinderGeometry(0.22, 0.25, 0.07, 8),
-                        0x576158,
-                        0x768077,
-                        0.15,
-                        0.22,
-                        makeMatrix(0, 0.185, 0),
+                        new THREE.CylinderGeometry(0.24, 0.28, 0.16, 9),
+                        0x3d2e22,
+                        0x654d3b,
+                        0.08,
+                        0.24,
+                        makeMatrix(0, 0.16, 0),
                     ),
                 );
-                // Oversized open brass pocket watch (0.35 m readable silhouette)
+                // Tilted open gold-brass pocket watch (readable at orthographic angle)
+                const tiltX = 0.48;
                 accentParts.push(
-                    // Watch lower body
+                    // Outer gold-brass casing & beveled bezel ring
                     bakeColoredPart(
-                        new THREE.CylinderGeometry(0.175, 0.175, 0.055, 14),
-                        0x7a683f,
-                        0xc9a959,
-                        0.21,
-                        0.28,
-                        makeMatrix(0, 0.245, 0.03),
+                        new THREE.CylinderGeometry(0.18, 0.175, 0.045, 16),
+                        0x9a7a32,
+                        0xe3c268,
+                        0.2,
+                        0.36,
+                        makeMatrix(0, 0.29, 0.04, tiltX, 0, 0),
                     ),
-                    // Open hinged brass lid
                     bakeColoredPart(
-                        new THREE.CylinderGeometry(0.17, 0.17, 0.03, 14),
-                        0x8c7748,
-                        0xd4b668,
+                        new THREE.TorusGeometry(0.172, 0.022, 6, 16),
+                        0xb5913e,
+                        0xf4d882,
+                        0.24,
+                        0.38,
+                        makeMatrix(0, 0.312, 0.052, Math.PI / 2 + tiltX, 0, 0),
+                    ),
+                    // Top winding crown & fob bow ring
+                    bakeColoredPart(
+                        new THREE.CylinderGeometry(0.028, 0.032, 0.05, 8),
+                        0xb08a38,
+                        0xf0d278,
+                        0.34,
+                        0.46,
+                        makeMatrix(0, 0.39, -0.14, tiltX + Math.PI / 2, 0, 0),
+                    ),
+                    bakeColoredPart(
+                        new THREE.TorusGeometry(0.048, 0.011, 5, 12),
+                        0xba9642,
+                        0xf5db88,
+                        0.36,
+                        0.5,
+                        makeMatrix(0, 0.415, -0.185, tiltX, 0, 0),
+                    ),
+                    // Bright ivory-cream enamel dial face
+                    bakeColoredPart(
+                        new THREE.CylinderGeometry(0.148, 0.148, 0.012, 16),
+                        0xf0e9d4,
+                        0xfffdf2,
+                        0.24,
+                        0.36,
+                        makeMatrix(0, 0.314, 0.05, tiltX, 0, 0),
+                    ),
+                    // Hour & minute clock hands frozen at dusk (6:20)
+                    bakeColoredPart(
+                        new THREE.BoxGeometry(0.018, 0.012, 0.095),
+                        0x22262e,
+                        0x2c323d,
+                        0.28,
+                        0.38,
+                        makeMatrix(0.022, 0.324, 0.048, tiltX, 0.65, 0),
+                    ),
+                    bakeColoredPart(
+                        new THREE.BoxGeometry(0.014, 0.012, 0.125),
+                        0x22262e,
+                        0x2c323d,
+                        0.28,
+                        0.38,
+                        makeMatrix(-0.028, 0.326, 0.072, tiltX, -0.95, 0),
+                    ),
+                    // Open hinged brass lid angled cleanly to the side
+                    bakeColoredPart(
+                        new THREE.CylinderGeometry(0.165, 0.165, 0.02, 16),
+                        0x9a7a32,
+                        0xe3c268,
+                        0.24,
+                        0.52,
+                        makeMatrix(0.24, 0.35, -0.02, tiltX, 0, -1.18),
+                    ),
+                    // Draped brass pocket chain loop resting beside the stump
+                    bakeColoredPart(
+                        new THREE.TorusGeometry(0.095, 0.012, 5, 14),
+                        0xa88434,
+                        0xe5c46a,
+                        0.18,
                         0.26,
-                        0.56,
-                        makeMatrix(0, 0.39, -0.14, 1.05, 0, 0),
-                    ),
-                    // Pale dial face & frozen dusk hands
-                    bakeColoredPart(
-                        new THREE.CylinderGeometry(0.14, 0.14, 0.015, 12),
-                        0xebe4cc,
-                        0xf7f2e1,
-                        0.27,
-                        0.29,
-                        makeMatrix(0, 0.275, 0.03),
-                    ),
-                    bakeColoredPart(
-                        new THREE.BoxGeometry(0.1, 0.018, 0.02),
-                        0x2d3238,
-                        0x2d3238,
-                        0.28,
-                        0.3,
-                        makeMatrix(0.03, 0.288, 0.03, 0, 0.4, 0),
+                        makeMatrix(-0.14, 0.255, 0.12, Math.PI / 2, 0, 0.4),
                     ),
                 );
                 break;
+            }
 
             case 'pocketConsole':
                 // Chunky pastel-slate handheld retro console (0.38 x 0.24 x 0.08 m)

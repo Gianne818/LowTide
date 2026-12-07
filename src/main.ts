@@ -258,14 +258,15 @@ for (const zm of customZoneManifest) {
 }
 
 const VALLEY_LEVEL_GROUPS: Partial<Record<ZoneId, readonly ZoneId[]>> = {
-    valley_bell_islet: [],
-    sunken_paddies: ['sunken_paddies', 'sunken_village_edge'],
-    sunken_village_edge: ['sunken_paddies', 'sunken_village_edge'],
-    sunken_hamlet: ['sunken_hamlet', 'sunken_canal'],
-    sunken_canal: ['sunken_hamlet', 'sunken_canal'],
-    sunken_schoolyard: ['sunken_schoolyard'],
-    sunken_sluice: ['sunken_sluice', 'sunken_cedar_ridge'],
-    sunken_cedar_ridge: ['sunken_sluice', 'sunken_cedar_ridge'],
+    valley_bell_islet: ['valley_bell_islet'],
+    sunken_paddies: [],
+    sunken_village_edge: ['sunken_village_edge'],
+    sunken_hamlet: [],
+    sunken_canal: ['sunken_canal'],
+    sunken_schoolyard: [],
+    sunken_cedar_ridge: ['sunken_cedar_ridge'],
+    sunken_sluice: [],
+    sunken_valley_rim: ['sunken_valley_rim'],
     sunken_valley_heart: ['sunken_valley_heart'],
 };
 
@@ -422,12 +423,12 @@ function loadSave(): LowtideSave {
                 : [],
             woodsFogClearUntilMs:
                 typeof parsed.woodsFogClearUntilMs === 'number' &&
-                Number.isFinite(parsed.woodsFogClearUntilMs)
+                    Number.isFinite(parsed.woodsFogClearUntilMs)
                     ? Math.max(0, parsed.woodsFogClearUntilMs)
                     : 0,
             stillMirrorUntilMs:
                 typeof parsed.stillMirrorUntilMs === 'number' &&
-                Number.isFinite(parsed.stillMirrorUntilMs)
+                    Number.isFinite(parsed.stillMirrorUntilMs)
                     ? Math.max(0, parsed.stillMirrorUntilMs)
                     : 0,
             graphicsQuality: isGraphicsQuality(parsed.graphicsQuality)
@@ -447,26 +448,26 @@ function loadSave(): LowtideSave {
                 parsed.moonLevel === 4
                     ? 4
                     : parsed.moonLevel === 3
-                      ? 3
-                      : parsed.moonLevel === 2
-                        ? 2
-                        : 1,
+                        ? 3
+                        : parsed.moonLevel === 2
+                            ? 2
+                            : 1,
             collectedForestWisps: Array.isArray(parsed.collectedForestWisps)
                 ? parsed.collectedForestWisps.filter((x): x is string => typeof x === 'string')
                 : [],
             offeredForestWisps:
                 typeof parsed.offeredForestWisps === 'number' &&
-                Number.isFinite(parsed.offeredForestWisps)
+                    Number.isFinite(parsed.offeredForestWisps)
                     ? Math.max(0, Math.floor(parsed.offeredForestWisps))
                     : 0,
             glassFlatsOfferedWisps:
                 typeof parsed.glassFlatsOfferedWisps === 'number' &&
-                Number.isFinite(parsed.glassFlatsOfferedWisps)
+                    Number.isFinite(parsed.glassFlatsOfferedWisps)
                     ? Math.max(0, Math.floor(parsed.glassFlatsOfferedWisps))
                     : 0,
             valleyOfferedWisps:
                 typeof parsed.valleyOfferedWisps === 'number' &&
-                Number.isFinite(parsed.valleyOfferedWisps)
+                    Number.isFinite(parsed.valleyOfferedWisps)
                     ? Math.max(0, Math.floor(parsed.valleyOfferedWisps))
                     : 0,
             unlockedValleyBells: Array.isArray(parsed.unlockedValleyBells)
@@ -485,32 +486,32 @@ function loadSave(): LowtideSave {
                     : false,
             moonTideCooldownUntilMs:
                 typeof parsed.moonTideCooldownUntilMs === 'number' &&
-                Number.isFinite(parsed.moonTideCooldownUntilMs)
+                    Number.isFinite(parsed.moonTideCooldownUntilMs)
                     ? Math.max(0, parsed.moonTideCooldownUntilMs)
                     : 0,
             moonWaterWalkUntilMs:
                 typeof parsed.moonWaterWalkUntilMs === 'number' &&
-                Number.isFinite(parsed.moonWaterWalkUntilMs)
+                    Number.isFinite(parsed.moonWaterWalkUntilMs)
                     ? Math.max(0, parsed.moonWaterWalkUntilMs)
                     : 0,
             moonWaterWalkCooldownUntilMs:
                 typeof parsed.moonWaterWalkCooldownUntilMs === 'number' &&
-                Number.isFinite(parsed.moonWaterWalkCooldownUntilMs)
+                    Number.isFinite(parsed.moonWaterWalkCooldownUntilMs)
                     ? Math.max(0, parsed.moonWaterWalkCooldownUntilMs)
                     : 0,
             moonGlideUntilMs:
                 typeof parsed.moonGlideUntilMs === 'number' &&
-                Number.isFinite(parsed.moonGlideUntilMs)
+                    Number.isFinite(parsed.moonGlideUntilMs)
                     ? Math.max(0, parsed.moonGlideUntilMs)
                     : 0,
             moonGlideCooldownUntilMs:
                 typeof parsed.moonGlideCooldownUntilMs === 'number' &&
-                Number.isFinite(parsed.moonGlideCooldownUntilMs)
+                    Number.isFinite(parsed.moonGlideCooldownUntilMs)
                     ? Math.max(0, parsed.moonGlideCooldownUntilMs)
                     : 0,
             paperBoatCount:
                 typeof parsed.paperBoatCount === 'number' &&
-                Number.isFinite(parsed.paperBoatCount)
+                    Number.isFinite(parsed.paperBoatCount)
                     ? Math.max(0, Math.floor(parsed.paperBoatCount))
                     : 0,
             specialBoatStarted:
@@ -523,22 +524,22 @@ function loadSave(): LowtideSave {
                     : false,
             specialBoatMessages:
                 parsed.specialBoatMessages &&
-                typeof parsed.specialBoatMessages === 'object' &&
-                !Array.isArray(parsed.specialBoatMessages)
+                    typeof parsed.specialBoatMessages === 'object' &&
+                    !Array.isArray(parsed.specialBoatMessages)
                     ? (parsed.specialBoatMessages as Record<string, string>)
                     : {},
             inboxCategories: Array.isArray(parsed.inboxCategories)
                 ? parsed.inboxCategories.filter(
-                      (e): e is InboxCategoryEntry =>
-                          Boolean(
-                              e &&
-                                  typeof e === 'object' &&
-                                  typeof e.id === 'string' &&
-                                  typeof e.category === 'string' &&
-                                  typeof e.sender === 'string' &&
-                                  Array.isArray(e.notes),
-                          ),
-                  )
+                    (e): e is InboxCategoryEntry =>
+                        Boolean(
+                            e &&
+                            typeof e === 'object' &&
+                            typeof e.id === 'string' &&
+                            typeof e.category === 'string' &&
+                            typeof e.sender === 'string' &&
+                            Array.isArray(e.notes),
+                        ),
+                )
                 : [],
             readSpecialBoatZones: Array.isArray(parsed.readSpecialBoatZones)
                 ? parsed.readSpecialBoatZones.filter((x): x is string => typeof x === 'string')
@@ -747,6 +748,23 @@ let pavilionCamBlend = 0;
 let lastPavilionAnchor: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number } | null = null;
 let tideOverviewTimer = 0;
 let pendingTideReveal: (() => void) | null = null;
+const DEEP_TIDE_CARRY_MAP: Partial<Record<ZoneId, readonly ZoneId[]>> = {
+    valley_bell_islet: ['valley_bell_islet', 'sunken_paddies'],
+    sunken_village_edge: ['sunken_village_edge', 'sunken_hamlet'],
+    sunken_canal: ['sunken_canal', 'sunken_schoolyard'],
+    sunken_cedar_ridge: ['sunken_cedar_ridge', 'sunken_sluice'],
+    sunken_valley_rim: ['sunken_valley_rim', 'sunken_valley_heart'],
+    sunken_valley_heart: ['sunken_valley_heart'],
+};
+const SUNKEN_LOWER_TO_UPPER: Partial<Record<ZoneId, ZoneId>> = {
+    sunken_paddies: 'valley_bell_islet',
+    sunken_hamlet: 'sunken_village_edge',
+    sunken_schoolyard: 'sunken_canal',
+    sunken_sluice: 'sunken_cedar_ridge',
+    sunken_valley_heart: 'sunken_valley_rim',
+};
+let deepTideSource: 'moon' | ZoneId | null = null;
+
 let pendingTideTarget: TideLevel | null = null;
 
 const BASE_CAM_YAW = 0.24;
@@ -963,8 +981,8 @@ let graphicsQuality: GraphicsQuality =
 let graphicsSettings: GraphicsSettings = saveData.graphicsSettings
     ? { ...saveData.graphicsSettings }
     : graphicsQuality === 'custom'
-      ? { ...MOBILE_DEFAULT_GRAPHICS }
-      : { ...GRAPHICS_PRESET_SETTINGS[graphicsQuality] };
+        ? { ...MOBILE_DEFAULT_GRAPHICS }
+        : { ...GRAPHICS_PRESET_SETTINGS[graphicsQuality] };
 let activeQuality: GraphicsQuality = graphicsQuality;
 let activeGraphicsSettings: GraphicsSettings = { ...graphicsSettings };
 let fpsCap: FpsCap = saveData.fpsCap ?? 60;
@@ -1141,8 +1159,8 @@ function applyGraphicsQuality(
     const resolvedSettings: GraphicsSettings = overrideSettings
         ? { ...overrideSettings }
         : quality === 'custom'
-          ? { ...graphicsSettings }
-          : { ...GRAPHICS_PRESET_SETTINGS[quality] };
+            ? { ...graphicsSettings }
+            : { ...GRAPHICS_PRESET_SETTINGS[quality] };
     if (saveChoice) {
         graphicsQuality = quality;
         graphicsSettings = { ...resolvedSettings };
@@ -1350,35 +1368,35 @@ const TELEPORT_DESTINATIONS: readonly {
     readonly spawn: { readonly x: number; readonly z: number; readonly facing: number };
     readonly stage?: 'home' | 'coral' | 'glass' | 'valley';
 }[] = [
-    {
-        id: 'terraceMeadow',
-        label: 'Terrace Meadow Pavilion',
-        subtitle: 'Home valley tea pavilion',
-        spawn: { x: -0.65, z: -3.95, facing: 3.0 },
-        stage: 'home',
-    },
-    {
-        id: 'coral_isle_innermost_woods',
-        label: 'Innermost Woods Pavilion',
-        subtitle: 'Coral Isle summit tea pavilion',
-        spawn: { x: 0.25, z: -5.25, facing: 3.0 },
-        stage: 'coral',
-    },
-    {
-        id: 'glass_flats_basin',
-        label: 'Starlight Mirror Basin',
-        subtitle: 'Glass Flats central tea pavilion',
-        spawn: { x: -1.8, z: 2.2, facing: 0 },
-        stage: 'glass',
-    },
-    {
-        id: 'sunken_schoolyard',
-        label: 'Old Schoolyard Pavilion',
-        subtitle: 'Sunken Valley midpoint pavilion',
-        spawn: { x: -3.2, z: -0.4, facing: 1.57 },
-        stage: 'valley',
-    },
-];
+        {
+            id: 'terraceMeadow',
+            label: 'Terrace Meadow Pavilion',
+            subtitle: 'Home valley tea pavilion',
+            spawn: { x: -0.65, z: -3.95, facing: 3.0 },
+            stage: 'home',
+        },
+        {
+            id: 'coral_isle_innermost_woods',
+            label: 'Innermost Woods Pavilion',
+            subtitle: 'Coral Isle summit tea pavilion',
+            spawn: { x: 0.25, z: -5.25, facing: 3.0 },
+            stage: 'coral',
+        },
+        {
+            id: 'glass_flats_basin',
+            label: 'Starlight Mirror Basin',
+            subtitle: 'Glass Flats central tea pavilion',
+            spawn: { x: -1.8, z: 2.2, facing: 0 },
+            stage: 'glass',
+        },
+        {
+            id: 'sunken_schoolyard',
+            label: 'Old Schoolyard Pavilion',
+            subtitle: 'Sunken Valley midpoint pavilion',
+            spawn: { x: -3.2, z: -0.4, facing: 1.57 },
+            stage: 'valley',
+        },
+    ];
 const PAVILION_ZONE_IDS = new Set<ZoneId>([
     'terraceMeadow',
     ...customZoneManifest.filter((z) => z.hasPavilion).map((z) => z.id),
@@ -1405,18 +1423,16 @@ const renderTeleportList = (): void => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.disabled = isHere;
-        btn.className = `w-full text-left rounded-xl p-3 border transition flex items-center justify-between gap-2 ${
-            isHere
-                ? 'bg-white/10 border-[#e9c983]/45 text-white/75 cursor-default'
-                : 'bg-white/6 hover:bg-white/15 border-white/12 text-[#f8f5ee] cursor-pointer'
-        }`;
+        btn.className = `w-full text-left rounded-xl p-3 border transition flex items-center justify-between gap-2 ${isHere
+            ? 'bg-white/10 border-[#e9c983]/45 text-white/75 cursor-default'
+            : 'bg-white/6 hover:bg-white/15 border-white/12 text-[#f8f5ee] cursor-pointer'
+            }`;
         btn.innerHTML = `
             <div>
                 <div class="text-xs font-medium">${dest.label}</div>
                 <div class="text-[10.5px] text-white/55 mt-0.5">${dest.subtitle}</div>
             </div>
-            <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                isHere ? 'bg-[#e9c983]/20 text-[#f5dfaa]' : 'bg-white/10 text-white/75'
+            <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full ${isHere ? 'bg-[#e9c983]/20 text-[#f5dfaa]' : 'bg-white/10 text-white/75'
             }">${isHere ? 'Here' : 'Travel'}</span>
         `;
         if (!isHere) {
@@ -1701,11 +1717,11 @@ const toggleFullscreen = (): void => {
     };
     const activeEl = document.fullscreenElement ?? docAny.webkitFullscreenElement;
     if (activeEl) {
-        if (document.exitFullscreen) void document.exitFullscreen().catch(() => {});
+        if (document.exitFullscreen) void document.exitFullscreen().catch(() => { });
         else docAny.webkitExitFullscreen?.();
     } else {
         if (document.documentElement.requestFullscreen) {
-            void document.documentElement.requestFullscreen().catch(() => {});
+            void document.documentElement.requestFullscreen().catch(() => { });
         } else {
             rootAny.webkitRequestFullscreen?.();
         }
@@ -1738,8 +1754,8 @@ const hud = new HudController({
                 getTotalUnclaimedMomentRewards() > 0
                     ? 'moments'
                     : getUnreadInboxCount() > 0
-                      ? 'inbox'
-                      : 'settings',
+                        ? 'inbox'
+                        : 'settings',
             );
             syncInterfaceChrome();
             hud.revealMobileHud();
@@ -2187,8 +2203,10 @@ function getValleyLanternProgress(zoneId: ZoneId): { lit: number; total: number 
     return { lit, total };
 }
 
+let lastSubmergedGateToastAt = 0;
+
 function isValleyBellUnlocked(zoneId: ZoneId): boolean {
-    if (zoneId === 'valley_bell_islet' || unlockedValleyBells.has(zoneId)) return true;
+    if (unlockedValleyBells.has(zoneId)) return true;
     const prog = getValleyLanternProgress(zoneId);
     return prog.total === 0 || prog.lit >= prog.total;
 }
@@ -2775,24 +2793,24 @@ function syncMoonDrawer(now = Date.now()): void {
         walkRemain > 0
             ? `Walking ${formatMoonCooldown(walkRemain)}`
             : walkCooldown > 0
-              ? `Tidewalk ${formatMoonCooldown(walkCooldown)}`
-              : 'Tidewalk';
+                ? `Tidewalk ${formatMoonCooldown(walkCooldown)}`
+                : 'Tidewalk';
     const glideLabel =
         glideRemain > 0
             ? `Gliding ${formatMoonCooldown(glideRemain)}`
             : glideCooldown > 0
-              ? `Glide ${formatMoonCooldown(glideCooldown)}`
-              : 'Lunar Glide';
+                ? `Glide ${formatMoonCooldown(glideCooldown)}`
+                : 'Lunar Glide';
     const hasBlessing = saveData.waterWalkUnlocked || (moonLinkedPartnerId !== null && sharedWaterWalkBlessing);
     const waterWalkStatus = hasBlessing
         ? "Tidewalker's Blessing Active"
         : walkRemain > 0
-          ? `Lunar Tidewalk (${formatMoonCooldown(walkRemain)})`
-          : glideRemain > 0
-            ? `Lunar Glide (${formatMoonCooldown(glideRemain)})`
-            : moonLevel >= 2
-              ? 'Ready'
-              : 'Dormant';
+            ? `Lunar Tidewalk (${formatMoonCooldown(walkRemain)})`
+            : glideRemain > 0
+                ? `Lunar Glide (${formatMoonCooldown(glideRemain)})`
+                : moonLevel >= 2
+                    ? 'Ready'
+                    : 'Dormant';
     const cooldownAbilities: Array<'tide' | 'tidewalk' | 'glide'> = [];
     if (tideRemain > 0) cooldownAbilities.push('tide');
     if (walkRemain <= 0 && walkCooldown > 0) cooldownAbilities.push('tidewalk');
@@ -2801,14 +2819,14 @@ function syncMoonDrawer(now = Date.now()): void {
         moonLevel >= 3
             ? valleyOfferedWisps
             : moonLevel >= 2
-              ? glassFlatsOfferedWisps
-              : offeredForestWisps;
+                ? glassFlatsOfferedWisps
+                : offeredForestWisps;
     const requiredWispsForLevel =
         moonLevel >= 3
             ? MOON_LV4_WISP_COST
             : moonLevel >= 2
-              ? MOON_LV3_WISP_COST
-              : MOON_LV2_WISP_COST;
+                ? MOON_LV3_WISP_COST
+                : MOON_LV2_WISP_COST;
     moonDrawer.render({
         moonLevel,
         waterWalkStatus,
@@ -2839,14 +2857,14 @@ function syncMoonShrineState(): void {
         moonLevel >= 3
             ? valleyOfferedWisps
             : moonLevel >= 2
-              ? glassFlatsOfferedWisps
-              : offeredForestWisps;
+                ? glassFlatsOfferedWisps
+                : offeredForestWisps;
     const requiredWisps =
         moonLevel >= 3
             ? MOON_LV4_WISP_COST
             : moonLevel >= 2
-              ? MOON_LV3_WISP_COST
-              : MOON_LV2_WISP_COST;
+                ? MOON_LV3_WISP_COST
+                : MOON_LV2_WISP_COST;
     shrineModal.syncMoonState({
         moonLevel,
         offeredWisps,
@@ -2950,15 +2968,15 @@ function handleMoonLinkSignal(fromUserId: string, sig: MoonLinkSignal): void {
                 const level: TideLevel = isTideLevel(sig.tideLevel)
                     ? sig.tideLevel
                     : sig.highTide
-                      ? 'high'
-                      : 'low';
+                        ? 'high'
+                        : 'low';
                 applySharedTide(
                     level,
                     level === 'deep'
                         ? 'Moon Link: Deep tide drawn together'
                         : level === 'high'
-                          ? 'Moon Link: Tide raised together'
-                          : 'Moon Link: Tide lowered together',
+                            ? 'Moon Link: Tide raised together'
+                            : 'Moon Link: Tide lowered together',
                 );
             }
         }
@@ -2982,10 +3000,10 @@ function handleMoonLinkSignal(fromUserId: string, sig: MoonLinkSignal): void {
         const spawn =
             typeof sig.x === 'number' && typeof sig.z === 'number'
                 ? {
-                      x: sig.x,
-                      z: sig.z,
-                      facing: typeof sig.facing === 'number' ? sig.facing : 0,
-                  }
+                    x: sig.x,
+                    z: sig.z,
+                    facing: typeof sig.facing === 'number' ? sig.facing : 0,
+                }
                 : undefined;
         const partnerName = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
         moonLinkFollowingTransition = true;
@@ -3003,8 +3021,8 @@ function activateMoonTidewalk(): void {
         moonLevel >= 4
             ? MOON_LV4_TIDEWALK_COOLDOWN_MS
             : moonLevel >= 3
-              ? MOON_LV3_TIDEWALK_COOLDOWN_MS
-              : MOON_WATERWALK_COOLDOWN_MS;
+                ? MOON_LV3_TIDEWALK_COOLDOWN_MS
+                : MOON_WATERWALK_COOLDOWN_MS;
     moonWaterWalkUntilMs = now + MOON_WATERWALK_DURATION_MS;
     moonWaterWalkCooldownUntilMs = now + cooldownMs;
     wasTimedWaterWalkActive = true;
@@ -3055,8 +3073,8 @@ function resetMoonCooldownWith(
         ability === 'tide'
             ? moonTideCooldownUntilMs > now
             : ability === 'tidewalk'
-              ? !isTimedWaterWalkActive(now) && moonWaterWalkCooldownUntilMs > now
-              : moonLevel >= 3 && !isLunarGlideActive(now) && moonGlideCooldownUntilMs > now;
+                ? !isTimedWaterWalkActive(now) && moonWaterWalkCooldownUntilMs > now
+                : moonLevel >= 3 && !isLunarGlideActive(now) && moonGlideCooldownUntilMs > now;
     if (!isOnCooldown) return;
     if (kind === 'sunmotes' && resources.sunmotes < MOON_REVIVE_COST_SUNMOTES) return;
     if (kind === 'starlight' && resources.starlight < MOON_REVIVE_COST_STARLIGHT) return;
@@ -3078,8 +3096,14 @@ function resetMoonCooldownWith(
 }
 
 function resetTidewalkCooldown(x?: number, z?: number): void {
+    const curZoneId = zoneManager.getCurrent()?.id;
+    const isValley = curZoneId ? SUNKEN_VALLEY_ZONES.includes(curZoneId) : false;
     if (moonLevel < 2) {
-        hud.showToast('Awaken Moon Level 2 to resonate with Tidepool Mirrors');
+        hud.showToast(
+            isValley
+                ? 'Awaken Moon Level 2 to resonate with Spring Basins'
+                : 'Awaken Moon Level 2 to resonate with Tidepool Mirrors',
+        );
         return;
     }
     const now = Date.now();
@@ -3088,9 +3112,18 @@ function resetTidewalkCooldown(x?: number, z?: number): void {
     moonGlideCooldownUntilMs = 0;
     audio.init();
     audio.playTidepoolMirrorRecharge(x, z);
+    if (x !== undefined && z !== undefined) {
+        const curZone = zoneManager.getCurrent();
+        const groundY = curZone ? curZone.navigation.getTerrainHeight(x, z) : wanderer.position.y;
+        sparkBursts.spawn(x, groundY + 0.85, z, 0x6eead8);
+    }
     persist();
     if (moonDrawer.isOpen()) syncMoonDrawer(now);
-    hud.showToast('Tidepool Mirror — Moon cooldowns recharged!');
+    hud.showToast(
+        isValley
+            ? 'Spring Basin — Moon cooldowns recharged!'
+            : 'Tidepool Mirror — Moon cooldowns recharged!',
+    );
 }
 
 function useMoonTide(): void {
@@ -3100,6 +3133,7 @@ function useMoonTide(): void {
     audio.init();
     const allowDeep = (moonLevel as number) >= 4;
     const nextLevel = tide.cycle(allowDeep);
+    deepTideSource = nextLevel === 'deep' ? 'moon' : null;
     const high = nextLevel === 'high';
     wanderer.triggerMoonAbilityPulse('tide');
     moonGuideWisp.triggerAbilityEffect('tide', wanderer.position, { deep: nextLevel === 'deep' });
@@ -3107,8 +3141,8 @@ function useMoonTide(): void {
         moonLevel >= 4
             ? MOON_LV4_TIDE_COOLDOWN_MS
             : moonLevel >= 3
-              ? MOON_LV3_TIDE_COOLDOWN_MS
-              : MOON_TIDE_COOLDOWN_MS;
+                ? MOON_LV3_TIDE_COOLDOWN_MS
+                : MOON_TIDE_COOLDOWN_MS;
     moonTideCooldownUntilMs = now + tideCooldownMs;
     syncHudWeather();
     refreshQuest();
@@ -3130,8 +3164,8 @@ function useMoonTide(): void {
         nextLevel === 'deep'
             ? 'The Moon draws the deep tide away'
             : high
-              ? 'The Moon raises the tide'
-              : 'The Moon draws the tide low',
+                ? 'The Moon raises the tide'
+                : 'The Moon draws the tide low',
     );
 }
 
@@ -3195,8 +3229,8 @@ function reviveMoonWith(kind: 'sunmotes' | 'starlight'): void {
         moonLevel >= 4
             ? MOON_LV4_TIDEWALK_COOLDOWN_MS
             : moonLevel >= 3
-              ? MOON_LV3_TIDEWALK_COOLDOWN_MS
-              : MOON_WATERWALK_COOLDOWN_MS;
+                ? MOON_LV3_TIDEWALK_COOLDOWN_MS
+                : MOON_WATERWALK_COOLDOWN_MS;
     moonWaterWalkUntilMs = now + MOON_WATERWALK_DURATION_MS;
     moonWaterWalkCooldownUntilMs = now + walkCooldownMs;
     wasTimedWaterWalkActive = true;
@@ -3310,7 +3344,7 @@ function ascendMoonAtShrine(): void {
             hud.setMoonLevel(targetLevel);
             syncMoonShrineState();
             syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
-        syncMomentRewardsUi(zoneManager.getCurrent());
+            syncMomentRewardsUi(zoneManager.getCurrent());
             persist();
             const burst = new THREE.Vector3();
             const mp = moonGuideWisp.getWorldPosition(burst) ?? shrinePos;
@@ -3325,8 +3359,8 @@ function ascendMoonAtShrine(): void {
                 targetLevel === 4
                     ? 'Moon ascended to Level 4 — Deep Tide Shift, rapid Tidewalk & Extended Lunar Glide awakened!'
                     : targetLevel === 3
-                      ? 'Moon ascended to Level 3 — Lunar Glide, Tidewalk Mastery & Nocturnal Resonance awakened!'
-                      : 'Moon ascended to Level 2 — Lunar Tide & Tidewalk awakened!',
+                        ? 'Moon ascended to Level 3 — Lunar Glide, Tidewalk Mastery & Nocturnal Resonance awakened!'
+                        : 'Moon ascended to Level 2 — Lunar Tide & Tidewalk awakened!',
                 { priority: 'high' },
             );
         },
@@ -3479,16 +3513,16 @@ function updateMoonFrame(dt: number): void {
     const targetEscapeMax = isSaltPartialState
         ? SALT_PARTIAL_ESCAPE_SECONDS
         : isSaltFlats
-          ? SALT_WATER_ESCAPE_SECONDS
-          : WATER_ESCAPE_SECONDS;
+            ? SALT_WATER_ESCAPE_SECONDS
+            : WATER_ESCAPE_SECONDS;
 
     const surfaceH = activeZone
         ? activeZone.navigation.getSurfaceHeight(
-              wanderer.position.x,
-              wanderer.position.z,
-              wanderer.onPier,
-              wanderer.position.y,
-          )
+            wanderer.position.x,
+            wanderer.position.z,
+            wanderer.onPier,
+            wanderer.position.y,
+        )
         : 0;
     const canCheckWater =
         !hasFullWaterProtection &&
@@ -3569,14 +3603,14 @@ function updateMoonFrame(dt: number): void {
         walkRemain > 0
             ? `Walking ${formatMoonCooldown(walkRemain)}`
             : walkCooldown > 0
-              ? `Tidewalk ${formatMoonCooldown(walkCooldown)}`
-              : 'Tidewalk';
+                ? `Tidewalk ${formatMoonCooldown(walkCooldown)}`
+                : 'Tidewalk';
     const glideLabel =
         glideRemain > 0
             ? `Gliding ${formatMoonCooldown(glideRemain)}`
             : glideCooldown > 0
-              ? `Glide ${formatMoonCooldown(glideCooldown)}`
-              : 'Lunar Glide';
+                ? `Glide ${formatMoonCooldown(glideCooldown)}`
+                : 'Lunar Glide';
     const key = `${moonLevel}|${tideLabel}|${walkLabel}|${walkRemain > 0}|${glideLabel}|${glideRemain > 0}`;
     if (key !== lastMoonHudKey) {
         lastMoonHudKey = key;
@@ -3749,11 +3783,11 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
             (e): e is InboxCategoryEntry =>
                 Boolean(
                     e &&
-                        typeof e === 'object' &&
-                        typeof (e as InboxCategoryEntry).id === 'string' &&
-                        typeof (e as InboxCategoryEntry).category === 'string' &&
-                        typeof (e as InboxCategoryEntry).sender === 'string' &&
-                        Array.isArray((e as InboxCategoryEntry).notes),
+                    typeof e === 'object' &&
+                    typeof (e as InboxCategoryEntry).id === 'string' &&
+                    typeof (e as InboxCategoryEntry).category === 'string' &&
+                    typeof (e as InboxCategoryEntry).sender === 'string' &&
+                    Array.isArray((e as InboxCategoryEntry).notes),
                 ),
         );
     }
@@ -3964,11 +3998,11 @@ const syncActiveCoopBanner = (): void => {
         const label = outgoingCoopOffer.interactionId.startsWith('unlock:')
             ? (FRIENDSHIP_NODES_BY_ID[outgoingCoopOffer.interactionId.slice(7)]?.label ?? 'Friendship')
             : outgoingCoopOffer.interactionId === 'moon_link'
-              ? 'Moon Link'
-              : outgoingCoopOffer.interactionId === 'scry_invite'
-                ? 'Scrying Watch-Along'
-                : (FRIENDSHIP_NODES_BY_ID[outgoingCoopOffer.interactionId]?.label ??
-                  outgoingCoopOffer.interactionId);
+                ? 'Moon Link'
+                : outgoingCoopOffer.interactionId === 'scry_invite'
+                    ? 'Scrying Watch-Along'
+                    : (FRIENDSHIP_NODES_BY_ID[outgoingCoopOffer.interactionId]?.label ??
+                        outgoingCoopOffer.interactionId);
         coopBanner.showWaiting(target?.displayName ?? 'Friend', label);
         return;
     }
@@ -3981,11 +4015,11 @@ const syncActiveCoopBanner = (): void => {
         const label = incomingCoopOffer.interactionId.startsWith('unlock:')
             ? (FRIENDSHIP_NODES_BY_ID[incomingCoopOffer.interactionId.slice(7)]?.label ?? 'Friendship')
             : incomingCoopOffer.interactionId === 'moon_link'
-              ? 'Moon Link'
-              : incomingCoopOffer.interactionId === 'scry_invite'
-                ? 'Scrying Watch-Along'
-                : (FRIENDSHIP_NODES_BY_ID[incomingCoopOffer.interactionId]?.label ??
-                  incomingCoopOffer.interactionId);
+                ? 'Moon Link'
+                : incomingCoopOffer.interactionId === 'scry_invite'
+                    ? 'Scrying Watch-Along'
+                    : (FRIENDSHIP_NODES_BY_ID[incomingCoopOffer.interactionId]?.label ??
+                        incomingCoopOffer.interactionId);
         coopBanner.showIncoming(sender?.displayName ?? 'Friend', label);
         return;
     }
@@ -4038,11 +4072,10 @@ const syncVoicePill = (): void => {
     elVoicePillMembers.innerHTML = '';
     for (const m of members) {
         const chip = document.createElement('span');
-        chip.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap border transition-colors ${
-            m.speaking
-                ? 'bg-emerald-400/20 text-[#fcfaf5] border-emerald-300/60 shadow-[0_0_8px_rgba(110,231,183,0.45)]'
-                : 'bg-white/8 text-white/80 border-white/12'
-        }`;
+        chip.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap border transition-colors ${m.speaking
+            ? 'bg-emerald-400/20 text-[#fcfaf5] border-emerald-300/60 shadow-[0_0_8px_rgba(110,231,183,0.45)]'
+            : 'bg-white/8 text-white/80 border-white/12'
+            }`;
         const label = m.userId === activeUserId ? `${m.displayName} (You)` : m.displayName;
         chip.textContent = label;
         elVoicePillMembers.appendChild(chip);
@@ -4961,7 +4994,7 @@ const syncScryingModal = (): void => {
         if (activeStream) {
             if (elScryingVideo.srcObject !== activeStream) {
                 elScryingVideo.srcObject = activeStream;
-                void elScryingVideo.play().catch(() => {});
+                void elScryingVideo.play().catch(() => { });
             }
             elScryingVideo.classList.remove('hidden');
         } else {
@@ -5120,10 +5153,10 @@ btnScryingStop?.addEventListener('click', () => {
 });
 btnScryingFullscreen?.addEventListener('click', () => {
     if (youtubeWatch.isActive() && !screenShare.isLocalSharing() && !screenShare.getRemotePresenterId()) {
-        void elScryingYoutubeWrap?.requestFullscreen?.().catch(() => {});
+        void elScryingYoutubeWrap?.requestFullscreen?.().catch(() => { });
         return;
     }
-    void elScryingVideo?.requestFullscreen?.().catch(() => {});
+    void elScryingVideo?.requestFullscreen?.().catch(() => { });
 });
 
 const friendshipModal = new FriendshipModal({
@@ -5547,8 +5580,8 @@ const roomClient = new RoomClient({
             const level: TideLevel = isTideLevel(tideLevel)
                 ? tideLevel
                 : highTide
-                  ? 'high'
-                  : 'low';
+                    ? 'high'
+                    : 'low';
             applySharedTide(
                 level,
                 level === 'deep'
@@ -5683,10 +5716,10 @@ const roomClient = new RoomClient({
             const label = isUnlock
                 ? (FRIENDSHIP_NODES_BY_ID[interactionId.slice(7)]?.label ?? 'Friendship')
                 : interactionId === 'moon_link'
-                  ? 'Moon Link'
-                  : interactionId === 'scry_invite'
-                    ? 'Scrying Watch-Along'
-                    : (FRIENDSHIP_NODES_BY_ID[interactionId]?.label ?? interactionId);
+                    ? 'Moon Link'
+                    : interactionId === 'scry_invite'
+                        ? 'Scrying Watch-Along'
+                        : (FRIENDSHIP_NODES_BY_ID[interactionId]?.label ?? interactionId);
             clearIncomingOffer();
             incomingCoopOffer = {
                 offerId,
@@ -5874,7 +5907,7 @@ const entryPortal = new EntryPortal({
         activeAccessToken = session.access_token;
         const metaName =
             typeof session.user.user_metadata?.display_name === 'string' &&
-            session.user.user_metadata.display_name.trim()
+                session.user.user_metadata.display_name.trim()
                 ? session.user.user_metadata.display_name.trim().slice(0, 24)
                 : 'Wanderer';
 
@@ -6009,8 +6042,8 @@ const sampleWaterObstacleHeight = (
             ? [nav.pier, ...nav.extraPiers]
             : nav.extraPiers
         : nav.pier
-          ? [nav.pier]
-          : [];
+            ? [nav.pier]
+            : [];
     for (const p of piers) {
         const loc = p.getLocal(x, z);
         if (
@@ -6141,6 +6174,7 @@ const zoneManager: ZoneManager = new ZoneManager({
         },
         isHighTide: () => tide.highTide,
         getTideLevel: () => tide.tideLevel,
+        getPlayerY: () => wanderer.position.y,
         toggleTide: (onCameraReady?: () => void) => {
             const currentEffective: TideLevel = pendingTideTarget ?? tide.tideLevel;
             const nextLevel: TideLevel = currentEffective === 'high' ? 'low' : 'high';
@@ -6149,6 +6183,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             tideOverviewTimer = 3.8;
             pendingTideReveal = () => {
                 tide.setTideLevel(nextLevel);
+                deepTideSource = null;
                 syncHudWeather();
                 refreshQuest();
                 if (isWorldSyncEligible()) {
@@ -6167,6 +6202,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             tideOverviewTimer = 3.8;
             pendingTideReveal = () => {
                 tide.setTideLevel('deep');
+                deepTideSource = zoneManager.getCurrent()?.id ?? null;
                 audio.init();
                 audio.playDeepTideDrain();
                 syncHudWeather();
@@ -6181,6 +6217,74 @@ const zoneManager: ZoneManager = new ZoneManager({
                 onCameraReady?.();
             };
             return 'deep';
+        },
+        toggleDeepTide: (
+            zoneId: ZoneId,
+            onCameraReady?: () => void,
+            bellOrigin?: { readonly x: number; readonly y: number; readonly z: number },
+        ) => {
+            const currentEffective: TideLevel = pendingTideTarget ?? tide.tideLevel;
+            const nextLevel: TideLevel = currentEffective === 'deep' ? 'high' : 'deep';
+            const nextHigh = nextLevel === 'high';
+
+            const applyTideChange = (): void => {
+                tide.setTideLevel(nextLevel);
+                deepTideSource = nextLevel === 'deep' ? zoneId : null;
+                audio.init();
+                if (nextLevel === 'deep') audio.playDeepTideDrain();
+                else audio.playWindChime(0.24, 2);
+                syncHudWeather();
+                refreshQuest();
+                if (isWorldSyncEligible()) {
+                    const friends = getOnlineFriendIdsWithChat();
+                    if (friends.length > 0) {
+                        roomClient.sendWorldTide(friends, nextHigh, nextLevel);
+                    }
+                }
+                sendMoonLinkAbility('tide', undefined, nextHigh, nextLevel);
+                onCameraReady?.();
+            };
+
+            if (nextLevel === 'deep') {
+                pendingTideTarget = null;
+                pendingTideReveal = null;
+                tideOverviewTimer = 0;
+                closeAllDrawers();
+                moonGuideWisp.cancel();
+                hud.setCinematicMode(true);
+                const anchorX = bellOrigin ? bellOrigin.x * 0.45 : 0;
+                const anchorZ = bellOrigin ? bellOrigin.z * 0.45 + 1.8 : 1.8;
+                cinematic.play({
+                    duration: 5.4,
+                    peakTime: 0.45,
+                    hideHud: true,
+                    skippable: true,
+                    camera: {
+                        anchor: new THREE.Vector3(anchorX, -0.45, anchorZ),
+                        lookAtOffsetY: -1.45,
+                        distance: 14.2,
+                        startAngle: 0.35,
+                        orbitDelta: 0.58,
+                        startHeight: 5.4,
+                        peakHeight: 2.9,
+                        fov: 46,
+                        blendIn: 0.85,
+                        blendOut: 1.15,
+                    },
+                    onStart: () => {
+                        applyTideChange();
+                    },
+                    onComplete: () => {
+                        hud.setCinematicMode(false);
+                    },
+                });
+                return nextLevel;
+            }
+
+            pendingTideTarget = nextLevel;
+            tideOverviewTimer = 2.6;
+            pendingTideReveal = applyTideChange;
+            return nextLevel;
         },
         hasWaterWalk: () => hasActiveWaterWalk(),
         unlockWaterWalk: () => {
@@ -6231,7 +6335,16 @@ const zoneManager: ZoneManager = new ZoneManager({
             });
         },
         requestZoneTransition: (targetZone, spawnOverride) => {
+            if (!spawnOverride && SUNKEN_LOWER_TO_UPPER[targetZone] && tide.tideLevel !== 'deep') {
+                const nowMs = performance.now();
+                if (nowMs - lastSubmergedGateToastAt > 3000) {
+                    lastSubmergedGateToastAt = nowMs;
+                    hud.showToast('The valley below is still submerged — ring the Watchtower Bell first.');
+                }
+                return false;
+            }
             zoneManager.transitionTo(targetZone, spawnOverride, (faded) => hud.setZoneFade(faded));
+            return true;
         },
         unlockMoment: (momentId: string) => {
             if (unlockedMoments.has(momentId)) return false;
@@ -6292,7 +6405,7 @@ const zoneManager: ZoneManager = new ZoneManager({
                 projectileCallbacks,
                 currentZone
                     ? (x, z) =>
-                          sampleWaterObstacleHeight(currentZone.navigation, x, z, tide.currentY)
+                        sampleWaterObstacleHeight(currentZone.navigation, x, z, tide.currentY)
                     : undefined,
             );
         },
@@ -6351,7 +6464,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             shrineModal.syncFogClearRemaining(getWoodsFogClearRemainingMs());
             shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs());
             syncMoonShrineState();
-        syncMomentRewardsUi(zoneManager.getCurrent());
+            syncMomentRewardsUi(zoneManager.getCurrent());
             shrineModal.setOpen(true);
             syncInterfaceChrome();
             hud.revealMobileHud();
@@ -6402,7 +6515,22 @@ const zoneManager: ZoneManager = new ZoneManager({
             return true;
         },
         onValleyArtifactInspected: (variant, x, y, z, yaw) => {
-            valleyMemoryApparition.playAt(variant, x, y, z, yaw);
+            const facePlayerYaw = Math.atan2(wanderer.position.x - x, wanderer.position.z - z);
+            // Step the Wanderer back and slightly off-axis so they watch clearly without blocking the camera
+            const curZone = zoneManager.getCurrent();
+            wanderer.clearPath();
+            const standAngle = facePlayerYaw + 0.72;
+            const standDist = 2.55;
+            const standX = THREE.MathUtils.clamp(x + Math.sin(standAngle) * standDist, -10.8, 10.8);
+            const standZ = THREE.MathUtils.clamp(z + Math.cos(standAngle) * standDist, -10.8, 10.8);
+            const standY = curZone ? curZone.navigation.getTerrainHeight(standX, standZ) : y;
+            if (standY >= tide.currentY - 0.12) {
+                wanderer.position.set(standX, standY, standZ);
+                wanderer.group.position.copy(wanderer.position);
+                wanderer.facing = Math.atan2(x - standX, z - standZ);
+                wanderer.group.rotation.y = wanderer.facing;
+            }
+            valleyMemoryApparition.playAt(variant, x, y, z, facePlayerYaw - 0.18);
             const firstFind = !valleyArtifactsFound.has(variant);
             if (firstFind) {
                 valleyArtifactsFound.add(variant);
@@ -6419,7 +6547,45 @@ const zoneManager: ZoneManager = new ZoneManager({
                     ? `${spec.title} recovered — Pocket Console added to Customize › Props`
                     : `${spec.title} — ${spec.vignette}`
                 : `Memory stirred — ${variant}`;
-            hud.showToast(msg, { priority: firstFind ? 'high' : 'normal' });
+            closeAllDrawers();
+            const memoryAnchor = new THREE.Vector3(x, y, z);
+            const framing =
+                variant === 'rainCharm'
+                    ? { lookY: 0.92, dist: 2.65 }
+                    : variant === 'pocketWatch'
+                      ? { lookY: 0.88, dist: 2.55 }
+                      : variant === 'pocketConsole'
+                        ? { lookY: 0.62, dist: 2.45 }
+                        : variant === 'riceBowl'
+                          ? { lookY: 0.64, dist: 2.25 }
+                          : { lookY: 0.58, dist: 2.2 };
+            cinematic.play({
+                duration: 5.8,
+                peakTime: 0.32,
+                camera: {
+                    anchor: memoryAnchor,
+                    lookAtOffsetY: framing.lookY,
+                    distance: framing.dist,
+                    startAngle: facePlayerYaw - 0.38,
+                    orbitDelta: 0.54,
+                    startHeight: framing.lookY + 0.34,
+                    peakHeight: framing.lookY + 0.48,
+                    fov: 34,
+                    blendIn: 0.72,
+                    blendOut: 0.9,
+                },
+                onStart: () => {
+                    hud.setCinematicMode(true);
+                    hud.showToast(msg, { priority: 'high' });
+                },
+                onPeak: () => {
+                    sparkBursts.spawn(x, y + 0.75, z, 0x7cf7e4);
+                },
+                onComplete: () => {
+                    hud.setCinematicMode(false);
+                },
+            });
+            void yaw;
         },
         openTeleportMap: () => {
             closeAllDrawers();
@@ -6471,7 +6637,7 @@ const zoneManager: ZoneManager = new ZoneManager({
                 priority: 'high',
             });
             syncMoonShrineState();
-        syncMomentRewardsUi(zoneManager.getCurrent());
+            syncMomentRewardsUi(zoneManager.getCurrent());
             refreshQuest();
         },
         isStillMirrorActive: () => getStillMirrorRemainingMs() > 0,
@@ -6511,6 +6677,20 @@ const zoneManager: ZoneManager = new ZoneManager({
         tideOverviewTimer = 0;
         pendingTideReveal = null;
         pendingTideTarget = null;
+        const lowerOwner = SUNKEN_LOWER_TO_UPPER[zone.id];
+        if (lowerOwner && tide.tideLevel !== 'deep') {
+            tide.setTideLevel('deep');
+            tide.currentY = tide.targetY;
+            deepTideSource = lowerOwner;
+            syncHudWeather();
+        } else if (tide.tideLevel === 'deep' && deepTideSource !== 'moon') {
+            const allowed = deepTideSource ? DEEP_TIDE_CARRY_MAP[deepTideSource] : undefined;
+            if (!allowed || !allowed.includes(zone.id)) {
+                tide.setTideLevel('high');
+                deepTideSource = null;
+                syncHudWeather();
+            }
+        }
         hud.setCinematicMode(false);
         hud.onZoneChanged();
         moonGuideWisp.cancel();
@@ -6603,176 +6783,176 @@ if (import.meta.env.DEV) {
         }
         editorPromise ??= import('./editor/SceneEditor').then(
             ({ SceneEditor }) =>
-                (sceneEditor = new SceneEditor({
-                    scene,
-                    domElement: renderer.domElement,
-                    getCamera: () => activeCamera,
-                    getZone: () => zoneManager.getCurrent(),
-                    getZones: () => zoneManager.getRegisteredZones(),
-                    switchZone: (id) => {
-                        void zoneManager.loadZoneAsync(id);
-                    },
-                    registerZone: (data) => {
-                        zoneManager.register(buildCustomZoneDefinition(data));
-                        zoneManager.loadZone(data.id);
-                    },
-                    getSpawnOrigin: () => camTarget,
-                    onTerrainPainted: () => {
-                        const z = zoneManager.getCurrent();
-                        if (!z) return;
-                        water.rebuildHeightMap({
-                            worldSize: z.worldSize,
-                            getTerrainHeight: z.navigation.getTerrainHeight,
-                            getFoamMask: (x, zPos) => z.getFoamMask(x, zPos),
-                        });
-                    },
-                    getWaterWalk: () => wanderer.waterWalkUnlocked,
-                    setWaterWalk: (enabled) => {
-                        wanderer.setWaterWalk(enabled);
-                        saveData.waterWalkUnlocked = enabled;
-                        persist();
-                    },
-                    getNoClip: () => wanderer.noClip,
-                    setNoClip: (enabled) => {
-                        wanderer.noClip = enabled;
-                    },
-                    getSpeedMultiplier: () => wanderer.speedMultiplier,
-                    setSpeedMultiplier: (mult) => {
-                        wanderer.speedMultiplier = mult;
-                    },
-                    getResources: () => ({
-                        sunmotes: resources.sunmotes,
-                        starlight: resources.starlight,
-                    }),
-                    setResources: (sunmotes, starlight) => {
-                        resources.sunmotes = Math.max(0, Math.floor(sunmotes));
-                        resources.starlight = Math.max(0, Math.floor(starlight));
-                        hud.syncResources(resources.sunmotes, resources.starlight);
-                        persist();
-                    },
-                    resetCooldowns: () => {
-                        moonTideCooldownUntilMs = 0;
-                        moonWaterWalkCooldownUntilMs = 0;
-                        persist();
-                        if (moonDrawer.isOpen()) syncMoonDrawer(Date.now());
-                    },
-                    getHighTide: () => tide.highTide,
-                    setHighTide: (high) => {
-                        tide.setHighTide(high);
-                        syncHudWeather();
-                    },
-                    getTimeOfDaySeconds: () => editorCycleSecondsOverride,
-                    getLiveCycleSeconds: () => getSyncedCycleSeconds(),
-                    setTimeOfDaySeconds: (seconds) => {
-                        editorCycleSecondsOverride = seconds;
-                        cycleElapsed =
-                            seconds !== null ? seconds : getSyncedCycleSeconds();
-                        timeMode = atmosphere.getCurrentPhase(cycleElapsed);
-                        syncHudWeather();
-                        syncMoonShrineState();
-        syncMomentRewardsUi(zoneManager.getCurrent());
-                    },
-                    getMoonLevel: () => moonLevel,
-                    setMoonLevel: (level) => {
-                        moonLevel = level;
-                        saveData.moonLevel = level;
-                        if (level >= 3) {
-                            saveData.lunarShardCollected = true;
-                        }
-                        moonGuideWisp.setMoonLevel(level);
-                        hud.setMoonLevel(level);
-                        syncMoonShrineState();
-                        syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
-                        syncMomentRewardsUi(zoneManager.getCurrent());
-                        persist();
-                        refreshQuest();
-                        hud.showToast(`Moon Level set to ${level}`);
-                    },
-                    isSpecialBoatPlayer: () => areSpecialBoatsVisible(),
-                    replayQuest: (questId) => {
-                        if (questId === 'trace_steps_paper_boats') {
-                            replaySpecialBoatQuest(false);
-                        } else if (questId === 'terrace_main_lanterns') {
-                            moonLevel = 1;
-                            saveData.moonLevel = 1;
-                            saveData.waterWalkUnlocked = false;
-                            saveData.coralIsleReached = false;
-                            saveData.coralTeleportUnlocked = false;
-                            wanderer.setWaterWalk(false);
-                            litLanternMap.set(
-                                'terraceMeadow',
-                                new Set(getDefaultLitLanterns().terraceMeadow ?? []),
-                            );
-                            moonGuideWisp.setMoonLevel(1);
-                            hud.setMoonLevel(1);
-                            trackedQuestId = 'terrace_main_lanterns';
-                            persist();
-                            syncMoonShrineState();
-                            zoneManager.loadZone('terraceMeadow');
-                            refreshQuest();
-                            hud.showToast('Replaying Terrace Meadow Lanterns');
-                        } else if (questId === 'coral_woods_wisps') {
-                            moonLevel = 1;
-                            saveData.moonLevel = 1;
-                            saveData.waterWalkUnlocked = true;
-                            saveData.coralIsleReached = true;
-                            wanderer.setWaterWalk(true);
-                            offeredForestWisps = 0;
-                            for (const z of CORAL_WOODS_ZONES) {
-                                for (const wId of CORAL_WOODS_WISP_IDS[z] ?? []) {
-                                    collectedForestWisps.delete(wId);
-                                }
-                            }
-                            moonGuideWisp.setMoonLevel(1);
-                            hud.setMoonLevel(1);
-                            trackedQuestId = 'coral_woods_wisps';
-                            persist();
-                            syncMoonShrineState();
-                            zoneManager.loadZone('coral_isle_woods');
-                            refreshQuest();
-                            hud.showToast('Replaying Coral Isle Woods (Moon Lv 2)');
-                        } else if (questId === 'glass_flats_approach') {
-                            moonLevel = 2;
-                            saveData.moonLevel = 2;
-                            saveData.waterWalkUnlocked = true;
-                            saveData.coralIsleReached = true;
-                            saveData.glassFlatsTeleportUnlocked = false;
-                            saveData.lunarShardCollected = false;
-                            wanderer.setWaterWalk(true);
-                            glassFlatsOfferedWisps = 0;
-                            for (const z of GLASS_FLATS_ZONES) {
-                                litLanternMap.delete(z);
-                                for (const wId of GLASS_FLATS_WISP_IDS[z] ?? []) {
-                                    collectedForestWisps.delete(wId);
-                                }
-                            }
-                            moonGuideWisp.setMoonLevel(2);
-                            hud.setMoonLevel(2);
-                            trackedQuestId = 'glass_flats_approach';
-                            persist();
-                            syncMoonShrineState();
-                            zoneManager.loadZone('coral_isle_threshold');
-                            refreshQuest();
-                            hud.showToast('Replaying Glass Flats & Shard (Moon Lv 3)');
-                        }
-                    },
-                    onBeforeSave: () => {
-                        const z = zoneManager.getCurrent();
-                        if (!z) return;
-                        sessionStorage.setItem(
-                            EDITOR_RESUME_KEY,
-                            JSON.stringify({
-                                zoneId: z.id,
-                                x: wanderer.position.x,
-                                z: wanderer.position.z,
-                                facing: wanderer.facing,
-                                onPier: wanderer.onPier,
-                                open: Boolean(sceneEditor?.isActive),
-                            } satisfies EditorResumeState),
+            (sceneEditor = new SceneEditor({
+                scene,
+                domElement: renderer.domElement,
+                getCamera: () => activeCamera,
+                getZone: () => zoneManager.getCurrent(),
+                getZones: () => zoneManager.getRegisteredZones(),
+                switchZone: (id) => {
+                    void zoneManager.loadZoneAsync(id);
+                },
+                registerZone: (data) => {
+                    zoneManager.register(buildCustomZoneDefinition(data));
+                    zoneManager.loadZone(data.id);
+                },
+                getSpawnOrigin: () => camTarget,
+                onTerrainPainted: () => {
+                    const z = zoneManager.getCurrent();
+                    if (!z) return;
+                    water.rebuildHeightMap({
+                        worldSize: z.worldSize,
+                        getTerrainHeight: z.navigation.getTerrainHeight,
+                        getFoamMask: (x, zPos) => z.getFoamMask(x, zPos),
+                    });
+                },
+                getWaterWalk: () => wanderer.waterWalkUnlocked,
+                setWaterWalk: (enabled) => {
+                    wanderer.setWaterWalk(enabled);
+                    saveData.waterWalkUnlocked = enabled;
+                    persist();
+                },
+                getNoClip: () => wanderer.noClip,
+                setNoClip: (enabled) => {
+                    wanderer.noClip = enabled;
+                },
+                getSpeedMultiplier: () => wanderer.speedMultiplier,
+                setSpeedMultiplier: (mult) => {
+                    wanderer.speedMultiplier = mult;
+                },
+                getResources: () => ({
+                    sunmotes: resources.sunmotes,
+                    starlight: resources.starlight,
+                }),
+                setResources: (sunmotes, starlight) => {
+                    resources.sunmotes = Math.max(0, Math.floor(sunmotes));
+                    resources.starlight = Math.max(0, Math.floor(starlight));
+                    hud.syncResources(resources.sunmotes, resources.starlight);
+                    persist();
+                },
+                resetCooldowns: () => {
+                    moonTideCooldownUntilMs = 0;
+                    moonWaterWalkCooldownUntilMs = 0;
+                    persist();
+                    if (moonDrawer.isOpen()) syncMoonDrawer(Date.now());
+                },
+                getHighTide: () => tide.highTide,
+                setHighTide: (high) => {
+                    tide.setHighTide(high);
+                    syncHudWeather();
+                },
+                getTimeOfDaySeconds: () => editorCycleSecondsOverride,
+                getLiveCycleSeconds: () => getSyncedCycleSeconds(),
+                setTimeOfDaySeconds: (seconds) => {
+                    editorCycleSecondsOverride = seconds;
+                    cycleElapsed =
+                        seconds !== null ? seconds : getSyncedCycleSeconds();
+                    timeMode = atmosphere.getCurrentPhase(cycleElapsed);
+                    syncHudWeather();
+                    syncMoonShrineState();
+                    syncMomentRewardsUi(zoneManager.getCurrent());
+                },
+                getMoonLevel: () => moonLevel,
+                setMoonLevel: (level) => {
+                    moonLevel = level;
+                    saveData.moonLevel = level;
+                    if (level >= 3) {
+                        saveData.lunarShardCollected = true;
+                    }
+                    moonGuideWisp.setMoonLevel(level);
+                    hud.setMoonLevel(level);
+                    syncMoonShrineState();
+                    syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
+                    syncMomentRewardsUi(zoneManager.getCurrent());
+                    persist();
+                    refreshQuest();
+                    hud.showToast(`Moon Level set to ${level}`);
+                },
+                isSpecialBoatPlayer: () => areSpecialBoatsVisible(),
+                replayQuest: (questId) => {
+                    if (questId === 'trace_steps_paper_boats') {
+                        replaySpecialBoatQuest(false);
+                    } else if (questId === 'terrace_main_lanterns') {
+                        moonLevel = 1;
+                        saveData.moonLevel = 1;
+                        saveData.waterWalkUnlocked = false;
+                        saveData.coralIsleReached = false;
+                        saveData.coralTeleportUnlocked = false;
+                        wanderer.setWaterWalk(false);
+                        litLanternMap.set(
+                            'terraceMeadow',
+                            new Set(getDefaultLitLanterns().terraceMeadow ?? []),
                         );
-                    },
-                    onSaveError: () => sessionStorage.removeItem(EDITOR_RESUME_KEY),
-                })),
+                        moonGuideWisp.setMoonLevel(1);
+                        hud.setMoonLevel(1);
+                        trackedQuestId = 'terrace_main_lanterns';
+                        persist();
+                        syncMoonShrineState();
+                        zoneManager.loadZone('terraceMeadow');
+                        refreshQuest();
+                        hud.showToast('Replaying Terrace Meadow Lanterns');
+                    } else if (questId === 'coral_woods_wisps') {
+                        moonLevel = 1;
+                        saveData.moonLevel = 1;
+                        saveData.waterWalkUnlocked = true;
+                        saveData.coralIsleReached = true;
+                        wanderer.setWaterWalk(true);
+                        offeredForestWisps = 0;
+                        for (const z of CORAL_WOODS_ZONES) {
+                            for (const wId of CORAL_WOODS_WISP_IDS[z] ?? []) {
+                                collectedForestWisps.delete(wId);
+                            }
+                        }
+                        moonGuideWisp.setMoonLevel(1);
+                        hud.setMoonLevel(1);
+                        trackedQuestId = 'coral_woods_wisps';
+                        persist();
+                        syncMoonShrineState();
+                        zoneManager.loadZone('coral_isle_woods');
+                        refreshQuest();
+                        hud.showToast('Replaying Coral Isle Woods (Moon Lv 2)');
+                    } else if (questId === 'glass_flats_approach') {
+                        moonLevel = 2;
+                        saveData.moonLevel = 2;
+                        saveData.waterWalkUnlocked = true;
+                        saveData.coralIsleReached = true;
+                        saveData.glassFlatsTeleportUnlocked = false;
+                        saveData.lunarShardCollected = false;
+                        wanderer.setWaterWalk(true);
+                        glassFlatsOfferedWisps = 0;
+                        for (const z of GLASS_FLATS_ZONES) {
+                            litLanternMap.delete(z);
+                            for (const wId of GLASS_FLATS_WISP_IDS[z] ?? []) {
+                                collectedForestWisps.delete(wId);
+                            }
+                        }
+                        moonGuideWisp.setMoonLevel(2);
+                        hud.setMoonLevel(2);
+                        trackedQuestId = 'glass_flats_approach';
+                        persist();
+                        syncMoonShrineState();
+                        zoneManager.loadZone('coral_isle_threshold');
+                        refreshQuest();
+                        hud.showToast('Replaying Glass Flats & Shard (Moon Lv 3)');
+                    }
+                },
+                onBeforeSave: () => {
+                    const z = zoneManager.getCurrent();
+                    if (!z) return;
+                    sessionStorage.setItem(
+                        EDITOR_RESUME_KEY,
+                        JSON.stringify({
+                            zoneId: z.id,
+                            x: wanderer.position.x,
+                            z: wanderer.position.z,
+                            facing: wanderer.facing,
+                            onPier: wanderer.onPier,
+                            open: Boolean(sceneEditor?.isActive),
+                        } satisfies EditorResumeState),
+                    );
+                },
+                onSaveError: () => sessionStorage.removeItem(EDITOR_RESUME_KEY),
+            })),
         );
         void editorPromise.then((ed) => ed.toggle());
     };
@@ -7664,9 +7844,9 @@ function animate(now: number): void {
             const partner = remoteWanderers.getPlayer(outgoingCoopOffer.targetUserId);
             const partnerDist = partner
                 ? Math.hypot(
-                      partner.currentPos.x - wanderer.position.x,
-                      partner.currentPos.z - wanderer.position.z,
-                  )
+                    partner.currentPos.x - wanderer.position.x,
+                    partner.currentPos.z - wanderer.position.z,
+                )
                 : 999;
             const walkedAway =
                 (manualDir.lengthSq() > 0.25 && partnerDist > 3.5) ||

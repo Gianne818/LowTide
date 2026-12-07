@@ -27,8 +27,9 @@ export const SUNKEN_VALLEY_ZONES: readonly ZoneId[] = [
     'sunken_hamlet',
     'sunken_canal',
     'sunken_schoolyard',
-    'sunken_sluice',
     'sunken_cedar_ridge',
+    'sunken_sluice',
+    'sunken_valley_rim',
     'sunken_valley_heart',
 ];
 
@@ -49,6 +50,7 @@ const WOODS_ATMOSPHERE_OVERRIDES: Partial<Record<ZoneId, TimePaletteOverride>> =
     sunken_schoolyard: { fireflies: 0, fogDensity: 0.009 },
     sunken_sluice: { fireflies: 0, fogDensity: 0.011 },
     sunken_cedar_ridge: { fireflies: 0, fogDensity: 0.011 },
+    sunken_valley_rim: { fireflies: 0, fogDensity: 0.01 },
     sunken_valley_heart: { fireflies: 0, fogDensity: 0.0115 },
 };
 
@@ -72,9 +74,9 @@ function makeBaseHeight(theme: TerrainTheme): (x: number, z: number) => number {
     }
     if (theme === 'valley') {
         return (x: number, z: number): number => {
-            const r = Math.hypot(x / 9.8, z / 9.2);
+            const r = Math.hypot(x / 10.5, z / 10.0);
             const undulation = 0.04 * Math.sin(x * 0.5) * Math.cos(z * 0.48);
-            return Math.max(-1.45, 1.35 * Math.exp(-r * r * 1.25) - 0.95 + undulation);
+            return Math.max(-3.4, 2.2 * Math.exp(-r * r * 1.15) - 2.6 + undulation);
         };
     }
     const peak = theme === 'sand' ? 1.15 : 1.45;

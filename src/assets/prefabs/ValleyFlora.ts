@@ -65,17 +65,17 @@ export class ValleyFlora {
 
         if (this.variant === 'PaddyReeds') {
             const parts: THREE.BufferGeometry[] = [];
-            const count = 12;
+            const count = 16;
             for (let i = 0; i < count; i++) {
-                const ang = (i / count) * Math.PI * 2 + (rng() - 0.5) * 0.4;
-                const dist = 0.06 + rng() * 0.24;
-                const h = 0.65 + rng() * 0.45;
-                const g = new THREE.CylinderGeometry(0.014, 0.032, h, 5);
+                const ang = (i / count) * Math.PI * 2 + (rng() - 0.5) * 0.45;
+                const dist = 0.04 + rng() * 0.34;
+                const h = 0.55 + rng() * 0.55;
+                const g = new THREE.CylinderGeometry(0.01, 0.026, h, 4);
                 g.translate(0, h * 0.5 - 0.04, 0);
-                g.rotateZ((rng() - 0.5) * 0.28);
-                g.rotateX((rng() - 0.5) * 0.28);
+                g.rotateZ((rng() - 0.5) * 0.36);
+                g.rotateX((rng() - 0.5) * 0.36);
                 g.translate(Math.cos(ang) * dist, 0, Math.sin(ang) * dist);
-                parts.push(paintVerticalGradient(g, 0x3b4d36, 0x86a35e));
+                parts.push(paintVerticalGradient(g, 0x354a32, 0x8fb062));
             }
             const merged = mergeGeometryParts(parts);
             const mat = new THREE.MeshStandardMaterial({
@@ -94,13 +94,21 @@ export class ValleyFlora {
         }
 
         if (this.variant === 'CedarTree') {
-            const trunkH = 3.8 + rng() * 0.9;
-            const trunkGeo = paintVerticalGradient(
-                new THREE.CylinderGeometry(0.11, 0.24, trunkH, 7),
-                0x3e2f23,
-                0x6b5341,
-            );
-            trunkGeo.translate(0, trunkH * 0.5 - 0.05, 0);
+            // Gnarled cedar trunk with flared root buttress
+            const trunkH = 4.1 + rng() * 0.8;
+            const trunkParts: THREE.BufferGeometry[] = [];
+            const mainTrunk = new THREE.CylinderGeometry(0.09, 0.22, trunkH, 7);
+            mainTrunk.translate(0, trunkH * 0.5 - 0.06, 0);
+            trunkParts.push(paintVerticalGradient(mainTrunk, 0x36271c, 0x654c3b));
+            for (let r = 0; r < 4; r++) {
+                const ra = (r / 4) * Math.PI * 2 + rng() * 0.4;
+                const root = new THREE.CylinderGeometry(0.04, 0.11, 0.52, 5);
+                root.rotateZ(0.55);
+                root.rotateY(ra);
+                root.translate(Math.cos(ra) * 0.15, 0.16, Math.sin(ra) * 0.15);
+                trunkParts.push(paintVerticalGradient(root, 0x2f2319, 0x523e30));
+            }
+            const trunkGeo = mergeGeometryParts(trunkParts);
             const trunkMat = new THREE.MeshStandardMaterial({
                 vertexColors: true,
                 roughness: 0.9,
@@ -114,19 +122,35 @@ export class ValleyFlora {
             this.geos.push(trunkGeo);
             this.mats.push(trunkMat);
 
+            // Asymmetric layered cedar foliage boughs (organic flattened clusters, not traffic cones)
             const canopyParts: THREE.BufferGeometry[] = [];
             const tiers = 5;
             for (let i = 0; i < tiers; i++) {
                 const t = i / (tiers - 1);
-                const rBot = THREE.MathUtils.lerp(1.25, 0.42, t);
-                const h = THREE.MathUtils.lerp(1.15, 0.72, t);
-                const y = 1.45 + i * 0.68;
-                // Avoid radiusTop = 0 ConeGeometry r169 pitfall
-                const cone = new THREE.CylinderGeometry(0.035, rBot, h, 7);
-                cone.rotateY(i * 0.55);
-                cone.translate(0, y, 0);
-                canopyParts.push(paintVerticalGradient(cone, 0x264234, 0x4c7356));
+                const tierY = 1.45 + i * 0.68;
+                const tierSpread = THREE.MathUtils.lerp(0.88, 0.22, t);
+                const boughs = i === tiers - 1 ? 3 : 5;
+                for (let b = 0; b < boughs; b++) {
+                    const ang = (b / boughs) * Math.PI * 2 + i * 0.72 + (rng() - 0.5) * 0.28;
+                    const rad = THREE.MathUtils.lerp(0.62, 0.28, t) * (0.88 + rng() * 0.24);
+                    const puff = new THREE.DodecahedronGeometry(rad, 1);
+                    puff.scale(1.25, 0.44, 1.05);
+                    puff.rotateY(ang);
+                    puff.rotateZ(-0.14);
+                    puff.translate(
+                        Math.cos(ang) * tierSpread,
+                        tierY + (rng() - 0.5) * 0.14,
+                        Math.sin(ang) * tierSpread,
+                    );
+                    canopyParts.push(paintVerticalGradient(puff, 0x203a2d, 0x4f7854));
+                }
             }
+            // Soft crown tip
+            const crown = new THREE.DodecahedronGeometry(0.32, 1);
+            crown.scale(0.85, 1.15, 0.85);
+            crown.translate(0, 1.45 + tiers * 0.65, 0);
+            canopyParts.push(paintVerticalGradient(crown, 0x2c4e3b, 0x5d8760));
+
             const canopyGeo = mergeGeometryParts(canopyParts);
             const canopyMat = new THREE.MeshStandardMaterial({
                 vertexColors: true,
@@ -146,29 +170,56 @@ export class ValleyFlora {
         if (this.variant === 'BambooCluster') {
             const stalkParts: THREE.BufferGeometry[] = [];
             const leafParts: THREE.BufferGeometry[] = [];
-            const stalks = 6;
+            const stalks = 7;
             for (let i = 0; i < stalks; i++) {
-                const ang = (i / stalks) * Math.PI * 2 + rng() * 0.4;
-                const dist = 0.1 + rng() * 0.34;
-                const h = 3.2 + rng() * 1.4;
-                const leanX = (rng() - 0.5) * 0.16;
-                const leanZ = (rng() - 0.5) * 0.16;
-                const s = new THREE.CylinderGeometry(0.038, 0.056, h, 6);
-                s.translate(0, h * 0.5 - 0.04, 0);
-                s.rotateX(leanX);
-                s.rotateZ(leanZ);
-                s.translate(Math.cos(ang) * dist, 0, Math.sin(ang) * dist);
-                stalkParts.push(paintVerticalGradient(s, 0x48753c, 0x86b86b));
+                const ang = (i / stalks) * Math.PI * 2 + rng() * 0.35;
+                const dist = 0.08 + rng() * 0.36;
+                const h = 3.1 + rng() * 1.5;
+                const leanX = (rng() - 0.5) * 0.14;
+                const leanZ = (rng() - 0.5) * 0.14;
+                const baseX = Math.cos(ang) * dist;
+                const baseZ = Math.sin(ang) * dist;
 
-                for (let k = 0; k < 2; k++) {
-                    const tuft = new THREE.DodecahedronGeometry(0.28 + rng() * 0.12, 0);
-                    tuft.scale(1.2, 0.55, 1.0);
-                    tuft.translate(
-                        Math.cos(ang) * (dist + 0.22) + (rng() - 0.5) * 0.25,
-                        h * (0.76 + k * 0.16),
-                        Math.sin(ang) * (dist + 0.22) + (rng() - 0.5) * 0.25,
-                    );
-                    leafParts.push(paintVerticalGradient(tuft, 0x3d6938, 0x7eb05f));
+                // Segmented bamboo culm with visible pale node rings
+                const segCount = 5;
+                const segH = h / segCount;
+                for (let s = 0; s < segCount; s++) {
+                    const t0 = s / segCount;
+                    const rBot = THREE.MathUtils.lerp(0.052, 0.026, t0);
+                    const rTop = THREE.MathUtils.lerp(0.052, 0.026, (s + 1) / segCount);
+                    const cy = s * segH + segH * 0.5 - 0.04;
+                    const seg = new THREE.CylinderGeometry(rTop, rBot, segH * 0.96, 6);
+                    seg.translate(0, cy, 0);
+                    seg.rotateX(leanX);
+                    seg.rotateZ(leanZ);
+                    seg.translate(baseX, 0, baseZ);
+                    stalkParts.push(paintVerticalGradient(seg, 0x3f6b35, 0x7cb05e));
+
+                    if (s > 0) {
+                        const ring = new THREE.TorusGeometry(rBot * 1.12, 0.011, 4, 7);
+                        ring.rotateX(Math.PI / 2);
+                        ring.translate(0, s * segH - 0.04, 0);
+                        ring.rotateX(leanX);
+                        ring.rotateZ(leanZ);
+                        ring.translate(baseX, 0, baseZ);
+                        stalkParts.push(paintVerticalGradient(ring, 0x9cc478, 0xb5d694));
+                    }
+                }
+
+                // Delicate angled leaf fans along the upper third (flat tapered leaf sprays, not blobs)
+                const tipX = baseX - Math.sin(leanZ) * h * 0.82;
+                const tipZ = baseZ + Math.sin(leanX) * h * 0.82;
+                for (let f = 0; f < 4; f++) {
+                    const fy = h * (0.62 + f * 0.11);
+                    const fAng = ang + f * 1.45 + (rng() - 0.5) * 0.4;
+                    for (const bladeOff of [-0.32, 0, 0.32]) {
+                        const blade = new THREE.BoxGeometry(0.075, 0.012, 0.44);
+                        blade.translate(0, 0, 0.22);
+                        blade.rotateX(0.32 + rng() * 0.18);
+                        blade.rotateY(fAng + bladeOff);
+                        blade.translate(tipX, fy, tipZ);
+                        leafParts.push(paintVerticalGradient(blade, 0x3b6935, 0x86bc64));
+                    }
                 }
             }
             const stalkGeo = mergeGeometryParts(stalkParts);
@@ -180,7 +231,7 @@ export class ValleyFlora {
             });
             const leafMat = new THREE.MeshStandardMaterial({
                 vertexColors: true,
-                roughness: 0.85,
+                roughness: 0.84,
                 metalness: 0.02,
             });
             applyFogLightClearing(stalkMat, 0.42);
