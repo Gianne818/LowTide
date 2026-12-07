@@ -61,6 +61,25 @@ import {
     createPlaceholderDesertIsland,
     type PlaceholderDesertIslandVariant,
 } from '../assets/prefabs/PlaceholderDesertIsland';
+import {
+    PlaceholderValleyIsland,
+    type ValleyIslandVariant,
+} from '../assets/prefabs/PlaceholderValleyIsland';
+import { BambooSpringArch } from '../assets/prefabs/BambooSpringArch';
+import { SunkenFarmhouse, type SunkenFarmhouseVariant } from '../assets/prefabs/SunkenFarmhouse';
+import {
+    DriftingSatchel,
+    RuralBusStop,
+    StoneCulvert,
+    TimberSluice,
+    UtilityPole,
+    ValleyArtifact,
+    type ValleyArtifactVariant,
+} from '../assets/prefabs/ValleyDecor';
+import { ValleyFlora, type ValleyFloraVariant } from '../assets/prefabs/ValleyFlora';
+import { ValleyLantern } from '../assets/prefabs/ValleyLantern';
+import { ValleyShrine } from '../assets/prefabs/ValleyShrine';
+import { WatchtowerBell } from '../assets/prefabs/WatchtowerBell';
 import { WeepingWillowGrove } from '../assets/prefabs/WeepingWillow';
 import { createPierGeometryMath, WoodenPier, type PierMath } from '../assets/prefabs/WoodenPier';
 import { BellJellyfish, type JumpPadTrigger } from '../entities/wildlife/BellJellyfish';
@@ -133,81 +152,142 @@ export type PrefabKind =
     | 'desertPlatform'
     | 'desertDecor'
     | 'desertFlora'
-    | 'paperBoat';
+    | 'paperBoat'
+    | 'watchtowerBell'
+    | 'bambooSpringArch'
+    | 'sunkenFarmhouse'
+    | 'valleyLantern'
+    | 'valleyShrine'
+    | 'valleyDecor'
+    | 'valleyArtifact'
+    | 'valleyFlora'
+    | 'placeholderValleyIsland';
+
+export type PrefabGroup =
+    | 'General & Shared'
+    | 'Terrace Meadow & Shallows'
+    | 'Coral Isle'
+    | 'Glass Flats & Desert'
+    | 'Sunken Valley';
+
+export const PREFAB_GROUP_ORDER: readonly PrefabGroup[] = [
+    'General & Shared',
+    'Terrace Meadow & Shallows',
+    'Coral Isle',
+    'Glass Flats & Desert',
+    'Sunken Valley',
+];
 
 export interface PrefabDef {
     readonly label: string;
+    readonly group: PrefabGroup;
     readonly variants?: readonly string[];
 }
 
 export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
-    bench: { label: 'Bench', variants: ['Wood', 'Stone'] },
-    lantern: { label: 'Lantern', variants: ['Lit', 'Unlit'] },
-    boulder: { label: 'Boulder', variants: ['Medium', 'Small', 'Large Sea', 'Tall Perch'] },
-    pebbles: { label: 'Pebbles' },
-    starfish: { label: 'Starfish', variants: ['Coral', 'Ochre', 'Blush'] },
-    clamshell: { label: 'Clam Shell', variants: ['Ivory', 'Sand', 'Lavender'] },
-    seashell: { label: 'Seashell', variants: ['Spiral', 'Scallop', 'Cluster'] },
+    // General & Shared
+    bench: { label: 'Bench', group: 'General & Shared', variants: ['Wood', 'Stone'] },
+    boulder: { label: 'Boulder', group: 'General & Shared', variants: ['Medium', 'Small', 'Large Sea', 'Tall Perch'] },
+    clamshell: { label: 'Clam Shell', group: 'General & Shared', variants: ['Ivory', 'Sand', 'Lavender'] },
+    flowerPatch: { label: 'Flowers', group: 'General & Shared', variants: ['Meadow', 'Warm', 'Cool'] },
+    grass: { label: 'Grass', group: 'General & Shared' },
+    lantern: { label: 'Lantern', group: 'General & Shared', variants: ['Lit', 'Unlit'] },
+    lilyPad: { label: 'Lily Pad', group: 'General & Shared', variants: ['Blossom', 'Plain'] },
+    mooringPost: { label: 'Mooring Post', group: 'General & Shared', variants: ['Single', 'Pair'] },
+    paperBoat: { label: 'Paper Boat', group: 'General & Shared', variants: ['Parchment', 'Starlight', 'Blush'] },
+    pavilion: { label: 'Pavilion', group: 'General & Shared' },
+    pebbles: { label: 'Pebbles', group: 'General & Shared' },
+    pier: { label: 'Pier', group: 'General & Shared' },
+    reeds: { label: 'Reeds', group: 'General & Shared', variants: ['Cluster', 'Tall'] },
+    resourceSpot: { label: 'Resource Spot', group: 'General & Shared', variants: ['Sunmote', 'Starlight'] },
+    seashell: { label: 'Seashell', group: 'General & Shared', variants: ['Spiral', 'Scallop', 'Cluster'] },
+    starfish: { label: 'Starfish', group: 'General & Shared', variants: ['Coral', 'Ochre', 'Blush'] },
     steppingStone: {
         label: 'Step Stone',
+        group: 'General & Shared',
         variants: ['broadSlab', 'riverPebble', 'weatheredLobe', 'coastalFlag'],
     },
-    willow: { label: 'Willow', variants: ['Medium', 'Full', 'Sapling'] },
-    coastalPine: { label: 'Coastal Pine', variants: ['Windswept', 'Tall', 'Bonsai'] },
-    coconutTree: { label: 'Coconut Tree', variants: ['Leaning', 'Tall', 'Young'] },
-    storybookOak: { label: 'Storybook Oak', variants: ['Grand', 'Medium', 'Sapling'] },
-    layeredCedar: { label: 'Layered Cedar', variants: ['Tall', 'Medium', 'Young'] },
-    japaneseMaple: { label: 'Japanese Maple', variants: ['Autumn', 'Coral', 'Golden'] },
-    grass: { label: 'Grass' },
-    flowerPatch: { label: 'Flowers', variants: ['Meadow', 'Warm', 'Cool'] },
-    reeds: { label: 'Reeds', variants: ['Cluster', 'Tall'] },
-    lilyPad: { label: 'Lily Pad', variants: ['Blossom', 'Plain'] },
-    mooringPost: { label: 'Mooring Post', variants: ['Single', 'Pair'] },
-    placeholderIsland: { label: 'Mountain Island', variants: ['Small', 'Medium', 'Large'] },
-    placeholderFlatIsland: { label: 'Flat Island', variants: ['Small', 'Medium', 'Large'] },
-    placeholderSaltFlatIsland: { label: 'Salt-Flat Island', variants: ['Small', 'Medium', 'Large'] },
-    placeholderDesertIsland: { label: 'Desert Mountain Island', variants: ['Small', 'Medium', 'Large'] },
-    torii: { label: 'Torii Gate', variants: ['Vermilion', 'Weathered'] },
-    shrine: { label: 'Forest Shrine', variants: ['Timber', 'Mossy Stone', 'Vermilion'] },
-    saltShrine: { label: 'Salt Shrine', variants: ['Alabaster', 'Starlight'] },
-    pavilion: { label: 'Pavilion' },
-    pier: { label: 'Pier' },
-    crane: { label: 'Crane' },
-    koi: { label: 'Koi', variants: ['Mixed (4)', 'Orange (1)', 'White (1)', 'Gold (1)', 'Red (1)'] },
-    jellyfish: { label: 'Jellyfish', variants: ['Teal', 'Lavender', 'Coral'] },
-    minnows: { label: 'Minnows' },
-    resourceSpot: { label: 'Resource Spot', variants: ['Sunmote', 'Starlight'] },
-    ukulele: { label: 'Ukulele', variants: ['Sun-Star'] },
-    wispSpot: { label: 'Wisp Spawner', variants: ['Soul', 'Ember'] },
-    mirrorLantern: { label: 'Mirror Lantern', variants: ['Unlit', 'Lit'] },
-    tidepoolMirror: { label: 'Tidepool Mirror' },
-    mirageBridge: {
-        label: 'Mirage Bridge',
-        variants: ['High Tide', 'Low Tide', 'High Tide (12m)', 'Low Tide (12m)'],
-    },
-    crystalSpire: { label: 'Crystal Spire', variants: ['Cluster', 'Arch'] },
-    zenithAltar: { label: 'Zenith Altar' },
-    glassKalimba: { label: 'Glass Kalimba' },
-    scryingCrystal: { label: 'Scrying Crystal' },
-    mirrorGate: { label: 'Mirror Gate' },
-    saltFlora: { label: 'Salt Flora', variants: ['CrystalReeds', 'SaltTuft', 'SeaGlass'] },
-    prismPad: { label: 'Prism Pad' },
-    desertPlatform: {
-        label: 'Desert Platform',
-        variants: ['CliffLedge', 'StepTerrace', 'TimberDeck', 'CornerBalcony', 'CantileverSpan'],
-    },
+    torii: { label: 'Torii Gate', group: 'General & Shared', variants: ['Vermilion', 'Weathered'] },
+    wispSpot: { label: 'Wisp Spawner', group: 'General & Shared', variants: ['Soul', 'Ember'] },
+
+    // Terrace Meadow & Shallows
+    crane: { label: 'Crane', group: 'Terrace Meadow & Shallows' },
+    placeholderFlatIsland: { label: 'Flat Island', group: 'Terrace Meadow & Shallows', variants: ['Small', 'Medium', 'Large'] },
+    jellyfish: { label: 'Jellyfish', group: 'Terrace Meadow & Shallows', variants: ['Teal', 'Lavender', 'Coral'] },
+    koi: { label: 'Koi', group: 'Terrace Meadow & Shallows', variants: ['Mixed (4)', 'Orange (1)', 'White (1)', 'Gold (1)', 'Red (1)'] },
+    minnows: { label: 'Minnows', group: 'Terrace Meadow & Shallows' },
+    placeholderIsland: { label: 'Mountain Island', group: 'Terrace Meadow & Shallows', variants: ['Small', 'Medium', 'Large'] },
+    ukulele: { label: 'Ukulele', group: 'Terrace Meadow & Shallows', variants: ['Sun-Star'] },
+    willow: { label: 'Willow', group: 'Terrace Meadow & Shallows', variants: ['Medium', 'Full', 'Sapling'] },
+
+    // Coral Isle
+    coastalPine: { label: 'Coastal Pine', group: 'Coral Isle', variants: ['Windswept', 'Tall', 'Bonsai'] },
+    coconutTree: { label: 'Coconut Tree', group: 'Coral Isle', variants: ['Leaning', 'Tall', 'Young'] },
+    shrine: { label: 'Forest Shrine', group: 'Coral Isle', variants: ['Timber', 'Mossy Stone', 'Vermilion'] },
+    japaneseMaple: { label: 'Japanese Maple', group: 'Coral Isle', variants: ['Autumn', 'Coral', 'Golden'] },
+    layeredCedar: { label: 'Layered Cedar', group: 'Coral Isle', variants: ['Tall', 'Medium', 'Young'] },
+    storybookOak: { label: 'Storybook Oak', group: 'Coral Isle', variants: ['Grand', 'Medium', 'Sapling'] },
+
+    // Glass Flats & Desert
+    crystalSpire: { label: 'Crystal Spire', group: 'Glass Flats & Desert', variants: ['Cluster', 'Arch'] },
     desertDecor: {
         label: 'Desert Decor',
+        group: 'Glass Flats & Desert',
         variants: ['StoneCairn', 'SandstoneArch', 'SunDialPillar', 'ClayVessels'],
     },
     desertFlora: {
         label: 'Desert Flora',
+        group: 'Glass Flats & Desert',
         variants: ['Saguaro', 'PricklyPear', 'Agave', 'DryScrub'],
     },
-    paperBoat: {
-        label: 'Paper Boat',
-        variants: ['Parchment', 'Starlight', 'Blush'],
+    placeholderDesertIsland: { label: 'Desert Mountain Island', group: 'Glass Flats & Desert', variants: ['Small', 'Medium', 'Large'] },
+    desertPlatform: {
+        label: 'Desert Platform',
+        group: 'Glass Flats & Desert',
+        variants: ['CliffLedge', 'StepTerrace', 'TimberDeck', 'CornerBalcony', 'CantileverSpan'],
     },
+    glassKalimba: { label: 'Glass Kalimba', group: 'Glass Flats & Desert' },
+    mirageBridge: {
+        label: 'Mirage Bridge',
+        group: 'Glass Flats & Desert',
+        variants: ['High Tide', 'Low Tide', 'High Tide (12m)', 'Low Tide (12m)'],
+    },
+    mirrorGate: { label: 'Mirror Gate', group: 'Glass Flats & Desert' },
+    mirrorLantern: { label: 'Mirror Lantern', group: 'Glass Flats & Desert', variants: ['Unlit', 'Lit'] },
+    prismPad: { label: 'Prism Pad', group: 'Glass Flats & Desert' },
+    saltFlora: { label: 'Salt Flora', group: 'Glass Flats & Desert', variants: ['CrystalReeds', 'SaltTuft', 'SeaGlass'] },
+    saltShrine: { label: 'Salt Shrine', group: 'Glass Flats & Desert', variants: ['Alabaster', 'Starlight'] },
+    placeholderSaltFlatIsland: { label: 'Salt-Flat Island', group: 'Glass Flats & Desert', variants: ['Small', 'Medium', 'Large'] },
+    scryingCrystal: { label: 'Scrying Crystal', group: 'Glass Flats & Desert' },
+    tidepoolMirror: { label: 'Tidepool Mirror', group: 'Glass Flats & Desert' },
+    zenithAltar: { label: 'Zenith Altar', group: 'Glass Flats & Desert' },
+
+    // Sunken Valley
+    bambooSpringArch: { label: 'Bamboo Spring Arch', group: 'Sunken Valley' },
+    sunkenFarmhouse: { label: 'Sunken Farmhouse', group: 'Sunken Valley', variants: ['cottage', 'longhouse'] },
+    valleyArtifact: {
+        label: 'Valley Artifact',
+        group: 'Sunken Valley',
+        variants: ['riceBowl', 'rainCharm', 'chalkSlate', 'pocketWatch', 'pocketConsole'],
+    },
+    valleyDecor: {
+        label: 'Valley Decor',
+        group: 'Sunken Valley',
+        variants: ['DriftingSatchel', 'RuralBusStop', 'UtilityPole', 'StoneCulvert', 'TimberSluice'],
+    },
+    valleyFlora: {
+        label: 'Valley Flora',
+        group: 'Sunken Valley',
+        variants: ['PaddyReeds', 'CedarTree', 'BambooCluster', 'OrchardBlossom'],
+    },
+    placeholderValleyIsland: {
+        label: 'Valley Island',
+        group: 'Sunken Valley',
+        variants: ['ridge', 'terraced', 'watchtowerRidge'],
+    },
+    valleyLantern: { label: 'Valley Lantern', group: 'Sunken Valley', variants: ['Unlit', 'Lit'] },
+    valleyShrine: { label: 'Valley Shrine', group: 'Sunken Valley' },
+    watchtowerBell: { label: 'Watchtower Bell', group: 'Sunken Valley' },
 };
 
 export interface PlacedPropSpec {
@@ -750,6 +830,12 @@ export function createPlacedProp(
     let desertDecorVariant: DesertDecorVariant | undefined;
     let desertFloraVariant: DesertFloraVariant | undefined;
     let paperBoatCtrl: { id: string; boat: PaperBoat } | undefined;
+    let watchtowerCtrl: WatchtowerBell | undefined;
+    let bambooArchCtrl: BambooSpringArch | undefined;
+    let farmhouseCtrl: SunkenFarmhouse | undefined;
+    let valleyLanternCtrl: { id: string; lantern: ValleyLantern } | undefined;
+    let valleyShrineCtrl: ValleyShrine | undefined;
+    let valleyArtifactCtrl: { id: string; variant: ValleyArtifactVariant; artifact: ValleyArtifact } | undefined;
 
     switch (type) {
         case 'bench': {
@@ -2050,6 +2136,124 @@ export function createPlacedProp(
             dispose = () => boat.dispose();
             break;
         }
+        case 'watchtowerBell': {
+            const bell = new WatchtowerBell({
+                useOwnLight: !ctx?.batchStaticFoliage?.(),
+            });
+            watchtowerCtrl = bell;
+            object = bell.group;
+            update = (dt, t) => {
+                const zId = options?.lanternZoneId;
+                const unlocked = zId && ctx?.isValleyBellUnlocked ? ctx.isValleyBellUnlocked(zId) : true;
+                bell.update(dt, t, unlocked);
+            };
+            dispose = () => bell.dispose();
+            break;
+        }
+        case 'bambooSpringArch': {
+            const arch = new BambooSpringArch();
+            bambooArchCtrl = arch;
+            object = arch.group;
+            update = (dt, t) => arch.update(dt, t);
+            dispose = () => arch.dispose();
+            break;
+        }
+        case 'sunkenFarmhouse': {
+            const fVariant: SunkenFarmhouseVariant = variant === 'longhouse' ? 'longhouse' : 'cottage';
+            const house = new SunkenFarmhouse({ variant: fVariant });
+            farmhouseCtrl = house;
+            object = house.group;
+            dispose = () => house.dispose();
+            break;
+        }
+        case 'valleyLantern': {
+            const lanternId = `valley_lantern_${idSeed}`;
+            const startLit = variant === 'Lit';
+            const lantern = new ValleyLantern({
+                useOwnLight: !ctx?.batchStaticFoliage?.(),
+            });
+            valleyLanternCtrl = { id: lanternId, lantern };
+            object = lantern.group;
+            update = (dt, t) => {
+                const zId = options?.lanternZoneId;
+                const isLit = ctx && zId ? ctx.isLanternLit(zId, lanternId) : startLit;
+                lantern.update(dt, t, isLit);
+            };
+            dispose = () => lantern.dispose();
+            break;
+        }
+        case 'valleyShrine': {
+            const shrine = new ValleyShrine({
+                useOwnLight: !ctx?.batchStaticFoliage?.(),
+            });
+            valleyShrineCtrl = shrine;
+            object = shrine.group;
+            update = (dt, t) => shrine.update(dt, t, false);
+            dispose = () => shrine.dispose();
+            break;
+        }
+        case 'valleyDecor': {
+            if (variant === 'RuralBusStop') {
+                const prop = new RuralBusStop();
+                object = prop.group;
+                dispose = () => prop.dispose();
+            } else if (variant === 'UtilityPole') {
+                const prop = new UtilityPole();
+                object = prop.group;
+                dispose = () => prop.dispose();
+            } else if (variant === 'StoneCulvert') {
+                const prop = new StoneCulvert();
+                object = prop.group;
+                dispose = () => prop.dispose();
+            } else if (variant === 'TimberSluice') {
+                const prop = new TimberSluice();
+                object = prop.group;
+                update = (dt) => prop.update(dt, ctx?.getTideLevel?.() === 'deep' ? 1.4 : 0.25);
+                dispose = () => prop.dispose();
+            } else {
+                const prop = new DriftingSatchel();
+                object = prop.group;
+                defaultY = Math.max(groundY, HIGH_TIDE_Y - 0.04);
+                update = (_dt, t) => prop.update(t);
+                dispose = () => prop.dispose();
+            }
+            break;
+        }
+        case 'valleyArtifact': {
+            const aVariant: ValleyArtifactVariant =
+                variant === 'rainCharm' ||
+                variant === 'chalkSlate' ||
+                variant === 'pocketWatch' ||
+                variant === 'pocketConsole'
+                    ? variant
+                    : 'riceBowl';
+            const art = new ValleyArtifact(aVariant);
+            valleyArtifactCtrl = { id: `valley_artifact_${aVariant}`, variant: aVariant, artifact: art };
+            object = art.group;
+            update = (dt, t) => art.update(dt, t);
+            dispose = () => art.dispose();
+            break;
+        }
+        case 'valleyFlora': {
+            const vfVariant: ValleyFloraVariant =
+                variant === 'CedarTree' || variant === 'BambooCluster' || variant === 'OrchardBlossom'
+                    ? variant
+                    : 'PaddyReeds';
+            const flora = new ValleyFlora({ variant: vfVariant, seed: idSeed });
+            object = flora.group;
+            update = (_dt, t) => flora.update(t);
+            dispose = () => flora.dispose();
+            break;
+        }
+        case 'placeholderValleyIsland': {
+            const viVariant: ValleyIslandVariant =
+                variant === 'ridge' || variant === 'watchtowerRidge' ? variant : 'terraced';
+            const island = new PlaceholderValleyIsland({ variant: viVariant, seed: idSeed });
+            object = island.group;
+            defaultY = HIGH_TIDE_Y - 0.15;
+            dispose = () => island.dispose();
+            break;
+        }
     }
 
     const finalY = spec.y ?? defaultY;
@@ -2294,6 +2498,7 @@ export function createPlacedProp(
             });
             const mapInteract = localToWorldXZ(x, z, yaw, s, 0.72, -0.22);
             const isGlassZone = options?.lanternZoneId?.startsWith('glass_flats_') ?? false;
+            const isValleyZone = options?.lanternZoneId === 'sunken_schoolyard';
             interactables.push({
                 id: `placed_pavilion_map_${idSeed}`,
                 x: mapInteract.x,
@@ -2301,6 +2506,9 @@ export function createPlacedProp(
                 radius: 1.55 * Math.max(0.85, s),
                 cooldown: 0.6,
                 getLabel: () => {
+                    if (isValleyZone) {
+                        return ctx.hasValleyTeleport?.() ? 'Open Wayfinder Map' : 'Awaken Valley Wayfinder';
+                    }
                     if (isGlassZone) {
                         if (ctx.hasGlassTeleport?.()) return 'Open Wayfinder Map';
                         const prog = ctx.getGlassLanternProgress?.();
@@ -2317,6 +2525,13 @@ export function createPlacedProp(
                     return 'Inspect Wayfinder Map';
                 },
                 action: () => {
+                    if (isValleyZone) {
+                        if (!ctx.hasValleyTeleport?.()) {
+                            ctx.unlockValleyTeleport?.();
+                        }
+                        ctx.openTeleportMap?.();
+                        return;
+                    }
                     if (isGlassZone) {
                         if (ctx.hasGlassTeleport?.()) {
                             ctx.openTeleportMap?.();
@@ -2621,6 +2836,136 @@ export function createPlacedProp(
         const pad = prismCtrl;
         isRaycastable = true;
         checkJumpPad = (px, py, pz, facing, tideY) => pad.checkTrigger(px, py, pz, facing, tideY);
+    }
+
+    if (bambooArchCtrl) {
+        const arch = bambooArchCtrl;
+        isRaycastable = true;
+        let lastLaunchAt = 0;
+        const trigR = 1.15 * s;
+        const fwdX = Math.sin(yaw);
+        const fwdZ = Math.cos(yaw);
+        checkJumpPad = (px, py, pz) => {
+            const dx = px - x;
+            const dz = pz - z;
+            if (dx * dx + dz * dz > trigR * trigR) return null;
+            if (Math.abs(py - finalY) > 1.35 * s) return null;
+            const nowMs = performance.now();
+            if (nowMs - lastLaunchAt < 850) return null;
+            lastLaunchAt = nowMs;
+            arch.triggerLaunch();
+            ctx?.playBambooSpring?.(x, z);
+            const launchDist = 5.6 * s;
+            return {
+                targetX: x + fwdX * launchDist,
+                targetZ: z + fwdZ * launchDist,
+                peakHeight: finalY + 3.45 * s,
+                duration: 1.05,
+            };
+        };
+    }
+
+    if (watchtowerCtrl) {
+        const bell = watchtowerCtrl;
+        isRaycastable = true;
+        getClimbSurfaceHeight = (px, pz, playerY) => {
+            const h = bell.getClimbSurfaceHeight(px, pz);
+            if (h === null) return null;
+            if (playerY !== undefined && playerY < h - 0.35) return null;
+            return h;
+        };
+        if (ctx) {
+            const zId = options?.lanternZoneId;
+            interactables.push({
+                id: `watchtower_bell_${idSeed}`,
+                x,
+                z,
+                radius: 2.0 * s,
+                cooldown: 2.0,
+                getLabel: () => {
+                    const unlocked = zId && ctx.isValleyBellUnlocked ? ctx.isValleyBellUnlocked(zId) : true;
+                    return unlocked ? 'Ring Watchtower Bell' : 'Inspect Watchtower Bell';
+                },
+                action: () => {
+                    if (zId && ctx.onValleyBellRung && !ctx.onValleyBellRung(zId)) return;
+                    bell.triggerRing();
+                    ctx.playWatchtowerBell?.(x, z);
+                    ctx.setDeepTide?.();
+                    ctx.showToast('The Watchtower Bell draws the deep tide away');
+                },
+            });
+        }
+    }
+
+    if (farmhouseCtrl) {
+        const house = farmhouseCtrl;
+        isRaycastable = true;
+        getClimbSurfaceHeight = (px, pz, playerY) => {
+            const h = house.getClimbSurfaceHeight(px, pz);
+            if (h === null) return null;
+            if (playerY !== undefined && playerY < h - 0.3) return null;
+            return h;
+        };
+    }
+
+    if (valleyLanternCtrl) {
+        colliders.push({ x, z, r: 0.42 * s, topY: finalY + 1.45 * s });
+        const zId = options?.lanternZoneId;
+        if (ctx && zId) {
+            const { id: lanternId } = valleyLanternCtrl;
+            interactables.push({
+                id: lanternId,
+                x,
+                z,
+                radius: 1.95 * Math.max(0.85, s),
+                cooldown: 0.6,
+                getLabel: () => (ctx.isLanternLit(zId, lanternId) ? 'Dim valley lantern' : 'Light valley lantern'),
+                action: () => {
+                    const nowLit = ctx.toggleLantern(zId, lanternId);
+                    ctx.playLanternTone(nowLit, x, z);
+                    options?.onLanternToggled?.(lanternId, nowLit);
+                },
+            });
+        }
+    }
+
+    if (valleyShrineCtrl && ctx) {
+        colliders.push({ x, z, r: 1.35 * s, topY: finalY + 2.8 * s });
+        interactables.push({
+            id: `valley_shrine_${idSeed}`,
+            x,
+            z,
+            radius: 2.4 * s,
+            cooldown: 0.6,
+            getLabel: () => 'Pray at Valley Shrine',
+            action: () => {
+                ctx.openShrineModal?.({ x, y: finalY, z }, 'valley');
+            },
+        });
+    }
+
+    if (valleyArtifactCtrl && ctx) {
+        const { id: artId, variant: artVariant } = valleyArtifactCtrl;
+        interactables.push({
+            id: artId,
+            x,
+            z,
+            radius: 1.75 * s,
+            cooldown: 1.2,
+            getLabel: () => 'Inspect Valley Relic',
+            action: () => {
+                ctx.playMemoryApparition?.(x, z);
+                if (ctx.onValleyArtifactInspected) {
+                    ctx.onValleyArtifactInspected(artVariant, x, finalY, z, yaw);
+                } else {
+                    ctx.showToast(`Memory stirred — ${artVariant}`);
+                }
+            },
+        });
+    }
+
+    if (type === 'placeholderValleyIsland') {
+        isRaycastable = true;
     }
 
     if (desertPlatformCtrl) {

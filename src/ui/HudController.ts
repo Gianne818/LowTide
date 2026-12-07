@@ -1,5 +1,6 @@
 import { animate, type AnimationPlaybackControls } from 'motion';
 import { TIME_CONFIGS, type TimeMode } from '../assets/palettes/timePalettes';
+import type { TideLevel } from '../environment/TideSystem';
 import { formatCountdown, type ResourceKind } from '../assets/palettes/cosmetics';
 import type { LanternProgress } from '../zones/ZoneTypes';
 
@@ -165,7 +166,7 @@ export class HudController {
     private hasMoved = false;
     private mobileAutoHideEnabled = false;
     private mobileHudHidden = false;
-    private moonLevel: 1 | 2 | 3 = 1;
+    private moonLevel: 1 | 2 | 3 | 4 = 1;
     private mobileHudTimer: number | null = null;
     private isDrawerOpen: () => boolean = () => false;
 
@@ -225,11 +226,20 @@ export class HudController {
         highTide: boolean,
         audioEnabled: boolean,
         isRaining = false,
+        tideLevel?: TideLevel,
     ): void {
         const cfg = TIME_CONFIGS[mode];
+        const resolvedLevel: TideLevel = tideLevel ?? (highTide ? 'high' : 'low');
         if (this.elTimeLabel) this.elTimeLabel.textContent = isRaining ? `${cfg.label} · Rain` : cfg.label;
         if (this.elTimeIcon) this.elTimeIcon.innerHTML = isRaining ? TIME_ICONS.drizzle : TIME_ICONS[mode];
-        if (this.elTideLabel) this.elTideLabel.textContent = highTide ? 'High Tide' : 'Low Tide';
+        if (this.elTideLabel) {
+            this.elTideLabel.textContent =
+                resolvedLevel === 'deep'
+                    ? 'Deep Tide'
+                    : resolvedLevel === 'high'
+                      ? 'High Tide'
+                      : 'Low Tide';
+        }
         if (this.elAudioIcon) {
             this.elAudioIcon.innerHTML = audioEnabled ? AUDIO_ICONS.on : AUDIO_ICONS.off;
         }
@@ -1033,7 +1043,7 @@ export class HudController {
         }, 700);
     }
 
-    public setMoonLevel(level: 1 | 2 | 3): void {
+    public setMoonLevel(level: 1 | 2 | 3 | 4): void {
         this.moonLevel = level;
         this.elMoonMenuBtn?.classList.toggle('hud-mobile-hidden', this.mobileHudHidden && level < 2);
         this.syncMobileDock();

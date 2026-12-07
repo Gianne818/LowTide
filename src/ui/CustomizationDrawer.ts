@@ -23,6 +23,7 @@ export interface CustomizationDrawerCallbacks {
     readonly onPickupScryProp?: () => void;
     readonly onOpenScryProp?: () => void;
     readonly onOpenPaperBoatCompose?: () => void;
+    readonly onOpenPocketConsole?: () => void;
 }
 
 export interface PropDrawerState {
@@ -31,6 +32,7 @@ export interface PropDrawerState {
     readonly isInCurrentZone: boolean;
     readonly paperBoatCount?: number;
     readonly placedPaperBoatsInZone?: number;
+    readonly ownsPocketConsole?: boolean;
 }
 
 export class CustomizationDrawer {
@@ -319,6 +321,29 @@ export class CustomizationDrawer {
         }
         boatCard.appendChild(boatBtn);
         this.elPropList.appendChild(boatCard);
+
+        if (this.propState.ownsPocketConsole) {
+            const consoleCard = document.createElement('div');
+            consoleCard.className =
+                'rounded-xl p-2.5 border border-[#7cf7e4]/25 bg-[#7cf7e4]/8 flex items-center justify-between gap-2.5';
+            const consoleInfo = document.createElement('div');
+            consoleInfo.className = 'min-w-0';
+            consoleInfo.innerHTML = `
+                <div class="text-xs font-medium text-[#eafffb]">Pocket Console</div>
+                <div class="text-[11px] text-white/60 leading-snug mt-0.5">Relic recovered from the Sunken Valley</div>
+            `;
+            consoleCard.appendChild(consoleInfo);
+
+            const openConsoleBtn = document.createElement('button');
+            openConsoleBtn.type = 'button';
+            openConsoleBtn.className = 'hair-btn selected shrink-0';
+            openConsoleBtn.textContent = 'Open';
+            openConsoleBtn.addEventListener('click', () => {
+                this.callbacks.onOpenPocketConsole?.();
+            });
+            consoleCard.appendChild(openConsoleBtn);
+            this.elPropList.appendChild(consoleCard);
+        }
     }
 
     isOpen(): boolean {

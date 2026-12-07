@@ -16,11 +16,12 @@ export interface ShrineModalCallbacks {
 }
 
 export interface MoonShrineState {
-    readonly moonLevel: 1 | 2 | 3;
+    readonly moonLevel: 1 | 2 | 3 | 4;
     readonly offeredWisps: number;
     readonly requiredWisps: number;
     readonly lunarShardCollected: boolean;
     readonly isNight: boolean;
+    readonly valleyBellReady?: boolean;
 }
 
 const EMPTY_COPY: Record<ShrineCategory, { title: string; detail: string }> = {
@@ -100,13 +101,20 @@ export class ShrineModal {
     public setShrineKind(kind: ShrineKind): void {
         this.shrineKind = kind;
         if (this.elTitle) {
-            this.elTitle.textContent = kind === 'salt' ? 'Salt Shrine' : 'Forest Shrine';
+            this.elTitle.textContent =
+                kind === 'salt'
+                    ? 'Salt Shrine'
+                    : kind === 'valley'
+                      ? 'Valley Shrine'
+                      : 'Forest Shrine';
         }
         if (this.elSubtitle) {
             this.elSubtitle.textContent =
                 kind === 'salt'
                     ? 'Offer crystalline light from the salt flats'
-                    : 'Offer light gathered along the shore';
+                    : kind === 'valley'
+                      ? 'Offer wandering souls at the heart of the sunken valley'
+                      : 'Offer light gathered along the shore';
         }
         this.render();
     }
@@ -159,23 +167,39 @@ export class ShrineModal {
     }
 
     private buildMoonCard(): HTMLElement {
-        const { moonLevel, offeredWisps, requiredWisps, lunarShardCollected, isNight } = this.moonState;
+        const {
+            moonLevel,
+            offeredWisps,
+            requiredWisps,
+            lunarShardCollected,
+            isNight,
+            valleyBellReady,
+        } = this.moonState;
         const card = document.createElement('div');
         card.className = 'rounded-xl p-3 border border-[#7cf7e4]/25 bg-[#7cf7e4]/8 space-y-2';
 
         const info = document.createElement('div');
         info.className = 'min-w-0';
-        const levelLabel = moonLevel >= 3 ? 'Level 3' : moonLevel === 2 ? 'Level 2' : 'Level 1';
+        const levelLabel =
+            moonLevel >= 4
+                ? 'Level 4'
+                : moonLevel === 3
+                  ? 'Level 3'
+                  : moonLevel === 2
+                    ? 'Level 2'
+                    : 'Level 1';
         const pct =
-            moonLevel >= 3
+            moonLevel >= 4
                 ? 1
                 : Math.max(0, Math.min(1, offeredWisps / Math.max(1, requiredWisps)));
         const progressText =
-            moonLevel >= 3 ? 'Lunar Sovereign' : `Moon Progress · ${offeredWisps} / ${requiredWisps}`;
+            moonLevel >= 4 ? 'Deep Tide Sovereign' : `Moon Progress · ${offeredWisps} / ${requiredWisps}`;
         const shardRow =
             moonLevel === 2
                 ? `<div class="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.14em] text-[#b6e8ff]/90 pt-1 tabular-nums"><span>Zenith Lunar Shard</span><span>${lunarShardCollected ? '1 / 1' : '0 / 1'}</span></div>`
-                : '';
+                : moonLevel === 3
+                  ? `<div class="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.14em] text-[#b6e8ff]/90 pt-1 tabular-nums"><span>Heart of the Valley Bell</span><span>${valleyBellReady ? 'Rung' : 'Locked'}</span></div>`
+                  : '';
         info.innerHTML = `
             <div class="flex items-center justify-between gap-2">
                 <div class="text-xs font-medium text-[#eafffb]">The Moon · ${levelLabel}</div>
@@ -188,23 +212,36 @@ export class ShrineModal {
         `;
         card.appendChild(info);
 
-        if (moonLevel >= 3) {
+        if (moonLevel >= 4) {
             const done = document.createElement('div');
             done.className = 'text-[11px] leading-snug text-[#b6e8ff]/90';
-            done.textContent = 'Lunar Glide, Tidewalk Mastery & Nocturnal Resonance awakened.';
+            done.textContent = 'Deep Tide Shift, rapid Tidewalk & Extended Lunar Glide awakened.';
             card.appendChild(done);
+            return card;
+        }
+
+        if (moonLevel === 3 && this.shrineKind !== 'valley') {
+            const note = document.createElement('div');
+            note.className = 'text-[11px] leading-snug text-[#b6e8ff]/85';
+            note.textContent = 'Seek the Valley Shrine at the Heart of the Valley to awaken Moon Level 4.';
+            card.appendChild(note);
             return card;
         }
 
         const ruleNote = document.createElement('div');
         ruleNote.className = 'text-[11px] leading-snug text-[#b6e8ff]/80';
-        ruleNote.textContent = 'Can only be upgraded when it is dark (dusk or night).';
+        ruleNote.textContent =
+            moonLevel === 3
+                ? 'Offer valley soul wisps & ring the Level 5 Watchtower Bell to awaken Level 4.'
+                : 'Can only be upgraded when it is dark (dusk or night).';
         card.appendChild(ruleNote);
 
         const btn = document.createElement('button');
         btn.type = 'button';
         const readyWisps = offeredWisps >= requiredWisps;
-        const readyShard = moonLevel === 1 || lunarShardCollected;
+        const readyShard = moonLevel === 1 || moonLevel === 3 || lunarShardCollected;
+        const readyBell = moonLevel !== 3 || Boolean(valleyBellReady);
+        const darkOk = moonLevel >= 3 || isNight;
         if (!readyWisps) {
             btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
             btn.disabled = true;
@@ -213,13 +250,22 @@ export class ShrineModal {
             btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
             btn.disabled = true;
             btn.textContent = 'Claim Zenith Lunar Shard';
-        } else if (!isNight) {
+        } else if (!readyBell) {
+            btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
+            btn.disabled = true;
+            btn.textContent = 'Ring Heart of the Valley Bell';
+        } else if (!darkOk) {
             btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
             btn.disabled = true;
             btn.textContent = 'Can only upgrade when it is dark';
         } else {
             btn.className = 'hair-btn selected w-full text-[11px]';
-            btn.textContent = moonLevel === 2 ? 'Ascend Moon (Level 3)' : 'Ascend Moon (Level 2)';
+            btn.textContent =
+                moonLevel === 3
+                    ? 'Ascend Moon (Level 4)'
+                    : moonLevel === 2
+                      ? 'Ascend Moon (Level 3)'
+                      : 'Ascend Moon (Level 2)';
             btn.addEventListener('click', () => this.callbacks.onAscendMoon?.());
         }
         card.appendChild(btn);

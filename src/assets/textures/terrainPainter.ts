@@ -48,6 +48,7 @@ export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasT
         getSaltPaint,
     } = options;
     const isSaltFlats = theme === 'saltflats';
+    const isValley = theme === 'valley';
 
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -104,6 +105,42 @@ export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasT
                 }
 
                 [r, g, b] = applySeabedDarken(r, g, b, paint <= 0.25, sandbarMask, wetDarken);
+            } else if (isValley) {
+                // Mossy terraced rural hillsides, damp clay paddy dikes, and deep slate-teal sunken floors
+                const mossR = 114 + patch * 18 + grain * 8 - shadowMask * 14;
+                const mossG = 136 + patch * 16 + grain * 8 - shadowMask * 10;
+                const mossB = 95 + patch * 10 + grain * 5 - shadowMask * 6;
+
+                const dikeEarthR = 155 - grain * 10;
+                const dikeEarthG = 140 - grain * 9;
+                const dikeEarthB = 114 - grain * 8;
+
+                const paddyFloorR = 76 + grain * 7 - shadowMask * 6;
+                const paddyFloorG = 88 + grain * 7 - shadowMask * 5;
+                const paddyFloorB = 74 + grain * 6 - shadowMask * 4;
+
+                const valleyShore = smoothstep(0.45, -0.05, h);
+                const deepFloor = smoothstep(-0.08, -0.95, h);
+                const trailAmt =
+                    paint > 0
+                        ? Math.max(valleyShore * 0.72, Math.min(1, paint))
+                        : paint < 0
+                          ? valleyShore * 0.72 * Math.max(0, 1 + paint)
+                          : valleyShore * 0.72;
+
+                r = THREE.MathUtils.lerp(mossR, dikeEarthR, trailAmt);
+                g = THREE.MathUtils.lerp(mossG, dikeEarthG, trailAmt);
+                b = THREE.MathUtils.lerp(mossB, dikeEarthB, trailAmt);
+
+                // Transition submerged basins smoothly to damp olive-slate paddy silt (walkable at Deep Tide)
+                r = THREE.MathUtils.lerp(r, paddyFloorR, deepFloor * 0.88);
+                g = THREE.MathUtils.lerp(g, paddyFloorG, deepFloor * 0.88);
+                b = THREE.MathUtils.lerp(b, paddyFloorB, deepFloor * 0.88);
+
+                const abyssDarken = smoothstep(-1.05, -1.48, h);
+                r = THREE.MathUtils.lerp(r, 52, abyssDarken * 0.65);
+                g = THREE.MathUtils.lerp(g, 74, abyssDarken * 0.62);
+                b = THREE.MathUtils.lerp(b, 72, abyssDarken * 0.55);
             } else {
                 const grassR = 132 + patch * 22 + grain * 10 - shadowMask * 16;
                 const grassG = 165 + patch * 18 + grain * 10 - shadowMask * 12;

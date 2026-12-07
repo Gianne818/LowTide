@@ -23,6 +23,11 @@ export const MOON_WATERWALK_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes
 export const MOON_LV3_TIDEWALK_COOLDOWN_MS = 90 * 1000; // 1.5 minutes (1:30 on Level 3 Moon)
 export const MOON_GLIDE_DURATION_MS = 45 * 1000; // 45 seconds
 export const MOON_GLIDE_COOLDOWN_MS = 2 * 60 * 1000; // 2 minutes
+export const MOON_LV4_WISP_COST = 12;
+export const MOON_LV4_TIDE_COOLDOWN_MS = 10 * 1000; // 10 seconds
+export const MOON_LV4_TIDEWALK_COOLDOWN_MS = 60 * 1000; // 1 minute
+export const MOON_LV4_GLIDE_COOLDOWN_MS = 90 * 1000; // 1.5 minutes (1:30)
+export const MOON_LV4_GLIDE_DURATION_MS = 60 * 1000; // 1 minute extended duration
 export const MOON_REVIVE_WINDOW_MS = 10 * 1000; // 10 seconds
 export const MOON_REVIVE_COST_SUNMOTES = 3;
 export const MOON_REVIVE_COST_STARLIGHT = 1;
@@ -84,7 +89,47 @@ export function isInstrumentId(value: unknown): value is InstrumentId {
     return typeof value === 'string' && (INSTRUMENT_IDS as readonly string[]).includes(value);
 }
 
-export type ShrineKind = 'forest' | 'salt';
+export type ShrineKind = 'forest' | 'salt' | 'valley';
+
+export interface ValleyArtifactSpec {
+    readonly id: 'riceBowl' | 'rainCharm' | 'chalkSlate' | 'pocketWatch' | 'pocketConsole';
+    readonly level: 1 | 2 | 3 | 4 | 5;
+    readonly title: string;
+    readonly vignette: string;
+}
+
+export const VALLEY_ARTIFACTS: readonly ValleyArtifactSpec[] = [
+    {
+        id: 'riceBowl',
+        level: 1,
+        title: 'Cracked Clay Rice Bowl',
+        vignette: 'A farmer resting along the paddy dikes at dusk, warming hands around a simple cup of tea.',
+    },
+    {
+        id: 'rainCharm',
+        level: 2,
+        title: 'Hand-Painted Rain Charm',
+        vignette: 'Suspended beneath cedar eaves as children watched silver clouds drift above the canal.',
+    },
+    {
+        id: 'chalkSlate',
+        level: 3,
+        title: 'Weathered Chalk Slate',
+        vignette: 'Quiet afternoon doodles left beside blossoming orchard benches after the last bell rang.',
+    },
+    {
+        id: 'pocketWatch',
+        level: 4,
+        title: 'Stopped Brass Pocket Watch',
+        vignette: 'The sluice keeper checking the evening hour while the timber waterwheel turned slowly.',
+    },
+    {
+        id: 'pocketConsole',
+        level: 5,
+        title: 'Pocket Game Console',
+        vignette: 'Two friends huddled beneath a cedar roof trading high scores by amber lantern light.',
+    },
+];
 
 export interface UnlockableItemSpec {
     readonly id: string;

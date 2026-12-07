@@ -1,4 +1,5 @@
 import type { CloakId, HairId, InstrumentId } from '../assets/palettes/cosmetics';
+import { isTideLevel, type TideLevel } from '../environment/TideSystem';
 
 export interface RoomPlayerState {
     userId: string;
@@ -108,7 +109,7 @@ export interface RoomClientCallbacks {
     readonly onWorldState?: (world: RoomWorldState) => void;
     readonly onWorldLantern?: (fromUserId: string, zoneId: string, lanternId: string, lit: boolean) => void;
     readonly onWorldBlessing?: (fromUserId: string, kind: SharedBlessingKind, remainingMs: number) => void;
-    readonly onWorldTide?: (fromUserId: string, highTide: boolean) => void;
+    readonly onWorldTide?: (fromUserId: string, highTide: boolean, tideLevel: TideLevel) => void;
     readonly onScryPropPlace?: (prop: RoomScryProp) => void;
     readonly onScryPropRemove?: (ownerUserId: string) => void;
     readonly onPaperBoatPlace?: (boat: RoomPaperBoat) => void;
@@ -309,8 +310,18 @@ export class RoomClient {
         this.sendRaw({ type: 'world_blessing', toUserIds, kind, remainingMs });
     }
 
-    public sendWorldTide(toUserIds: readonly string[], highTide: boolean): void {
-        this.sendRaw({ type: 'world_tide', toUserIds, highTide });
+    public sendWorldTide(
+        toUserIds: readonly string[],
+        highTide: boolean,
+        tideLevel?: TideLevel,
+    ): void {
+        const resolvedLevel: TideLevel = tideLevel ?? (highTide ? 'high' : 'low');
+        this.sendRaw({
+            type: 'world_tide',
+            toUserIds,
+            highTide: resolvedLevel === 'high',
+            tideLevel: resolvedLevel,
+        });
     }
 
     public sendScryPropPlace(prop: Omit<RoomScryProp, 'ownerUserId' | 'ownerName'>): void {
@@ -660,7 +671,12 @@ export class RoomClient {
             }
             case 'world_tide': {
                 if (typeof msg.fromUserId === 'string' && typeof msg.highTide === 'boolean') {
-                    this.callbacks.onWorldTide?.(msg.fromUserId, msg.highTide);
+                    const tideLevel: TideLevel = isTideLevel(msg.tideLevel)
+                        ? msg.tideLevel
+                        : msg.highTide
+                          ? 'high'
+                          : 'low';
+                    this.callbacks.onWorldTide?.(msg.fromUserId, tideLevel === 'high', tideLevel);
                 }
                 break;
             }

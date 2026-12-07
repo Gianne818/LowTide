@@ -1433,6 +1433,188 @@ export class AudioEngine {
         this.trackOneShot(1.0);
     }
 
+    /** Deep hollow-bronze Watchtower Bell warning chime (deeper and more resonant than Tea Pavilion bell). */
+    public playWatchtowerBell(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 34, 0.56);
+
+        // Fundamental (G3 = 196 Hz) + bronze bell inharmonic partials
+        const partials: ReadonlyArray<readonly [number, number, number]> = [
+            [196.0, 0.24, 3.1],
+            [395.9, 0.13, 2.4],
+            [541.0, 0.085, 1.85],
+            [780.1, 0.045, 1.2],
+        ];
+        for (const [freq, peak, decay] of partials) {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = freq < 260 ? 'sine' : 'triangle';
+            osc.frequency.setValueAtTime(freq, now);
+            osc.frequency.exponentialRampToValueAtTime(freq * 0.996, now + decay);
+            g.gain.setValueAtTime(0.0005, now);
+            g.gain.exponentialRampToValueAtTime(peak, now + 0.012);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(now);
+            osc.stop(now + decay + 0.05);
+        }
+
+        // Warm wooden clapper strike transient
+        if (this.pinkBuf) {
+            const strike = ctx.createBufferSource();
+            strike.buffer = this.pinkBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.value = 620;
+            bp.Q.value = 2.8;
+            const sg = ctx.createGain();
+            sg.gain.setValueAtTime(0.18, now);
+            sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+            strike.connect(bp);
+            bp.connect(sg);
+            sg.connect(out);
+            strike.start(now, Math.random() * 1.2, 0.1);
+        }
+        this.trackOneShot(3.2);
+    }
+
+    /** Woody flexible hollow-bamboo spring launch ("thwock-twang") + light upward air rush. */
+    public playBambooSpring(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const pitchVar = 0.95 + Math.random() * 0.1;
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 24, 0.34);
+
+        const body = ctx.createOscillator();
+        const bodyFilter = ctx.createBiquadFilter();
+        const bodyGain = ctx.createGain();
+        body.type = 'triangle';
+        body.frequency.setValueAtTime(142 * pitchVar, now);
+        body.frequency.exponentialRampToValueAtTime(318 * pitchVar, now + 0.065);
+        body.frequency.exponentialRampToValueAtTime(210 * pitchVar, now + 0.28);
+
+        bodyFilter.type = 'bandpass';
+        bodyFilter.frequency.setValueAtTime(520 * pitchVar, now);
+        bodyFilter.Q.value = 2.2;
+
+        bodyGain.gain.setValueAtTime(0.001, now);
+        bodyGain.gain.exponentialRampToValueAtTime(0.32, now + 0.014);
+        bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+
+        body.connect(bodyFilter);
+        bodyFilter.connect(bodyGain);
+        bodyGain.connect(out);
+        body.start(now);
+        body.stop(now + 0.34);
+
+        if (this.pinkBuf) {
+            const rush = ctx.createBufferSource();
+            rush.buffer = this.pinkBuf;
+            const hp = ctx.createBiquadFilter();
+            hp.type = 'bandpass';
+            hp.Q.value = 1.4;
+            hp.frequency.setValueAtTime(480, now);
+            hp.frequency.exponentialRampToValueAtTime(1450, now + 0.24);
+            const rg = ctx.createGain();
+            rg.gain.setValueAtTime(0.001, now);
+            rg.gain.exponentialRampToValueAtTime(0.14, now + 0.045);
+            rg.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+            rush.connect(hp);
+            hp.connect(rg);
+            rg.connect(out);
+            rush.start(now, Math.random() * 1.4, 0.36);
+        }
+        this.trackOneShot(0.45);
+    }
+
+    /** Deep rushing water recession swell when a Watchtower Bell or Moon Lv4 draws the Deep Tide away. */
+    public playDeepTideDrain(): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.buses.sfx;
+
+        if (this.pinkBuf) {
+            const wash = ctx.createBufferSource();
+            wash.buffer = this.pinkBuf;
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.Q.value = 1.2;
+            lp.frequency.setValueAtTime(540, now);
+            lp.frequency.exponentialRampToValueAtTime(145, now + 2.5);
+            const wg = ctx.createGain();
+            wg.gain.setValueAtTime(0.0008, now);
+            wg.gain.exponentialRampToValueAtTime(0.24, now + 0.45);
+            wg.gain.exponentialRampToValueAtTime(0.0001, now + 2.65);
+            wash.connect(lp);
+            lp.connect(wg);
+            wg.connect(out);
+            wash.start(now, Math.random() * 1.0, 2.7);
+        }
+
+        const sub = ctx.createOscillator();
+        const sg = ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(72, now);
+        sub.frequency.exponentialRampToValueAtTime(48, now + 2.2);
+        sg.gain.setValueAtTime(0.0008, now);
+        sg.gain.exponentialRampToValueAtTime(0.14, now + 0.35);
+        sg.gain.exponentialRampToValueAtTime(0.0001, now + 2.35);
+        sub.connect(sg);
+        sg.connect(out);
+        sub.start(now);
+        sub.stop(now + 2.4);
+        this.trackOneShot(2.75);
+    }
+
+    /** Gentle spectral memory shimmer when inspecting a Sunken Valley artifact apparition. */
+    public playMemoryApparition(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const sfxOut = this.createSpatialSend(this.buses.sfx, x, z, 26, 0.34);
+        const chimeOut = this.createSpatialSend(this.buses.chimes, x, z, 26, 0.44);
+
+        if (this.pinkBuf) {
+            const veil = ctx.createBufferSource();
+            veil.buffer = this.pinkBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.Q.value = 1.8;
+            bp.frequency.setValueAtTime(320, now);
+            bp.frequency.exponentialRampToValueAtTime(860, now + 0.55);
+            bp.frequency.exponentialRampToValueAtTime(380, now + 1.25);
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.0005, now);
+            g.gain.exponentialRampToValueAtTime(0.16, now + 0.28);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 1.3);
+            veil.connect(bp);
+            bp.connect(g);
+            g.connect(sfxOut);
+            veil.start(now, Math.random() * 1.4, 1.35);
+        }
+
+        [392.0, 493.88, 587.33, 783.99].forEach((freq, idx) => {
+            const t = now + 0.1 + idx * 0.13;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            g.gain.setValueAtTime(0.0005, t);
+            g.gain.exponentialRampToValueAtTime(0.06, t + 0.03);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+            osc.connect(g);
+            g.connect(chimeOut);
+            osc.start(t);
+            osc.stop(t + 1.25);
+        });
+        this.trackOneShot(1.8);
+    }
+
     public playResourceChime(kind: ResourceKind, x?: number, z?: number): void {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;

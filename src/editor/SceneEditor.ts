@@ -11,8 +11,10 @@ import type { CustomZoneData } from '../zones/customZone';
 import {
     createPlacedProp,
     PREFAB_CATALOG,
+    PREFAB_GROUP_ORDER,
     type PlacedPropInstance,
     type PlacedPropSpec,
+    type PrefabGroup,
     type PrefabKind,
     type PropTransformOverride,
 } from '../zones/placedProps';
@@ -56,8 +58,8 @@ export interface SceneEditorDeps {
     readonly getTimeOfDaySeconds?: () => number | null;
     readonly getLiveCycleSeconds?: () => number;
     readonly setTimeOfDaySeconds?: (seconds: number | null) => void;
-    readonly getMoonLevel?: () => 1 | 2 | 3;
-    readonly setMoonLevel?: (level: 1 | 2 | 3) => void;
+    readonly getMoonLevel?: () => 1 | 2 | 3 | 4;
+    readonly setMoonLevel?: (level: 1 | 2 | 3 | 4) => void;
     readonly isSpecialBoatPlayer?: () => boolean;
     readonly replayQuest?: (questId: string) => void;
     readonly onBeforeSave?: () => void;
@@ -147,7 +149,7 @@ export class SceneEditor {
     private readonly boatMsgCard: HTMLDivElement;
     private readonly boatMsgInput: HTMLTextAreaElement;
     private readonly boatSpecialInput: HTMLInputElement;
-    private readonly moonLevelButtons = new Map<1 | 2 | 3, HTMLButtonElement>();
+    private readonly moonLevelButtons = new Map<1 | 2 | 3 | 4, HTMLButtonElement>();
 
     private readonly terrainEraseInput: HTMLInputElement;
     private readonly fogThicknessInput: HTMLInputElement;
@@ -251,8 +253,23 @@ export class SceneEditor {
         const spawnSec = this.section('Place Asset');
         const spawnRow = this.el('div', 'lt-row');
         this.kindSelect = this.selectEl();
-        for (const [kind, def] of Object.entries(PREFAB_CATALOG)) {
-            this.kindSelect.add(new Option(def.label, kind));
+        const groupedPrefabs = new Map<PrefabGroup, Array<[PrefabKind, string]>>();
+        for (const group of PREFAB_GROUP_ORDER) groupedPrefabs.set(group, []);
+        for (const [kind, def] of Object.entries(PREFAB_CATALOG) as Array<
+            [PrefabKind, (typeof PREFAB_CATALOG)[PrefabKind]]
+        >) {
+            groupedPrefabs.get(def.group)?.push([kind, def.label]);
+        }
+        for (const group of PREFAB_GROUP_ORDER) {
+            const entries = groupedPrefabs.get(group);
+            if (!entries || entries.length === 0) continue;
+            entries.sort((a, b) => a[1].localeCompare(b[1]));
+            const optgroup = document.createElement('optgroup');
+            optgroup.label = group;
+            for (const [kind, label] of entries) {
+                optgroup.appendChild(new Option(label, kind));
+            }
+            this.kindSelect.appendChild(optgroup);
         }
         this.kindSelect.addEventListener('change', () => this.syncVariantOptions());
         spawnRow.append(
@@ -425,6 +442,7 @@ export class SceneEditor {
         themeSel.add(new Option('Meadow Land', 'meadow'));
         themeSel.add(new Option('Sea Shallows', 'shallows'));
         themeSel.add(new Option('Glass Salt-Flats', 'saltflats'));
+        themeSel.add(new Option('Sunken Valley', 'valley'));
         const createRow = this.el('div', 'lt-row');
         createRow.append(
             themeSel,
@@ -543,7 +561,7 @@ export class SceneEditor {
         const moonCard = this.el('div', 'lt-card');
         moonCard.append(this.textEl('span', 'lt-label', 'Moon Level'));
         const moonGrid = this.el('div', 'lt-grid-3');
-        for (const lv of [1, 2, 3] as const) {
+        for (const lv of [1, 2, 3, 4] as const) {
             const b = this.btn(`Lv ${lv}`, 'lt-btn', () => {
                 this.deps.setMoonLevel?.(lv);
                 this.syncMoonLevelUi();
@@ -871,16 +889,54 @@ export class SceneEditor {
     private syncZoneDropdowns(): void {
         const zones = this.deps.getZones();
         const curId = this.deps.getZone()?.id ?? '';
-        this.zoneSelect.innerHTML = '';
-        this.exitZoneSelect.innerHTML = '';
-        this.spawnFromSelect.innerHTML = '';
-        for (const z of zones) {
-            this.zoneSelect.add(new Option(z.name, z.id));
-            if (z.id !== curId) {
-                this.exitZoneSelect.add(new Option(z.name, z.id));
-                this.spawnFromSelect.add(new Option(z.name, z.id));
+        const classifyZoneArea = (id: string): string => {
+            if (id === 'terraceMeadow' || id === 'openShallows') return 'Terrace Meadow & Shallows';
+            if (id.startsWith('coral_isle')) return 'Coral Isle';
+            if (id.startsWith('glass_flats')) return 'Glass Flats';
+            if (
+                id === 'southern_current' ||
+                id === 'valley_bell_islet' ||
+                id.startsWith('sunken_')
+            ) {
+                return 'Sunken Valley';
             }
-        }
+            return 'Other Zones';
+        };
+        const areaOrder = [
+            'Terrace Meadow & Shallows',
+            'Coral Isle',
+            'Glass Flats',
+            'Sunken Valley',
+            'Other Zones',
+        ] as const;
+
+        const populateGroupedZones = (
+            select: HTMLSelectElement,
+            list: readonly { readonly id: string; readonly name: string }[],
+        ): void => {
+            select.innerHTML = '';
+            const buckets = new Map<string, Array<{ readonly id: string; readonly name: string }>>();
+            for (const area of areaOrder) buckets.set(area, []);
+            for (const z of list) {
+                buckets.get(classifyZoneArea(z.id))?.push(z);
+            }
+            for (const area of areaOrder) {
+                const items = buckets.get(area);
+                if (!items || items.length === 0) continue;
+                items.sort((a, b) => a.name.localeCompare(b.name));
+                const og = document.createElement('optgroup');
+                og.label = area;
+                for (const z of items) {
+                    og.appendChild(new Option(z.name, z.id));
+                }
+                select.appendChild(og);
+            }
+        };
+
+        const otherZones = zones.filter((z) => z.id !== curId);
+        populateGroupedZones(this.zoneSelect, zones);
+        populateGroupedZones(this.exitZoneSelect, otherZones);
+        populateGroupedZones(this.spawnFromSelect, otherZones);
         this.zoneSelect.value = curId;
         this.syncFogThicknessUi(this.deps.getZone()?.terrain?.fogThickness ?? 0);
     }

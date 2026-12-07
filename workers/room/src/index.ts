@@ -784,6 +784,12 @@ export class IslandRoom extends DurableObject<Env> {
 
             case 'world_tide': {
                 if (typeof msg.highTide !== 'boolean' || !Array.isArray(msg.toUserIds)) return;
+                const tideLevel =
+                    msg.tideLevel === 'high' || msg.tideLevel === 'low' || msg.tideLevel === 'deep'
+                        ? msg.tideLevel
+                        : msg.highTide
+                          ? 'high'
+                          : 'low';
                 const recipientIds = new Set(
                     msg.toUserIds
                         .filter((id): id is string => typeof id === 'string' && id !== session.userId)
@@ -793,7 +799,8 @@ export class IslandRoom extends DurableObject<Env> {
                 this.sendToUsers(recipientIds, {
                     type: 'world_tide',
                     fromUserId: session.userId,
-                    highTide: msg.highTide,
+                    highTide: tideLevel === 'high',
+                    tideLevel,
                 });
                 break;
             }

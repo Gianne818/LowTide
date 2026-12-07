@@ -20,6 +20,18 @@ export const GLASS_FLATS_ZONES: readonly ZoneId[] = [
     'glass_flats_zenith',
 ];
 
+export const SUNKEN_VALLEY_ZONES: readonly ZoneId[] = [
+    'valley_bell_islet',
+    'sunken_paddies',
+    'sunken_village_edge',
+    'sunken_hamlet',
+    'sunken_canal',
+    'sunken_schoolyard',
+    'sunken_sluice',
+    'sunken_cedar_ridge',
+    'sunken_valley_heart',
+];
+
 const WOODS_ATMOSPHERE_OVERRIDES: Partial<Record<ZoneId, TimePaletteOverride>> = {
     coral_isle_inner_woods: { fireflies: 0, fogDensity: 0.011 },
     coral_isle_woods: { fireflies: 0, fogDensity: 0.014 },
@@ -29,6 +41,15 @@ const WOODS_ATMOSPHERE_OVERRIDES: Partial<Record<ZoneId, TimePaletteOverride>> =
     glass_flats_west_wing: { fireflies: 0, fogDensity: 0.0085 },
     glass_flats_east_wing: { fireflies: 0, fogDensity: 0.0085 },
     glass_flats_zenith: { fireflies: 0, fogDensity: 0.007 },
+    valley_bell_islet: { fireflies: 0, fogDensity: 0.0085 },
+    sunken_paddies: { fireflies: 0, fogDensity: 0.0095 },
+    sunken_village_edge: { fireflies: 0, fogDensity: 0.0095 },
+    sunken_hamlet: { fireflies: 0, fogDensity: 0.0105 },
+    sunken_canal: { fireflies: 0, fogDensity: 0.0105 },
+    sunken_schoolyard: { fireflies: 0, fogDensity: 0.009 },
+    sunken_sluice: { fireflies: 0, fogDensity: 0.011 },
+    sunken_cedar_ridge: { fireflies: 0, fogDensity: 0.011 },
+    sunken_valley_heart: { fireflies: 0, fogDensity: 0.0115 },
 };
 
 export interface CustomZoneData extends PlacedZoneFile {
@@ -47,6 +68,13 @@ function makeBaseHeight(theme: TerrainTheme): (x: number, z: number) => number {
             const r = Math.hypot(x / 9.5, z / 9.5);
             const undulation = 0.025 * Math.sin(x * 0.45) * Math.cos(z * 0.45);
             return Math.max(-1.05, 0.95 * Math.exp(-r * r * 1.45) - 0.48 + undulation);
+        };
+    }
+    if (theme === 'valley') {
+        return (x: number, z: number): number => {
+            const r = Math.hypot(x / 9.8, z / 9.2);
+            const undulation = 0.04 * Math.sin(x * 0.5) * Math.cos(z * 0.48);
+            return Math.max(-1.45, 1.35 * Math.exp(-r * r * 1.25) - 0.95 + undulation);
         };
     }
     const peak = theme === 'sand' ? 1.15 : 1.45;
@@ -122,6 +150,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
 
             const isCoralWoods = CORAL_WOODS_ZONES.includes(data.id);
             const isGlassFlats = GLASS_FLATS_ZONES.includes(data.id);
+            const isSunkenValley = SUNKEN_VALLEY_ZONES.includes(data.id);
             const placedProps = mountPlacedProps(root, data, terrain.getHeight, ctx, {
                 lanternZoneId: data.id,
                 onLanternToggled: (lanternId, isNowLit) => {
@@ -152,7 +181,9 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                     ? () => ctx.getGlassLanternProgress?.() ?? { lit: 0, total: 0 }
                     : isCoralWoods
                       ? () => ctx.getCoralLanternProgress?.() ?? { lit: 0, total: 0 }
-                      : undefined,
+                      : isSunkenValley
+                        ? () => ctx.getValleyLanternProgress?.(data.id) ?? { lit: 0, total: 0 }
+                        : undefined,
                 getPavilionAnchor: placedProps.getPavilionAnchor,
                 getNearestLitLantern: (px, pz) => placedProps.getNearestLitLantern(px, pz),
                 navigation: {

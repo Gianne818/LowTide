@@ -215,6 +215,7 @@ export class MoonGuideWisp {
     private emergeAge = -1;
     private abilityWaveAge = -1;
     private abilityWaveStartY = 0;
+    private abilityWaveDeep = false;
     private showerAge = -1;
     private glideAge = -1;
     private readonly abilityOrigin = new THREE.Vector3();
@@ -233,7 +234,7 @@ export class MoonGuideWisp {
     private elapsed = 0;
     private mode: 'hidden' | 'guide' | 'companion' | 'cinematic' | 'ability' = 'hidden';
     private companionEnabled = false;
-    private moonLevel: 1 | 2 | 3 = 1;
+    private moonLevel: 1 | 2 | 3 | 4 = 1;
     private quality: GraphicsQuality = 'high';
     private vanishTimer = -1;
     private vanishBaseScale = 0.78;
@@ -697,7 +698,7 @@ export class MoonGuideWisp {
         return this.mode === 'cinematic';
     }
 
-    public setMoonLevel(level: 1 | 2 | 3): void {
+    public setMoonLevel(level: 1 | 2 | 3 | 4): void {
         this.moonLevel = level;
         this.lv2Ring.scale.setScalar(level >= 2 ? 1 : 0.0001);
         (this.lv2Ring.material as THREE.MeshBasicMaterial).opacity = level >= 2 ? 0.72 : 0;
@@ -714,7 +715,7 @@ export class MoonGuideWisp {
         this.emergeGroup.position.copy(origin);
     }
 
-    public setCompanionActive(active: boolean, level?: 1 | 2 | 3): void {
+    public setCompanionActive(active: boolean, level?: 1 | 2 | 3 | 4): void {
         if (level) this.setMoonLevel(level);
         this.companionEnabled = active;
         if (active && this.mode === 'hidden') {
@@ -978,7 +979,11 @@ export class MoonGuideWisp {
         }
     }
 
-    public triggerAbilityEffect(kind: MoonAbilityKind, targetPos: THREE.Vector3): void {
+    public triggerAbilityEffect(
+        kind: MoonAbilityKind,
+        targetPos: THREE.Vector3,
+        options?: { readonly deep?: boolean },
+    ): void {
         if (
             !this.getWorldPosition(this.abilityOrigin) ||
             this.abilityOrigin.distanceToSquared(targetPos) > 100
@@ -987,6 +992,8 @@ export class MoonGuideWisp {
         }
         if (kind === 'tide') {
             const alreadyOut = this.isCurrentlyVisible();
+            this.abilityWaveDeep = Boolean(options?.deep);
+            this.abilityWaveMat.color.setHex(this.abilityWaveDeep ? 0x3ce6cc : 0x7cf7e4);
             this.abilityCastOrigin.copy(this.abilityOrigin);
             this.mode = 'ability';
             this.active = false;
@@ -1059,13 +1066,15 @@ export class MoonGuideWisp {
                 this.abilityWaveMesh.scale.setScalar(0.001);
             } else {
                 const ease = 1 - Math.pow(1 - t, 2.4);
-                this.abilityWaveMesh.scale.setScalar(0.25 + ease * 24.0);
+                const maxRadius = this.abilityWaveDeep ? 31.0 : 24.0;
+                this.abilityWaveMesh.scale.setScalar(0.25 + ease * maxRadius);
                 this.abilityWaveMesh.position.y = THREE.MathUtils.lerp(
                     this.abilityWaveStartY,
-                    Math.max(0.55, this.abilityWaveStartY - 1.6),
+                    Math.max(this.abilityWaveDeep ? -0.45 : 0.55, this.abilityWaveStartY - 1.6),
                     ease,
                 );
-                this.abilityWaveMat.opacity = Math.sin(t * Math.PI) * 0.36 * (1 - t * 0.35);
+                const peakAlpha = this.abilityWaveDeep ? 0.46 : 0.36;
+                this.abilityWaveMat.opacity = Math.sin(t * Math.PI) * peakAlpha * (1 - t * 0.35);
             }
         }
 

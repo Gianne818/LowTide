@@ -5,7 +5,7 @@ import type {
     ZoneLanternPoint,
     ZoneTerrainHooks,
 } from '../zones/ZoneTypes';
-import { CORAL_WOODS_ZONES, GLASS_FLATS_ZONES } from '../zones/customZone';
+import { CORAL_WOODS_ZONES, GLASS_FLATS_ZONES, SUNKEN_VALLEY_ZONES } from '../zones/customZone';
 import { makeSpecialBoatKey, SPECIAL_BOAT_STOPS } from './specialBoatQuest';
 import { LANTERN_PLACEMENTS } from '../zones/terraceMeadow/layout';
 import { PAVILION_POS, PIER_CONFIG, PIER_MATH } from '../zones/terraceMeadow/terrain';
@@ -17,10 +17,12 @@ export interface QuestContext {
     readonly waterWalkUnlocked: boolean;
     readonly coralTeleportUnlocked: boolean;
     readonly glassFlatsTeleportUnlocked: boolean;
+    readonly valleyTeleportUnlocked?: boolean;
     readonly coralIsleReached: boolean;
     readonly woodsFogClearActive: boolean;
-    readonly moonLevel: 1 | 2 | 3;
+    readonly moonLevel: 1 | 2 | 3 | 4;
     readonly lunarShardCollected: boolean;
+    readonly valleyBellReady?: boolean;
     readonly playerX: number;
     readonly playerZ: number;
     readonly isLanternLit: (zoneId: ZoneId, lanternId: string) => boolean;
@@ -30,6 +32,7 @@ export interface QuestContext {
     readonly getTransitionPointTo: (targetZone: ZoneId) => { readonly x: number; readonly z: number } | null;
     readonly coralWisps?: { readonly collected: number; readonly offered: number; readonly required: number };
     readonly glassWisps?: { readonly collected: number; readonly offered: number; readonly required: number };
+    readonly valleyWisps?: { readonly collected: number; readonly offered: number; readonly required: number };
     readonly resolveNearestWispTarget?: () => QuestTarget | null;
     readonly isSpecialBoatPlayer?: boolean;
     readonly specialBoatStarted?: boolean;
@@ -673,6 +676,40 @@ const TERRAIN_QUEST_DEFINITIONS: readonly QuestDefinition[] = [
                 poeticHint: 'Ascend the Moon at a Shrine',
                 guidedMilestone:
                     'Offer Glass Flats wisps at a Shrine to awaken Moon Level 3 and Lunar Glide.',
+                canGuide: false,
+                resolveTarget: () => null,
+            };
+        },
+    },
+    {
+        id: 'sunken_valley_journey',
+        evaluate(ctx) {
+            if (ctx.moonLevel !== 3) return null;
+            const inValley =
+                ctx.activeZoneId === 'southern_current' || SUNKEN_VALLEY_ZONES.includes(ctx.activeZoneId);
+            const offered = ctx.valleyWisps?.offered ?? 0;
+            const required = ctx.valleyWisps?.required ?? 12;
+            const ready = offered >= required && Boolean(ctx.valleyBellReady);
+            if (ready) {
+                return {
+                    id: 'moon_level_4_ascension',
+                    title: 'Heart of the Valley',
+                    poeticHint: 'Pray at the Valley Shrine',
+                    guidedMilestone:
+                        'Offer the gathered soul wisps and pray at the Level 5 Valley Shrine to awaken Moon Level 4.',
+                    canGuide: false,
+                    resolveTarget: () => null,
+                };
+            }
+            return {
+                id: 'sunken_valley_journey',
+                title: 'Currents From the South',
+                poeticHint: inValley
+                    ? 'Kindle lanterns & ring each Watchtower Bell'
+                    : 'Follow the southern current from Open Shallows',
+                guidedMilestone: inValley
+                    ? 'Use Lunar Glide and Bamboo Spring Arches to reach Watchtower Bells, expose submerged ruins, and gather lingering soul wisps.'
+                    : 'Inspect the waterlogged satchel in Open Shallows and cross the southern current with Lunar Glide.',
                 canGuide: false,
                 resolveTarget: () => null,
             };

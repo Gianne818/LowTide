@@ -1,9 +1,9 @@
 # LowTide — Game Design Document
 
-**Version:** 0.1 · **Updated:** 2026-12-02 · [Features](#feature-index) · [Milestones](#milestones) · [Decisions](#decisions) · [Change log](#change-log) · [Architecture](ARCHITECTURE.md)
+**Version:** 0.3 · **Updated:** 2026-12-08 · [Features](#feature-index) · [Milestones](#milestones) · [Decisions](#decisions) · [Change log](#change-log) · [Architecture](ARCHITECTURE.md)
 
 ## Summary
-You play as the Wanderer exploring a flooded coastal valley where tides reshape paths between meadows, shallow reefs, and pine groves. Lighting stone lanterns awakens ancient pavilion blessings to walk on water, while weathered torii gates reclaim that gift. There is no combat or fail state — you move at your own pace, collect Field Journal moments, skim pebbles, sit at quiet viewpoints, and watch the day turn to rain and starlight.
+You play as the Wanderer exploring a flooded coastal valley where tides reshape paths between meadows, shallow reefs, pine groves, and sunken countryside ruins. Long ago, the people of the valley desired the moon; the moon fell into the earth, and its immense gravity pulled the tides permanently high across the basin, submerging the valley and everyone in it — leaving behind their lingering souls as drifting wisps. Lighting stone lanterns awakens ancient blessings to walk on water, while weathered torii gates reclaim that gift. There is no combat or fail state — you move at your own pace, collect Field Journal moments, skim pebbles, sit at quiet viewpoints, and watch the day turn to rain and starlight.
 
 | | |
 |---|---|
@@ -46,6 +46,7 @@ Explore zone shoreline & paths → Interact (lanterns, bells, wildlife, benches)
 | Unified multi-zone lantern tracking | idea | M4 | Shared lantern total across Coral Isle Woods / Woods 2 / Woods 3 (explicitly deferred while single-zone tracking stabilized) | — |
 | Remaining builtin zones (`sunkenMarket`, `rainwoodGrove`, `glassFlats`, `sanctuary`) | cut | later | Original `BuiltinZoneId` stubs superseded by custom JSON Coral Isle zones via Scene Editor (D-002) | — |
 | Glass Flats & Moon Level 3 (Stage 2) | implemented | later | 8-zone Stage 2 expansion (`coral_isle_threshold` Torii funnel beach -> `glass_flats_shallows` sea crossing -> `glass_flats_beach` -> `5` hub-and-spoke `saltflats` zones framed for fixed camera at `0.9x`–`1.0x`), organic coastlines, Mirage Bridges, Tidepool Mirror resets, `12` Mirror Lanterns, `12` Wisps + `1` Lunar Shard, ScryingCrystal screen sharing, Glass Kalimba, and Moon Lv3 (`Lunar Glide`, `Tidewalk Mastery`, `Nocturnal Resonance`) | [design](features/glass-flats/design.md) |
+| The Sunken Valley & Moon Level 4 (Stage 3 / Area 4) | idea | later | 9-zone flooded rural countryside valley south of `openShallows` (`southern_current` -> `valley_bell_islet` -> 5 descending levels across 7 valley zones), naturally terrain-gated for Lunar Glide, featuring **Watchtower Bells** (3-state room-synced Deep Tide Shift), **Springy Bamboo Arches**, 5 everyday artifacts with spectral memory apparitions (Artifact 5 unlocks a Pocket Console slot in Customizations), a Level 3 Teleportation Pavilion, a Level 5 **Valley Shrine** (using soul-wisps), and **Moon Lv4** (Deep Tide Shift anywhere + 10s CD, 1m Tidewalker CD, 1:30m Lunar Glide CD / 1m duration) | [design](features/sunken-valley/design.md) |
 
 ## Milestones
 *Where we are right now: **M1–M3 are implemented**; the codebase pivoted from TypeScript-only zones to Scene Editor JSON zones (Coral Isle), so **M4** is active now.*
@@ -68,6 +69,7 @@ Explore zone shoreline & paths → Interact (lanterns, bells, wildlife, benches)
 | D-006 | 2026-12-02 | Run a continuous 4-min/phase diurnal cycle (`morning` -> `golden` -> `dusk` -> `night`) with independent random rain instead of treating `drizzle` as a time phase | Keep `drizzle` as 5th discrete time mode in manual cycle | Lets rain happen naturally at any hour including night without halting time flow | [day-night-weather](features/day-night-weather/design.md) |
 | D-007 | 2026-12-02 | Mobile joystick ring fades out after 4 s with top HUD while lower-left region keeps floating drag origin; re-shows on viewport tap | Persistent visible thumbstick circle | Reduces screen clutter on small mobile viewports without losing blind touch control | [Architecture](ARCHITECTURE.md) |
 | D-008 | 2026-12-02 | Use Sunmotes (day/dusk wisps, no rain spawns) + Night Starlight as 2-tier currencies spent at Forest Shrines for cosmetics, instruments & **online player friendships**, keeping starter Keepsakes free | Lock current 4 cloaks/hairstyles behind paywall or make friendships NPC-only | Preserves existing cosmetics while anchoring Shrines as the hub for outfits, instruments, and real-player multiplayer bonds | [Architecture](ARCHITECTURE.md) |
+| D-009 | 2026-12-08 | Model Area 4's drastic tide shift as a room-shared temporary 3rd live tide state (`'high'` / `'low'` / `'deep'`) synced via `world_tide` to friends, while saving unlocked Watchtower Bells per-player and gating entry via Lunar Glide terrain gaps rather than invisible walls | Per-zone permanent water overrides or hard quest walls at `openShallows` | Avoids multiplayer tide desyncs between friends at different progression steps and lets earlier players discover the southern current organically before mastering Lunar Glide | [sunken-valley](features/sunken-valley/design.md) |
 
 ## Open questions
 - **Assumptions to confirm:**
@@ -81,3 +83,4 @@ Explore zone shoreline & paths → Interact (lanterns, bells, wildlife, benches)
 ## Change log
 **0.1 (2026-12-02):** Initial post-pivot GDD and architecture baseline created from the live codebase; logged D-001 through D-007 and mapped M1–M5 status.
 **0.2 (2026-12-02):** Phase 1 ResourceSystem (`Sunmotes` + Night `Starlight`), Resource HUD, and Forest Shrine Offering modal landed; D-008 logged & updated for online player friendships.
+**0.3 (2026-12-08):** Added canonical flood origin lore (the fallen moon's gravity submerging the valley; wisps as lingering souls), logged D-009, and added Area 4 (**The Sunken Valley & Moon Level 4**) design specification.

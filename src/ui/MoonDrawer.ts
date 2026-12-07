@@ -16,12 +16,13 @@ export interface MoonDrawerCallbacks {
 }
 
 export interface MoonDrawerView {
-    readonly moonLevel: 1 | 2 | 3;
+    readonly moonLevel: 1 | 2 | 3 | 4;
     readonly waterWalkStatus: string;
     readonly carriedWisps: number;
     readonly offeredWisps: number;
     readonly requiredWisps: number;
     readonly lunarShardCollected: boolean;
+    readonly valleyReady?: boolean;
     readonly isNight: boolean;
     readonly canGuide: boolean;
     readonly guideCostStarlight?: number;
@@ -121,11 +122,13 @@ export class MoonDrawer {
     public render(view: MoonDrawerView): void {
         if (this.elSubtitle) {
             this.elSubtitle.textContent =
-                view.moonLevel >= 3
-                    ? 'Level 3 · Lunar Sovereign'
-                    : view.moonLevel >= 2
-                      ? 'Level 2 · Ascended Moon'
-                      : 'Level 1 · Coastal Companion';
+                view.moonLevel >= 4
+                    ? 'Level 4 · Deep Tide Sovereign'
+                    : view.moonLevel >= 3
+                      ? 'Level 3 · Lunar Sovereign'
+                      : view.moonLevel >= 2
+                        ? 'Level 2 · Ascended Moon'
+                        : 'Level 1 · Coastal Companion';
         }
         if (this.elBlessing) {
             this.elBlessing.textContent = view.waterWalkStatus;
@@ -143,13 +146,13 @@ export class MoonDrawer {
         }
         if (this.elOffered) {
             this.elOffered.textContent =
-                view.moonLevel >= 3
+                view.moonLevel >= 4
                     ? 'Ascended'
                     : `${view.offeredWisps} / ${view.requiredWisps}`;
         }
         if (this.elProgress) {
             const pct =
-                view.moonLevel >= 3
+                view.moonLevel >= 4
                     ? 100
                     : Math.max(
                           0,
@@ -161,9 +164,20 @@ export class MoonDrawer {
             this.elProgress.style.width = `${pct}%`;
         }
         if (this.elHint) {
-            if (view.moonLevel >= 3) {
+            if (view.moonLevel >= 4) {
                 this.elHint.textContent =
-                    'Lunar Glide, Tidewalk Mastery & Nocturnal Resonance are awakened. Touch Tidepool Mirrors to recharge.';
+                    'Deep Tide Shift (10s CD), Tidewalk (1m CD) & Extended Lunar Glide (1m / 1:30 CD) are awakened.';
+            } else if (view.moonLevel === 3) {
+                if (view.offeredWisps >= view.requiredWisps && view.valleyReady) {
+                    this.elHint.textContent =
+                        'Ready — pray at the Valley Shrine (Level 5) to awaken Moon Level 4.';
+                } else if (view.carriedWisps > 0) {
+                    this.elHint.textContent =
+                        'Offer gathered soul wisps at the Valley Shrine in the Heart of the Valley.';
+                } else {
+                    this.elHint.textContent =
+                        'Explore the Sunken Valley, ring all 5 Watchtower Bells, and gather soul wisps for the Valley Shrine.';
+                }
             } else if (view.moonLevel === 2) {
                 if (view.offeredWisps >= view.requiredWisps && view.lunarShardCollected) {
                     this.elHint.textContent = view.isNight

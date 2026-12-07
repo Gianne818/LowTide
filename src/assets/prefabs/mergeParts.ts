@@ -11,13 +11,17 @@ export interface MergePartSpec {
 /**
  * Merges static BufferGeometries into a single draw call and disposes owned sources.
  */
-export function mergeGeometryParts(parts: readonly MergePartSpec[]): THREE.BufferGeometry {
+export function mergeGeometryParts(
+    parts: readonly (MergePartSpec | THREE.BufferGeometry)[],
+): THREE.BufferGeometry {
     const transformed: THREE.BufferGeometry[] = [];
-    for (const part of parts) {
-        const g = part.geo.index ? part.geo.toNonIndexed() : part.geo.clone();
-        if (part.matrix) g.applyMatrix4(part.matrix);
+    for (const entry of parts) {
+        const isRaw = entry instanceof THREE.BufferGeometry;
+        const geo = isRaw ? entry : entry.geo;
+        const g = geo.index ? geo.toNonIndexed() : geo.clone();
+        if (!isRaw && entry.matrix) g.applyMatrix4(entry.matrix);
         transformed.push(g);
-        if (part.disposeSource !== false) part.geo.dispose();
+        if (isRaw || entry.disposeSource !== false) geo.dispose();
     }
     const merged = mergeGeometries(transformed, false);
     for (const g of transformed) g.dispose();

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import type { TideLevel } from '../environment/TideSystem';
 import type { ToastOptions } from '../ui/HudController';
-import type { InstrumentId, ShrineKind } from '../assets/palettes/cosmetics';
+import type { InstrumentId, ShrineKind, ValleyArtifactSpec } from '../assets/palettes/cosmetics';
 import type { CinematicSequenceSpec } from '../core/CinematicDirector';
 import type { TimeConfig, TimePaletteOverride } from '../assets/palettes/timePalettes';
 import type { Interactable } from '../entities/InteractableManager';
@@ -16,7 +17,7 @@ export type BuiltinZoneId =
 
 export type ZoneId = BuiltinZoneId | (string & {});
 
-export type TerrainTheme = 'sand' | 'meadow' | 'shallows' | 'saltflats';
+export type TerrainTheme = 'sand' | 'meadow' | 'shallows' | 'saltflats' | 'valley';
 
 export interface SpawnPoint {
     readonly x: number;
@@ -84,7 +85,9 @@ export interface ZoneBuildContext {
     toggleLantern(zoneId: ZoneId, lanternId: string): boolean;
     areAllLanternsLit(zoneId: ZoneId, lanternIds: readonly string[]): boolean;
     isHighTide(): boolean;
+    getTideLevel?: () => TideLevel;
     toggleTide(onCameraReady?: () => void): boolean;
+    setDeepTide?: (onCameraReady?: () => void) => TideLevel;
     hasWaterWalk(): boolean;
     unlockWaterWalk(): void;
     revokeWaterWalk(silent?: boolean): void;
@@ -105,17 +108,33 @@ export interface ZoneBuildContext {
     playDistantBird(volume: number, x?: number, z?: number): void;
     playJellyfishBounce?(x?: number, z?: number): void;
     playShrinePrayer?(x?: number, z?: number): void;
+    playWatchtowerBell?(x?: number, z?: number): void;
+    playBambooSpring?(x?: number, z?: number): void;
+    playDeepTideDrain?(): void;
+    playMemoryApparition?(x?: number, z?: number): void;
     openShrineModal?: (shrinePos?: { x: number; y: number; z: number }, shrineKind?: ShrineKind) => void;
     hasCoralTeleport?: () => boolean;
     hasGlassTeleport?: () => boolean;
+    hasValleyTeleport?: () => boolean;
     unlockCoralTeleport?: () => void;
     unlockGlassTeleport?: () => void;
+    unlockValleyTeleport?: () => void;
+    isValleyBellUnlocked?: (zoneId: ZoneId) => boolean;
+    onValleyBellRung?: (zoneId: ZoneId) => boolean;
+    onValleyArtifactInspected?: (
+        variant: ValleyArtifactSpec['id'],
+        x: number,
+        y: number,
+        z: number,
+        yaw: number,
+    ) => void;
     openTeleportMap?: () => void;
     getCoralLanternProgress?: () => LanternProgress;
     onCoralLanternToggled?: (zoneId: ZoneId, lanternId: string, isNowLit: boolean) => void;
     resetTidewalkCooldown?: (x?: number, z?: number) => void;
     getGlassLanternProgress?: () => LanternProgress;
     onGlassLanternToggled?: (zoneId: ZoneId, lanternId: string, isNowLit: boolean) => void;
+    getValleyLanternProgress?: (zoneId: ZoneId) => LanternProgress;
     hasLunarShard?: () => boolean;
     collectLunarShard?: () => void;
     isStillMirrorActive?: () => boolean;

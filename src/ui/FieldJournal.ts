@@ -1,3 +1,4 @@
+import { VALLEY_ARTIFACTS } from '../assets/palettes/cosmetics';
 import type { MomentEntry, ZoneId } from '../zones/ZoneTypes';
 
 export interface FieldJournalCallbacks {
@@ -14,6 +15,7 @@ export interface FieldJournalView {
     readonly zoneStarlightClaimed: boolean;
     readonly otherUnclaimedSunmotes: number;
     readonly otherUnclaimedStarlight: number;
+    readonly valleyArtifactsFound?: ReadonlySet<string>;
 }
 
 const SUNMOTE_ICON =
@@ -189,6 +191,31 @@ export class FieldJournal {
           `;
                 })
                 .join('');
+
+            const foundRelics = view.valleyArtifactsFound;
+            if (foundRelics && foundRelics.size > 0) {
+                const relicsHtml = VALLEY_ARTIFACTS.filter((a) => foundRelics.has(a.id))
+                    .map(
+                        (a) => `
+            <div class="rounded-xl p-3 border bg-[#7cf7e4]/8 border-[#7cf7e4]/25">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-medium text-[#eafffb]">${escapeHtml(a.title)}</span>
+                <span class="text-[10px] uppercase tracking-[0.12em] text-[#7cf7e4]/80 tabular-nums">Level ${a.level}</span>
+              </div>
+              <p class="text-[11px] leading-relaxed mt-1.5 text-white/75 italic">${escapeHtml(a.vignette)}</p>
+            </div>
+          `,
+                    )
+                    .join('');
+                if (relicsHtml) {
+                    this.elList.innerHTML += `
+            <div class="pt-2 mt-2 border-t border-white/10 space-y-2">
+              <div class="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7cf7e4]/80">Valley Relics (${foundRelics.size} / ${VALLEY_ARTIFACTS.length})</div>
+              ${relicsHtml}
+            </div>
+          `;
+                }
+            }
         }
     }
 }
