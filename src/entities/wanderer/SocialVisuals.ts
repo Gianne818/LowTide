@@ -41,6 +41,13 @@ export class FloatingBubble {
         this.mat.opacity = 1;
     }
 
+    public clear(): void {
+        this.persistent = false;
+        this.remaining = 0;
+        this.sprite.visible = false;
+        this.mat.opacity = 0;
+    }
+
     public setOfferBadge(label: string | null): void {
         if (!label) {
             if (this.persistent) {

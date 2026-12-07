@@ -469,6 +469,16 @@
         </form>
     </aside>
 
+    <div id="voice-room-pill"
+        class="fixed bottom-5 sm:bottom-6 left-4 sm:left-6 z-20 glass-pill rounded-2xl px-3 py-2 hidden items-center gap-2.5 max-w-[calc(100vw-2rem)] select-none">
+        <span class="w-2 h-2 rounded-full bg-emerald-300 shadow-[0_0_8px_#6ee7b7] shrink-0" aria-hidden="true"></span>
+        <div id="voice-pill-members" class="flex items-center gap-1.5 min-w-0 overflow-x-auto cozy-scroll"></div>
+        <button id="btn-voice-pill-mute" type="button"
+            class="hair-btn shrink-0 cursor-pointer">Mute</button>
+        <button id="btn-voice-pill-leave" type="button"
+            class="hair-btn shrink-0 cursor-pointer text-[#ffb4a2]">Leave</button>
+    </div>
+
     <div id="coop-banner"
         class="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-30 glass-drawer px-4 py-2.5 hidden items-center gap-3 max-w-[calc(100vw-2rem)]">
         <span id="coop-banner-text" class="text-xs sm:text-[13px] text-[#fcfaf5] font-medium truncate"></span>
@@ -1491,6 +1501,24 @@
                     class="friend-composer-input" />
                 <button type="submit" class="friend-btn is-primary shrink-0 cursor-pointer">Join</button>
             </form>
+        </div>
+
+        <div id="friends-mail-composer" class="hidden pb-4 mb-4 border-b border-white/8 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+                <span id="friends-mail-recipient" class="text-xs font-medium text-[#e9c983] truncate">Leave Mail</span>
+                <button id="btn-friends-mail-cancel" type="button" class="hair-btn shrink-0 cursor-pointer">
+                    Cancel
+                </button>
+            </div>
+            <input id="friends-mail-subject" type="text" maxlength="80" placeholder="Letter title…"
+                class="friend-composer-input w-full" />
+            <textarea id="friends-mail-body" rows="3" maxlength="500" placeholder="Write a note for their Inbox…"
+                class="friend-composer-input w-full resize-none leading-relaxed py-2"></textarea>
+            <div class="flex items-center justify-end gap-2">
+                <button id="btn-friends-mail-send" type="button" class="friend-btn is-primary cursor-pointer">
+                    Send Letter
+                </button>
+            </div>
         </div>
 
         <div id="friends-list" class="space-y-2"></div>

@@ -1,7 +1,15 @@
 import type { InboxCategoryEntry } from '../core/specialBoatQuest';
+import type { PlayerMailRecord } from '../net/supabaseClient';
 
 export interface InboxPanelCallbacks {
     readonly onReplayQuest: (questId: string) => void;
+    readonly onDeleteMail: (mailId: string) => Promise<void>;
+}
+
+function formatMailDate(iso: string): string {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 export class InboxPanel {
@@ -15,16 +23,19 @@ export class InboxPanel {
         this.callbacks = callbacks;
     }
 
-    public render(entries: readonly InboxCategoryEntry[]): void {
+    public render(
+        entries: readonly InboxCategoryEntry[],
+        mail: readonly PlayerMailRecord[] = [],
+    ): void {
         if (!this.elList || !this.elEmpty || !this.elSummary) return;
 
-        const totalNotes = entries.reduce((sum, e) => sum + e.notes.length, 0);
+        const totalNotes = entries.reduce((sum, e) => sum + e.notes.length, 0) + mail.length;
         this.elSummary.textContent =
-            entries.length === 0
+            totalNotes === 0
                 ? '0 archived'
-                : `${totalNotes} note${totalNotes === 1 ? '' : 's'}`;
+                : `${totalNotes} item${totalNotes === 1 ? '' : 's'}`;
 
-        if (entries.length === 0) {
+        if (entries.length === 0 && mail.length === 0) {
             this.elEmpty.classList.remove('hidden');
             this.elList.innerHTML = '';
             return;
@@ -32,6 +43,76 @@ export class InboxPanel {
 
         this.elEmpty.classList.add('hidden');
         this.elList.innerHTML = '';
+
+        for (const m of mail) {
+            const card = document.createElement('section');
+            card.className =
+                'rounded-2xl border border-white/12 bg-white/[0.04] overflow-hidden transition-colors';
+
+            const header = document.createElement('div');
+            header.className =
+                'p-4 flex flex-wrap items-start justify-between gap-3 border-b border-white/8';
+
+            const metaWrap = document.createElement('div');
+            metaWrap.className = 'min-w-0 flex-1';
+
+            const topMeta = document.createElement('div');
+            topMeta.className = 'flex flex-wrap items-center gap-2';
+
+            const senderBadge = document.createElement('span');
+            senderBadge.className =
+                'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium tracking-wide bg-[#e9c983]/15 text-[#f8e7be] border border-[#e9c983]/25';
+            senderBadge.textContent = `Letter · ${m.senderName}`;
+            topMeta.appendChild(senderBadge);
+
+            const dateStr = formatMailDate(m.createdAt);
+            if (dateStr) {
+                const dateBadge = document.createElement('span');
+                dateBadge.className = 'text-[11px] text-white/50 tabular-nums';
+                dateBadge.textContent = dateStr;
+                topMeta.appendChild(dateBadge);
+            }
+
+            if (!m.isRead) {
+                const newPill = document.createElement('span');
+                newPill.className =
+                    'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-[0.12em] bg-[#ffd83b]/18 text-[#ffe68a] border border-[#ffd83b]/30';
+                newPill.textContent = 'New';
+                topMeta.appendChild(newPill);
+            }
+
+            const title = document.createElement('h3');
+            title.className = 'serif-title text-[20px] font-medium text-[#fcfaf5] leading-snug mt-1.5';
+            title.textContent = m.subject;
+
+            metaWrap.append(topMeta, title);
+
+            const actions = document.createElement('div');
+            actions.className = 'flex items-center gap-2 shrink-0';
+
+            const deleteBtn = document.createElement('button');
+            deleteBtn.type = 'button';
+            deleteBtn.className = 'menu-action-btn';
+            deleteBtn.textContent = 'Delete';
+            deleteBtn.addEventListener('click', () => {
+                deleteBtn.disabled = true;
+                void this.callbacks.onDeleteMail(m.id);
+            });
+            actions.appendChild(deleteBtn);
+
+            header.append(metaWrap, actions);
+
+            const bodyWrap = document.createElement('div');
+            bodyWrap.className = 'p-3.5 sm:p-4 bg-black/15';
+            const body = document.createElement('p');
+            body.className =
+                'text-[13.5px] leading-relaxed text-[#f8f5ee]/90 whitespace-pre-wrap break-words';
+            body.textContent = m.body;
+            bodyWrap.appendChild(body);
+
+            card.append(header, bodyWrap);
+            this.elList.appendChild(card);
+        }
 
         for (const entry of entries) {
             const expanded = this.expandedIds.has(entry.id);
@@ -104,7 +185,7 @@ export class InboxPanel {
                 } else {
                     this.expandedIds.add(entry.id);
                 }
-                this.render(entries);
+                this.render(entries, mail);
             });
             actions.appendChild(toggleBtn);
 

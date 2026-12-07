@@ -148,26 +148,23 @@ export interface RoomPaperBoat {
 }
 
 interface StoredRoomWorldState {
-    lanterns: Record<string, string[]>;
-    woodsFogClearUntilMs: number;
-    stillMirrorUntilMs: number;
-    highTide?: boolean;
-    highTideSet?: boolean;
     scryProps?: Record<string, RoomScryProp>;
     paperBoats?: Record<string, RoomPaperBoat>;
 }
 
 const MAX_ROOM_PAPER_BOATS = 60;
+const VOICE_INVITE_TTL_MS = 60_000;
 
 export class IslandRoom extends DurableObject<Env> {
     private worldLoaded = false;
-    private readonly roomLanterns = new Map<string, Set<string>>();
     private readonly roomScryProps = new Map<string, RoomScryProp>();
     private readonly roomPaperBoats = new Map<string, RoomPaperBoat>();
-    private woodsFogClearUntilMs = 0;
-    private stillMirrorUntilMs = 0;
-    private highTide = true;
-    private highTideSet = false;
+    private readonly voiceRooms = new Map<string, Set<string>>();
+    private readonly userVoiceRoom = new Map<string, string>();
+    private readonly pendingVoiceInvites = new Map<
+        string,
+        { fromUserId: string; toUserId: string; createdAt: number }
+    >();
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
@@ -178,26 +175,6 @@ export class IslandRoom extends DurableObject<Env> {
         this.worldLoaded = true;
         const stored = await this.ctx.storage.get<StoredRoomWorldState>('worldState');
         if (!stored || typeof stored !== 'object') return;
-        if (stored.lanterns && typeof stored.lanterns === 'object') {
-            for (const [zId, ids] of Object.entries(stored.lanterns)) {
-                if (Array.isArray(ids)) {
-                    this.roomLanterns.set(
-                        zId.slice(0, 48),
-                        new Set(ids.filter((id): id is string => typeof id === 'string').slice(0, 64)),
-                    );
-                }
-            }
-        }
-        if (typeof stored.woodsFogClearUntilMs === 'number' && Number.isFinite(stored.woodsFogClearUntilMs)) {
-            this.woodsFogClearUntilMs = Math.max(0, stored.woodsFogClearUntilMs);
-        }
-        if (typeof stored.stillMirrorUntilMs === 'number' && Number.isFinite(stored.stillMirrorUntilMs)) {
-            this.stillMirrorUntilMs = Math.max(0, stored.stillMirrorUntilMs);
-        }
-        if (typeof stored.highTide === 'boolean') {
-            this.highTide = stored.highTide;
-            this.highTideSet = stored.highTideSet ?? true;
-        }
         if (stored.scryProps && typeof stored.scryProps === 'object') {
             for (const [uid, p] of Object.entries(stored.scryProps)) {
                 if (
@@ -232,29 +209,7 @@ export class IslandRoom extends DurableObject<Env> {
         }
     }
 
-    private getWorldSnapshot(now: number): {
-        lanterns: Record<string, string[]>;
-        woodsFogClearRemainingMs: number;
-        stillMirrorRemainingMs: number;
-        highTide?: boolean;
-    } {
-        const lanterns: Record<string, string[]> = {};
-        for (const [zId, set] of this.roomLanterns.entries()) {
-            if (set.size > 0) lanterns[zId] = [...set];
-        }
-        return {
-            lanterns,
-            woodsFogClearRemainingMs: Math.max(0, this.woodsFogClearUntilMs - now),
-            stillMirrorRemainingMs: Math.max(0, this.stillMirrorUntilMs - now),
-            ...(this.highTideSet ? { highTide: this.highTide } : {}),
-        };
-    }
-
     private async saveWorldState(): Promise<void> {
-        const lanterns: Record<string, string[]> = {};
-        for (const [zId, set] of this.roomLanterns.entries()) {
-            if (set.size > 0) lanterns[zId] = [...set];
-        }
         const scryProps: Record<string, RoomScryProp> = {};
         for (const [uid, p] of this.roomScryProps.entries()) {
             scryProps[uid] = p;
@@ -264,14 +219,66 @@ export class IslandRoom extends DurableObject<Env> {
             paperBoats[bid] = b;
         }
         await this.ctx.storage.put('worldState', {
-            lanterns,
-            woodsFogClearUntilMs: this.woodsFogClearUntilMs,
-            stillMirrorUntilMs: this.stillMirrorUntilMs,
-            highTide: this.highTide,
-            highTideSet: this.highTideSet,
             scryProps,
             paperBoats,
         });
+    }
+
+    private getSessionByUserId(userId: string): PlayerSession | null {
+        for (const ws of this.ctx.getWebSockets()) {
+            const att = this.readAttachment(ws);
+            if (att?.userId === userId) return att;
+        }
+        return null;
+    }
+
+    private pruneExpiredVoiceInvites(now: number): void {
+        for (const [inviteId, entry] of this.pendingVoiceInvites.entries()) {
+            if (now - entry.createdAt > VOICE_INVITE_TTL_MS) {
+                this.pendingVoiceInvites.delete(inviteId);
+            }
+        }
+    }
+
+    private broadcastVoiceRoomState(voiceRoomId: string): void {
+        const memberIds = this.voiceRooms.get(voiceRoomId);
+        if (!memberIds || memberIds.size === 0) return;
+        const members: Array<{ userId: string; displayName: string }> = [];
+        for (const uid of memberIds) {
+            const s = this.getSessionByUserId(uid);
+            if (s) {
+                members.push({ userId: s.userId, displayName: s.displayName });
+            }
+        }
+        this.sendToUsers(memberIds, {
+            type: 'voice_room_state',
+            voiceRoomId,
+            members,
+        });
+    }
+
+    private removeUserFromVoiceRoom(userId: string): void {
+        const voiceRoomId = this.userVoiceRoom.get(userId);
+        if (!voiceRoomId) return;
+        this.userVoiceRoom.delete(userId);
+        const memberIds = this.voiceRooms.get(voiceRoomId);
+        if (!memberIds) return;
+        memberIds.delete(userId);
+
+        if (memberIds.size <= 1) {
+            for (const lastId of memberIds) {
+                this.userVoiceRoom.delete(lastId);
+                this.sendToUser(lastId, {
+                    type: 'voice_room_state',
+                    voiceRoomId: null,
+                    members: [],
+                    endedReason: 'peer_left',
+                });
+            }
+            this.voiceRooms.delete(voiceRoomId);
+            return;
+        }
+        this.broadcastVoiceRoomState(voiceRoomId);
     }
 
     async fetch(request: Request): Promise<Response> {
@@ -300,6 +307,7 @@ export class IslandRoom extends DurableObject<Env> {
         }
 
         if (existingForUser) {
+            this.removeUserFromVoiceRoom(userId);
             try {
                 existingForUser.close(4000, 'Replaced by new connection');
             } catch {
@@ -367,7 +375,6 @@ export class IslandRoom extends DurableObject<Env> {
                 serverNow: now,
                 self: session,
                 players,
-                world: this.getWorldSnapshot(now),
                 scryProps: [...this.roomScryProps.values()],
                 paperBoats: [...this.roomPaperBoats.values()],
             }),
@@ -610,30 +617,138 @@ export class IslandRoom extends DurableObject<Env> {
                 break;
             }
 
+            case 'voice_invite': {
+                if (typeof msg.toUserId !== 'string' || typeof msg.inviteId !== 'string') return;
+                const toUserId = msg.toUserId;
+                const inviteId = msg.inviteId.slice(0, 64);
+                if (!toUserId || toUserId === session.userId || !inviteId) return;
+                if (!this.getSessionByUserId(toUserId)) return;
+                const now = Date.now();
+                this.pruneExpiredVoiceInvites(now);
+                this.pendingVoiceInvites.set(inviteId, {
+                    fromUserId: session.userId,
+                    toUserId,
+                    createdAt: now,
+                });
+                this.sendToUser(toUserId, {
+                    type: 'voice_invite',
+                    fromUserId: session.userId,
+                    fromName: session.displayName,
+                    inviteId,
+                });
+                break;
+            }
+
+            case 'voice_cancel': {
+                if (typeof msg.toUserId !== 'string' || typeof msg.inviteId !== 'string') return;
+                const inviteId = msg.inviteId.slice(0, 64);
+                this.pendingVoiceInvites.delete(inviteId);
+                this.sendToUser(msg.toUserId, {
+                    type: 'voice_cancel',
+                    fromUserId: session.userId,
+                    inviteId,
+                });
+                break;
+            }
+
+            case 'voice_response': {
+                if (typeof msg.toUserId !== 'string' || typeof msg.inviteId !== 'string') return;
+                const inviterId = msg.toUserId;
+                const inviteId = msg.inviteId.slice(0, 64);
+                const accepted = Boolean(msg.accepted);
+                const pending = this.pendingVoiceInvites.get(inviteId);
+                if (
+                    pending &&
+                    (pending.fromUserId !== inviterId || pending.toUserId !== session.userId)
+                ) {
+                    return;
+                }
+                this.pendingVoiceInvites.delete(inviteId);
+                this.sendToUser(inviterId, {
+                    type: 'voice_response',
+                    fromUserId: session.userId,
+                    inviteId,
+                    accepted,
+                });
+                if (!accepted) break;
+                if (!this.getSessionByUserId(inviterId)) break;
+
+                let voiceRoomId = this.userVoiceRoom.get(inviterId);
+                if (!voiceRoomId) {
+                    voiceRoomId = `vr_${crypto.randomUUID().slice(0, 8)}`;
+                    const set = new Set<string>([inviterId]);
+                    this.voiceRooms.set(voiceRoomId, set);
+                    this.userVoiceRoom.set(inviterId, voiceRoomId);
+                }
+
+                const prevRoom = this.userVoiceRoom.get(session.userId);
+                if (prevRoom && prevRoom !== voiceRoomId) {
+                    this.removeUserFromVoiceRoom(session.userId);
+                }
+
+                const targetRoom = this.voiceRooms.get(voiceRoomId);
+                if (targetRoom) {
+                    targetRoom.add(session.userId);
+                    this.userVoiceRoom.set(session.userId, voiceRoomId);
+                    this.broadcastVoiceRoomState(voiceRoomId);
+                }
+                break;
+            }
+
+            case 'voice_leave': {
+                this.removeUserFromVoiceRoom(session.userId);
+                this.sendToUser(session.userId, {
+                    type: 'voice_room_state',
+                    voiceRoomId: null,
+                    members: [],
+                });
+                break;
+            }
+
+            case 'mail_notify': {
+                if (typeof msg.toUserId !== 'string' || msg.toUserId === session.userId) return;
+                this.sendToUser(msg.toUserId, {
+                    type: 'mail_notify',
+                    fromUserId: session.userId,
+                    fromName: session.displayName,
+                });
+                break;
+            }
+
             case 'world_lantern': {
-                if (typeof msg.zoneId !== 'string' || typeof msg.lanternId !== 'string') return;
-                await this.ensureWorldState();
+                if (
+                    typeof msg.zoneId !== 'string' ||
+                    typeof msg.lanternId !== 'string' ||
+                    !Array.isArray(msg.toUserIds)
+                ) {
+                    return;
+                }
                 const zoneId = msg.zoneId.slice(0, 48);
                 const lanternId = msg.lanternId.slice(0, 64);
                 const lit = Boolean(msg.lit);
-                let set = this.roomLanterns.get(zoneId);
-                if (!set) {
-                    set = new Set();
-                    this.roomLanterns.set(zoneId, set);
-                }
-                if (lit) set.add(lanternId);
-                else set.delete(lanternId);
-                await this.saveWorldState();
-                this.broadcast(
-                    {
-                        type: 'world_lantern',
-                        fromUserId: session.userId,
-                        zoneId,
-                        lanternId,
-                        lit,
-                    },
-                    ws,
+                const recipientIds = new Set(
+                    msg.toUserIds
+                        .filter((id): id is string => typeof id === 'string' && id !== session.userId)
+                        .slice(0, MAX_PLAYERS),
                 );
+                if (recipientIds.size === 0) break;
+                const payload = JSON.stringify({
+                    type: 'world_lantern',
+                    fromUserId: session.userId,
+                    zoneId,
+                    lanternId,
+                    lit,
+                });
+                for (const peerWs of this.ctx.getWebSockets()) {
+                    const att = this.readAttachment(peerWs);
+                    if (att && recipientIds.has(att.userId) && att.zoneId === zoneId) {
+                        try {
+                            peerWs.send(payload);
+                        } catch {
+                            // Ignore dead socket
+                        }
+                    }
+                }
                 break;
             }
 
@@ -641,100 +756,45 @@ export class IslandRoom extends DurableObject<Env> {
                 if (
                     (msg.kind !== 'woodsFogClear' && msg.kind !== 'stillMirror') ||
                     typeof msg.remainingMs !== 'number' ||
-                    !Number.isFinite(msg.remainingMs)
+                    !Number.isFinite(msg.remainingMs) ||
+                    !Array.isArray(msg.toUserIds)
                 ) {
                     return;
                 }
-                await this.ensureWorldState();
                 const remainingMs = Math.max(0, Math.min(3_600_000, msg.remainingMs));
-                const nextUntil = Date.now() + remainingMs;
-                if (msg.kind === 'woodsFogClear') {
-                    this.woodsFogClearUntilMs = Math.max(this.woodsFogClearUntilMs, nextUntil);
-                } else {
-                    this.stillMirrorUntilMs = Math.max(this.stillMirrorUntilMs, nextUntil);
-                }
-                await this.saveWorldState();
-                this.broadcast(
-                    {
-                        type: 'world_blessing',
-                        fromUserId: session.userId,
-                        kind: msg.kind,
-                        remainingMs,
-                    },
-                    ws,
+                const recipientIds = new Set(
+                    msg.toUserIds
+                        .filter((id): id is string => typeof id === 'string' && id !== session.userId)
+                        .slice(0, MAX_PLAYERS),
                 );
+                if (recipientIds.size === 0) break;
+                this.sendToUsers(recipientIds, {
+                    type: 'world_blessing',
+                    fromUserId: session.userId,
+                    kind: msg.kind,
+                    remainingMs,
+                });
                 break;
             }
 
             case 'world_sync': {
-                await this.ensureWorldState();
-                let changed = false;
-                if (msg.lanterns && typeof msg.lanterns === 'object') {
-                    for (const [rawZone, rawIds] of Object.entries(msg.lanterns as Record<string, unknown>)) {
-                        if (!Array.isArray(rawIds)) continue;
-                        const zoneId = rawZone.slice(0, 48);
-                        let set = this.roomLanterns.get(zoneId);
-                        if (!set) {
-                            set = new Set();
-                            this.roomLanterns.set(zoneId, set);
-                        }
-                        for (const rawId of rawIds.slice(0, 64)) {
-                            if (typeof rawId !== 'string') continue;
-                            const id = rawId.slice(0, 64);
-                            if (!set.has(id)) {
-                                set.add(id);
-                                changed = true;
-                            }
-                        }
-                    }
-                }
-                const now = Date.now();
-                if (
-                    typeof msg.woodsFogClearRemainingMs === 'number' &&
-                    Number.isFinite(msg.woodsFogClearRemainingMs)
-                ) {
-                    const rem = Math.max(0, Math.min(3_600_000, msg.woodsFogClearRemainingMs));
-                    if (now + rem > this.woodsFogClearUntilMs + 1000) {
-                        this.woodsFogClearUntilMs = now + rem;
-                        changed = true;
-                    }
-                }
-                if (
-                    typeof msg.stillMirrorRemainingMs === 'number' &&
-                    Number.isFinite(msg.stillMirrorRemainingMs)
-                ) {
-                    const rem = Math.max(0, Math.min(3_600_000, msg.stillMirrorRemainingMs));
-                    if (now + rem > this.stillMirrorUntilMs + 1000) {
-                        this.stillMirrorUntilMs = now + rem;
-                        changed = true;
-                    }
-                }
-                if (!this.highTideSet && typeof msg.highTide === 'boolean') {
-                    this.highTide = msg.highTide;
-                    this.highTideSet = true;
-                    changed = true;
-                }
-                if (changed) {
-                    await this.saveWorldState();
-                    this.broadcast({ type: 'world_state', world: this.getWorldSnapshot(now) }, ws);
-                }
+                // Intentionally ignored: world progress never backfills between players on join.
                 break;
             }
 
             case 'world_tide': {
-                if (typeof msg.highTide !== 'boolean') return;
-                await this.ensureWorldState();
-                this.highTide = msg.highTide;
-                this.highTideSet = true;
-                await this.saveWorldState();
-                this.broadcast(
-                    {
-                        type: 'world_tide',
-                        fromUserId: session.userId,
-                        highTide: this.highTide,
-                    },
-                    ws,
+                if (typeof msg.highTide !== 'boolean' || !Array.isArray(msg.toUserIds)) return;
+                const recipientIds = new Set(
+                    msg.toUserIds
+                        .filter((id): id is string => typeof id === 'string' && id !== session.userId)
+                        .slice(0, MAX_PLAYERS),
                 );
+                if (recipientIds.size === 0) break;
+                this.sendToUsers(recipientIds, {
+                    type: 'world_tide',
+                    fromUserId: session.userId,
+                    highTide: msg.highTide,
+                });
                 break;
             }
 
@@ -841,6 +901,7 @@ export class IslandRoom extends DurableObject<Env> {
     }
 
     private async handleSessionDisconnect(ws: WebSocket, session: PlayerSession): Promise<void> {
+        this.removeUserFromVoiceRoom(session.userId);
         await this.ensureWorldState();
         if (this.roomScryProps.delete(session.userId)) {
             await this.saveWorldState();

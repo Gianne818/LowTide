@@ -54,6 +54,11 @@ export interface RoomWorldState {
     readonly highTide?: boolean;
 }
 
+export interface VoiceRoomMember {
+    readonly userId: string;
+    readonly displayName: string;
+}
+
 export type RoomConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'full' | 'error';
 
 export interface RoomClientCallbacks {
@@ -90,6 +95,15 @@ export interface RoomClientCallbacks {
     readonly onCoopResponse?: (fromUserId: string, interactionId: string, offerId: string, accepted: boolean) => void;
     readonly onCoopPlay?: (userA: string, userB: string, interactionId: string, zoneId: string) => void;
     readonly onRtcSignal?: (fromUserId: string, signal: unknown) => void;
+    readonly onVoiceInvite?: (fromUserId: string, fromName: string, inviteId: string) => void;
+    readonly onVoiceCancel?: (fromUserId: string, inviteId: string) => void;
+    readonly onVoiceResponse?: (fromUserId: string, inviteId: string, accepted: boolean) => void;
+    readonly onVoiceRoomState?: (
+        voiceRoomId: string | null,
+        members: readonly VoiceRoomMember[],
+        endedReason?: string,
+    ) => void;
+    readonly onMailNotify?: (fromUserId: string, fromName: string) => void;
     readonly onFriendshipUnlocked?: (fromUserId: string, nodeId: string) => void;
     readonly onWorldState?: (world: RoomWorldState) => void;
     readonly onWorldLantern?: (fromUserId: string, zoneId: string, lanternId: string, lit: boolean) => void;
@@ -250,6 +264,26 @@ export class RoomClient {
         this.sendRaw({ type: 'rtc_signal', toUserId, signal });
     }
 
+    public sendVoiceInvite(toUserId: string, inviteId: string): void {
+        this.sendRaw({ type: 'voice_invite', toUserId, inviteId });
+    }
+
+    public sendVoiceCancel(toUserId: string, inviteId: string): void {
+        this.sendRaw({ type: 'voice_cancel', toUserId, inviteId });
+    }
+
+    public sendVoiceResponse(toUserId: string, inviteId: string, accepted: boolean): void {
+        this.sendRaw({ type: 'voice_response', toUserId, inviteId, accepted });
+    }
+
+    public sendVoiceLeave(): void {
+        this.sendRaw({ type: 'voice_leave' });
+    }
+
+    public sendMailNotify(toUserId: string): void {
+        this.sendRaw({ type: 'mail_notify', toUserId });
+    }
+
     public sendFriendshipUnlocked(toUserId: string, nodeId: string): void {
         this.sendRaw({ type: 'friendship_unlocked', toUserId, nodeId });
     }
@@ -258,16 +292,25 @@ export class RoomClient {
         this.sendRaw({ type: 'world_sync', ...world });
     }
 
-    public sendWorldLantern(zoneId: string, lanternId: string, lit: boolean): void {
-        this.sendRaw({ type: 'world_lantern', zoneId, lanternId, lit });
+    public sendWorldLantern(
+        toUserIds: readonly string[],
+        zoneId: string,
+        lanternId: string,
+        lit: boolean,
+    ): void {
+        this.sendRaw({ type: 'world_lantern', toUserIds, zoneId, lanternId, lit });
     }
 
-    public sendWorldBlessing(kind: SharedBlessingKind, remainingMs: number): void {
-        this.sendRaw({ type: 'world_blessing', kind, remainingMs });
+    public sendWorldBlessing(
+        toUserIds: readonly string[],
+        kind: SharedBlessingKind,
+        remainingMs: number,
+    ): void {
+        this.sendRaw({ type: 'world_blessing', toUserIds, kind, remainingMs });
     }
 
-    public sendWorldTide(highTide: boolean): void {
-        this.sendRaw({ type: 'world_tide', highTide });
+    public sendWorldTide(toUserIds: readonly string[], highTide: boolean): void {
+        this.sendRaw({ type: 'world_tide', toUserIds, highTide });
     }
 
     public sendScryPropPlace(prop: Omit<RoomScryProp, 'ownerUserId' | 'ownerName'>): void {
@@ -519,6 +562,62 @@ export class RoomClient {
             case 'rtc_signal': {
                 if (typeof msg.fromUserId === 'string') {
                     this.callbacks.onRtcSignal?.(msg.fromUserId, msg.signal);
+                }
+                break;
+            }
+            case 'voice_invite': {
+                if (typeof msg.fromUserId === 'string' && typeof msg.inviteId === 'string') {
+                    this.callbacks.onVoiceInvite?.(
+                        msg.fromUserId,
+                        typeof msg.fromName === 'string' ? msg.fromName : 'Friend',
+                        msg.inviteId,
+                    );
+                }
+                break;
+            }
+            case 'voice_cancel': {
+                if (typeof msg.fromUserId === 'string' && typeof msg.inviteId === 'string') {
+                    this.callbacks.onVoiceCancel?.(msg.fromUserId, msg.inviteId);
+                }
+                break;
+            }
+            case 'voice_response': {
+                if (typeof msg.fromUserId === 'string' && typeof msg.inviteId === 'string') {
+                    this.callbacks.onVoiceResponse?.(
+                        msg.fromUserId,
+                        msg.inviteId,
+                        Boolean(msg.accepted),
+                    );
+                }
+                break;
+            }
+            case 'voice_room_state': {
+                const voiceRoomId = typeof msg.voiceRoomId === 'string' ? msg.voiceRoomId : null;
+                const rawMembers = Array.isArray(msg.members) ? msg.members : [];
+                const members: VoiceRoomMember[] = [];
+                for (const m of rawMembers) {
+                    if (m && typeof m === 'object') {
+                        const rec = m as Record<string, unknown>;
+                        if (typeof rec.userId === 'string') {
+                            members.push({
+                                userId: rec.userId,
+                                displayName:
+                                    typeof rec.displayName === 'string' ? rec.displayName : 'Friend',
+                            });
+                        }
+                    }
+                }
+                const endedReason =
+                    typeof msg.endedReason === 'string' ? msg.endedReason : undefined;
+                this.callbacks.onVoiceRoomState?.(voiceRoomId, members, endedReason);
+                break;
+            }
+            case 'mail_notify': {
+                if (typeof msg.fromUserId === 'string') {
+                    this.callbacks.onMailNotify?.(
+                        msg.fromUserId,
+                        typeof msg.fromName === 'string' ? msg.fromName : 'Friend',
+                    );
                 }
                 break;
             }

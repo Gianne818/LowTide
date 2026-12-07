@@ -51,6 +51,8 @@ export class FriendshipModal {
     private starlight = 0;
     private unlockedNodes = new Set<string>();
     private voiceConnected = false;
+    private inAnyVoiceRoom = false;
+    private voiceInvitePending = false;
     private muted = false;
     private busyNodeId: string | null = null;
     private readonly chatHistory = new Map<string, FriendChatEntry[]>();
@@ -95,6 +97,8 @@ export class FriendshipModal {
         starlight: number,
         voiceConnected: boolean,
         muted: boolean,
+        inAnyVoiceRoom = false,
+        voiceInvitePending = false,
     ): void {
         this.targetUserId = userId;
         this.targetDisplayName = displayName || 'Wanderer';
@@ -102,6 +106,8 @@ export class FriendshipModal {
         this.sunmotes = sunmotes;
         this.starlight = starlight;
         this.voiceConnected = voiceConnected;
+        this.inAnyVoiceRoom = inAnyVoiceRoom;
+        this.voiceInvitePending = voiceInvitePending;
         this.muted = muted;
         this.busyNodeId = null;
 
@@ -134,11 +140,26 @@ export class FriendshipModal {
         if (this.isOpen()) this.render();
     }
 
-    public syncVoiceState(userId: string, connected: boolean, muted: boolean): void {
+    public syncVoiceState(
+        userId: string,
+        connected: boolean,
+        muted: boolean,
+        inAnyVoiceRoom = connected,
+        voiceInvitePending = false,
+    ): void {
         if (this.targetUserId !== userId) return;
         this.voiceConnected = connected;
+        this.inAnyVoiceRoom = inAnyVoiceRoom;
+        this.voiceInvitePending = voiceInvitePending;
         this.muted = muted;
         this.syncVoiceUi();
+    }
+
+    public clearAllChats(): void {
+        this.chatHistory.clear();
+        if (this.isOpen() && this.targetUserId) {
+            this.renderChatLog();
+        }
     }
 
     public appendChat(userId: string, entry: FriendChatEntry): void {
@@ -388,8 +409,16 @@ export class FriendshipModal {
 
     private syncVoiceUi(): void {
         if (!this.btnVoice || !this.btnMute) return;
-        this.btnVoice.classList.toggle('selected', this.voiceConnected);
-        this.btnVoice.textContent = this.voiceConnected ? 'Leave Voice Chat' : 'Start Voice Chat';
+        this.btnVoice.classList.toggle('selected', this.voiceConnected || this.voiceInvitePending);
+        if (this.voiceConnected) {
+            this.btnVoice.textContent = 'Leave Voice Room';
+        } else if (this.voiceInvitePending) {
+            this.btnVoice.textContent = 'Cancel Voice Invite';
+        } else if (this.inAnyVoiceRoom) {
+            this.btnVoice.textContent = 'Invite to Voice Room';
+        } else {
+            this.btnVoice.textContent = 'Request Voice Chat';
+        }
         this.btnMute.classList.toggle('hidden', !this.voiceConnected);
         this.btnMute.classList.toggle('selected', this.muted);
         this.btnMute.textContent = this.muted ? 'Unmute' : 'Mute';

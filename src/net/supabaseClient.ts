@@ -24,6 +24,16 @@ export interface FriendSummary {
     readonly unlockedNodes: string[];
 }
 
+export interface PlayerMailRecord {
+    readonly id: string;
+    readonly senderId: string;
+    readonly senderName: string;
+    readonly subject: string;
+    readonly body: string;
+    readonly isRead: boolean;
+    readonly createdAt: string;
+}
+
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
 const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
 
@@ -339,5 +349,112 @@ export async function unlockFriendshipNode(
         };
     } catch (err) {
         return { error: err instanceof Error ? err.message : 'Unlock failed' };
+    }
+}
+
+export async function fetchPlayerMail(selfUserId: string): Promise<PlayerMailRecord[]> {
+    const sb = getSupabase();
+    if (!sb || !selfUserId) return [];
+    try {
+        const { data, error } = await sb
+            .from('player_mail')
+            .select('id, sender_id, subject, body, is_read, created_at')
+            .eq('recipient_id', selfUserId)
+            .order('created_at', { ascending: false })
+            .limit(50);
+
+        if (error || !data || data.length === 0) return [];
+
+        const senderIds = Array.from(
+            new Set(
+                data
+                    .map((row) => row.sender_id)
+                    .filter((id): id is string => typeof id === 'string' && id.length > 0),
+            ),
+        );
+        const nameMap = new Map<string, string>();
+        if (senderIds.length > 0) {
+            const { data: profs } = await sb
+                .from('profiles')
+                .select('id, display_name')
+                .in('id', senderIds);
+            for (const p of profs ?? []) {
+                if (typeof p.id === 'string') {
+                    nameMap.set(p.id, typeof p.display_name === 'string' && p.display_name ? p.display_name : 'Friend');
+                }
+            }
+        }
+
+        return data.map((row) => ({
+            id: String(row.id),
+            senderId: String(row.sender_id),
+            senderName: nameMap.get(String(row.sender_id)) ?? 'Friend',
+            subject: typeof row.subject === 'string' ? row.subject : 'Letter',
+            body: typeof row.body === 'string' ? row.body : '',
+            isRead: Boolean(row.is_read),
+            createdAt: typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
+        }));
+    } catch {
+        return [];
+    }
+}
+
+export async function sendPlayerMail(
+    recipientId: string,
+    subject: string,
+    body: string,
+): Promise<{ error: string | null }> {
+    const sb = getSupabase();
+    if (!sb) return { error: 'Sign in online to send mail.' };
+    const cleanSubject = subject.trim().slice(0, 80);
+    const cleanBody = body.trim().slice(0, 500);
+    if (!cleanSubject || !cleanBody) {
+        return { error: 'Please include both a title and a note.' };
+    }
+    try {
+        const { data: authData, error: authErr } = await sb.auth.getUser();
+        const senderId = authData.user?.id;
+        if (authErr || !senderId) {
+            return { error: 'Sign in online to send mail.' };
+        }
+        const { error } = await sb.from('player_mail').insert({
+            sender_id: senderId,
+            recipient_id: recipientId,
+            subject: cleanSubject,
+            body: cleanBody,
+        });
+        if (error) {
+            return { error: error.message };
+        }
+        return { error: null };
+    } catch (err) {
+        return { error: err instanceof Error ? err.message : 'Failed to send mail.' };
+    }
+}
+
+export async function markPlayerMailRead(mailIds: readonly string[]): Promise<{ error: string | null }> {
+    const sb = getSupabase();
+    if (!sb || mailIds.length === 0) return { error: null };
+    try {
+        const { error } = await sb
+            .from('player_mail')
+            .update({ is_read: true })
+            .in('id', [...mailIds]);
+        if (error) return { error: error.message };
+        return { error: null };
+    } catch (err) {
+        return { error: err instanceof Error ? err.message : 'Failed to mark mail read.' };
+    }
+}
+
+export async function deletePlayerMail(mailId: string): Promise<{ error: string | null }> {
+    const sb = getSupabase();
+    if (!sb || !mailId) return { error: 'Supabase not configured' };
+    try {
+        const { error } = await sb.from('player_mail').delete().eq('id', mailId);
+        if (error) return { error: error.message };
+        return { error: null };
+    } catch (err) {
+        return { error: err instanceof Error ? err.message : 'Failed to delete mail.' };
     }
 }

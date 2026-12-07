@@ -169,6 +169,10 @@ export class Wanderer {
         this.bubble.showMessage(text);
     }
 
+    public clearChatBubble(): void {
+        this.bubble.clear();
+    }
+
     public setOfferingInteraction(interactionId: string | null, label?: string): void {
         this.offeringInteraction = interactionId;
         this.rig.setHeldStarlight(Boolean(interactionId?.startsWith('unlock:')));

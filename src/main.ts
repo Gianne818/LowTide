@@ -109,14 +109,19 @@ import { CoopBanner, FriendsChatOverlay } from './ui/FriendsChatOverlay';
 import { TouchJoystick } from './ui/TouchJoystick';
 import { FRIENDSHIP_NODES_BY_ID, type FriendshipNodeSpec } from './assets/palettes/friendships';
 import {
+    deletePlayerMail,
     fetchFriendsList,
     fetchFriendshipUnlocks,
     fetchOrCreateProfile,
+    fetchPlayerMail,
     fetchPlayerSave,
     getCurrentSession,
+    markPlayerMailRead,
+    sendPlayerMail,
     signOutAccount,
     unlockFriendshipNode,
     upsertPlayerSave,
+    type PlayerMailRecord,
     type PlayerProfile,
 } from './net/supabaseClient';
 import {
@@ -124,9 +129,8 @@ import {
     RoomClient,
     type RoomPaperBoat,
     type RoomScryProp,
-    type RoomWorldState,
 } from './net/roomClient';
-import { VoiceChatManager } from './net/voiceChat';
+import { isVoiceSignal, VoiceChatManager } from './net/voiceChat';
 import { isScreenSignal, ScreenShareManager } from './net/screenShare';
 import { isYouTubeSignal, YouTubeWatchManager } from './net/youtubeWatch';
 
@@ -1767,11 +1771,7 @@ const settingsDrawer = new SettingsDrawer({
                 syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
                 activeAccessToken = null;
                 friendUnlocksMap.clear();
-                clearOutgoingOffer(false);
-                clearIncomingOffer();
-                friendsChatOverlay.clear();
-                syncFriendsChatAvailability();
-                voiceChat.endAll();
+                clearLocalSocialSession();
                 screenShare.resetAll();
                 youtubeWatch.resetAll();
                 roomClient.disconnect();
@@ -2384,6 +2384,8 @@ const journeyDrawer = new JourneyDrawer({
     },
 });
 
+let playerMail: PlayerMailRecord[] = [];
+
 const inboxPanel = new InboxPanel({
     onReplayQuest: (questId) => {
         if (questId === 'trace_steps_paper_boats') {
@@ -2391,14 +2393,41 @@ const inboxPanel = new InboxPanel({
             replaySpecialBoatQuest(true);
         }
     },
+    onDeleteMail: async (mailId) => {
+        const res = await deletePlayerMail(mailId);
+        if (res.error) {
+            hud.showToast(`Failed to delete letter: ${res.error}`);
+            syncInboxUi();
+            return;
+        }
+        playerMail = playerMail.filter((m) => m.id !== mailId);
+        syncInboxUi();
+        hud.showToast('Letter deleted');
+    },
 });
 
+async function refreshPlayerMail(): Promise<void> {
+    if (!activeUserId) {
+        playerMail = [];
+        syncInboxUi();
+        return;
+    }
+    const uid = activeUserId;
+    const rows = await fetchPlayerMail(uid);
+    if (activeUserId !== uid) return;
+    playerMail = rows;
+    syncInboxUi();
+}
+
 function getUnreadInboxCount(): number {
-    return inboxCategories.filter((c) => c.unread).length;
+    return (
+        inboxCategories.filter((c) => c.unread).length +
+        playerMail.filter((m) => !m.isRead).length
+    );
 }
 
 function syncInboxUi(): void {
-    inboxPanel.render(inboxCategories);
+    inboxPanel.render(inboxCategories, playerMail);
     const unread = getUnreadInboxCount();
     unifiedMenu.setInboxBadge(unread);
     syncMomentRewardsUi(zoneManager.getCurrent());
@@ -2411,8 +2440,15 @@ function markInboxAsRead(): void {
         changed = true;
         return { ...c, unread: false };
     });
+    const unreadMailIds = playerMail.filter((m) => !m.isRead).map((m) => m.id);
+    if (unreadMailIds.length > 0) {
+        playerMail = playerMail.map((m) => (m.isRead ? m : { ...m, isRead: true }));
+        void markPlayerMailRead(unreadMailIds);
+    }
     if (changed) {
         persist();
+    }
+    if (changed || unreadMailIds.length > 0) {
         syncInboxUi();
     }
 }
@@ -2460,6 +2496,11 @@ const unifiedMenu = new UnifiedMenu({
     onSectionChange: (section) => {
         if (section === 'inbox') {
             markInboxAsRead();
+            if (activeUserId) {
+                void refreshPlayerMail().then(() => {
+                    markInboxAsRead();
+                });
+            }
         }
     },
 });
@@ -2476,7 +2517,12 @@ const shrineModal = new ShrineModal({
             woodsFogClearUntilMs = Date.now() + WOODS_FOG_CLEAR_DURATION_MS;
             const remainingMs = getWoodsFogClearRemainingMs();
             persist();
-            roomClient.sendWorldBlessing('woodsFogClear', WOODS_FOG_CLEAR_DURATION_MS);
+            if (isWorldSyncEligible()) {
+                const friends = getOnlineFriendIdsWithChat();
+                if (friends.length > 0) {
+                    roomClient.sendWorldBlessing(friends, 'woodsFogClear', WOODS_FOG_CLEAR_DURATION_MS);
+                }
+            }
             audio.init();
             audio.playResourceChime('starlight');
             hud.syncResources(resources.sunmotes, resources.starlight);
@@ -2492,7 +2538,12 @@ const shrineModal = new ShrineModal({
             resources.starlight -= item.costStarlight;
             stillMirrorUntilMs = Date.now() + STILL_MIRROR_DURATION_MS;
             persist();
-            roomClient.sendWorldBlessing('stillMirror', STILL_MIRROR_DURATION_MS);
+            if (isWorldSyncEligible()) {
+                const friends = getOnlineFriendIdsWithChat();
+                if (friends.length > 0) {
+                    roomClient.sendWorldBlessing(friends, 'stillMirror', STILL_MIRROR_DURATION_MS);
+                }
+            }
             audio.init();
             audio.playResourceChime('starlight');
             hud.syncResources(resources.sunmotes, resources.starlight);
@@ -2720,10 +2771,12 @@ function handleMoonLinkSignal(fromUserId: string, sig: MoonLinkSignal): void {
         } else if (sig.ability === 'glide' && typeof sig.remainingMs === 'number') {
             applySharedGlide(sig.remainingMs, true);
         } else if (sig.ability === 'tide' && typeof sig.highTide === 'boolean') {
-            applySharedTide(
-                sig.highTide,
-                sig.highTide ? 'Moon Link: Tide raised together' : 'Moon Link: Tide lowered together',
-            );
+            if (isWorldSyncEligible()) {
+                applySharedTide(
+                    sig.highTide,
+                    sig.highTide ? 'Moon Link: Tide raised together' : 'Moon Link: Tide lowered together',
+                );
+            }
         }
         return;
     }
@@ -2860,7 +2913,12 @@ function useMoonTide(): void {
     audio.playWindChime(0.26, 2);
     persist();
     if (moonDrawer.isOpen()) syncMoonDrawer(now);
-    roomClient.sendWorldTide(high);
+    if (isWorldSyncEligible()) {
+        const friends = getOnlineFriendIdsWithChat();
+        if (friends.length > 0) {
+            roomClient.sendWorldTide(friends, high);
+        }
+    }
     sendMoonLinkAbility('tide', undefined, high);
     hud.showToast(high ? 'The Moon raises the tide' : 'The Moon draws the tide low');
 }
@@ -3530,8 +3588,26 @@ interface IncomingCoopOffer {
 }
 
 const COOP_OFFER_TTL_MS = 45_000;
+const VOICE_INVITE_TTL_MS = 60_000;
 let outgoingCoopOffer: OutgoingCoopOffer | null = null;
 let incomingCoopOffer: IncomingCoopOffer | null = null;
+
+interface OutgoingVoiceInvite {
+    readonly inviteId: string;
+    readonly targetUserId: string;
+    readonly targetName: string;
+    readonly expiresAt: number;
+}
+
+interface IncomingVoiceInvite {
+    readonly inviteId: string;
+    readonly fromUserId: string;
+    readonly fromName: string;
+    readonly expiresAt: number;
+}
+
+let outgoingVoiceInvite: OutgoingVoiceInvite | null = null;
+let incomingVoiceInvite: IncomingVoiceInvite | null = null;
 const pendingOfferMeta = new Map<
     string,
     { readonly targetUserId: string; readonly interactionId: string; readonly expiresAt: number }
@@ -3640,13 +3716,162 @@ const spawnCoopContactSpark = (
     audio.playResourceChime(interactionId === 'emote_high_five' ? 'starlight' : 'sunmotes');
 };
 
+const isWorldSyncEligible = (): boolean => Boolean(activeUserId && saveData.waterWalkUnlocked);
+
+const ensureFriendWithNode = async (userId: string, nodeId: string): Promise<boolean> => {
+    if (!activeUserId) return false;
+    let has = friendUnlocksMap.get(userId)?.has(nodeId) ?? false;
+    if (!has) {
+        const nodes = await fetchFriendshipUnlocks(activeUserId, userId);
+        friendUnlocksMap.set(userId, new Set(nodes));
+        syncFriendsChatAvailability();
+        has = nodes.includes(nodeId);
+    }
+    return has;
+};
+
+const syncActiveCoopBanner = (): void => {
+    if (outgoingCoopOffer) {
+        const target = remoteWanderers.getPlayer(outgoingCoopOffer.targetUserId);
+        const label = outgoingCoopOffer.interactionId.startsWith('unlock:')
+            ? (FRIENDSHIP_NODES_BY_ID[outgoingCoopOffer.interactionId.slice(7)]?.label ?? 'Friendship')
+            : outgoingCoopOffer.interactionId === 'moon_link'
+              ? 'Moon Link'
+              : outgoingCoopOffer.interactionId === 'scry_invite'
+                ? 'Scrying Watch-Along'
+                : (FRIENDSHIP_NODES_BY_ID[outgoingCoopOffer.interactionId]?.label ??
+                  outgoingCoopOffer.interactionId);
+        coopBanner.showWaiting(target?.displayName ?? 'Friend', label);
+        return;
+    }
+    if (outgoingVoiceInvite) {
+        coopBanner.showWaiting(outgoingVoiceInvite.targetName, 'Voice Chat');
+        return;
+    }
+    if (incomingCoopOffer) {
+        const sender = remoteWanderers.getPlayer(incomingCoopOffer.fromUserId);
+        const label = incomingCoopOffer.interactionId.startsWith('unlock:')
+            ? (FRIENDSHIP_NODES_BY_ID[incomingCoopOffer.interactionId.slice(7)]?.label ?? 'Friendship')
+            : incomingCoopOffer.interactionId === 'moon_link'
+              ? 'Moon Link'
+              : incomingCoopOffer.interactionId === 'scry_invite'
+                ? 'Scrying Watch-Along'
+                : (FRIENDSHIP_NODES_BY_ID[incomingCoopOffer.interactionId]?.label ??
+                  incomingCoopOffer.interactionId);
+        coopBanner.showIncoming(sender?.displayName ?? 'Friend', label);
+        return;
+    }
+    if (incomingVoiceInvite) {
+        coopBanner.showIncoming(incomingVoiceInvite.fromName, 'Voice Chat');
+        return;
+    }
+    coopBanner.hide();
+};
+
+const clearOutgoingVoiceInvite = (notifyRemote: boolean): void => {
+    const prev = outgoingVoiceInvite;
+    if (prev && notifyRemote) {
+        roomClient.sendVoiceCancel(prev.targetUserId, prev.inviteId);
+    }
+    outgoingVoiceInvite = null;
+    syncActiveCoopBanner();
+    if (prev && friendshipModal.isOpen() && friendshipModal.getTargetUserId() === prev.targetUserId) {
+        friendshipModal.syncVoiceState(
+            prev.targetUserId,
+            voiceChat.isMember(prev.targetUserId),
+            voiceChat.isMuted(),
+            voiceChat.isInVoiceRoom(),
+            false,
+        );
+    }
+};
+
+const clearIncomingVoiceInvite = (): void => {
+    incomingVoiceInvite = null;
+    syncActiveCoopBanner();
+};
+
+const elVoicePill = document.getElementById('voice-room-pill');
+const elVoicePillMembers = document.getElementById('voice-pill-members');
+const btnVoicePillMute = document.getElementById('btn-voice-pill-mute') as HTMLButtonElement | null;
+const btnVoicePillLeave = document.getElementById('btn-voice-pill-leave') as HTMLButtonElement | null;
+
+elVoicePill?.addEventListener('pointerdown', (e) => e.stopPropagation());
+elVoicePill?.addEventListener('click', (e) => e.stopPropagation());
+
+const syncVoicePill = (): void => {
+    if (!elVoicePill || !elVoicePillMembers || !btnVoicePillMute) return;
+    const active = voiceChat.isInVoiceRoom() && !entryPortal.isOpen();
+    elVoicePill.classList.toggle('hidden', !active);
+    elVoicePill.classList.toggle('flex', active);
+    if (!active) return;
+
+    const members = voiceChat.getMembers();
+    elVoicePillMembers.innerHTML = '';
+    for (const m of members) {
+        const chip = document.createElement('span');
+        chip.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap border transition-colors ${
+            m.speaking
+                ? 'bg-emerald-400/20 text-[#fcfaf5] border-emerald-300/60 shadow-[0_0_8px_rgba(110,231,183,0.45)]'
+                : 'bg-white/8 text-white/80 border-white/12'
+        }`;
+        const label = m.userId === activeUserId ? `${m.displayName} (You)` : m.displayName;
+        chip.textContent = label;
+        elVoicePillMembers.appendChild(chip);
+    }
+
+    const muted = voiceChat.isMuted();
+    btnVoicePillMute.classList.toggle('selected', muted);
+    btnVoicePillMute.textContent = muted ? 'Unmute' : 'Mute';
+};
+
+btnVoicePillMute?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const muted = voiceChat.setMuted(!voiceChat.isMuted());
+    syncVoicePill();
+    const targetId = friendshipModal.getTargetUserId();
+    if (friendshipModal.isOpen() && targetId) {
+        friendshipModal.syncVoiceState(
+            targetId,
+            voiceChat.isMember(targetId),
+            muted,
+            voiceChat.isInVoiceRoom(),
+            outgoingVoiceInvite?.targetUserId === targetId,
+        );
+    }
+});
+
+btnVoicePillLeave?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    roomClient.sendVoiceLeave();
+    voiceChat.leaveRoom();
+    syncVoicePill();
+    hud.showToast('Left voice room');
+});
+
+const clearLocalSocialSession = (): void => {
+    clearOutgoingOffer(false);
+    clearIncomingOffer();
+    clearOutgoingVoiceInvite(false);
+    clearIncomingVoiceInvite();
+    friendsChatOverlay.clear();
+    friendshipModal.clearAllChats();
+    friendsDrawer.closeMailComposer();
+    wanderer.clearChatBubble();
+    syncFriendsChatAvailability();
+    voiceChat.leaveRoom();
+    syncVoicePill();
+    playerMail = [];
+    syncInboxUi();
+};
+
 const clearOutgoingOffer = (notifyRemote: boolean): void => {
     if (outgoingCoopOffer && notifyRemote) {
         roomClient.sendCoopCancel(outgoingCoopOffer.targetUserId, outgoingCoopOffer.offerId);
     }
     outgoingCoopOffer = null;
     wanderer.setOfferingInteraction(null);
-    if (!incomingCoopOffer) coopBanner.hide();
+    syncActiveCoopBanner();
 };
 
 const clearIncomingOffer = (): void => {
@@ -3654,7 +3879,7 @@ const clearIncomingOffer = (): void => {
         remoteWanderers.setOffering(incomingCoopOffer.fromUserId, null);
     }
     incomingCoopOffer = null;
-    if (!outgoingCoopOffer) coopBanner.hide();
+    syncActiveCoopBanner();
 };
 
 const triggerStarlightTransfer = (
@@ -3827,30 +4052,45 @@ const commitFriendshipUnlock = async (
 };
 
 const coopBanner = new CoopBanner({
-    onAccept: () => {
+    onAccept: async () => {
         const offer = incomingCoopOffer;
-        if (!offer) return;
-        const sender = remoteWanderers.getPlayer(offer.fromUserId);
-        const curZoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
-        if (!sender || sender.zoneId !== curZoneId) {
-            hud.showToast('Move to the same area first');
+        if (offer) {
+            const sender = remoteWanderers.getPlayer(offer.fromUserId);
+            const curZoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
+            if (!sender || sender.zoneId !== curZoneId) {
+                hud.showToast('Move to the same area first');
+                return;
+            }
+            const dist = Math.hypot(
+                sender.currentPos.x - wanderer.position.x,
+                sender.currentPos.z - wanderer.position.z,
+            );
+            if (offer.interactionId !== 'scry_invite' && dist > 10.0) {
+                const label = offer.interactionId.startsWith('unlock:')
+                    ? (FRIENDSHIP_NODES_BY_ID[offer.interactionId.slice(7)]?.label ?? 'Friendship')
+                    : (FRIENDSHIP_NODES_BY_ID[offer.interactionId]?.label ?? offer.interactionId);
+                hud.showToast(`Walk closer to ${sender.displayName} to ${label}`);
+                return;
+            }
+            clearIncomingOffer();
+            roomClient.sendCoopResponse(offer.fromUserId, offer.interactionId, offer.offerId, true);
+            if (!offer.interactionId.startsWith('unlock:')) {
+                playCoopInteractionPair(offer.fromUserId, offer.interactionId, true);
+            }
             return;
         }
-        const dist = Math.hypot(
-            sender.currentPos.x - wanderer.position.x,
-            sender.currentPos.z - wanderer.position.z,
-        );
-        if (offer.interactionId !== 'scry_invite' && dist > 10.0) {
-            const label = offer.interactionId.startsWith('unlock:')
-                ? (FRIENDSHIP_NODES_BY_ID[offer.interactionId.slice(7)]?.label ?? 'Friendship')
-                : (FRIENDSHIP_NODES_BY_ID[offer.interactionId]?.label ?? offer.interactionId);
-            hud.showToast(`Walk closer to ${sender.displayName} to ${label}`);
-            return;
-        }
-        clearIncomingOffer();
-        roomClient.sendCoopResponse(offer.fromUserId, offer.interactionId, offer.offerId, true);
-        if (!offer.interactionId.startsWith('unlock:')) {
-            playCoopInteractionPair(offer.fromUserId, offer.interactionId, true);
+
+        const voiceInv = incomingVoiceInvite;
+        if (voiceInv) {
+            const micReady = await voiceChat.prepareMic();
+            if (!micReady) {
+                clearIncomingVoiceInvite();
+                roomClient.sendVoiceResponse(voiceInv.fromUserId, voiceInv.inviteId, false);
+                return;
+            }
+            clearIncomingVoiceInvite();
+            roomClient.sendVoiceResponse(voiceInv.fromUserId, voiceInv.inviteId, true);
+            hud.showToast('Joining voice room…');
         }
     },
     onDeclineOrCancel: () => {
@@ -3860,17 +4100,37 @@ const coopBanner = new CoopBanner({
             roomClient.sendCoopResponse(offer.fromUserId, offer.interactionId, offer.offerId, false);
             return;
         }
+        if (incomingVoiceInvite) {
+            const voiceInv = incomingVoiceInvite;
+            clearIncomingVoiceInvite();
+            roomClient.sendVoiceResponse(voiceInv.fromUserId, voiceInv.inviteId, false);
+            return;
+        }
         if (outgoingCoopOffer) {
             clearOutgoingOffer(true);
             if (friendshipModal.isOpen()) friendshipModal.syncBalances(resources.sunmotes, resources.starlight);
+            return;
+        }
+        if (outgoingVoiceInvite) {
+            clearOutgoingVoiceInvite(true);
         }
     },
 });
 
 const voiceChat = new VoiceChatManager({
     onSendSignal: (toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal),
-    onPeerStateChange: (peerUserId, connected) => {
-        friendshipModal.syncVoiceState(peerUserId, connected, voiceChat.isMuted());
+    onRoomStateChange: () => {
+        syncVoicePill();
+        const targetId = friendshipModal.getTargetUserId();
+        if (friendshipModal.isOpen() && targetId) {
+            friendshipModal.syncVoiceState(
+                targetId,
+                voiceChat.isMember(targetId),
+                voiceChat.isMuted(),
+                voiceChat.isInVoiceRoom(),
+                outgoingVoiceInvite?.targetUserId === targetId,
+            );
+        }
     },
     onError: (msg) => hud.showToast(msg),
 });
@@ -4721,6 +4981,10 @@ const friendshipModal = new FriendshipModal({
         if (!sendScryInviteToFriend(targetUserId)) return;
     },
     onSendChat: (targetUserId, text) => {
+        if (!activeUserId || !friendUnlocksMap.get(targetUserId)?.has('friend_chat')) {
+            hud.showToast('Unlock Level 1 friendship to chat');
+            return;
+        }
         roomClient.sendChat(targetUserId, text);
         wanderer.showChatBubble(text);
         friendshipModal.appendChat(targetUserId, {
@@ -4730,16 +4994,59 @@ const friendshipModal = new FriendshipModal({
         });
     },
     onToggleVoice: async (targetUserId) => {
-        if (voiceChat.isPeerConnected(targetUserId)) {
-            voiceChat.endCall(targetUserId);
-            roomClient.sendRtcSignal(targetUserId, { kind: 'hangup' });
-            hud.showToast('Left voice chat');
-        } else {
-            const ok = await voiceChat.startCall(targetUserId);
-            if (ok) hud.showToast('Voice chat connected');
+        if (voiceChat.isMember(targetUserId)) {
+            roomClient.sendVoiceLeave();
+            voiceChat.leaveRoom();
+            syncVoicePill();
+            hud.showToast('Left voice room');
+            return;
         }
+        if (outgoingVoiceInvite?.targetUserId === targetUserId) {
+            clearOutgoingVoiceInvite(true);
+            hud.showToast('Voice invite cancelled');
+            return;
+        }
+        if (!activeUserId || !friendUnlocksMap.get(targetUserId)?.has('friend_voice')) {
+            hud.showToast('Unlock Level 2 Voice Chat first');
+            return;
+        }
+        const targetPlayer = remoteWanderers.getPlayer(targetUserId);
+        if (!targetPlayer) {
+            hud.showToast('Friend is not online in this room');
+            return;
+        }
+        const micOk = await voiceChat.prepareMic();
+        if (!micOk) return;
+
+        clearOutgoingVoiceInvite(true);
+        const inviteId =
+            typeof crypto.randomUUID === 'function'
+                ? crypto.randomUUID()
+                : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        outgoingVoiceInvite = {
+            inviteId,
+            targetUserId,
+            targetName: targetPlayer.displayName,
+            expiresAt: Date.now() + VOICE_INVITE_TTL_MS,
+        };
+        syncActiveCoopBanner();
+        roomClient.sendVoiceInvite(targetUserId, inviteId);
+        friendshipModal.syncVoiceState(
+            targetUserId,
+            false,
+            voiceChat.isMuted(),
+            voiceChat.isInVoiceRoom(),
+            true,
+        );
+        audio.init();
+        audio.playLanternTone(true);
+        hud.showToast(`Sent voice chat request to ${targetPlayer.displayName}`);
     },
-    onToggleMute: () => voiceChat.setMuted(!voiceChat.isMuted()),
+    onToggleMute: () => {
+        const muted = voiceChat.setMuted(!voiceChat.isMuted());
+        syncVoicePill();
+        return muted;
+    },
     onClose: closeAllDrawers,
 });
 
@@ -4754,8 +5061,10 @@ const openFriendshipFor = (targetUserId: string, fallbackName?: string): void =>
         cached,
         resources.sunmotes,
         resources.starlight,
-        voiceChat.isPeerConnected(targetUserId),
+        voiceChat.isMember(targetUserId),
         voiceChat.isMuted(),
+        voiceChat.isInVoiceRoom(),
+        outgoingVoiceInvite?.targetUserId === targetUserId,
     );
     syncInterfaceChrome();
     hud.revealMobileHud();
@@ -4774,6 +5083,24 @@ const friendsDrawer = new FriendsDrawer({
         friendUnlocksMap.set(friend.userId, new Set(friend.unlockedNodes));
         openFriendshipFor(friend.userId, friend.displayName);
     },
+    onSendMail: async (friend, subject, body) => {
+        if (!activeUserId) {
+            hud.showToast('Sign in to send mail');
+            return false;
+        }
+        const res = await sendPlayerMail(friend.userId, subject, body);
+        if (res.error) {
+            hud.showToast(`Could not send letter: ${res.error}`);
+            return false;
+        }
+        if (remoteWanderers.getPlayer(friend.userId)) {
+            roomClient.sendMailNotify(friend.userId);
+        }
+        audio.init();
+        audio.playResourceChime('starlight');
+        hud.showToast(`Letter sent to ${friend.displayName}'s Inbox`);
+        return true;
+    },
     onCopyInvite: () => {
         const u = new URL(window.location.href);
         u.searchParams.set('room', activeRoomId);
@@ -4787,7 +5114,10 @@ const friendsDrawer = new FriendsDrawer({
         u.searchParams.set('room', clean);
         window.history.replaceState({}, '', u.toString());
         if (activeAccessToken && isRoomConfigured()) {
-            voiceChat.endAll();
+            clearOutgoingVoiceInvite(false);
+            clearIncomingVoiceInvite();
+            voiceChat.leaveRoom();
+            syncVoicePill();
             screenShare.resetAll();
             youtubeWatch.resetAll();
             remoteWanderers.disposeAll();
@@ -4873,75 +5203,18 @@ function applySharedTide(high: boolean, toastText?: string): boolean {
     return true;
 }
 
-function buildLocalWorldSnapshot(): RoomWorldState {
-    const lanterns: Record<string, string[]> = {};
-    litLanternMap.forEach((set, zId) => {
-        if (set.size > 0) lanterns[zId] = [...set];
-    });
-    return {
-        lanterns,
-        woodsFogClearRemainingMs: getWoodsFogClearRemainingMs(),
-        stillMirrorRemainingMs: getStillMirrorRemainingMs(),
-        highTide: tide.highTide,
-    };
-}
-
-function applySharedWorldState(world: RoomWorldState): void {
-    let lanternChanged = false;
-    if (world.lanterns && typeof world.lanterns === 'object') {
-        for (const [zId, ids] of Object.entries(world.lanterns)) {
-            if (!Array.isArray(ids)) continue;
-            let set = litLanternMap.get(zId);
-            if (!set) {
-                set = new Set();
-                litLanternMap.set(zId, set);
-            }
-            for (const id of ids) {
-                if (typeof id === 'string' && !set.has(id)) {
-                    set.add(id);
-                    lanternChanged = true;
-                }
-            }
-        }
-    }
-    const now = Date.now();
-    let blessingChanged = false;
-    if (typeof world.woodsFogClearRemainingMs === 'number' && world.woodsFogClearRemainingMs > 0) {
-        const nextUntil = now + world.woodsFogClearRemainingMs;
-        if (nextUntil > woodsFogClearUntilMs + 1000) {
-            woodsFogClearUntilMs = nextUntil;
-            const rem = getWoodsFogClearRemainingMs(now);
-            hud.syncFogClear(rem);
-            shrineModal.syncFogClearRemaining(rem);
-            blessingChanged = true;
-        }
-    }
-    if (typeof world.stillMirrorRemainingMs === 'number' && world.stillMirrorRemainingMs > 0) {
-        const nextUntil = now + world.stillMirrorRemainingMs;
-        if (nextUntil > stillMirrorUntilMs + 1000) {
-            stillMirrorUntilMs = nextUntil;
-            shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs(now));
-            blessingChanged = true;
-        }
-    }
-    if (typeof world.highTide === 'boolean') {
-        applySharedTide(world.highTide);
-    }
-    if (lanternChanged || blessingChanged) {
-        persist();
-        checkSharedLanternMilestones();
-        hud.flashLanternProgress(zoneManager.getCurrent()?.getLanternProgress?.() ?? null);
-        refreshQuest();
-    }
-}
-
 const roomClient = new RoomClient({
     onStatusChange: (status) => {
         if (status === 'full') {
             hud.showToast('This island is full (max 6 wanderers)');
+        } else if (status === 'disconnected') {
+            clearOutgoingVoiceInvite(false);
+            clearIncomingVoiceInvite();
+            voiceChat.leaveRoom();
+            syncVoicePill();
         }
     },
-    onWelcome: (_selfId, players, serverNow, world, scryProps, paperBoats) => {
+    onWelcome: (_selfId, players, serverNow, _world, scryProps, paperBoats) => {
         if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {
             serverClockOffsetMs = serverNow - Date.now();
             cycleElapsed = getSyncedCycleSeconds();
@@ -4985,60 +5258,68 @@ const roomClient = new RoomClient({
         sendCurrentOutfit();
         pushLocalRoomState(true);
         syncFriendsChatAvailability();
-        if (world) applySharedWorldState(world);
-        roomClient.sendWorldSync(buildLocalWorldSnapshot());
-    },
-    onWorldState: (world) => {
-        applySharedWorldState(world);
     },
     onWorldLantern: (fromUserId, zoneId, lanternId, lit) => {
-        let set = litLanternMap.get(zoneId);
-        if (!set) {
-            set = new Set();
-            litLanternMap.set(zoneId, set);
-        }
-        const had = set.has(lanternId);
-        if (lit) set.add(lanternId);
-        else set.delete(lanternId);
-        if (had !== lit) {
-            persist();
-            checkSharedLanternMilestones();
-            if (zoneManager.getCurrent()?.id === zoneId) {
+        if (!isWorldSyncEligible()) return;
+        if (zoneManager.getCurrent()?.id !== zoneId) return;
+        void (async () => {
+            if (!(await ensureFriendWithNode(fromUserId, 'friend_chat'))) return;
+            if (!isWorldSyncEligible()) return;
+            if (zoneManager.getCurrent()?.id !== zoneId) return;
+            let set = litLanternMap.get(zoneId);
+            if (!set) {
+                set = new Set();
+                litLanternMap.set(zoneId, set);
+            }
+            const had = set.has(lanternId);
+            if (lit) set.add(lanternId);
+            else set.delete(lanternId);
+            if (had !== lit) {
+                persist();
+                checkSharedLanternMilestones();
                 hud.flashLanternProgress(zoneManager.getCurrent()?.getLanternProgress?.() ?? null);
+                refreshQuest();
+                const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'A friend';
+                hud.showToast(`${sender} ${lit ? 'lit' : 'dimmed'} a lantern`);
             }
-            refreshQuest();
-            if (lit) {
-                const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'A wanderer';
-                hud.showToast(`${sender} lit a lantern`);
-            }
-        }
+        })();
     },
     onWorldBlessing: (fromUserId, kind, remainingMs) => {
-        const now = Date.now();
-        const nextUntil = now + Math.max(0, remainingMs);
-        const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'A wanderer';
-        if (kind === 'woodsFogClear' && nextUntil > woodsFogClearUntilMs + 1000) {
-            woodsFogClearUntilMs = nextUntil;
-            const rem = getWoodsFogClearRemainingMs(now);
-            persist();
-            hud.syncFogClear(rem);
-            shrineModal.syncFogClearRemaining(rem);
-            refreshJourneyView();
-            hud.showToast(`${sender} cleared the Coral Isle woods fog`);
-        } else if (kind === 'stillMirror' && nextUntil > stillMirrorUntilMs + 1000) {
-            stillMirrorUntilMs = nextUntil;
-            persist();
-            shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs(now));
-            refreshJourneyView();
-            hud.showToast(`${sender} invoked the Still Mirror blessing`);
-        }
+        if (!isWorldSyncEligible()) return;
+        void (async () => {
+            if (!(await ensureFriendWithNode(fromUserId, 'friend_chat'))) return;
+            if (!isWorldSyncEligible()) return;
+            const now = Date.now();
+            const nextUntil = now + Math.max(0, remainingMs);
+            const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'A friend';
+            if (kind === 'woodsFogClear' && nextUntil > woodsFogClearUntilMs + 1000) {
+                woodsFogClearUntilMs = nextUntil;
+                const rem = getWoodsFogClearRemainingMs(now);
+                persist();
+                hud.syncFogClear(rem);
+                shrineModal.syncFogClearRemaining(rem);
+                refreshJourneyView();
+                hud.showToast(`${sender} cleared the Coral Isle woods fog`);
+            } else if (kind === 'stillMirror' && nextUntil > stillMirrorUntilMs + 1000) {
+                stillMirrorUntilMs = nextUntil;
+                persist();
+                shrineModal.syncStillMirrorRemaining(getStillMirrorRemainingMs(now));
+                refreshJourneyView();
+                hud.showToast(`${sender} invoked the Still Mirror blessing`);
+            }
+        })();
     },
     onWorldTide: (fromUserId, highTide) => {
-        const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'A wanderer';
-        applySharedTide(
-            highTide,
-            `${sender} ${highTide ? 'raised' : 'lowered'} the tide`,
-        );
+        if (!isWorldSyncEligible()) return;
+        void (async () => {
+            if (!(await ensureFriendWithNode(fromUserId, 'friend_chat'))) return;
+            if (!isWorldSyncEligible()) return;
+            const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'A friend';
+            applySharedTide(
+                highTide,
+                `${sender} ${highTide ? 'raised' : 'lowered'} the tide`,
+            );
+        })();
     },
     onScryPropPlace: (prop) => {
         roomScryProps.set(prop.ownerUserId, prop);
@@ -5079,6 +5360,12 @@ const roomClient = new RoomClient({
         if (incomingCoopOffer?.fromUserId === userId) {
             clearIncomingOffer();
         }
+        if (outgoingVoiceInvite?.targetUserId === userId) {
+            clearOutgoingVoiceInvite(false);
+        }
+        if (incomingVoiceInvite?.fromUserId === userId) {
+            clearIncomingVoiceInvite();
+        }
         if (moonLinkedPartnerId === userId) {
             moonLinkedPartnerId = null;
             clearSharedMoonLinkAbilities();
@@ -5087,7 +5374,6 @@ const roomClient = new RoomClient({
         if (roomScryProps.delete(userId)) {
             syncSceneScryPropsForZone(zoneManager.getCurrent());
         }
-        voiceChat.endCall(userId);
         screenShare.handlePeerLeave(userId);
         youtubeWatch.handlePeerLeave(userId);
         remoteWanderers.removePlayer(userId);
@@ -5112,12 +5398,15 @@ const roomClient = new RoomClient({
         hud.showToast(`${sender} shared a ${label}!`);
     },
     onFriendChat: (fromUserId, text) => {
-        const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
-        remoteWanderers.showChatBubble(fromUserId, text);
-        friendshipModal.appendChat(fromUserId, { fromSelf: false, senderName: sender, text });
-        if (!friendshipModal.isOpen() || friendshipModal.getTargetUserId() !== fromUserId) {
-            hud.showToast(`${sender}: ${text}`);
-        }
+        void (async () => {
+            if (!(await ensureFriendWithNode(fromUserId, 'friend_chat'))) return;
+            const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Friend';
+            remoteWanderers.showChatBubble(fromUserId, text);
+            friendshipModal.appendChat(fromUserId, { fromSelf: false, senderName: sender, text });
+            if (!friendshipModal.isOpen() || friendshipModal.getTargetUserId() !== fromUserId) {
+                hud.showToast(`${sender}: ${text}`);
+            }
+        })();
     },
     onRoomChat: (fromUserId, text) => {
         void (async () => {
@@ -5252,15 +5541,70 @@ const roomClient = new RoomClient({
             })();
             return;
         }
+        if (isVoiceSignal(signal)) {
+            const allowed = voiceChat.isMember(fromUserId);
+            void voiceChat.handleSignal(fromUserId, signal, allowed);
+        }
+    },
+    onVoiceInvite: (fromUserId, fromName, inviteId) => {
         void (async () => {
-            let allowed = friendUnlocksMap.get(fromUserId)?.has('friend_voice') ?? false;
-            if (!allowed && activeUserId) {
-                const nodes = await fetchFriendshipUnlocks(activeUserId, fromUserId);
-                friendUnlocksMap.set(fromUserId, new Set(nodes));
-                allowed = nodes.includes('friend_voice');
-            }
-            await voiceChat.handleSignal(fromUserId, signal, allowed);
+            if (!(await ensureFriendWithNode(fromUserId, 'friend_voice'))) return;
+            const senderName =
+                remoteWanderers.getPlayer(fromUserId)?.displayName || fromName || 'Friend';
+            incomingVoiceInvite = {
+                inviteId,
+                fromUserId,
+                fromName: senderName,
+                expiresAt: Date.now() + VOICE_INVITE_TTL_MS,
+            };
+            syncActiveCoopBanner();
+            audio.init();
+            audio.playLanternTone(true);
+            hud.showToast(`${senderName} invited you to Voice Chat`);
         })();
+    },
+    onVoiceCancel: (fromUserId, inviteId) => {
+        if (incomingVoiceInvite?.fromUserId === fromUserId && incomingVoiceInvite.inviteId === inviteId) {
+            clearIncomingVoiceInvite();
+        }
+    },
+    onVoiceResponse: (fromUserId, inviteId, accepted) => {
+        if (outgoingVoiceInvite?.targetUserId === fromUserId && outgoingVoiceInvite.inviteId === inviteId) {
+            const targetName = outgoingVoiceInvite.targetName;
+            clearOutgoingVoiceInvite(false);
+            if (!accepted) {
+                hud.showToast(`${targetName} declined voice chat`);
+            }
+        }
+    },
+    onVoiceRoomState: (voiceRoomId, members, endedReason) => {
+        if (outgoingVoiceInvite && members.some((m) => m.userId === outgoingVoiceInvite?.targetUserId)) {
+            clearOutgoingVoiceInvite(false);
+        }
+        const selfId = roomClient.getSelfUserId() ?? activeUserId ?? '';
+        void voiceChat.syncRoomMembers(selfId, voiceRoomId, members).then(() => {
+            syncVoicePill();
+            const targetId = friendshipModal.getTargetUserId();
+            if (friendshipModal.isOpen() && targetId) {
+                friendshipModal.syncVoiceState(
+                    targetId,
+                    voiceChat.isMember(targetId),
+                    voiceChat.isMuted(),
+                    voiceChat.isInVoiceRoom(),
+                    outgoingVoiceInvite?.targetUserId === targetId,
+                );
+            }
+        });
+        if (!voiceRoomId && endedReason === 'peer_left') {
+            hud.showToast('Voice room ended');
+        }
+    },
+    onMailNotify: (fromUserId, fromName) => {
+        void refreshPlayerMail();
+        const sender = remoteWanderers.getPlayer(fromUserId)?.displayName || fromName || 'A friend';
+        audio.init();
+        audio.playResourceChime('starlight');
+        hud.showToast(`${sender} left a letter in your Inbox`);
     },
     onFriendshipUnlocked: (fromUserId, nodeId) => {
         const sender = remoteWanderers.getPlayer(fromUserId)?.displayName ?? 'Wanderer';
@@ -5287,6 +5631,8 @@ const roomClient = new RoomClient({
 
 const entryPortal = new EntryPortal({
     onEnterWithSession: async (session) => {
+        clearLocalSocialSession();
+        friendUnlocksMap.clear();
         activeUserId = session.user.id;
         activeUserEmail = session.user.email ?? null;
         activeAccessToken = session.access_token;
@@ -5343,9 +5689,11 @@ const entryPortal = new EntryPortal({
             syncFriendsChatAvailability();
             syncScenePaperBoatsForZone(zoneManager.getCurrent());
         });
+        void refreshPlayerMail();
         syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
         refreshQuest();
         syncInterfaceChrome();
+        syncVoicePill();
         hud.revealMobileHud();
         hud.showToast(`Welcome back, ${name}`);
     },
@@ -5354,11 +5702,7 @@ const entryPortal = new EntryPortal({
         activeProfile = null;
         activeAccessToken = null;
         friendUnlocksMap.clear();
-        clearOutgoingOffer(false);
-        clearIncomingOffer();
-        friendsChatOverlay.clear();
-        syncFriendsChatAvailability();
-        voiceChat.endAll();
+        clearLocalSocialSession();
         screenShare.resetAll();
         youtubeWatch.resetAll();
         roomClient.disconnect();
@@ -5385,6 +5729,7 @@ const entryPortal = new EntryPortal({
     },
     onVisibilityChange: (open) => {
         syncInterfaceChrome();
+        syncVoicePill();
         if (open) {
             applyGraphicsQuality('low', false);
             minFrameMs = 1000 / 30;
@@ -5543,7 +5888,12 @@ const zoneManager: ZoneManager = new ZoneManager({
             if (nextLit) set.add(lanternId);
             else set.delete(lanternId);
             persist();
-            roomClient.sendWorldLantern(zoneId, lanternId, nextLit);
+            if (isWorldSyncEligible()) {
+                const friends = getOnlineFriendIdsWithChat();
+                if (friends.length > 0) {
+                    roomClient.sendWorldLantern(friends, zoneId, lanternId, nextLit);
+                }
+            }
             hud.flashLanternProgress(zoneManager.getCurrent()?.getLanternProgress?.() ?? null);
             refreshQuest();
             return nextLit;
@@ -5561,7 +5911,12 @@ const zoneManager: ZoneManager = new ZoneManager({
                 tide.setHighTide(nextHigh);
                 syncHudWeather();
                 refreshQuest();
-                roomClient.sendWorldTide(nextHigh);
+                if (isWorldSyncEligible()) {
+                    const friends = getOnlineFriendIdsWithChat();
+                    if (friends.length > 0) {
+                        roomClient.sendWorldTide(friends, nextHigh);
+                    }
+                }
                 onCameraReady?.();
             };
             return nextHigh;
@@ -7004,6 +7359,12 @@ function animate(now: number): void {
         }
         if (incomingCoopOffer && Date.now() >= incomingCoopOffer.expiresAt) {
             clearIncomingOffer();
+        }
+        if (outgoingVoiceInvite && Date.now() >= outgoingVoiceInvite.expiresAt) {
+            clearOutgoingVoiceInvite(true);
+        }
+        if (incomingVoiceInvite && Date.now() >= incomingVoiceInvite.expiresAt) {
+            clearIncomingVoiceInvite();
         }
         pushLocalRoomState(false, localMoving);
         remoteWanderers.update(dt, elapsedTime);
