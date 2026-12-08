@@ -330,7 +330,7 @@ export class CustomizationDrawer {
             consoleInfo.className = 'min-w-0';
             consoleInfo.innerHTML = `
                 <div class="text-xs font-medium text-[#eafffb]">Pocket Console</div>
-                <div class="text-[11px] text-white/60 leading-snug mt-0.5">Relic recovered from the Sunken Valley</div>
+                <div class="text-[11px] text-white/60 leading-snug mt-0.5">Tide Runner · Friends Leaderboard</div>
             `;
             consoleCard.appendChild(consoleInfo);
 

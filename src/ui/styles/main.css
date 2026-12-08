@@ -2233,3 +2233,21 @@ textarea {
         transform: none;
     }
 }
+
+.console-tab-btn {
+    color: rgba(252, 250, 245, 0.62);
+    background: transparent;
+    border: 1px solid transparent;
+}
+
+.console-tab-btn:hover {
+    color: rgba(252, 250, 245, 0.9);
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.console-tab-btn.is-active {
+    color: #eafffb;
+    background: rgba(124, 247, 228, 0.16);
+    border-color: rgba(124, 247, 228, 0.34);
+    box-shadow: 0 2px 10px rgba(8, 26, 28, 0.35);
+}

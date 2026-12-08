@@ -682,10 +682,10 @@
         ]
       },
       "guide": {
-        "canGuide": false,
-        "costStarlight": 0,
+        "canGuide": true,
+        "costStarlight": 1,
         "target": {
-          "kind": "none"
+          "kind": "nearestUnlitLantern"
         }
       }
     },

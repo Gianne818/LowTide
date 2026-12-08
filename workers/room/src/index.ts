@@ -108,13 +108,18 @@ export default {
                     },
                 );
                 if (!turnRes.ok) {
-                    return Response.json({ iceServers: [] }, { headers: corsHeaders });
+                    return Response.json(
+                        { iceServers: [], status: turnRes.status },
+                        { headers: corsHeaders },
+                    );
                 }
                 const payload = (await turnRes.json()) as { iceServers?: unknown };
-                return Response.json(
-                    { iceServers: Array.isArray(payload.iceServers) ? payload.iceServers : [] },
-                    { headers: corsHeaders },
-                );
+                const normalized = Array.isArray(payload.iceServers)
+                    ? payload.iceServers
+                    : payload.iceServers && typeof payload.iceServers === 'object'
+                      ? [payload.iceServers]
+                      : [];
+                return Response.json({ iceServers: normalized }, { headers: corsHeaders });
             } catch {
                 return Response.json({ iceServers: [] }, { headers: corsHeaders });
             }

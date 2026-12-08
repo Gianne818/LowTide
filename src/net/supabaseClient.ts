@@ -34,6 +34,17 @@ export interface PlayerMailRecord {
     readonly createdAt: string;
 }
 
+export interface MinigameLeaderboardEntry {
+    readonly userId: string;
+    readonly displayName: string;
+    readonly cloakColor: string;
+    readonly highScore: number;
+    readonly bestDistance: number;
+    readonly bestSunmotes: number;
+    readonly updatedAt: string | null;
+    readonly isSelf: boolean;
+}
+
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
 const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
 
@@ -456,5 +467,141 @@ export async function deletePlayerMail(mailId: string): Promise<{ error: string 
         return { error: null };
     } catch (err) {
         return { error: err instanceof Error ? err.message : 'Failed to delete mail.' };
+    }
+}
+
+export async function submitMinigameScore(
+    gameId: string,
+    score: number,
+    distance: number,
+    sunmotes: number,
+): Promise<{ highScore?: number; isNewBest?: boolean; error: string | null }> {
+    const sb = getSupabase();
+    if (!sb) return { error: 'Sign in online to sync leaderboard scores.' };
+    const cleanScore = Math.max(0, Math.min(10_000_000, Math.round(score)));
+    const cleanDist = Math.max(0, Math.min(1_000_000, Math.round(distance)));
+    const cleanMotes = Math.max(0, Math.min(1_000_000, Math.round(sunmotes)));
+    try {
+        const { data, error } = await sb.rpc('submit_minigame_score', {
+            p_game_id: gameId,
+            p_score: cleanScore,
+            p_distance: cleanDist,
+            p_sunmotes: cleanMotes,
+        });
+        if (error) {
+            return { error: error.message };
+        }
+        const res = data as {
+            high_score?: number;
+            is_new_best?: boolean;
+        } | null;
+        return {
+            highScore: typeof res?.high_score === 'number' ? res.high_score : cleanScore,
+            isNewBest: Boolean(res?.is_new_best),
+            error: null,
+        };
+    } catch (err) {
+        return { error: err instanceof Error ? err.message : 'Failed to submit score.' };
+    }
+}
+
+export async function fetchFriendsMinigameLeaderboard(
+    selfUserId: string,
+    gameId: string,
+): Promise<{ entries: MinigameLeaderboardEntry[]; error: string | null }> {
+    const sb = getSupabase();
+    if (!sb || !selfUserId) {
+        return { entries: [], error: 'Sign in online to view friends leaderboards.' };
+    }
+    try {
+        const { data: pairs, error: pairErr } = await sb
+            .from('friendships')
+            .select('user_a, user_b')
+            .or(`user_a.eq.${selfUserId},user_b.eq.${selfUserId}`);
+        if (pairErr) {
+            return { entries: [], error: pairErr.message };
+        }
+
+        const friendIds = (pairs ?? []).map((p) => (p.user_a === selfUserId ? p.user_b : p.user_a));
+        const allUserIds = Array.from(new Set([selfUserId, ...friendIds]));
+
+        const [{ data: profs, error: profErr }, { data: scores, error: scoreErr }] = await Promise.all([
+            sb
+                .from('profiles')
+                .select('id, display_name, cloak_color')
+                .in('id', allUserIds),
+            sb
+                .from('minigame_scores')
+                .select('user_id, high_score, best_distance, best_sunmotes, updated_at')
+                .eq('game_id', gameId)
+                .in('user_id', allUserIds),
+        ]);
+
+        if (scoreErr) {
+            return { entries: [], error: scoreErr.message };
+        }
+        if (profErr) {
+            return { entries: [], error: profErr.message };
+        }
+
+        const profMap = new Map<string, { displayName: string; cloakColor: string }>();
+        for (const p of profs ?? []) {
+            if (typeof p.id === 'string') {
+                profMap.set(p.id, {
+                    displayName:
+                        typeof p.display_name === 'string' && p.display_name.trim()
+                            ? p.display_name.trim()
+                            : 'Wanderer',
+                    cloakColor: typeof p.cloak_color === 'string' ? p.cloak_color : 'terracotta',
+                });
+            }
+        }
+
+        const scoreMap = new Map<
+            string,
+            { highScore: number; bestDistance: number; bestSunmotes: number; updatedAt: string | null }
+        >();
+        for (const s of scores ?? []) {
+            if (typeof s.user_id === 'string') {
+                scoreMap.set(s.user_id, {
+                    highScore: typeof s.high_score === 'number' ? s.high_score : 0,
+                    bestDistance: typeof s.best_distance === 'number' ? s.best_distance : 0,
+                    bestSunmotes: typeof s.best_sunmotes === 'number' ? s.best_sunmotes : 0,
+                    updatedAt: typeof s.updated_at === 'string' ? s.updated_at : null,
+                });
+            }
+        }
+
+        const entries: MinigameLeaderboardEntry[] = [];
+        for (const uid of allUserIds) {
+            const prof = profMap.get(uid);
+            const sc = scoreMap.get(uid);
+            const isSelf = uid === selfUserId;
+            // Always include self; include friends even with 0 so you can see all friends, sorted by score desc.
+            entries.push({
+                userId: uid,
+                displayName: prof?.displayName ?? (isSelf ? 'You' : 'Wanderer'),
+                cloakColor: prof?.cloakColor ?? 'terracotta',
+                highScore: sc?.highScore ?? 0,
+                bestDistance: sc?.bestDistance ?? 0,
+                bestSunmotes: sc?.bestSunmotes ?? 0,
+                updatedAt: sc?.updatedAt ?? null,
+                isSelf,
+            });
+        }
+
+        entries.sort((a, b) => {
+            if (b.highScore !== a.highScore) return b.highScore - a.highScore;
+            if (b.bestDistance !== a.bestDistance) return b.bestDistance - a.bestDistance;
+            if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
+            return a.displayName.localeCompare(b.displayName);
+        });
+
+        return { entries, error: null };
+    } catch (err) {
+        return {
+            entries: [],
+            error: err instanceof Error ? err.message : 'Failed to load leaderboard.',
+        };
     }
 }

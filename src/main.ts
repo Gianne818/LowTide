@@ -103,6 +103,7 @@ import { FieldJournal } from './ui/FieldJournal';
 import { InboxPanel } from './ui/InboxPanel';
 import { UnifiedMenu } from './ui/UnifiedMenu';
 import { JourneyDrawer } from './ui/JourneyDrawer';
+import { PocketConsoleModal } from './ui/PocketConsoleModal';
 import {
     QuestSystem,
     findTransitionCentroid,
@@ -229,6 +230,7 @@ interface LowtideSave {
     unlockedValleyBells?: string[];
     valleyArtifactsFound?: string[];
     pocketConsoleUnlocked?: boolean;
+    tideRunnerBestScore?: number;
     lunarShardCollected?: boolean;
     moonTideCooldownUntilMs?: number;
     moonWaterWalkUntilMs?: number;
@@ -335,6 +337,7 @@ function loadSave(): LowtideSave {
         unlockedValleyBells: [],
         valleyArtifactsFound: [],
         pocketConsoleUnlocked: false,
+        tideRunnerBestScore: 0,
         lunarShardCollected: false,
         moonTideCooldownUntilMs: 0,
         moonWaterWalkUntilMs: 0,
@@ -499,6 +502,10 @@ function loadSave(): LowtideSave {
                 typeof parsed.pocketConsoleUnlocked === 'boolean'
                     ? parsed.pocketConsoleUnlocked
                     : false,
+            tideRunnerBestScore:
+                typeof parsed.tideRunnerBestScore === 'number' && Number.isFinite(parsed.tideRunnerBestScore)
+                    ? Math.max(0, Math.floor(parsed.tideRunnerBestScore))
+                    : 0,
             lunarShardCollected:
                 typeof parsed.lunarShardCollected === 'boolean'
                     ? parsed.lunarShardCollected
@@ -840,6 +847,7 @@ let valleyOfferedWisps = saveData.valleyOfferedWisps ?? 0;
 const unlockedValleyBells = new Set<string>(saveData.unlockedValleyBells ?? []);
 const valleyArtifactsFound = new Set<string>(saveData.valleyArtifactsFound ?? []);
 let pocketConsoleUnlocked = Boolean(saveData.pocketConsoleUnlocked);
+let tideRunnerBestScore = Math.max(0, Math.floor(saveData.tideRunnerBestScore ?? 0));
 let moonLevel: 1 | 2 | 3 | 4 = saveData.moonLevel ?? 1;
 let moonTideCooldownUntilMs = saveData.moonTideCooldownUntilMs ?? 0;
 let moonWaterWalkUntilMs = saveData.moonWaterWalkUntilMs ?? 0;
@@ -1058,6 +1066,7 @@ function buildSavePayload(): LowtideSave {
         unlockedValleyBells: Array.from(unlockedValleyBells),
         valleyArtifactsFound: Array.from(valleyArtifactsFound),
         pocketConsoleUnlocked,
+        tideRunnerBestScore,
         lunarShardCollected: Boolean(saveData.lunarShardCollected),
         moonTideCooldownUntilMs,
         moonWaterWalkUntilMs,
@@ -1506,22 +1515,36 @@ const setScryingOpen = (open: boolean): void => {
 };
 document.getElementById('btn-close-scrying')?.addEventListener('click', () => closeAllDrawers());
 
-const elPocketConsoleModal = document.getElementById('pocket-console-modal');
-const isPocketConsoleOpen = (): boolean =>
-    elPocketConsoleModal?.classList.contains('panel-visible') ?? false;
+const pocketConsoleModal = new PocketConsoleModal(audio, {
+    onClose: () => closeAllDrawers(),
+    getAppearance: () => ({
+        cloakId: saveData.cloakColor,
+        hairId: saveData.hairStyle,
+    }),
+    getSessionUser: () => ({
+        userId: activeUserId,
+        displayName: activeProfile?.displayName ?? 'Wanderer',
+    }),
+    getLocalBestScore: () => tideRunnerBestScore,
+    onLocalBestUpdated: (newBest) => {
+        if (newBest > tideRunnerBestScore) {
+            tideRunnerBestScore = Math.floor(newBest);
+            persist();
+        }
+    },
+});
+const isPocketConsoleOpen = (): boolean => pocketConsoleModal.isOpen();
 const setPocketConsoleOpen = (open: boolean): void => {
-    if (!elPocketConsoleModal) return;
-    elPocketConsoleModal.classList.toggle('panel-visible', open);
-    elPocketConsoleModal.classList.toggle('panel-hidden', !open);
+    pocketConsoleModal.setOpen(open);
 };
 const openPocketConsoleModal = (): void => {
     closeAllDrawers();
+    wanderer.clearPath();
+    joystick.reset();
     setPocketConsoleOpen(true);
     syncInterfaceChrome();
     hud.revealMobileHud();
 };
-document.getElementById('btn-close-pocket-console')?.addEventListener('click', () => closeAllDrawers());
-document.getElementById('btn-done-pocket-console')?.addEventListener('click', () => closeAllDrawers());
 
 const elMoonGuideConfirmModal = document.getElementById('moon-guide-confirm-modal');
 const elMoonGuideConfirmDesc = document.getElementById('moon-guide-confirm-desc');
@@ -1966,6 +1989,7 @@ const settingsDrawer = new SettingsDrawer({
         unlockedValleyBells.clear();
         valleyArtifactsFound.clear();
         pocketConsoleUnlocked = false;
+        tideRunnerBestScore = 0;
         wanderer.setWaterWalk(false);
         wanderer.setLunarGlide(false);
         unlockedMoments.clear();
@@ -3865,6 +3889,12 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     }
     if (typeof raw.paperBoatCount === 'number' && Number.isFinite(raw.paperBoatCount)) {
         paperBoatCount = Math.max(0, Math.floor(raw.paperBoatCount));
+    }
+    if (typeof raw.pocketConsoleUnlocked === 'boolean') {
+        pocketConsoleUnlocked = pocketConsoleUnlocked || raw.pocketConsoleUnlocked;
+    }
+    if (typeof raw.tideRunnerBestScore === 'number' && Number.isFinite(raw.tideRunnerBestScore)) {
+        tideRunnerBestScore = Math.max(tideRunnerBestScore, Math.floor(raw.tideRunnerBestScore));
     }
     if (typeof raw.specialBoatStarted === 'boolean') {
         specialBoatStarted = raw.specialBoatStarted;
@@ -7392,6 +7422,7 @@ window.addEventListener('keydown', (e) => {
     if (sceneEditor?.isActive) return;
     if (entryPortal.handleKeyDown(e)) return;
     if (entryPortal.isOpen()) return;
+    if (pocketConsoleModal.handleKeyDown(e)) return;
     if (
         document.activeElement instanceof HTMLInputElement ||
         document.activeElement instanceof HTMLTextAreaElement
