@@ -24,7 +24,7 @@ export interface FriendshipModalCallbacks {
     readonly ownsScryingCrystal?: () => boolean;
     readonly onSendChat: (targetUserId: string, text: string) => void;
     readonly onToggleVoice: (targetUserId: string) => Promise<void> | void;
-    readonly onToggleMute: () => boolean;
+    readonly onToggleMute: () => Promise<boolean> | boolean;
     readonly onClose: () => void;
 }
 
@@ -53,6 +53,7 @@ export class FriendshipModal {
     private voiceConnected = false;
     private inAnyVoiceRoom = false;
     private voiceInvitePending = false;
+    private incomingVoicePending = false;
     private muted = false;
     private busyNodeId: string | null = null;
     private readonly chatHistory = new Map<string, FriendChatEntry[]>();
@@ -67,8 +68,10 @@ export class FriendshipModal {
         });
 
         this.btnMute?.addEventListener('click', () => {
-            this.muted = callbacks.onToggleMute();
-            this.syncVoiceUi();
+            void Promise.resolve(callbacks.onToggleMute()).then((nextMuted) => {
+                this.muted = nextMuted;
+                this.syncVoiceUi();
+            });
         });
 
         this.elChatForm?.addEventListener('submit', (e) => {
@@ -99,6 +102,7 @@ export class FriendshipModal {
         muted: boolean,
         inAnyVoiceRoom = false,
         voiceInvitePending = false,
+        incomingVoicePending = false,
     ): void {
         this.targetUserId = userId;
         this.targetDisplayName = displayName || 'Wanderer';
@@ -108,6 +112,7 @@ export class FriendshipModal {
         this.voiceConnected = voiceConnected;
         this.inAnyVoiceRoom = inAnyVoiceRoom;
         this.voiceInvitePending = voiceInvitePending;
+        this.incomingVoicePending = incomingVoicePending;
         this.muted = muted;
         this.busyNodeId = null;
 
@@ -146,11 +151,13 @@ export class FriendshipModal {
         muted: boolean,
         inAnyVoiceRoom = connected,
         voiceInvitePending = false,
+        incomingVoicePending = false,
     ): void {
         if (this.targetUserId !== userId) return;
         this.voiceConnected = connected;
         this.inAnyVoiceRoom = inAnyVoiceRoom;
         this.voiceInvitePending = voiceInvitePending;
+        this.incomingVoicePending = incomingVoicePending;
         this.muted = muted;
         this.syncVoiceUi();
     }
@@ -409,9 +416,14 @@ export class FriendshipModal {
 
     private syncVoiceUi(): void {
         if (!this.btnVoice || !this.btnMute) return;
-        this.btnVoice.classList.toggle('selected', this.voiceConnected || this.voiceInvitePending);
+        this.btnVoice.classList.toggle(
+            'selected',
+            this.voiceConnected || this.voiceInvitePending || this.incomingVoicePending,
+        );
         if (this.voiceConnected) {
             this.btnVoice.textContent = 'Leave Voice Room';
+        } else if (this.incomingVoicePending) {
+            this.btnVoice.textContent = 'Accept Voice Chat';
         } else if (this.voiceInvitePending) {
             this.btnVoice.textContent = 'Cancel Voice Invite';
         } else if (this.inAnyVoiceRoom) {

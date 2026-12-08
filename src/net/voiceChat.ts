@@ -60,6 +60,7 @@ const MAX_EARLY_ICE = 32;
 interface VoicePeer {
     readonly pc: RTCPeerConnection;
     readonly audioEl: HTMLAudioElement;
+    audioSender: RTCRtpSender | null;
     readonly pendingIce: RTCIceCandidateInit[];
     remoteDescSet: boolean;
     source: MediaStreamAudioSourceNode | null;
@@ -114,18 +115,58 @@ export class VoiceChatManager {
         return out;
     }
 
-    public setMuted(muted: boolean): boolean {
-        this.muted = muted;
-        if (this.localStream) {
-            for (const track of this.localStream.getAudioTracks()) {
-                track.enabled = !muted;
+    public async setMuted(muted: boolean): Promise<boolean> {
+        if (muted) {
+            this.muted = true;
+            if (this.selfUserId) {
+                this.speakingIds.delete(this.selfUserId);
+            }
+            for (const peer of this.peers.values()) {
+                if (peer.audioSender) {
+                    try {
+                        await peer.audioSender.replaceTrack(null);
+                    } catch {
+                        // Ignore sender replacement errors on closing peers
+                    }
+                }
+            }
+            this.disconnectLocalAnalyser();
+            this.stopMic();
+            this.callbacks.onRoomStateChange?.();
+            return true;
+        }
+
+        this.muted = false;
+        const stream = await this.ensureMic();
+        const audioTrack = stream?.getAudioTracks()[0] ?? null;
+        if (!stream || !audioTrack) {
+            this.muted = true;
+            this.callbacks.onRoomStateChange?.();
+            return true;
+        }
+        audioTrack.enabled = true;
+        this.attachLocalAnalyser(stream);
+        for (const peer of this.peers.values()) {
+            if (peer.audioSender) {
+                try {
+                    await peer.audioSender.replaceTrack(audioTrack);
+                } catch {
+                    // Ignore sender replacement errors on closing peers
+                }
             }
         }
-        if (muted && this.selfUserId) {
-            this.speakingIds.delete(this.selfUserId);
-        }
         this.callbacks.onRoomStateChange?.();
-        return this.muted;
+        return false;
+    }
+
+    /**
+     * Releases any pre-warmed microphone stream if the user is not currently
+     * in an active voice room (e.g., invite cancelled, declined, or expired).
+     */
+    public releaseUnusedMic(): void {
+        if (this.isInVoiceRoom()) return;
+        this.disconnectLocalAnalyser();
+        this.stopMic();
     }
 
     /**
@@ -162,12 +203,18 @@ export class VoiceChatManager {
             }
         }
 
-        const stream = await this.ensureMic();
-        if (!stream) {
-            this.callbacks.onRoomStateChange?.();
-            return;
+        let stream: MediaStream | null = null;
+        if (!this.muted) {
+            stream = await this.ensureMic();
+            if (!stream) {
+                this.callbacks.onRoomStateChange?.();
+                return;
+            }
+            this.attachLocalAnalyser(stream);
+        } else {
+            this.disconnectLocalAnalyser();
+            this.stopMic();
         }
-        this.attachLocalAnalyser(stream);
         this.startMeterLoop();
 
         for (const m of members) {
@@ -195,7 +242,11 @@ export class VoiceChatManager {
     }
 
     public leaveRoom(): void {
-        const hadRoom = this.voiceRoomId !== null || this.peers.size > 0 || this.roomMembers.size > 0;
+        const hadRoom =
+            this.voiceRoomId !== null ||
+            this.peers.size > 0 ||
+            this.roomMembers.size > 0 ||
+            this.localStream !== null;
         for (const id of Array.from(this.peers.keys())) {
             this.closePeer(id);
         }
@@ -203,8 +254,12 @@ export class VoiceChatManager {
         this.earlyIce.clear();
         this.speakingIds.clear();
         this.voiceRoomId = null;
+        this.muted = false;
         this.stopMeterLoop();
         this.stopMic();
+        if (this.audioCtx && this.audioCtx.state === 'running') {
+            void this.audioCtx.suspend().catch(() => {});
+        }
         if (hadRoom) {
             this.callbacks.onRoomStateChange?.();
         }
@@ -238,8 +293,12 @@ export class VoiceChatManager {
         }
 
         if (signal.kind === 'offer' && signal.sdp) {
-            const stream = await this.ensureMic();
-            if (!stream) return;
+            let stream: MediaStream | null = null;
+            if (!this.muted) {
+                stream = await this.ensureMic();
+                if (!stream) return;
+                this.attachLocalAnalyser(stream);
+            }
             const existing = this.peers.get(fromUserId);
             if (existing) {
                 // If glare occurs despite tie-break, polite peer (larger ID) resets to accept remote offer
@@ -379,11 +438,7 @@ export class VoiceChatManager {
         }, 120);
     }
 
-    private stopMeterLoop(): void {
-        if (this.meterTimer !== null) {
-            window.clearInterval(this.meterTimer);
-            this.meterTimer = null;
-        }
+    private disconnectLocalAnalyser(): void {
         try {
             this.localSource?.disconnect();
             this.localAnalyser?.disconnect();
@@ -392,6 +447,14 @@ export class VoiceChatManager {
         }
         this.localSource = null;
         this.localAnalyser = null;
+    }
+
+    private stopMeterLoop(): void {
+        if (this.meterTimer !== null) {
+            window.clearInterval(this.meterTimer);
+            this.meterTimer = null;
+        }
+        this.disconnectLocalAnalyser();
     }
 
     private isAnalyserSpeaking(analyser: AnalyserNode): boolean {
@@ -441,7 +504,7 @@ export class VoiceChatManager {
         this.localStream = null;
     }
 
-    private createPeer(peerUserId: string, stream: MediaStream): VoicePeer {
+    private createPeer(peerUserId: string, stream: MediaStream | null): VoicePeer {
         this.closePeer(peerUserId);
 
         const pc = new RTCPeerConnection(RTC_CONFIG);
@@ -452,13 +515,19 @@ export class VoiceChatManager {
         audioEl.style.display = 'none';
         document.body.appendChild(audioEl);
 
-        for (const track of stream.getTracks()) {
-            pc.addTrack(track, stream);
+        let audioSender: RTCRtpSender | null = null;
+        const audioTrack = stream?.getAudioTracks()[0] ?? null;
+        if (stream && audioTrack) {
+            audioSender = pc.addTrack(audioTrack, stream);
+        } else {
+            const transceiver = pc.addTransceiver('audio', { direction: 'sendrecv' });
+            audioSender = transceiver.sender;
         }
 
         const peer: VoicePeer = {
             pc,
             audioEl,
+            audioSender,
             pendingIce: [],
             remoteDescSet: false,
             source: null,

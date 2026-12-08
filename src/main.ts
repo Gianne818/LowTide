@@ -4088,31 +4088,29 @@ const ensureFriendWithNode = async (userId: string, nodeId: string): Promise<boo
     let has = friendUnlocksMap.get(userId)?.has(nodeId) ?? false;
     if (!has) {
         const nodes = await fetchFriendshipUnlocks(activeUserId, userId);
-        friendUnlocksMap.set(userId, new Set(nodes));
+        if (nodes.length > 0 || !friendUnlocksMap.has(userId)) {
+            friendUnlocksMap.set(userId, new Set(nodes));
+        }
         syncFriendsChatAvailability();
         has = nodes.includes(nodeId);
     }
     return has;
 };
 
+const syncFriendshipModalVoiceUi = (): void => {
+    const targetId = friendshipModal.getTargetUserId();
+    if (!friendshipModal.isOpen() || !targetId) return;
+    friendshipModal.syncVoiceState(
+        targetId,
+        voiceChat.isMember(targetId),
+        voiceChat.isMuted(),
+        voiceChat.isInVoiceRoom(),
+        outgoingVoiceInvite?.targetUserId === targetId,
+        incomingVoiceInvite?.fromUserId === targetId,
+    );
+};
+
 const syncActiveCoopBanner = (): void => {
-    if (outgoingCoopOffer) {
-        const target = remoteWanderers.getPlayer(outgoingCoopOffer.targetUserId);
-        const label = outgoingCoopOffer.interactionId.startsWith('unlock:')
-            ? (FRIENDSHIP_NODES_BY_ID[outgoingCoopOffer.interactionId.slice(7)]?.label ?? 'Friendship')
-            : outgoingCoopOffer.interactionId === 'moon_link'
-                ? 'Moon Link'
-                : outgoingCoopOffer.interactionId === 'scry_invite'
-                    ? 'Scrying Watch-Along'
-                    : (FRIENDSHIP_NODES_BY_ID[outgoingCoopOffer.interactionId]?.label ??
-                        outgoingCoopOffer.interactionId);
-        coopBanner.showWaiting(target?.displayName ?? 'Friend', label);
-        return;
-    }
-    if (outgoingVoiceInvite) {
-        coopBanner.showWaiting(outgoingVoiceInvite.targetName, 'Voice Chat');
-        return;
-    }
     if (incomingCoopOffer) {
         const sender = remoteWanderers.getPlayer(incomingCoopOffer.fromUserId);
         const label = incomingCoopOffer.interactionId.startsWith('unlock:')
@@ -4130,30 +4128,43 @@ const syncActiveCoopBanner = (): void => {
         coopBanner.showIncoming(incomingVoiceInvite.fromName, 'Voice Chat');
         return;
     }
+    if (outgoingCoopOffer) {
+        const target = remoteWanderers.getPlayer(outgoingCoopOffer.targetUserId);
+        const label = outgoingCoopOffer.interactionId.startsWith('unlock:')
+            ? (FRIENDSHIP_NODES_BY_ID[outgoingCoopOffer.interactionId.slice(7)]?.label ?? 'Friendship')
+            : outgoingCoopOffer.interactionId === 'moon_link'
+                ? 'Moon Link'
+                : outgoingCoopOffer.interactionId === 'scry_invite'
+                    ? 'Scrying Watch-Along'
+                    : (FRIENDSHIP_NODES_BY_ID[outgoingCoopOffer.interactionId]?.label ??
+                        outgoingCoopOffer.interactionId);
+        coopBanner.showWaiting(target?.displayName ?? 'Friend', label);
+        return;
+    }
+    if (outgoingVoiceInvite) {
+        coopBanner.showWaiting(outgoingVoiceInvite.targetName, 'Voice Chat');
+        return;
+    }
     coopBanner.hide();
 };
 
-const clearOutgoingVoiceInvite = (notifyRemote: boolean): void => {
+const clearOutgoingVoiceInvite = (notifyRemote: boolean, releaseMic = true): void => {
     const prev = outgoingVoiceInvite;
     if (prev && notifyRemote) {
         roomClient.sendVoiceCancel(prev.targetUserId, prev.inviteId);
     }
     outgoingVoiceInvite = null;
-    syncActiveCoopBanner();
-    if (prev && friendshipModal.isOpen() && friendshipModal.getTargetUserId() === prev.targetUserId) {
-        friendshipModal.syncVoiceState(
-            prev.targetUserId,
-            voiceChat.isMember(prev.targetUserId),
-            voiceChat.isMuted(),
-            voiceChat.isInVoiceRoom(),
-            false,
-        );
+    if (releaseMic) {
+        voiceChat.releaseUnusedMic();
     }
+    syncActiveCoopBanner();
+    syncFriendshipModalVoiceUi();
 };
 
 const clearIncomingVoiceInvite = (): void => {
     incomingVoiceInvite = null;
     syncActiveCoopBanner();
+    syncFriendshipModalVoiceUi();
 };
 
 const elVoicePill = document.getElementById('voice-room-pill');
@@ -4191,18 +4202,10 @@ const syncVoicePill = (): void => {
 
 btnVoicePillMute?.addEventListener('click', (e) => {
     e.stopPropagation();
-    const muted = voiceChat.setMuted(!voiceChat.isMuted());
-    syncVoicePill();
-    const targetId = friendshipModal.getTargetUserId();
-    if (friendshipModal.isOpen() && targetId) {
-        friendshipModal.syncVoiceState(
-            targetId,
-            voiceChat.isMember(targetId),
-            muted,
-            voiceChat.isInVoiceRoom(),
-            outgoingVoiceInvite?.targetUserId === targetId,
-        );
-    }
+    void voiceChat.setMuted(!voiceChat.isMuted()).then(() => {
+        syncVoicePill();
+        syncFriendshipModalVoiceUi();
+    });
 });
 
 btnVoicePillLeave?.addEventListener('click', (e) => {
@@ -4485,16 +4488,7 @@ const voiceChat = new VoiceChatManager({
     onSendSignal: (toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal),
     onRoomStateChange: () => {
         syncVoicePill();
-        const targetId = friendshipModal.getTargetUserId();
-        if (friendshipModal.isOpen() && targetId) {
-            friendshipModal.syncVoiceState(
-                targetId,
-                voiceChat.isMember(targetId),
-                voiceChat.isMuted(),
-                voiceChat.isInVoiceRoom(),
-                outgoingVoiceInvite?.targetUserId === targetId,
-            );
-        }
+        syncFriendshipModalVoiceUi();
     },
     onError: (msg) => hud.showToast(msg),
 });
@@ -5363,7 +5357,22 @@ const friendshipModal = new FriendshipModal({
             roomClient.sendVoiceLeave();
             voiceChat.leaveRoom();
             syncVoicePill();
+            syncFriendshipModalVoiceUi();
             hud.showToast('Left voice room');
+            return;
+        }
+        // If this friend already invited us, clicking the modal button accepts their invite directly
+        if (incomingVoiceInvite?.fromUserId === targetUserId) {
+            const voiceInv = incomingVoiceInvite;
+            const micReady = await voiceChat.prepareMic();
+            if (!micReady) {
+                clearIncomingVoiceInvite();
+                roomClient.sendVoiceResponse(voiceInv.fromUserId, voiceInv.inviteId, false);
+                return;
+            }
+            clearIncomingVoiceInvite();
+            roomClient.sendVoiceResponse(voiceInv.fromUserId, voiceInv.inviteId, true);
+            hud.showToast('Joining voice room…');
             return;
         }
         if (outgoingVoiceInvite?.targetUserId === targetUserId) {
@@ -5383,7 +5392,8 @@ const friendshipModal = new FriendshipModal({
         const micOk = await voiceChat.prepareMic();
         if (!micOk) return;
 
-        clearOutgoingVoiceInvite(true);
+        clearOutgoingOffer(true);
+        clearOutgoingVoiceInvite(true, false);
         const inviteId =
             typeof crypto.randomUUID === 'function'
                 ? crypto.randomUUID()
@@ -5396,19 +5406,13 @@ const friendshipModal = new FriendshipModal({
         };
         syncActiveCoopBanner();
         roomClient.sendVoiceInvite(targetUserId, inviteId);
-        friendshipModal.syncVoiceState(
-            targetUserId,
-            false,
-            voiceChat.isMuted(),
-            voiceChat.isInVoiceRoom(),
-            true,
-        );
+        syncFriendshipModalVoiceUi();
         audio.init();
         audio.playLanternTone(true);
         hud.showToast(`Sent voice chat request to ${targetPlayer.displayName}`);
     },
-    onToggleMute: () => {
-        const muted = voiceChat.setMuted(!voiceChat.isMuted());
+    onToggleMute: async () => {
+        const muted = await voiceChat.setMuted(!voiceChat.isMuted());
         syncVoicePill();
         return muted;
     },
@@ -5430,6 +5434,7 @@ const openFriendshipFor = (targetUserId: string, fallbackName?: string): void =>
         voiceChat.isMuted(),
         voiceChat.isInVoiceRoom(),
         outgoingVoiceInvite?.targetUserId === targetUserId,
+        incomingVoiceInvite?.fromUserId === targetUserId,
     );
     syncInterfaceChrome();
     hud.revealMobileHud();
@@ -5832,9 +5837,7 @@ const roomClient = new RoomClient({
                 expiresAt: Date.now() + COOP_OFFER_TTL_MS,
             };
             remoteWanderers.setOffering(fromUserId, interactionId, label);
-            if (!outgoingCoopOffer) {
-                coopBanner.showIncoming(senderName, label);
-            }
+            syncActiveCoopBanner();
             audio.init();
             audio.playLanternTone(true);
             hud.showToast(`${senderName} offers ${label}`);
@@ -5920,9 +5923,24 @@ const roomClient = new RoomClient({
     },
     onVoiceInvite: (fromUserId, fromName, inviteId) => {
         void (async () => {
-            if (!(await ensureFriendWithNode(fromUserId, 'friend_voice'))) return;
+            let allowed = await ensureFriendWithNode(fromUserId, 'friend_voice');
+            if (!allowed) {
+                // Retry once in case Level 2 Voice Chat was just unlocked moments ago
+                await new Promise((r) => window.setTimeout(r, 600));
+                allowed = await ensureFriendWithNode(fromUserId, 'friend_voice');
+            }
+            if (!allowed) return;
             const senderName =
                 remoteWanderers.getPlayer(fromUserId)?.displayName || fromName || 'Friend';
+
+            // Mutual invite: both players requested voice chat with each other — auto-join cleanly!
+            if (outgoingVoiceInvite?.targetUserId === fromUserId) {
+                clearOutgoingVoiceInvite(false, false);
+                roomClient.sendVoiceResponse(fromUserId, inviteId, true);
+                hud.showToast(`Joining voice chat with ${senderName}…`);
+                return;
+            }
+
             incomingVoiceInvite = {
                 inviteId,
                 fromUserId,
@@ -5930,6 +5948,7 @@ const roomClient = new RoomClient({
                 expiresAt: Date.now() + VOICE_INVITE_TTL_MS,
             };
             syncActiveCoopBanner();
+            syncFriendshipModalVoiceUi();
             audio.init();
             audio.playLanternTone(true);
             hud.showToast(`${senderName} invited you to Voice Chat`);
@@ -5943,7 +5962,7 @@ const roomClient = new RoomClient({
     onVoiceResponse: (fromUserId, inviteId, accepted) => {
         if (outgoingVoiceInvite?.targetUserId === fromUserId && outgoingVoiceInvite.inviteId === inviteId) {
             const targetName = outgoingVoiceInvite.targetName;
-            clearOutgoingVoiceInvite(false);
+            clearOutgoingVoiceInvite(false, !accepted);
             if (!accepted) {
                 hud.showToast(`${targetName} declined voice chat`);
             }
@@ -5951,21 +5970,12 @@ const roomClient = new RoomClient({
     },
     onVoiceRoomState: (voiceRoomId, members, endedReason) => {
         if (outgoingVoiceInvite && members.some((m) => m.userId === outgoingVoiceInvite?.targetUserId)) {
-            clearOutgoingVoiceInvite(false);
+            clearOutgoingVoiceInvite(false, false);
         }
         const selfId = roomClient.getSelfUserId() ?? activeUserId ?? '';
         void voiceChat.syncRoomMembers(selfId, voiceRoomId, members).then(() => {
             syncVoicePill();
-            const targetId = friendshipModal.getTargetUserId();
-            if (friendshipModal.isOpen() && targetId) {
-                friendshipModal.syncVoiceState(
-                    targetId,
-                    voiceChat.isMember(targetId),
-                    voiceChat.isMuted(),
-                    voiceChat.isInVoiceRoom(),
-                    outgoingVoiceInvite?.targetUserId === targetId,
-                );
-            }
+            syncFriendshipModalVoiceUi();
         });
         if (!voiceRoomId && endedReason === 'peer_left') {
             hud.showToast('Voice room ended');
@@ -8598,10 +8608,12 @@ function animate(now: number): void {
 }
 
 window.addEventListener('pagehide', () => {
+    voiceChat.leaveRoom();
     roomClient.disconnect();
 });
 
 window.addEventListener('beforeunload', () => {
+    voiceChat.leaveRoom();
     roomClient.disconnect();
 });
 
