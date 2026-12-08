@@ -221,6 +221,10 @@ export class TideRunnerGame {
         const h = Math.max(180, Math.floor(parent?.clientHeight || this.canvas.clientHeight || 300));
         this.renderer.setSize(w, h, false);
         this.camera.aspect = w / h;
+        const portraitBoost = this.camera.aspect < 1.15
+            ? THREE.MathUtils.clamp((1.15 - this.camera.aspect) * 24, 0, 14)
+            : 0;
+        this.camera.fov = 56 + portraitBoost;
         this.camera.updateProjectionMatrix();
         if (!this.runningLoop) {
             this.renderer.render(this.scene, this.camera);
@@ -346,6 +350,8 @@ export class TideRunnerGame {
         this.rig.root.position.set(0, 0, 0);
         this.rig.root.rotation.set(0, Math.PI, 0);
         this.rig.root.scale.set(1, 1, 1);
+        // Restore neutral standing pose cleanly after a Game Over sit pose
+        this.rig.updateIdlePose(1, this.elapsed);
 
         if (nextState === 'playing') {
             // Seed a gentle opening line of sunmotes so the track feels alive immediately
@@ -905,15 +911,21 @@ export class TideRunnerGame {
         if (this.playerY > 0.08) {
             this.rig.updateJumpPose(dt, this.elapsed);
         } else {
-            this.runPhase += dt * (8.5 + this.speed * 0.34);
-            this.rig.updateWalkPose(dt, this.elapsed, this.runPhase, 1.0);
+            const speedFrac = THREE.MathUtils.clamp(
+                (this.speed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED),
+                0,
+                1,
+            );
+            const strideBoost = 0.42 + speedFrac * 0.48;
+            this.runPhase += dt * (10.5 + speedFrac * 4.5);
+            this.rig.updateWalkPose(dt, this.runPhase, strideBoost, 0);
+            this.rig.updateBlinkAndScarf(dt, this.elapsed, 0.7 + speedFrac * 0.55);
             this.stepSoundTimer -= dt;
             if (this.stepSoundTimer <= 0 && !isSliding) {
                 this.stepSoundTimer = Math.max(0.19, 3.1 / this.speed);
                 this.audio.playFootstep('wood');
             }
         }
-        this.rig.updateBlinkAndScarf(dt, this.elapsed, 1.25);
 
         // Scroll track segments
         for (const seg of this.trackSegments) {
@@ -1008,17 +1020,21 @@ export class TideRunnerGame {
             }
         }
 
-        // Dynamic chase camera with subtle speed FOV punch
+        // Dynamic chase camera with portrait-mobile FOV compensation & subtle speed FOV punch
         const speedFrac = (this.speed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED);
-        const targetFov = 56 + speedFrac * 6.5;
+        const portraitBoost = this.camera.aspect < 1.15
+            ? THREE.MathUtils.clamp((1.15 - this.camera.aspect) * 24, 0, 14)
+            : 0;
+        const targetFov = 56 + portraitBoost + speedFrac * 6.0;
         if (Math.abs(this.camera.fov - targetFov) > 0.05) {
             this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 4));
             this.camera.updateProjectionMatrix();
         }
+        const camZ = this.camera.aspect < 1.0 ? 7.1 : 6.25;
         this.camera.position.set(
             THREE.MathUtils.lerp(this.camera.position.x, this.playerX * 0.44, Math.min(1, dt * 8)),
             THREE.MathUtils.lerp(this.camera.position.y, 3.6 + this.playerY * 0.28, Math.min(1, dt * 8)),
-            6.25,
+            camZ,
         );
         this.camera.lookAt(this.playerX * 0.3, 1.35 + this.playerY * 0.22, -10);
 

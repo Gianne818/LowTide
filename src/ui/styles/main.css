@@ -2251,3 +2251,74 @@ textarea {
     border-color: rgba(124, 247, 228, 0.34);
     box-shadow: 0 2px 10px rgba(8, 26, 28, 0.35);
 }
+
+/* Fullscreen Play Mode for Pocket Console (safe-area aware on mobile & desktop) */
+#pocket-console-modal.console-fullscreen {
+    inset: 0;
+    top: 0;
+    left: 0;
+    transform: none;
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    border: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #07131a;
+    z-index: 60;
+}
+
+#pocket-console-modal.console-fullscreen #console-modal-header,
+#pocket-console-modal.console-fullscreen #console-modal-tabs,
+#pocket-console-modal.console-fullscreen #console-modal-footer {
+    display: none;
+}
+
+#pocket-console-modal.console-fullscreen #console-panel-play:not(.hidden) {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+#pocket-console-modal.console-fullscreen #console-bezel {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    margin: 0;
+    border-radius: 0;
+    border: 0;
+    background: #07131a;
+}
+
+#pocket-console-modal.console-fullscreen #tide-runner-viewport {
+    flex: 1 1 auto;
+    min-height: 0;
+    aspect-ratio: auto;
+    border-radius: 0;
+    border: 0;
+}
+
+#pocket-console-modal.console-fullscreen #tide-runner-hud {
+    padding-top: max(0.75rem, env(safe-area-inset-top));
+    padding-left: max(0.75rem, env(safe-area-inset-left));
+    padding-right: max(5.5rem, calc(env(safe-area-inset-right) + 5rem));
+}
+
+#pocket-console-modal.console-fullscreen #btn-tide-runner-fullscreen {
+    top: max(0.75rem, env(safe-area-inset-top));
+    right: max(0.75rem, env(safe-area-inset-right));
+}
+
+#pocket-console-modal.console-fullscreen #console-controls-bar {
+    padding-top: 0.6rem;
+    padding-left: max(0.85rem, env(safe-area-inset-left));
+    padding-right: max(0.85rem, env(safe-area-inset-right));
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, rgba(7, 19, 26, 0.92), rgba(5, 13, 19, 0.98));
+    border-top: 1px solid rgba(124, 247, 228, 0.14);
+}

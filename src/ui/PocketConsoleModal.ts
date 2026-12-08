@@ -63,6 +63,9 @@ export class PocketConsoleModal {
     private readonly elBoardList: HTMLElement | null;
     private readonly elBoardStatus: HTMLElement | null;
     private readonly btnBoardRefresh: HTMLButtonElement | null;
+    private readonly iconFsExpand: HTMLElement | null;
+    private readonly iconFsCompress: HTMLElement | null;
+    private readonly labelFs: HTMLElement | null;
 
     private readonly audio: AudioEngine;
     private readonly callbacks: PocketConsoleCallbacks;
@@ -70,6 +73,7 @@ export class PocketConsoleModal {
     private game: TideRunnerGame | null = null;
     private activeTab: ConsoleTab = 'play';
     private open = false;
+    private fullscreen = false;
     private loadingBoard = false;
 
     // Swipe gesture tracking
@@ -115,6 +119,9 @@ export class PocketConsoleModal {
         this.elBoardList = document.getElementById('console-leaderboard-list');
         this.elBoardStatus = document.getElementById('console-leaderboard-status');
         this.btnBoardRefresh = document.getElementById('btn-console-board-refresh') as HTMLButtonElement | null;
+        this.iconFsExpand = document.getElementById('icon-fs-expand');
+        this.iconFsCompress = document.getElementById('icon-fs-compress');
+        this.labelFs = document.getElementById('label-tide-runner-fs');
 
         this.bindEvents();
     }
@@ -141,14 +148,37 @@ export class PocketConsoleModal {
             });
             window.addEventListener('resize', this.handleResizeBound);
         } else {
+            this.setFullscreen(false);
             this.game?.setActive(false);
             window.removeEventListener('resize', this.handleResizeBound);
         }
     }
 
+    public setFullscreen(next: boolean): void {
+        if (!this.modal) return;
+        this.fullscreen = next;
+        this.modal.classList.toggle('console-fullscreen', next);
+        this.iconFsExpand?.classList.toggle('hidden', next);
+        this.iconFsCompress?.classList.toggle('hidden', !next);
+        if (this.labelFs) {
+            this.labelFs.textContent = next ? 'Exit' : 'Full';
+        }
+        if (next && this.activeTab !== 'play') {
+            this.setTab('play');
+        }
+        requestAnimationFrame(() => {
+            this.game?.resize();
+        });
+    }
+
     public handleKeyDown(e: KeyboardEvent): boolean {
         if (!this.open) return false;
         if (e.key === 'Escape') {
+            if (this.fullscreen) {
+                e.preventDefault();
+                this.setFullscreen(false);
+                return true;
+            }
             return false; // Let main.ts closeAllDrawers() handle Escape
         }
         if (this.activeTab !== 'play' || !this.game) {
@@ -228,7 +258,14 @@ export class PocketConsoleModal {
             this.game?.startRun();
         });
         document.getElementById('btn-tide-runner-view-board')?.addEventListener('click', () => {
+            this.setFullscreen(false);
             this.setTab('leaderboard');
+        });
+        document.getElementById('btn-console-fullscreen')?.addEventListener('click', () => {
+            this.setFullscreen(!this.fullscreen);
+        });
+        document.getElementById('btn-tide-runner-fullscreen')?.addEventListener('click', () => {
+            this.setFullscreen(!this.fullscreen);
         });
         this.btnBoardRefresh?.addEventListener('click', () => {
             void this.refreshLeaderboard();
@@ -303,6 +340,7 @@ export class PocketConsoleModal {
             this.game?.setActive(this.open);
             requestAnimationFrame(() => this.game?.resize());
         } else {
+            if (this.fullscreen) this.setFullscreen(false);
             this.game?.setActive(false);
             void this.refreshLeaderboard();
         }

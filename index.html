@@ -1382,71 +1382,92 @@
 
     <!-- Pocket Console Modal (Unlocked from Level 5 Sunken Valley Relic) -->
     <aside id="pocket-console-modal" role="dialog" aria-modal="true" aria-labelledby="pocket-console-title"
-        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-1.5rem)] max-w-[540px] max-h-[calc(100dvh-1.5rem)] overflow-y-auto cozy-scroll glass-drawer p-4 sm:p-5 panel-hidden">
-        <div class="flex items-start justify-between gap-3 pb-3 mb-3 border-b border-white/8">
+        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-0.75rem)] sm:w-[calc(100vw-2rem)] max-w-[560px] max-h-[calc(100dvh-0.75rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto cozy-scroll glass-drawer p-3 sm:p-5 panel-hidden">
+        <div id="console-modal-header" class="flex items-start justify-between gap-2 pb-2.5 sm:pb-3 mb-2.5 sm:mb-3 border-b border-white/8">
             <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                    <h2 id="pocket-console-title" class="serif-title text-[24px] font-medium text-[#fcfaf5] leading-tight">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <h2 id="pocket-console-title" class="serif-title text-[21px] sm:text-[24px] font-medium text-[#fcfaf5] leading-tight">
                         Pocket Console
                     </h2>
-                    <span class="text-[10px] font-semibold uppercase tracking-[0.14em] px-2 py-0.5 rounded-full bg-[#7cf7e4]/14 border border-[#7cf7e4]/30 text-[#7cf7e4]">
+                    <span class="text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] px-2 py-0.5 rounded-full bg-[#7cf7e4]/14 border border-[#7cf7e4]/30 text-[#7cf7e4]">
                         Tide Runner
                     </span>
                 </div>
-                <p class="text-[12px] text-white/55 mt-0.5">
+                <p class="hidden sm:block text-[12px] text-white/55 mt-0.5">
                     3-lane coastal boardwalk sprint · Sunken Valley cartridge
                 </p>
             </div>
-            <button id="btn-close-pocket-console" type="button" aria-label="Close Pocket Console"
-                class="menu-close-btn cursor-pointer shrink-0">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round">
-                    <path d="M18 6L6 18M6 6l12 12" />
-                </svg>
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button id="btn-console-fullscreen" type="button" aria-label="Full Screen" title="Full Screen"
+                    class="menu-close-btn cursor-pointer shrink-0 flex items-center justify-center">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                    </svg>
+                </button>
+                <button id="btn-close-pocket-console" type="button" aria-label="Close Pocket Console"
+                    class="menu-close-btn cursor-pointer shrink-0">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round">
+                        <path d="M18 6L6 18M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
         </div>
 
         <!-- Console Mode Tabs -->
-        <div role="tablist" aria-label="Pocket Console Views"
-            class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/30 border border-white/8 mb-3.5">
+        <div id="console-modal-tabs" role="tablist" aria-label="Pocket Console Views"
+            class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/30 border border-white/8 mb-2.5 sm:mb-3.5">
             <button id="btn-console-tab-play" type="button" role="tab" aria-selected="true"
-                class="console-tab-btn is-active px-3 py-1.5 rounded-lg text-[12px] font-medium transition cursor-pointer">
+                class="console-tab-btn is-active px-2.5 py-2 sm:py-1.5 rounded-lg text-[12px] font-medium transition cursor-pointer">
                 Play Tide Runner
             </button>
             <button id="btn-console-tab-board" type="button" role="tab" aria-selected="false"
-                class="console-tab-btn px-3 py-1.5 rounded-lg text-[12px] font-medium transition cursor-pointer">
+                class="console-tab-btn px-2.5 py-2 sm:py-1.5 rounded-lg text-[12px] font-medium transition cursor-pointer">
                 Friends Leaderboard
             </button>
         </div>
 
         <!-- Play Tab -->
-        <div id="console-panel-play">
-            <div class="rounded-2xl p-3 bg-[#0e1a1c]/90 border border-[#7cf7e4]/22 shadow-inner mb-3">
+        <div id="console-panel-play" class="console-play-panel">
+            <div id="console-bezel" class="console-bezel rounded-2xl p-2 sm:p-3 bg-[#0e1a1c]/90 border border-[#7cf7e4]/22 shadow-inner mb-2.5 sm:mb-3">
                 <!-- 3D Game Screen -->
                 <div id="tide-runner-viewport"
-                    class="relative rounded-xl overflow-hidden bg-[#0b151a] border border-white/12 aspect-[16/10] w-full select-none touch-none">
+                    class="console-viewport relative rounded-xl overflow-hidden bg-[#0b151a] border border-white/12 aspect-[4/3] sm:aspect-[16/10] w-full select-none touch-none">
                     <canvas id="tide-runner-canvas" class="block w-full h-full"></canvas>
+
+                    <!-- Floating Fullscreen Toggle inside Game Viewport -->
+                    <button id="btn-tide-runner-fullscreen" type="button" aria-label="Toggle Full Screen"
+                        class="absolute top-2.5 right-2.5 z-20 px-2.5 py-1.5 rounded-lg bg-black/55 hover:bg-black/75 active:scale-95 border border-white/18 backdrop-blur-sm text-[11px] font-medium text-[#fcfaf5] flex items-center gap-1.5 cursor-pointer transition">
+                        <svg id="icon-fs-expand" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                        </svg>
+                        <svg id="icon-fs-compress" class="hidden w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />
+                        </svg>
+                        <span id="label-tide-runner-fs">Full</span>
+                    </button>
 
                     <!-- Live In-Run HUD -->
                     <div id="tide-runner-hud"
-                        class="hidden pointer-events-none absolute inset-x-0 top-0 p-2.5 flex items-center justify-between gap-2 bg-gradient-to-b from-black/60 via-black/25 to-transparent">
-                        <div class="flex items-center gap-2">
-                            <div class="px-2.5 py-1 rounded-lg bg-black/50 border border-white/12 backdrop-blur-sm">
-                                <div class="text-[9px] uppercase tracking-[0.14em] text-white/55">Score</div>
-                                <div id="tide-runner-score" class="text-[15px] font-semibold tabular-nums text-[#ffd83b] leading-tight">0</div>
+                        class="hidden pointer-events-none absolute inset-x-0 top-0 p-2 sm:p-2.5 pr-20 sm:pr-24 flex items-center justify-between gap-1.5 bg-gradient-to-b from-black/60 via-black/25 to-transparent">
+                        <div class="flex items-center gap-1.5 sm:gap-2">
+                            <div class="px-2 sm:px-2.5 py-1 rounded-lg bg-black/50 border border-white/12 backdrop-blur-sm">
+                                <div class="text-[8.5px] sm:text-[9px] uppercase tracking-[0.14em] text-white/55">Score</div>
+                                <div id="tide-runner-score" class="text-[14px] sm:text-[15px] font-semibold tabular-nums text-[#ffd83b] leading-tight">0</div>
                             </div>
                             <div class="px-2 py-1 rounded-lg bg-black/45 border border-white/10 backdrop-blur-sm">
-                                <div class="text-[9px] uppercase tracking-[0.14em] text-white/55">Dist</div>
-                                <div id="tide-runner-distance" class="text-[12.5px] font-medium tabular-nums text-[#fcfaf5] leading-tight">0m</div>
+                                <div class="text-[8.5px] sm:text-[9px] uppercase tracking-[0.14em] text-white/55">Dist</div>
+                                <div id="tide-runner-distance" class="text-[12px] sm:text-[12.5px] font-medium tabular-nums text-[#fcfaf5] leading-tight">0m</div>
                             </div>
                         </div>
                         <div class="flex items-center gap-1.5">
                             <div class="px-2 py-1 rounded-lg bg-black/45 border border-[#ffd83b]/25 backdrop-blur-sm flex items-center gap-1">
                                 <span class="w-2 h-2 rounded-full bg-[#ffd83b] inline-block"></span>
-                                <span id="tide-runner-sunmotes" class="text-[12px] font-semibold tabular-nums text-[#ffeb9e]">0</span>
+                                <span id="tide-runner-sunmotes" class="text-[11.5px] sm:text-[12px] font-semibold tabular-nums text-[#ffeb9e]">0</span>
                             </div>
                             <div id="tide-runner-speed"
-                                class="px-2 py-1 rounded-lg bg-black/45 border border-[#7cf7e4]/25 text-[11px] font-semibold tabular-nums text-[#7cf7e4]">
+                                class="px-1.5 sm:px-2 py-1 rounded-lg bg-black/45 border border-[#7cf7e4]/25 text-[10.5px] sm:text-[11px] font-semibold tabular-nums text-[#7cf7e4]">
                                 1.0×
                             </div>
                         </div>
@@ -1454,57 +1475,57 @@
 
                     <!-- Ready / Title Overlay -->
                     <div id="tide-runner-ready-overlay"
-                        class="absolute inset-0 flex flex-col items-center justify-center text-center px-5 bg-[#09151c]/68 backdrop-blur-[2px]">
-                        <div class="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#7cf7e4]/90 mb-1">
+                        class="absolute inset-0 z-10 flex flex-col items-center justify-center text-center px-4 sm:px-5 bg-[#09151c]/68 backdrop-blur-[2px]">
+                        <div class="text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.2em] text-[#7cf7e4]/90 mb-1">
                             Pocket Cartridge · 01
                         </div>
-                        <h3 class="serif-title text-[28px] sm:text-[32px] font-medium text-[#fcfaf5] leading-none mb-1.5">
+                        <h3 class="serif-title text-[26px] sm:text-[32px] font-medium text-[#fcfaf5] leading-none mb-1.5">
                             Tide Runner
                         </h3>
                         <p id="tide-runner-ready-best" class="text-[12px] font-medium text-[#ffd83b] mb-3">
                             No record yet
                         </p>
                         <button id="btn-tide-runner-start" type="button"
-                            class="menu-action-btn is-accent px-6 py-2 text-[13px] cursor-pointer mb-3">
+                            class="menu-action-btn is-accent px-6 py-2.5 sm:py-2 text-[13px] cursor-pointer mb-2.5">
                             Start Run
                         </button>
-                        <p class="text-[11px] text-white/65 max-w-[300px] leading-relaxed">
+                        <p class="text-[11px] text-white/65 max-w-[290px] leading-relaxed">
                             Swipe or use <span class="text-white/90">← →</span> lanes · <span class="text-white/90">↑ / Space</span> jump · <span class="text-white/90">↓</span> slide under arches
                         </p>
                     </div>
 
                     <!-- Game Over Overlay -->
                     <div id="tide-runner-gameover-overlay"
-                        class="hidden absolute inset-0 flex flex-col items-center justify-center text-center px-5 bg-[#081218]/78 backdrop-blur-[3px]">
+                        class="hidden absolute inset-0 z-10 flex flex-col items-center justify-center text-center px-4 sm:px-5 bg-[#081218]/80 backdrop-blur-[3px]">
                         <div id="tide-runner-over-best-badge"
                             class="hidden text-[10px] font-semibold uppercase tracking-[0.18em] px-2.5 py-0.5 rounded-full bg-[#ffd83b]/18 border border-[#ffd83b]/45 text-[#ffd83b] mb-1.5">
                             New Personal Best!
                         </div>
-                        <h3 class="serif-title text-[26px] font-medium text-[#fcfaf5] leading-tight">
+                        <h3 class="serif-title text-[24px] sm:text-[26px] font-medium text-[#fcfaf5] leading-tight">
                             Wiped Out
                         </h3>
-                        <div class="grid grid-cols-3 gap-2 w-full max-w-[280px] my-3">
+                        <div class="grid grid-cols-3 gap-2 w-full max-w-[270px] my-2.5 sm:my-3">
                             <div class="rounded-lg bg-white/6 border border-white/10 py-1.5 px-2">
-                                <div class="text-[9.5px] uppercase tracking-wider text-white/50">Score</div>
-                                <div id="tide-runner-over-score" class="text-[15px] font-semibold tabular-nums text-[#ffd83b]">0</div>
+                                <div class="text-[9px] uppercase tracking-wider text-white/50">Score</div>
+                                <div id="tide-runner-over-score" class="text-[14.5px] sm:text-[15px] font-semibold tabular-nums text-[#ffd83b]">0</div>
                             </div>
                             <div class="rounded-lg bg-white/6 border border-white/10 py-1.5 px-2">
-                                <div class="text-[9.5px] uppercase tracking-wider text-white/50">Dist</div>
-                                <div id="tide-runner-over-distance" class="text-[14px] font-medium tabular-nums text-[#fcfaf5]">0m</div>
+                                <div class="text-[9px] uppercase tracking-wider text-white/50">Dist</div>
+                                <div id="tide-runner-over-distance" class="text-[13.5px] sm:text-[14px] font-medium tabular-nums text-[#fcfaf5]">0m</div>
                             </div>
                             <div class="rounded-lg bg-white/6 border border-white/10 py-1.5 px-2">
-                                <div class="text-[9.5px] uppercase tracking-wider text-white/50">Motes</div>
-                                <div id="tide-runner-over-sunmotes" class="text-[14px] font-medium tabular-nums text-[#ffeb9e]">0</div>
+                                <div class="text-[9px] uppercase tracking-wider text-white/50">Motes</div>
+                                <div id="tide-runner-over-sunmotes" class="text-[13.5px] sm:text-[14px] font-medium tabular-nums text-[#ffeb9e]">0</div>
                             </div>
                         </div>
-                        <p id="tide-runner-over-sync-note" class="text-[11px] text-[#7cf7e4]/80 mb-3 min-h-[16px]"></p>
+                        <p id="tide-runner-over-sync-note" class="text-[11px] text-[#7cf7e4]/80 mb-2.5 sm:mb-3 min-h-[16px]"></p>
                         <div class="flex items-center gap-2">
                             <button id="btn-tide-runner-retry" type="button"
-                                class="menu-action-btn is-accent px-4 py-1.5 text-[12.5px] cursor-pointer">
+                                class="menu-action-btn is-accent px-4 py-2 sm:py-1.5 text-[12.5px] cursor-pointer">
                                 Run Again
                             </button>
                             <button id="btn-tide-runner-view-board" type="button"
-                                class="menu-action-btn px-3.5 py-1.5 text-[12.5px] cursor-pointer">
+                                class="menu-action-btn px-3.5 py-2 sm:py-1.5 text-[12.5px] cursor-pointer">
                                 Leaderboard
                             </button>
                         </div>
@@ -1512,24 +1533,24 @@
                 </div>
 
                 <!-- Interactive Handheld Console Controls -->
-                <div class="flex items-center justify-between gap-3 px-2 pt-3 select-none">
+                <div id="console-controls-bar" class="console-controls-bar flex items-center justify-between gap-2 px-1 sm:px-2 pt-2.5 sm:pt-3 select-none">
                     <div class="flex items-center gap-1.5">
                         <button id="btn-console-left" type="button" aria-label="Move Left"
-                            class="w-10 h-9 rounded-lg border border-white/15 bg-white/6 hover:bg-white/12 active:scale-95 text-white/85 text-sm font-semibold cursor-pointer touch-none">
+                            class="w-12 h-11 sm:w-10 sm:h-9 rounded-xl sm:rounded-lg border border-white/15 bg-white/8 hover:bg-white/14 active:scale-95 text-white/90 text-base sm:text-sm font-semibold cursor-pointer touch-none">
                             ←
                         </button>
                         <div class="flex flex-col gap-1">
                             <button id="btn-console-up" type="button" aria-label="Jump"
-                                class="w-10 h-7 rounded-md border border-white/15 bg-white/6 hover:bg-white/12 active:scale-95 text-white/85 text-xs font-semibold cursor-pointer touch-none">
+                                class="w-11 h-7 sm:w-10 sm:h-7 rounded-lg sm:rounded-md border border-white/15 bg-white/8 hover:bg-white/14 active:scale-95 text-white/90 text-xs font-semibold cursor-pointer touch-none">
                                 ↑
                             </button>
                             <button id="btn-console-down" type="button" aria-label="Slide"
-                                class="w-10 h-7 rounded-md border border-white/15 bg-white/6 hover:bg-white/12 active:scale-95 text-white/85 text-xs font-semibold cursor-pointer touch-none">
+                                class="w-11 h-7 sm:w-10 sm:h-7 rounded-lg sm:rounded-md border border-white/15 bg-white/8 hover:bg-white/14 active:scale-95 text-white/90 text-xs font-semibold cursor-pointer touch-none">
                                 ↓
                             </button>
                         </div>
                         <button id="btn-console-right" type="button" aria-label="Move Right"
-                            class="w-10 h-9 rounded-lg border border-white/15 bg-white/6 hover:bg-white/12 active:scale-95 text-white/85 text-sm font-semibold cursor-pointer touch-none">
+                            class="w-12 h-11 sm:w-10 sm:h-9 rounded-xl sm:rounded-lg border border-white/15 bg-white/8 hover:bg-white/14 active:scale-95 text-white/90 text-base sm:text-sm font-semibold cursor-pointer touch-none">
                             →
                         </button>
                     </div>
@@ -1538,11 +1559,11 @@
                     </div>
                     <div class="flex items-center gap-2">
                         <button id="btn-console-b" type="button" aria-label="Slide"
-                            class="w-10 h-10 rounded-full border border-[#72b6ff]/35 bg-[#547eff]/20 hover:bg-[#547eff]/30 active:scale-95 text-[#cfe4ff] text-[11px] font-semibold cursor-pointer touch-none">
+                            class="w-12 h-12 sm:w-10 sm:h-10 rounded-full border border-[#72b6ff]/40 bg-[#547eff]/22 hover:bg-[#547eff]/32 active:scale-95 text-[#cfe4ff] text-[11px] font-semibold cursor-pointer touch-none">
                             Slide
                         </button>
                         <button id="btn-console-a" type="button" aria-label="Jump"
-                            class="w-11 h-11 rounded-full border border-[#ffd83b]/45 bg-[#ffd83b]/20 hover:bg-[#ffd83b]/30 active:scale-95 text-[#ffeb9e] text-[11px] font-semibold cursor-pointer touch-none">
+                            class="w-13 h-13 sm:w-11 sm:h-11 rounded-full border border-[#ffd83b]/50 bg-[#ffd83b]/22 hover:bg-[#ffd83b]/32 active:scale-95 text-[#ffeb9e] text-[11.5px] sm:text-[11px] font-semibold cursor-pointer touch-none">
                             Jump
                         </button>
                     </div>
@@ -1552,7 +1573,7 @@
 
         <!-- Friends Leaderboard Tab -->
         <div id="console-panel-board" class="hidden">
-            <div class="rounded-2xl p-3.5 bg-[#0e1a1c]/85 border border-[#7cf7e4]/20 mb-3">
+            <div class="rounded-2xl p-3 sm:p-3.5 bg-[#0e1a1c]/85 border border-[#7cf7e4]/20 mb-2.5 sm:mb-3">
                 <div class="flex items-center justify-between gap-2 mb-2.5">
                     <div>
                         <div class="text-[12.5px] font-semibold text-[#fcfaf5]">Tide Runner · Top Scores</div>
@@ -1561,16 +1582,16 @@
                         </p>
                     </div>
                     <button id="btn-console-board-refresh" type="button"
-                        class="menu-action-btn text-[11.5px] px-2.5 py-1 cursor-pointer shrink-0">
+                        class="menu-action-btn text-[11.5px] px-2.5 py-1.5 sm:py-1 cursor-pointer shrink-0">
                         Refresh
                     </button>
                 </div>
-                <div id="console-leaderboard-list" class="space-y-1.5 max-h-[300px] overflow-y-auto cozy-scroll pr-0.5">
+                <div id="console-leaderboard-list" class="space-y-1.5 max-h-[52dvh] sm:max-h-[300px] overflow-y-auto cozy-scroll pr-0.5">
                 </div>
             </div>
         </div>
 
-        <div class="flex justify-end">
+        <div id="console-modal-footer" class="flex justify-end">
             <button id="btn-done-pocket-console" type="button" class="menu-action-btn is-accent">
                 Close
             </button>
