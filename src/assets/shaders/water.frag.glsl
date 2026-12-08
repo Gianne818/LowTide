@@ -24,12 +24,12 @@ float vnoise(vec2 p) {
 void main() {
   vec2 wp = vWorldPos.xz;
   vec2 hUv = wp / uWorldSize + 0.5;
-  float terrainH = -1.05;
+  float terrainH = -4.0;
   float foamMask = 0.0;
 
   if (hUv.x >= 0.0 && hUv.x <= 1.0 && hUv.y >= 0.0 && hUv.y <= 1.0) {
     vec4 hm = texture2D(uHeightMap, hUv);
-    terrainH = hm.r * 5.0 - 1.2;
+    terrainH = hm.r * 8.0 - 4.0;
     foamMask = hm.g;
   }
 

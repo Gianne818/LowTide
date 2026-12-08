@@ -114,7 +114,13 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
 
             let terrainTex: THREE.CanvasTexture | null = null;
             const paintTerrain = (): void => {
-                if (data.theme === 'shallows' && !terrain.exportSurfacePaint() && !terrain.exportSaltPaint()) {
+                if (
+                    data.theme === 'shallows' &&
+                    !terrain.exportSurfacePaint() &&
+                    !terrain.exportSaltPaint() &&
+                    !terrain.exportValleyPaint() &&
+                    !terrain.exportPaddyPaint()
+                ) {
                     terrainTex?.dispose();
                     terrainTex = null;
                     terrainMat.map = null;
@@ -129,6 +135,8 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                     getPathFactor: data.theme === 'sand' ? () => 1 : () => 0,
                     getSurfacePaint: terrain.sampleSurfacePaint,
                     getSaltPaint: terrain.sampleSaltPaint,
+                    getValleyPaint: terrain.sampleValleyPaint,
+                    getPaddyPaint: terrain.samplePaddyPaint,
                 });
                 terrainTex?.dispose();
                 terrainTex = nextTex;
@@ -158,6 +166,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                 onLanternToggled: (lanternId, isNowLit) => {
                     ctx.onCoralLanternToggled?.(data.id, lanternId, isNowLit);
                     ctx.onGlassLanternToggled?.(data.id, lanternId, isNowLit);
+                    ctx.onValleyLanternToggled?.(data.id, lanternId, isNowLit);
                 },
             });
             applyFogClearingToObject(root, 0.42);
@@ -208,7 +217,8 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                     extraPiers: placedProps.piers,
                     colliders: placedProps.colliders,
                     isBlocked: terrain.isBlocked,
-                    sampleCurrent: (x, z) => placedProps.sampleCurrent(x, z),
+                    sampleCurrent: (x, z) =>
+                        terrain.sampleMinnowStreams(x, z) ?? placedProps.sampleCurrent(x, z),
                     checkJumpPad: (x, y, z, facing, tideY) =>
                         placedProps.checkJumpPad(x, y, z, facing, tideY),
                 },
@@ -216,7 +226,7 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
 
                 update(dt, elapsedTime, tideY, timeCfg, playerPos) {
                     placedProps.update(dt, elapsedTime, tideY, timeCfg, playerPos);
-                    terrain.update(elapsedTime, playerPos, ctx);
+                    terrain.update(elapsedTime, playerPos, ctx, dt, tideY);
                 },
 
                 dispose() {

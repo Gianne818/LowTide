@@ -111,6 +111,7 @@ export class Wanderer {
     public onPier = false;
     public waterWalkUnlocked = false;
     public lunarGlideActive = false;
+    public lunarGlideTier: 3 | 4 = 3;
     public saltWaterMode = false;
     public sprinting = false;
     public noClip = false;
@@ -183,8 +184,9 @@ export class Wanderer {
         this.moonAbilityAnim = { kind, elapsed: 0, duration: 1.05 };
     }
 
-    public setLunarGlide(active: boolean): void {
+    public setLunarGlide(active: boolean, tier?: 3 | 4): void {
         this.lunarGlideActive = active;
+        if (tier !== undefined) this.lunarGlideTier = tier;
     }
 
     public triggerMoonHop(tideY: number, nav: ZoneNavigationContext): boolean {
@@ -213,7 +215,9 @@ export class Wanderer {
         this.onPier = false;
         this.targetQueue = [];
         this.jumpArc = this.lunarGlideActive
-            ? { velY: 4.1, riseGravity: 11.5, fallGravity: 15.0, elapsed: 0 }
+            ? this.lunarGlideTier >= 4
+                ? { velY: 4.65, riseGravity: 11.0, fallGravity: 14.0, elapsed: 0 }
+                : { velY: 4.1, riseGravity: 11.5, fallGravity: 15.0, elapsed: 0 }
             : { velY: 3.9, riseGravity: 16.5, fallGravity: 22.0, elapsed: 0 };
         return true;
     }
@@ -722,7 +726,11 @@ export class Wanderer {
 
             if (manualMoveDir.lengthSq() > 0.001) {
                 this.desiredDir.copy(manualMoveDir).normalize();
-                const airGlideMult = this.lunarGlideActive ? 1.22 : 1.0;
+                const airGlideMult = this.lunarGlideActive
+                    ? this.lunarGlideTier >= 4
+                        ? 1.42
+                        : 1.22
+                    : 1.0;
                 const resolved = this.resolveCollidersAndBounds(
                     this.position.x + this.desiredDir.x * this.speed * this.speedMultiplier * airGlideMult * dt,
                     this.position.z + this.desiredDir.z * this.speed * this.speedMultiplier * airGlideMult * dt,
@@ -749,7 +757,11 @@ export class Wanderer {
             const gravity = this.lunarGlideActive
                 ? rawGravity * (jump.velY >= 0 ? 0.65 : 0.38)
                 : rawGravity;
-            const maxFall = this.lunarGlideActive ? -3.2 : -11.0;
+            const maxFall = this.lunarGlideActive
+                ? this.lunarGlideTier >= 4
+                    ? -2.6
+                    : -3.2
+                : -11.0;
             jump.velY = Math.max(maxFall, jump.velY - gravity * dt);
             this.position.y += jump.velY * dt;
 
@@ -791,7 +803,7 @@ export class Wanderer {
                     ) {
                         callbacks.onRipple(this.position.x, this.position.z, 0.95);
                         callbacks.onPlop?.(0.95, 0.14);
-                    } else {
+                    } else if (!(this.lunarGlideActive && this.lunarGlideTier >= 4)) {
                         callbacks.onFootstep(landOnPier ? 'wood' : this.wasElevated ? 'stone' : 'grass');
                     }
                     this.group.position.copy(this.position);
@@ -800,7 +812,16 @@ export class Wanderer {
                 }
             }
 
-            this.rig.updateJumpPose(dt, elapsedTime);
+            if (this.lunarGlideActive && this.lunarGlideTier >= 4) {
+                this.rig.updateGlideJumpPose(
+                    dt,
+                    elapsedTime,
+                    jump.velY,
+                    manualMoveDir.lengthSq() > 0.001,
+                );
+            } else {
+                this.rig.updateJumpPose(dt, elapsedTime);
+            }
             this.effects.updateWaterHalo(dt, elapsedTime, false, 0);
             this.effects.updateTrailMotes(
                 dt,
@@ -1003,13 +1024,20 @@ export class Wanderer {
                 uphillSlow = 1 - Math.min(0.48, (ahead.slope - 0.18) * 1.15);
             }
         }
+        const glideSpeedMult =
+            this.lunarGlideActive && !saltPartialSlow
+                ? this.lunarGlideTier >= 4
+                    ? 1.42
+                    : 1.22
+                : 1.0;
         const effectiveSpeed =
             this.speed *
             speedMult *
             this.speedMultiplier *
             uphillSlow *
             waterDrag *
-            (this.lunarGlideActive && !saltPartialSlow ? 1.22 : 1.0);
+            glideSpeedMult;
+        const isLv4Floating = this.lunarGlideActive && this.lunarGlideTier >= 4;
         const hasMotion = isMoving || Math.hypot(driftX, driftZ) > 0.05;
         let windIntensity = 0.1 + this.currentBoost * 0.85;
 
@@ -1135,12 +1163,18 @@ export class Wanderer {
             if (movedDist > 0.002) {
                 const strideBoost = Math.max(this.currentBoost, this.sprintBlend * 0.75);
                 const fastMove = this.currentBoost > 0.2 || this.sprintBlend > 0.4;
-                windIntensity = 0.45 + this.currentBoost * 0.75 + this.sprintBlend * 0.5;
-                const cadence =
-                    (9.5 + (this.currentBoost + this.sprintBlend * 0.8) * 4.0 - this.currentResistance * 2.5) *
-                    (saltPartialSlow ? 0.45 : inWaterSlow ? 0.65 : 1.0);
-                this.walkPhase += dt * cadence;
-                this.rig.updateWalkPose(dt, this.walkPhase, strideBoost, this.currentResistance);
+                windIntensity = isLv4Floating
+                    ? 0.65 + this.currentBoost * 0.75 + this.sprintBlend * 0.6
+                    : 0.45 + this.currentBoost * 0.75 + this.sprintBlend * 0.5;
+                if (isLv4Floating) {
+                    this.rig.updateFloatMovePose(dt, elapsedTime, Math.max(0.35, this.sprintBlend, this.currentBoost));
+                } else {
+                    const cadence =
+                        (9.5 + (this.currentBoost + this.sprintBlend * 0.8) * 4.0 - this.currentResistance * 2.5) *
+                        (saltPartialSlow ? 0.45 : inWaterSlow ? 0.65 : 1.0);
+                    this.walkPhase += dt * cadence;
+                    this.rig.updateWalkPose(dt, this.walkPhase, strideBoost, this.currentResistance);
+                }
                 if (this.playingInstrument) {
                     this.rig.updateInstrumentPose(dt, elapsedTime, this.instrumentStrum, true);
                 }
@@ -1153,26 +1187,28 @@ export class Wanderer {
                     this.position.y < tideY + 0.35;
                 const wading = !this.onPier && (this.position.y < tideY + 0.02 || onDeepWater);
 
-                this.stepTimer -= dt;
-                if (this.stepTimer <= 0) {
-                    this.stepTimer = fastMove ? 0.23 : 0.34;
-                    let surface: FootstepSurface;
-                    if (wading) {
-                        surface = 'water';
-                    } else if (this.onPier) {
-                        surface = 'wood';
-                    } else if (
-                        nav.isOnSteppingStoneCauseway(this.position.x, this.position.z) ||
-                        nav.getSteppingStoneHeight(this.position.x, this.position.z) !== null ||
-                        this.position.y > terrainH + 0.18
-                    ) {
-                        surface = 'stone';
-                    } else if (terrainH < tideY + 0.36) {
-                        surface = 'sand';
-                    } else {
-                        surface = 'grass';
+                if (!isLv4Floating) {
+                    this.stepTimer -= dt;
+                    if (this.stepTimer <= 0) {
+                        this.stepTimer = fastMove ? 0.23 : 0.34;
+                        let surface: FootstepSurface;
+                        if (wading) {
+                            surface = 'water';
+                        } else if (this.onPier) {
+                            surface = 'wood';
+                        } else if (
+                            nav.isOnSteppingStoneCauseway(this.position.x, this.position.z) ||
+                            nav.getSteppingStoneHeight(this.position.x, this.position.z) !== null ||
+                            this.position.y > terrainH + 0.18
+                        ) {
+                            surface = 'stone';
+                        } else if (terrainH < tideY + 0.36) {
+                            surface = 'sand';
+                        } else {
+                            surface = 'grass';
+                        }
+                        callbacks.onFootstep(surface);
                     }
-                    callbacks.onFootstep(surface);
                 }
                 if (wading) {
                     this.rippleTimer -= dt;
@@ -1192,6 +1228,9 @@ export class Wanderer {
                 this.rig.updateEmoteOfferPose(dt, elapsedTime, this.offeringInteraction);
             } else if (this.playingInstrument) {
                 this.rig.updateInstrumentPose(dt, elapsedTime, this.instrumentStrum, false);
+            } else if (isLv4Floating) {
+                windIntensity = Math.max(windIntensity, 0.32);
+                this.rig.updateFloatIdlePose(dt, elapsedTime);
             } else {
                 this.rig.updateIdlePose(dt, elapsedTime);
             }

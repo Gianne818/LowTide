@@ -107,7 +107,7 @@ export class AudioEngine {
     private cracklePan: StereoPannerNode | null = null;
     private ukuleleWave: PeriodicWave | null = null;
     private ocarinaWave: PeriodicWave | null = null;
-    private kalimbaWave: PeriodicWave | null = null;
+    private bambooFluteWave: PeriodicWave | null = null;
 
     // Shared pre-allocated noise/impulse buffers (zero per-shot allocation)
     private pinkBuf: AudioBuffer | null = null;
@@ -308,7 +308,7 @@ export class AudioEngine {
             };
             this.ukuleleWave = this.buildUkuleleWave(ctx);
             this.ocarinaWave = this.buildOcarinaWave(ctx);
-            this.kalimbaWave = this.buildKalimbaWave(ctx);
+            this.bambooFluteWave = this.buildBambooFluteWave(ctx);
 
             // Pre-allocate shared noise buffers once
             this.pinkBuf = this.buildPinkNoiseBuffer(ctx, 4.0);
@@ -1657,6 +1657,8 @@ export class AudioEngine {
             this.playOcarinaNote(midiNote, x, z);
         } else if (id === 'glassKalimba') {
             this.playGlassKalimbaNote(midiNote, x, z);
+        } else if (id === 'bambooFlute') {
+            this.playBambooFluteNote(midiNote, x, z);
         } else {
             this.playUkuleleNote(midiNote, x, z);
         }
@@ -1823,6 +1825,82 @@ export class AudioEngine {
         }
     }
 
+    public playBambooFluteNote(midiNote: number, x?: number, z?: number): void {
+        if (!this.started || !this.ctx || !this.buses || !this.enabled) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const budget = AUDIO_QUALITY_BUDGET[this.quality];
+        this.prepareInstrumentVoice(now, budget.maxVoices);
+
+        const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
+        const sustainMult = 1 + this.instrumentEcho * 0.6;
+        const decay = 1.32 * sustainMult;
+
+        // Woody hollow bamboo body carrier with gentle pitch-bend breath onset
+        const osc = ctx.createOscillator();
+        if (this.bambooFluteWave) {
+            osc.setPeriodicWave(this.bambooFluteWave);
+        } else {
+            osc.type = 'triangle';
+        }
+        osc.frequency.setValueAtTime(freq * 0.968, now);
+        osc.frequency.exponentialRampToValueAtTime(freq, now + 0.052);
+
+        // Gentle delayed expressive vibrato (shinobue / shakuhachi shimmer)
+        const vibOsc = ctx.createOscillator();
+        vibOsc.type = 'sine';
+        vibOsc.frequency.value = 5.1;
+        const vibGain = ctx.createGain();
+        vibGain.gain.setValueAtTime(0.0001, now);
+        vibGain.gain.linearRampToValueAtTime(freq * 0.0085, now + 0.28);
+        vibGain.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+        vibOsc.connect(vibGain);
+        vibGain.connect(osc.frequency);
+
+        // Warm woody formant shaping
+        const bodyFilter = ctx.createBiquadFilter();
+        bodyFilter.type = 'lowpass';
+        bodyFilter.Q.value = 1.35;
+        bodyFilter.frequency.setValueAtTime(Math.min(5400, freq * 4.4), now);
+        bodyFilter.frequency.exponentialRampToValueAtTime(Math.min(2600, freq * 2.15), now + 0.32);
+
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.exponentialRampToValueAtTime(0.19, now + 0.048);
+        env.gain.exponentialRampToValueAtTime(0.14, now + 0.34);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+
+        osc.connect(bodyFilter);
+        bodyFilter.connect(env);
+        this.connectInstrumentOutput(env, this.buses.ocarinaIn, x, z);
+
+        const endTime = now + decay + 0.05;
+        osc.start(now);
+        osc.stop(endTime);
+        vibOsc.start(now);
+        vibOsc.stop(endTime);
+        this.ukuleleVoices.push({ osc, extraOsc: vibOsc, env, endTime });
+
+        // Prominent woody breath-edge chiff (distinct from ceramic ocarina)
+        if (this.whiteBuf && this.ukuleleVoices.length <= budget.pluckNoiseCutoff) {
+            const breath = ctx.createBufferSource();
+            breath.buffer = this.whiteBuf;
+            const bFilter = ctx.createBiquadFilter();
+            bFilter.type = 'bandpass';
+            bFilter.frequency.value = Math.min(4200, Math.max(1100, freq * 1.95));
+            bFilter.Q.value = 2.4;
+            const bg = ctx.createGain();
+            bg.gain.setValueAtTime(0.0005, now);
+            bg.gain.exponentialRampToValueAtTime(0.062, now + 0.022);
+            bg.gain.exponentialRampToValueAtTime(0.012, now + 0.14);
+            bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+            breath.connect(bFilter);
+            bFilter.connect(bg);
+            bg.connect(env);
+            breath.start(now, Math.random() * 0.5, 0.42);
+        }
+    }
+
     public playGlassKalimbaNote(midiNote: number, x?: number, z?: number): void {
         if (!this.started || !this.ctx || !this.buses || !this.enabled) return;
         const ctx = this.ctx;
@@ -1832,33 +1910,38 @@ export class AudioEngine {
 
         const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
         const sustainMult = 1 + this.instrumentEcho * 0.55;
-        const decay = Math.max(1.15, Math.min(1.95, 1.85 - (midiNote - 55) * 0.016)) * sustainMult;
+        const decay = Math.max(1.25, Math.min(2.15, 1.95 - (midiNote - 55) * 0.016)) * sustainMult;
 
-        // Pure singing glass fundamental
+        // 1. Singing glass-kalimba fundamental carrier with brief FM tine-strike modulation
         const osc = ctx.createOscillator();
-        if (this.kalimbaWave) {
-            osc.setPeriodicWave(this.kalimbaWave);
-        } else {
-            osc.type = 'sine';
-        }
+        osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now);
+
+        // Short FM tine-strike modulator (~2.756x cantilevered bar ratio): creates the crisp glassy thumb-piano "plink"
+        const fmMod = ctx.createOscillator();
+        fmMod.type = 'sine';
+        fmMod.frequency.setValueAtTime(Math.min(9800, freq * 2.756), now);
+        const fmDepth = ctx.createGain();
+        fmDepth.gain.setValueAtTime(Math.min(1800, freq * 1.35), now);
+        fmDepth.gain.exponentialRampToValueAtTime(0.01, now + 0.044);
+        fmMod.connect(fmDepth);
+        fmDepth.connect(osc.frequency);
 
         const env = ctx.createGain();
         env.gain.setValueAtTime(0.0001, now);
-        env.gain.exponentialRampToValueAtTime(0.21, now + 0.0035);
-        env.gain.exponentialRampToValueAtTime(0.115, now + 0.18);
+        env.gain.exponentialRampToValueAtTime(0.26, now + 0.004);
         env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
 
-        // Inharmonic crystalline tine overtone (~2.92x cantilevered glass/metal tine partial)
-        const tineFreq = Math.min(9600, freq * 2.92);
+        // 2. Lingering inharmonic tine overtone (~2.756x) for hollow thumb-piano bell resonance
+        const tineFreq = Math.min(10800, freq * 2.756);
         const tineOsc = ctx.createOscillator();
         tineOsc.type = 'sine';
         tineOsc.frequency.setValueAtTime(tineFreq, now);
 
-        const tineDecay = Math.min(0.36, 0.24 * sustainMult);
+        const tineDecay = Math.min(0.38, 0.24 * sustainMult);
         const tineGain = ctx.createGain();
         tineGain.gain.setValueAtTime(0.0001, now);
-        tineGain.gain.exponentialRampToValueAtTime(0.072, now + 0.002);
+        tineGain.gain.exponentialRampToValueAtTime(0.068, now + 0.002);
         tineGain.gain.exponentialRampToValueAtTime(0.0001, now + tineDecay);
 
         const voiceOut = ctx.createGain();
@@ -1867,22 +1950,32 @@ export class AudioEngine {
         tineOsc.connect(tineGain);
         tineGain.connect(voiceOut);
 
-        // Crisp thumbnail-on-glass tine flick transient under light load
-        if (this.whiteBuf && this.ukuleleVoices.length <= budget.pluckNoiseCutoff) {
-            const flick = ctx.createBufferSource();
-            flick.buffer = this.whiteBuf;
-            const bp = ctx.createBiquadFilter();
-            bp.type = 'bandpass';
-            bp.frequency.value = Math.min(6400, Math.max(2600, freq * 4.8));
-            bp.Q.value = 4.2;
-            const fg = ctx.createGain();
-            fg.gain.setValueAtTime(0.0005, now);
-            fg.gain.exponentialRampToValueAtTime(0.055, now + 0.0015);
-            fg.gain.exponentialRampToValueAtTime(0.0001, now + 0.014);
-            flick.connect(bp);
-            bp.connect(fg);
-            fg.connect(voiceOut);
-            flick.start(now, Math.random() * 0.5, 0.018);
+        // 3. Under light load: add celesta-like octave shimmer (+0.6 Hz gentle beating) + high crystal tine mode (~5.404x)
+        if (this.ukuleleVoices.length <= budget.pluckNoiseCutoff) {
+            const shimmerOsc = ctx.createOscillator();
+            shimmerOsc.type = 'sine';
+            shimmerOsc.frequency.setValueAtTime(Math.min(11500, freq * 2.0 + 0.6), now);
+            const shimmerGain = ctx.createGain();
+            shimmerGain.gain.setValueAtTime(0.0001, now);
+            shimmerGain.gain.exponentialRampToValueAtTime(0.045, now + 0.006);
+            shimmerGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.min(0.65, decay * 0.45));
+            shimmerOsc.connect(shimmerGain);
+            shimmerGain.connect(voiceOut);
+            shimmerOsc.start(now);
+            shimmerOsc.stop(now + Math.min(0.7, decay * 0.48));
+
+            const crystalFreq = Math.min(11800, freq * 5.404);
+            const crystalOsc = ctx.createOscillator();
+            crystalOsc.type = 'sine';
+            crystalOsc.frequency.setValueAtTime(crystalFreq, now);
+            const crystalGain = ctx.createGain();
+            crystalGain.gain.setValueAtTime(0.0001, now);
+            crystalGain.gain.exponentialRampToValueAtTime(0.052, now + 0.0015);
+            crystalGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+            crystalOsc.connect(crystalGain);
+            crystalGain.connect(voiceOut);
+            crystalOsc.start(now);
+            crystalOsc.stop(now + 0.085);
         }
 
         this.connectInstrumentOutput(voiceOut, this.buses.ocarinaIn, x, z);
@@ -1890,6 +1983,8 @@ export class AudioEngine {
         const endTime = now + decay + 0.04;
         osc.start(now);
         osc.stop(endTime);
+        fmMod.start(now);
+        fmMod.stop(now + 0.055);
         tineOsc.start(now);
         tineOsc.stop(now + tineDecay + 0.03);
         this.ukuleleVoices.push({ osc, extraOsc: tineOsc, env: voiceOut, endTime });
@@ -1912,7 +2007,7 @@ export class AudioEngine {
             this.cracklePan = null;
             this.ukuleleWave = null;
             this.ocarinaWave = null;
-            this.kalimbaWave = null;
+            this.bambooFluteWave = null;
             this.pinkBuf = null;
             this.whiteBuf = null;
             this.crackleBuf = null;
@@ -1966,12 +2061,16 @@ export class AudioEngine {
         return ctx.createPeriodicWave(real, imag);
     }
 
-    private buildKalimbaWave(ctx: AudioContext): PeriodicWave {
-        const real = new Float32Array(4);
-        const imag = new Float32Array(4);
+    private buildBambooFluteWave(ctx: AudioContext): PeriodicWave {
+        // Hollow transverse bamboo flute: rich 2nd & 3rd harmonics with gentle odd-harmonic edge
+        const real = new Float32Array(7);
+        const imag = new Float32Array(7);
         imag[1] = 1.0;
-        imag[2] = 0.04;
-        imag[3] = 0.012;
+        imag[2] = 0.34;
+        imag[3] = 0.19;
+        imag[4] = 0.06;
+        imag[5] = 0.045;
+        imag[6] = 0.015;
         return ctx.createPeriodicWave(real, imag);
     }
 

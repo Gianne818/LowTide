@@ -6,7 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BUILTIN_ZONES = new Set(['terraceMeadow', 'openShallows']);
-const VALID_THEMES = new Set(['sand', 'meadow', 'shallows', 'saltflats']);
+const VALID_THEMES = new Set(['sand', 'meadow', 'shallows', 'saltflats', 'valley']);
 const ZONE_SLUG_RE = /^[a-zA-Z0-9_-]{1,32}$/;
 const VIRTUAL_CUSTOM_ZONE_MANIFEST_ID = 'virtual:custom-zone-manifest';
 const RESOLVED_CUSTOM_ZONE_MANIFEST_ID = '\0' + VIRTUAL_CUSTOM_ZONE_MANIFEST_ID;
@@ -40,6 +40,7 @@ function customZoneManifestPlugin(): Plugin {
                 wispIds: string[];
                 defaultLitLanternIds: string[];
                 hasPavilion: boolean;
+                transitionTargets: string[];
                 specialBoats: Array<{ id: string; message: string }>;
             }> = [];
 
@@ -48,6 +49,7 @@ function customZoneManifestPlugin(): Plugin {
                 const zd = JSON.parse(raw) as {
                     id?: string;
                     name?: string;
+                    transitions?: { targets?: unknown };
                     props?: Array<{
                         type?: string;
                         variant?: string;
@@ -61,6 +63,9 @@ function customZoneManifestPlugin(): Plugin {
                 const wispIds: string[] = [];
                 const defaultLitLanternIds: string[] = [];
                 const specialBoats: Array<{ id: string; message: string }> = [];
+                const transitionTargets = Array.isArray(zd.transitions?.targets)
+                    ? zd.transitions!.targets.filter((t): t is string => typeof t === 'string')
+                    : [];
                 let hasPavilion = false;
                 for (let i = 0; i < props.length; i++) {
                     const p = props[i];
@@ -73,6 +78,12 @@ function customZoneManifestPlugin(): Plugin {
                         }
                     } else if (p.type === 'mirrorLantern') {
                         const lid = `placed_mirror_lantern_${i + 1}`;
+                        lanternIds.push(lid);
+                        if (p.variant === 'Lit') {
+                            defaultLitLanternIds.push(lid);
+                        }
+                    } else if (p.type === 'valleyLantern') {
+                        const lid = `valley_lantern_${i + 1}`;
                         lanternIds.push(lid);
                         if (p.variant === 'Lit') {
                             defaultLitLanternIds.push(lid);
@@ -95,6 +106,7 @@ function customZoneManifestPlugin(): Plugin {
                     wispIds,
                     defaultLitLanternIds,
                     hasPavilion,
+                    transitionTargets,
                     specialBoats,
                 });
             }
@@ -228,6 +240,23 @@ function sceneEditorSavePlugin(): Plugin {
                     const validMoments =
                         payload.moments === undefined ||
                         (Array.isArray(payload.moments) && payload.moments.every(isMomentObj));
+                    const isMinnowStreamObj = (s: unknown): boolean =>
+                        typeof s === 'object' &&
+                        s !== null &&
+                        typeof (s as Record<string, unknown>).id === 'string' &&
+                        Array.isArray((s as Record<string, unknown>).waypoints) &&
+                        ((s as Record<string, unknown>).waypoints as unknown[]).every(
+                            (pt) =>
+                                Array.isArray(pt) &&
+                                pt.length === 2 &&
+                                typeof pt[0] === 'number' &&
+                                Number.isFinite(pt[0]) &&
+                                typeof pt[1] === 'number' &&
+                                Number.isFinite(pt[1]),
+                        );
+                    const validMinnowStreams =
+                        payload.minnowStreams === undefined ||
+                        (Array.isArray(payload.minnowStreams) && payload.minnowStreams.every(isMinnowStreamObj));
                     if (
                         typeof payload.zoneId !== 'string' ||
                         !ZONE_SLUG_RE.test(payload.zoneId) ||
@@ -236,6 +265,8 @@ function sceneEditorSavePlugin(): Plugin {
                         !isNumArray(payload.terrainDelta) ||
                         !isNumArray(payload.surfacePaint) ||
                         !isNumArray(payload.saltPaint) ||
+                        !isNumArray(payload.valleyPaint) ||
+                        !isNumArray(payload.paddyPaint) ||
                         !isNumArray(payload.grassMask) ||
                         !isNumArray(payload.fogMask) ||
                         (payload.fogThickness !== undefined &&
@@ -245,7 +276,8 @@ function sceneEditorSavePlugin(): Plugin {
                         !validTransitions ||
                         !validSpawn ||
                         !validEntrySpawns ||
-                        !validMoments
+                        !validMoments ||
+                        !validMinnowStreams
                     ) {
                         res.statusCode = 400;
                         res.end('Invalid payload');
@@ -264,6 +296,12 @@ function sceneEditorSavePlugin(): Plugin {
                     }
                     if (Array.isArray(payload.saltPaint) && payload.saltPaint.length > 0) {
                         extras.saltPaint = payload.saltPaint;
+                    }
+                    if (Array.isArray(payload.valleyPaint) && payload.valleyPaint.length > 0) {
+                        extras.valleyPaint = payload.valleyPaint;
+                    }
+                    if (Array.isArray(payload.paddyPaint) && payload.paddyPaint.length > 0) {
+                        extras.paddyPaint = payload.paddyPaint;
                     }
                     if (Array.isArray(payload.grassMask) && payload.grassMask.length > 0) {
                         extras.grassMask = payload.grassMask;
@@ -287,6 +325,9 @@ function sceneEditorSavePlugin(): Plugin {
                     }
                     if (Array.isArray(payload.moments) && payload.moments.length > 0) {
                         extras.moments = payload.moments;
+                    }
+                    if (Array.isArray(payload.minnowStreams) && payload.minnowStreams.length > 0) {
+                        extras.minnowStreams = payload.minnowStreams;
                     }
 
                     if (BUILTIN_ZONES.has(payload.zoneId)) {
@@ -314,6 +355,34 @@ function sceneEditorSavePlugin(): Plugin {
                 } catch {
                     res.statusCode = 400;
                     res.end('Invalid JSON or unknown zone');
+                }
+            });
+
+            server.middlewares.use('/__editor/save-quests', async (req, res) => {
+                if (req.method !== 'POST') {
+                    res.statusCode = 405;
+                    res.end('Method Not Allowed');
+                    return;
+                }
+                try {
+                    const body = await readJsonBody(req);
+                    if (!Array.isArray(body.quests)) {
+                        res.statusCode = 400;
+                        res.end('Invalid quests payload');
+                        return;
+                    }
+                    const target = path.resolve(ROOT_DIR, 'src/core/quests.json');
+                    await fs.writeFile(
+                        target,
+                        JSON.stringify({ quests: body.quests }, null, 2) + '\n',
+                        'utf8',
+                    );
+                    res.statusCode = 200;
+                    res.setHeader('Content-Type', 'application/json');
+                    res.end('{"ok":true}');
+                } catch {
+                    res.statusCode = 400;
+                    res.end('Invalid quests JSON');
                 }
             });
         },

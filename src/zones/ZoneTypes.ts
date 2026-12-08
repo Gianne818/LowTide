@@ -21,6 +21,7 @@ export type TerrainTheme = 'sand' | 'meadow' | 'shallows' | 'saltflats' | 'valle
 
 export interface SpawnPoint {
     readonly x: number;
+    readonly y?: number;
     readonly z: number;
     readonly facing: number;
     readonly onPier?: boolean;
@@ -141,6 +142,8 @@ export interface ZoneBuildContext {
     getGlassLanternProgress?: () => LanternProgress;
     onGlassLanternToggled?: (zoneId: ZoneId, lanternId: string, isNowLit: boolean) => void;
     getValleyLanternProgress?: (zoneId: ZoneId) => LanternProgress;
+    getAllValleyLanternProgress?: () => LanternProgress;
+    onValleyLanternToggled?: (zoneId: ZoneId, lanternId: string, isNowLit: boolean) => void;
     hasLunarShard?: () => boolean;
     collectLunarShard?: () => void;
     isStillMirrorActive?: () => boolean;
@@ -150,6 +153,8 @@ export interface ZoneBuildContext {
     hasInstrument?: (id: InstrumentId) => boolean;
     collectInstrument?: (id: InstrumentId) => void;
     isEditorActive?: () => boolean;
+    getMoonLevel?: () => 1 | 2 | 3 | 4;
+    isQuestCompleted?: (questId: string) => boolean;
     getMoonWorldPosition?: (out: THREE.Vector3) => THREE.Vector3 | null;
     isSpecialBoatPlayer?: () => boolean;
     onPaperBoatInteract?: (boat: {
@@ -166,11 +171,23 @@ export interface TransitionGridData {
     readonly cells: readonly number[];
 }
 
+export interface PlacedMinnowStreamSpec {
+    readonly id: string;
+    readonly waypoints: readonly (readonly number[])[];
+    readonly streamWidth?: number;
+    readonly speed?: number;
+    readonly visibleMinMoon?: number;
+    readonly visibleMaxMoon?: number;
+    readonly visibleAfterQuest?: string;
+}
+
 export interface ZoneTerrainHooks {
     readonly mesh: THREE.Mesh;
     readonly delta: Float32Array;
     readonly surfacePaint: Float32Array;
     readonly saltPaint: Float32Array;
+    readonly valleyPaint: Float32Array;
+    readonly paddyPaint: Float32Array;
     readonly grassMask: Float32Array;
     readonly fogMask: Float32Array;
     fogThickness: number;
@@ -181,15 +198,19 @@ export interface ZoneTerrainHooks {
     spawnPoint: SpawnPoint;
     readonly entrySpawns: Record<string, SpawnPoint>;
     readonly moments: PlacedMomentSpec[];
+    readonly minnowStreams: PlacedMinnowStreamSpec[];
     syncVertices(): void;
     repaint?(): void;
     syncGrass(): void;
     syncFog(): void;
+    syncMinnowStreams(): void;
     setFogThickness(thickness: number): void;
     setFogClearProgress?(clear01: number): void;
     exportDelta(): number[] | undefined;
     exportSurfacePaint(): number[] | undefined;
     exportSaltPaint(): number[] | undefined;
+    exportValleyPaint(): number[] | undefined;
+    exportPaddyPaint(): number[] | undefined;
     exportGrassMask(): number[] | undefined;
     exportFogMask(): number[] | undefined;
     exportFogThickness(): number | undefined;
@@ -198,6 +219,7 @@ export interface ZoneTerrainHooks {
     exportResources(): number[] | undefined;
     exportEntrySpawns(): Record<string, SpawnPoint> | undefined;
     exportMoments(): PlacedMomentSpec[] | undefined;
+    exportMinnowStreams(): PlacedMinnowStreamSpec[] | undefined;
 }
 
 export interface PlacedWispSpot {

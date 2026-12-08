@@ -178,8 +178,8 @@ export class WatchtowerBell {
             );
         }
 
-        // Partial wooden ladder on -X side (visual storytelling)
-        for (const lz of [-0.18, 0.18]) {
+        // Wooden ladder on +Z entry side, aligned directly with the +Z railing opening
+        for (const lx of [-0.18, 0.18]) {
             timberParts.push(
                 bakeColoredPart(
                     new THREE.BoxGeometry(0.055, 2.55, 0.055),
@@ -187,21 +187,21 @@ export class WatchtowerBell {
                     0x68503e,
                     0.2,
                     2.75,
-                    makeMatrix(-0.82, 1.48, lz, 0, 0, -0.08),
+                    makeMatrix(lx, 1.48, 0.82, -0.08, 0, 0),
                 ),
             );
         }
         for (let i = 0; i < 6; i++) {
             const ry = 0.55 + i * 0.36;
-            const rx = -0.88 + i * 0.028;
+            const rz = 0.89 - i * 0.028;
             timberParts.push(
                 bakeColoredPart(
-                    new THREE.BoxGeometry(0.045, 0.045, 0.38),
+                    new THREE.BoxGeometry(0.38, 0.045, 0.045),
                     0x523f30,
                     0x6b5341,
                     ry - 0.03,
                     ry + 0.03,
-                    makeMatrix(rx, ry, 0),
+                    makeMatrix(0, ry, rz),
                 ),
             );
         }

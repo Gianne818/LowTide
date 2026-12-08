@@ -92,6 +92,7 @@ import type { Interactable } from '../entities/InteractableManager';
 import type { WalkableCollider } from '../entities/Wanderer';
 import type {
     PlacedMomentSpec,
+    PlacedMinnowStreamSpec,
     PlacedResourceSpot,
     PlacedWispSpot,
     SpawnPoint,
@@ -184,6 +185,7 @@ export interface PrefabDef {
     readonly label: string;
     readonly group: PrefabGroup;
     readonly variants?: readonly string[];
+    readonly hidden?: boolean;
 }
 
 export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
@@ -217,7 +219,7 @@ export const PREFAB_CATALOG: Record<PrefabKind, PrefabDef> = {
     placeholderFlatIsland: { label: 'Flat Island', group: 'Terrace Meadow & Shallows', variants: ['Small', 'Medium', 'Large'] },
     jellyfish: { label: 'Jellyfish', group: 'Terrace Meadow & Shallows', variants: ['Teal', 'Lavender', 'Coral'] },
     koi: { label: 'Koi', group: 'Terrace Meadow & Shallows', variants: ['Mixed (4)', 'Orange (1)', 'White (1)', 'Gold (1)', 'Red (1)'] },
-    minnows: { label: 'Minnows', group: 'Terrace Meadow & Shallows' },
+    minnows: { label: 'Minnows', group: 'Terrace Meadow & Shallows', hidden: true },
     placeholderIsland: { label: 'Mountain Island', group: 'Terrace Meadow & Shallows', variants: ['Small', 'Medium', 'Large'] },
     ukulele: { label: 'Ukulele', group: 'Terrace Meadow & Shallows', variants: ['Sun-Star'] },
     willow: { label: 'Willow', group: 'Terrace Meadow & Shallows', variants: ['Medium', 'Full', 'Sapling'] },
@@ -304,6 +306,29 @@ export interface PlacedPropSpec {
     readonly scale?: number;
     readonly message?: string;
     readonly specialOnly?: boolean;
+    readonly visibleMinMoon?: number;
+    readonly visibleMaxMoon?: number;
+    readonly visibleAfterQuest?: string;
+}
+
+function isVisibilityConditionMet(
+    cond: {
+        readonly visibleMinMoon?: number;
+        readonly visibleMaxMoon?: number;
+        readonly visibleAfterQuest?: string;
+    },
+    ctx?: ZoneBuildContext,
+): boolean {
+    if (ctx?.isEditorActive?.()) return true;
+    const { visibleMinMoon, visibleMaxMoon, visibleAfterQuest } = cond;
+    if (visibleMinMoon === undefined && visibleMaxMoon === undefined && !visibleAfterQuest) {
+        return true;
+    }
+    const lv = ctx?.getMoonLevel?.() ?? 1;
+    if (visibleMinMoon !== undefined && lv < visibleMinMoon) return false;
+    if (visibleMaxMoon !== undefined && lv > visibleMaxMoon) return false;
+    if (visibleAfterQuest && !ctx?.isQuestCompleted?.(visibleAfterQuest)) return false;
+    return true;
 }
 
 export interface PropTransformOverride {
@@ -325,6 +350,8 @@ export interface PlacedZoneFile {
     readonly terrainDelta?: readonly number[];
     readonly surfacePaint?: readonly number[];
     readonly saltPaint?: readonly number[];
+    readonly valleyPaint?: readonly number[];
+    readonly paddyPaint?: readonly number[];
     readonly grassMask?: readonly number[];
     readonly fogMask?: readonly number[];
     readonly fogThickness?: number;
@@ -334,6 +361,7 @@ export interface PlacedZoneFile {
     readonly spawnPoint?: SpawnPoint;
     readonly entrySpawns?: Readonly<Record<string, SpawnPoint>>;
     readonly moments?: readonly PlacedMomentSpec[];
+    readonly minnowStreams?: readonly PlacedMinnowStreamSpec[];
 }
 
 export function sampleTerrainDelta(
@@ -385,8 +413,17 @@ export function createTerrainHooks(
     getHeight(x: number, z: number): number;
     sampleSurfacePaint(x: number, z: number): number;
     sampleSaltPaint(x: number, z: number): number;
+    sampleValleyPaint(x: number, z: number): number;
+    samplePaddyPaint(x: number, z: number): number;
     isBlocked(x: number, z: number): boolean;
-    update(elapsedTime: number, playerPos: THREE.Vector3, ctx: ZoneBuildContext): void;
+    sampleMinnowStreams(x: number, z: number): CurrentSample | null;
+    update(
+        elapsedTime: number,
+        playerPos: THREE.Vector3,
+        ctx: ZoneBuildContext,
+        dt?: number,
+        tideY?: number,
+    ): void;
     dispose(): void;
 } {
     const file = 'props' in data ? data : undefined;
@@ -394,6 +431,8 @@ export function createTerrainHooks(
     const delta = new Float32Array(total);
     const surfacePaint = new Float32Array(total);
     const saltPaint = new Float32Array(total);
+    const valleyPaint = new Float32Array(total);
+    const paddyPaint = new Float32Array(total);
     const grassMask = new Float32Array(total);
     const fogMask = new Float32Array(total);
     const initialFogThickness =
@@ -411,10 +450,66 @@ export function createTerrainHooks(
         }
     }
     const moments: PlacedMomentSpec[] = file?.moments ? file.moments.map((m) => ({ ...m })) : [];
+    const minnowStreams: PlacedMinnowStreamSpec[] = file?.minnowStreams
+        ? file.minnowStreams.map((s) => ({
+              id: s.id,
+              waypoints: s.waypoints.map((pt) => [pt[0] ?? 0, pt[1] ?? 0] as const),
+              streamWidth: s.streamWidth,
+              speed: s.speed,
+              ...(s.visibleMinMoon !== undefined ? { visibleMinMoon: s.visibleMinMoon } : {}),
+              ...(s.visibleMaxMoon !== undefined ? { visibleMaxMoon: s.visibleMaxMoon } : {}),
+              ...(s.visibleAfterQuest ? { visibleAfterQuest: s.visibleAfterQuest } : {}),
+          }))
+        : [];
+    const activeMinnowStreams: Array<{ spec: PlacedMinnowStreamSpec; ctrl: CurrentMinnows }> = [];
+    const syncMinnowStreams = (): void => {
+        for (const { ctrl } of activeMinnowStreams) {
+            root.remove(ctrl.group);
+            ctrl.dispose();
+        }
+        activeMinnowStreams.length = 0;
+        for (const s of minnowStreams) {
+            if (s.waypoints.length < 2) continue;
+            const pairs: readonly (readonly [number, number])[] = s.waypoints.map(
+                (pt) => [pt[0] ?? 0, pt[1] ?? 0] as const,
+            );
+            let len = 0;
+            for (let i = 1; i < pairs.length; i++) {
+                len += Math.hypot(
+                    pairs[i]![0] - pairs[i - 1]![0],
+                    pairs[i]![1] - pairs[i - 1]![1],
+                );
+            }
+            const count = Math.max(12, Math.min(38, Math.round(len * 1.4)));
+            const rawSpeed = s.speed ?? 0.045;
+            const normalizedSpeed = (rawSpeed * 55) / Math.max(10, len);
+            const ctrl = new CurrentMinnows({
+                waypoints: pairs,
+                count,
+                streamWidth: s.streamWidth ?? 1.85,
+                speed: normalizedSpeed,
+                closed: false,
+            });
+            ctrl.group.name = `minnowStream:${s.id}`;
+            ctrl.group.userData.minnowStreamId = s.id;
+            root.add(ctrl.group);
+            activeMinnowStreams.push({ spec: s, ctrl });
+        }
+    };
+    const sampleMinnowStreams = (x: number, z: number): CurrentSample | null => {
+        for (const { ctrl } of activeMinnowStreams) {
+            if (!ctrl.group.visible) continue;
+            const sample = ctrl.sampleCurrent(x, z);
+            if (sample) return sample;
+        }
+        return null;
+    };
 
     if (file?.terrainDelta?.length === total) delta.set(file.terrainDelta);
     if (file?.surfacePaint?.length === total) surfacePaint.set(file.surfacePaint);
     if (file?.saltPaint?.length === total) saltPaint.set(file.saltPaint);
+    if (file?.valleyPaint?.length === total) valleyPaint.set(file.valleyPaint);
+    if (file?.paddyPaint?.length === total) paddyPaint.set(file.paddyPaint);
     if (file?.grassMask?.length === total) grassMask.set(file.grassMask);
     if (file?.fogMask?.length === total) fogMask.set(file.fogMask);
     if (file?.transitions?.cells.length === total) transitionCells.set(file.transitions.cells);
@@ -429,6 +524,12 @@ export function createTerrainHooks(
 
     const sampleSaltPaint = (x: number, z: number): number =>
         sampleTerrainDelta(saltPaint, worldSize, x, z);
+
+    const sampleValleyPaint = (x: number, z: number): number =>
+        sampleTerrainDelta(valleyPaint, worldSize, x, z);
+
+    const samplePaddyPaint = (x: number, z: number): number =>
+        sampleTerrainDelta(paddyPaint, worldSize, x, z);
 
     const syncVertices = (): void => {
         const geo = mesh.geometry;
@@ -564,6 +665,8 @@ export function createTerrainHooks(
         delta,
         surfacePaint,
         saltPaint,
+        valleyPaint,
+        paddyPaint,
         grassMask,
         fogMask,
         fogThickness: initialFogThickness,
@@ -574,14 +677,19 @@ export function createTerrainHooks(
         spawnPoint: file?.spawnPoint ? { ...file.spawnPoint } : { ...defaultSpawn },
         entrySpawns,
         moments,
+        minnowStreams,
         getHeight,
         sampleSurfacePaint,
         sampleSaltPaint,
+        sampleValleyPaint,
+        samplePaddyPaint,
         isBlocked,
+        sampleMinnowStreams,
         syncVertices,
         repaint,
         syncGrass,
         syncFog,
+        syncMinnowStreams,
         setFogThickness(thickness: number): void {
             const clamped = Math.max(0, Math.min(1, thickness));
             hooks.fogThickness = clamped;
@@ -595,6 +703,8 @@ export function createTerrainHooks(
         exportDelta: () => exportFloatGrid(delta),
         exportSurfacePaint: () => exportFloatGrid(surfacePaint, 100),
         exportSaltPaint: () => exportFloatGrid(saltPaint, 100),
+        exportValleyPaint: () => exportFloatGrid(valleyPaint, 100),
+        exportPaddyPaint: () => exportFloatGrid(paddyPaint, 100),
         exportGrassMask: () => exportFloatGrid(grassMask, 100),
         exportFogMask: () => exportFloatGrid(fogMask, 100),
         exportFogThickness: () =>
@@ -604,11 +714,23 @@ export function createTerrainHooks(
         exportResources: () => exportByteGrid(resourceCells),
         exportEntrySpawns: () => (Object.keys(entrySpawns).length > 0 ? entrySpawns : undefined),
         exportMoments: () => (moments.length > 0 ? moments : undefined),
-        update(elapsedTime: number, playerPos: THREE.Vector3, ctx: ZoneBuildContext): void {
+        exportMinnowStreams: () => (minnowStreams.length > 0 ? minnowStreams : undefined),
+        update(
+            elapsedTime: number,
+            playerPos: THREE.Vector3,
+            ctx: ZoneBuildContext,
+            dt = 0.016,
+            tideY = 0,
+        ): void {
             paintedGrass?.update(elapsedTime, playerPos);
             if (paintedFog) {
                 const fogColor = ctx.scene.fog instanceof THREE.FogExp2 ? ctx.scene.fog.color : undefined;
                 paintedFog.update(elapsedTime, playerPos, fogColor);
+            }
+            for (const { spec, ctrl } of activeMinnowStreams) {
+                const vis = isVisibilityConditionMet(spec, ctx);
+                if (ctrl.group.visible !== vis) ctrl.group.visible = vis;
+                if (vis) ctrl.update(dt, elapsedTime, tideY, playerPos);
             }
             for (const m of moments) {
                 if (Math.hypot(playerPos.x - m.x, playerPos.z - m.z) <= m.radius) {
@@ -631,10 +753,16 @@ export function createTerrainHooks(
             paintedGrass = null;
             paintedFog?.dispose();
             paintedFog = null;
+            for (const { ctrl } of activeMinnowStreams) {
+                root.remove(ctrl.group);
+                ctrl.dispose();
+            }
+            activeMinnowStreams.length = 0;
         },
     };
     syncGrass();
     syncFog();
+    syncMinnowStreams();
     return hooks;
 }
 
@@ -842,6 +970,8 @@ export function createPlacedProp(
     let valleyBasinCtrl: ValleyBasin | undefined;
     let valleyShrineCtrl: ValleyShrine | undefined;
     let valleyArtifactCtrl: { id: string; variant: ValleyArtifactVariant; artifact: ValleyArtifact } | undefined;
+    let valleyDecorVariant: 'DriftingSatchel' | 'RuralBusStop' | 'UtilityPole' | 'StoneCulvert' | 'TimberSluice' | undefined;
+    let valleyFloraVariant: ValleyFloraVariant | undefined;
 
     switch (type) {
         case 'bench': {
@@ -2227,27 +2357,42 @@ export function createPlacedProp(
         }
         case 'valleyDecor': {
             if (variant === 'RuralBusStop') {
+                valleyDecorVariant = 'RuralBusStop';
                 const prop = new RuralBusStop();
                 object = prop.group;
                 dispose = () => prop.dispose();
             } else if (variant === 'UtilityPole') {
+                valleyDecorVariant = 'UtilityPole';
                 const prop = new UtilityPole();
                 object = prop.group;
                 dispose = () => prop.dispose();
             } else if (variant === 'StoneCulvert') {
+                valleyDecorVariant = 'StoneCulvert';
                 const prop = new StoneCulvert();
                 object = prop.group;
                 dispose = () => prop.dispose();
             } else if (variant === 'TimberSluice') {
+                valleyDecorVariant = 'TimberSluice';
                 const prop = new TimberSluice();
                 object = prop.group;
                 update = (dt) => prop.update(dt, ctx?.getTideLevel?.() === 'deep' ? 1.15 : 0.0);
                 dispose = () => prop.dispose();
             } else {
+                valleyDecorVariant = 'DriftingSatchel';
                 const prop = new DriftingSatchel();
                 object = prop.group;
                 defaultY = Math.max(groundY, HIGH_TIDE_Y - 0.04);
-                update = (_dt, t) => prop.update(t);
+                const isOpenShallowsSatchel = options?.lanternZoneId === 'openShallows';
+                const isSatchelVisible = (): boolean =>
+                    !isOpenShallowsSatchel ||
+                    Boolean(ctx?.isEditorActive?.()) ||
+                    ctx?.getMoonLevel?.() === 3;
+                object.visible = isSatchelVisible();
+                update = (_dt, t) => {
+                    const nextVis = isSatchelVisible();
+                    if (object.visible !== nextVis) object.visible = nextVis;
+                    if (nextVis) prop.update(t);
+                };
                 dispose = () => prop.dispose();
             }
             break;
@@ -2272,6 +2417,7 @@ export function createPlacedProp(
                 variant === 'CedarTree' || variant === 'BambooCluster' || variant === 'OrchardBlossom'
                     ? variant
                     : 'PaddyReeds';
+            valleyFloraVariant = vfVariant;
             const flora = new ValleyFlora({ variant: vfVariant, seed: idSeed });
             object = flora.group;
             update = (_dt, t) => flora.update(t);
@@ -2540,7 +2686,12 @@ export function createPlacedProp(
                 cooldown: 0.6,
                 getLabel: () => {
                     if (isValleyZone) {
-                        return ctx.hasValleyTeleport?.() ? 'Open Wayfinder Map' : 'Awaken Valley Wayfinder';
+                        if (ctx.hasValleyTeleport?.()) return 'Open Wayfinder Map';
+                        const prog = ctx.getAllValleyLanternProgress?.();
+                        if (prog && prog.total > 0 && prog.lit >= prog.total) {
+                            return 'Awaken Valley Wayfinder';
+                        }
+                        return 'Inspect Wayfinder Map';
                     }
                     if (isGlassZone) {
                         if (ctx.hasGlassTeleport?.()) return 'Open Wayfinder Map';
@@ -2559,10 +2710,20 @@ export function createPlacedProp(
                 },
                 action: () => {
                     if (isValleyZone) {
-                        if (!ctx.hasValleyTeleport?.()) {
-                            ctx.unlockValleyTeleport?.();
+                        if (ctx.hasValleyTeleport?.()) {
+                            ctx.openTeleportMap?.();
+                            return;
                         }
-                        ctx.openTeleportMap?.();
+                        const prog = ctx.getAllValleyLanternProgress?.();
+                        if (prog && prog.total > 0 && prog.lit >= prog.total) {
+                            ctx.unlockValleyTeleport?.();
+                            ctx.openTeleportMap?.();
+                        } else {
+                            const hint = prog ? ` (${prog.lit}/${prog.total})` : '';
+                            ctx.showToast(
+                                `Light all Sunken Valley lanterns${hint} to awaken this Wayfinder`,
+                            );
+                        }
                         return;
                     }
                     if (isGlassZone) {
@@ -2949,6 +3110,31 @@ export function createPlacedProp(
             if (playerY !== undefined && playerY < h - 0.3) return null;
             return h;
         };
+        const pushHouseWall = (lx: number, lz: number, r: number, topOffset: number): void => {
+            const p = localToWorldXZ(x, z, yaw, s, lx, lz);
+            colliders.push({ x: p.x, z: p.z, r: r * s, topY: finalY + topOffset * s });
+        };
+        if (house.variant === 'cottage') {
+            for (const lx of [-1.15, 0, 1.15] as const) {
+                for (const lz of [-0.55, 0.35] as const) {
+                    pushHouseWall(lx, lz, 0.85, 1.58);
+                }
+            }
+            for (const px of [-1.85, 1.85] as const) {
+                pushHouseWall(px, 1.82, 0.18, 1.62);
+            }
+        } else {
+            for (const lx of [-2.05, -0.95, 0.1] as const) {
+                for (const lz of [-0.52, 0.36] as const) {
+                    pushHouseWall(lx, lz, 0.82, 1.94);
+                }
+            }
+            for (const lx of [1.15, 2.2] as const) {
+                for (const lz of [-0.5, 0.34] as const) {
+                    pushHouseWall(lx, lz, 0.78, 1.32);
+                }
+            }
+        }
     }
 
     if (valleyLanternCtrl) {
@@ -3004,6 +3190,9 @@ export function createPlacedProp(
         });
     }
 
+    if (valleyArtifactCtrl) {
+        colliders.push({ x, z, r: 0.36 * s, topY: finalY + 0.65 * s });
+    }
     if (valleyArtifactCtrl && ctx) {
         const { id: artId, variant: artVariant } = valleyArtifactCtrl;
         interactables.push({
@@ -3022,6 +3211,39 @@ export function createPlacedProp(
                 }
             },
         });
+    }
+
+    if (valleyDecorVariant) {
+        const pushDecorCol = (lx: number, lz: number, r: number, topOffset: number): void => {
+            const p = localToWorldXZ(x, z, yaw, s, lx, lz);
+            colliders.push({ x: p.x, z: p.z, r: r * s, topY: finalY + topOffset * s });
+        };
+        if (valleyDecorVariant === 'RuralBusStop') {
+            pushDecorCol(-0.32, -0.14, 0.44, 2.1);
+            pushDecorCol(0.28, -0.14, 0.44, 2.1);
+            pushDecorCol(0.76, 0.12, 0.22, 2.2);
+        } else if (valleyDecorVariant === 'UtilityPole') {
+            colliders.push({ x, z, r: 0.32 * s, topY: finalY + 4.4 * s });
+        } else if (valleyDecorVariant === 'StoneCulvert') {
+            for (const lx of [-0.75, 0, 0.75] as const) {
+                pushDecorCol(lx, 0, 0.76, 1.12);
+            }
+        } else if (valleyDecorVariant === 'TimberSluice') {
+            for (const lx of [-1.35, -0.45, 0.45, 1.35] as const) {
+                pushDecorCol(lx, 0, 0.68, 2.6);
+            }
+            pushDecorCol(1.82, 0.12, 0.55, 1.7);
+        }
+    }
+
+    if (valleyFloraVariant) {
+        if (valleyFloraVariant === 'CedarTree') {
+            colliders.push({ x, z, r: 0.44 * s, topY: finalY + 4.0 * s });
+        } else if (valleyFloraVariant === 'BambooCluster') {
+            colliders.push({ x, z, r: 0.52 * s, topY: finalY + 3.5 * s });
+        } else if (valleyFloraVariant === 'OrchardBlossom') {
+            colliders.push({ x, z, r: 0.42 * s, topY: finalY + 2.6 * s });
+        }
     }
 
     if (type === 'placeholderValleyIsland') {
@@ -3132,6 +3354,53 @@ export function createPlacedProp(
                 });
             },
         });
+    }
+
+    if (spec.visibleMinMoon !== undefined) object.userData.visibleMinMoon = spec.visibleMinMoon;
+    if (spec.visibleMaxMoon !== undefined) object.userData.visibleMaxMoon = spec.visibleMaxMoon;
+    if (spec.visibleAfterQuest) object.userData.visibleAfterQuest = spec.visibleAfterQuest;
+
+    const checkVisibilityGate = (): boolean => {
+        const minM =
+            typeof object.userData.visibleMinMoon === 'number'
+                ? object.userData.visibleMinMoon
+                : undefined;
+        const maxM =
+            typeof object.userData.visibleMaxMoon === 'number'
+                ? object.userData.visibleMaxMoon
+                : undefined;
+        const afterQ =
+            typeof object.userData.visibleAfterQuest === 'string'
+                ? object.userData.visibleAfterQuest
+                : undefined;
+        if (minM === undefined && maxM === undefined && !afterQ) return true;
+        return isVisibilityConditionMet(
+            { visibleMinMoon: minM, visibleMaxMoon: maxM, visibleAfterQuest: afterQ },
+            ctx,
+        );
+    };
+    const initialVis = checkVisibilityGate();
+    if (!initialVis) object.visible = false;
+    const prevGateUpdate = update;
+    update = (dt, elapsedTime, tideY, timeCfg, playerPos) => {
+        const hasGate =
+            object.userData.visibleMinMoon !== undefined ||
+            object.userData.visibleMaxMoon !== undefined ||
+            Boolean(object.userData.visibleAfterQuest);
+        if (hasGate) {
+            const nextVis = checkVisibilityGate();
+            if (object.visible !== nextVis) object.visible = nextVis;
+            if (!nextVis) return;
+        }
+        prevGateUpdate?.(dt, elapsedTime, tideY, timeCfg, playerPos);
+    };
+    for (let i = 0; i < interactables.length; i++) {
+        const inter = interactables[i]!;
+        const prevAvail = inter.isAvailable;
+        interactables[i] = {
+            ...inter,
+            isAvailable: () => checkVisibilityGate() && (prevAvail ? prevAvail() : true),
+        };
     }
 
     const instance: PlacedPropInstance = {

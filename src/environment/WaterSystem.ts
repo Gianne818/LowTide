@@ -127,7 +127,7 @@ export class WaterSystem {
             for (let px = 0; px < HMAP_SIZE; px++) {
                 const wx = (px / (HMAP_SIZE - 1) - 0.5) * worldSize;
                 const h = getTerrainHeight(wx, wz);
-                const normH = Math.max(0, Math.min(1, (h + 1.2) / 5.0));
+                const normH = Math.max(0, Math.min(1, (h + 4.0) / 8.0));
                 const foam = getFoamMask ? Math.max(0, Math.min(1, getFoamMask(wx, wz))) : 0;
 
                 const idx = (py * HMAP_SIZE + px) * 4;

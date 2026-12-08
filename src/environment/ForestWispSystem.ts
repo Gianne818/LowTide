@@ -419,11 +419,16 @@ export class ForestWispSystem {
         for (const l of this.lightStates) l.intensity = 0;
     }
 
-    public loadForZone(zone: ZoneInstance, collectedIds: ReadonlySet<string>): void {
+    public loadForZone(
+        zone: ZoneInstance,
+        collectedIds: ReadonlySet<string>,
+        enabled = true,
+    ): void {
         this.wisps.length = 0;
         this.flights.length = 0;
         this.resetInstances();
 
+        if (!enabled) return;
         // Spawner prefabs placed via Scene Editor
         if (!zone.wispSpots || zone.wispSpots.length === 0) return;
         for (let i = 0; i < zone.wispSpots.length; i++) {

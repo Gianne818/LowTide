@@ -7,10 +7,15 @@ import {
 } from '../../assets/palettes/cosmetics';
 import { buildCoastalOcarina, type CoastalOcarinaBuild } from '../../assets/prefabs/CoastalOcarina';
 import { buildHeldGlassKalimba, type HeldGlassKalimbaBuild } from '../../assets/prefabs/GlassKalimba';
+import {
+    buildHollowBambooFlute,
+    type HollowBambooFluteBuild,
+} from '../../assets/prefabs/HollowBambooFlute';
 import { buildSunStarUkulele, type SunStarUkuleleBuild } from '../../assets/prefabs/SunStarUkulele';
 import {
     buildCloakFabricTexture,
     buildSpiritFaceTexture,
+    buildValleyWeaveCloakTexture,
     createPleatedCloakGeometry,
 } from './wandererAssets';
 import { buildHairStyle, type HairStyleBuildResult } from './hair/HairStyle';
@@ -69,6 +74,7 @@ export class WandererRig {
 
     // Cloth & keepsakes
     private readonly cloakPivot = new THREE.Group();
+    private readonly valleyCloakExtras = new THREE.Group();
     private readonly cloakMat: THREE.MeshStandardMaterial;
     private readonly cloakLiningMat: THREE.MeshStandardMaterial;
     private readonly hairMat: THREE.MeshStandardMaterial;
@@ -79,10 +85,12 @@ export class WandererRig {
     private heldUkulele: SunStarUkuleleBuild | null = null;
     private heldOcarina: CoastalOcarinaBuild | null = null;
     private heldKalimba: HeldGlassKalimbaBuild | null = null;
+    private heldBambooFlute: HollowBambooFluteBuild | null = null;
     private heldInstrumentId: InstrumentId | null = null;
     private readonly heldStarlight = new THREE.Group();
 
     private readonly fabricTex: THREE.CanvasTexture;
+    private readonly valleyWeaveTex: THREE.CanvasTexture;
     private readonly faceTex: THREE.CanvasTexture;
 
     private readonly geos: THREE.BufferGeometry[] = [];
@@ -128,6 +136,7 @@ export class WandererRig {
 
         // Textures & materials
         this.fabricTex = buildCloakFabricTexture();
+        this.valleyWeaveTex = buildValleyWeaveCloakTexture();
         this.faceTex = buildSpiritFaceTexture();
 
         const spiritLimbMat = new THREE.MeshStandardMaterial({ color: 0x2c282e, roughness: 0.92 });
@@ -179,7 +188,7 @@ export class WandererRig {
 
         const pal = CLOAK_PALETTES[initialCloak];
         this.cloakMat = new THREE.MeshStandardMaterial({
-            map: this.fabricTex,
+            map: initialCloak === 'valleyWeave' ? this.valleyWeaveTex : this.fabricTex,
             color: pal.main,
             roughness: 0.84,
             side: THREE.DoubleSide,
@@ -413,6 +422,13 @@ export class WandererRig {
         this.heldKalimba.group.visible = false;
         this.torsoGroup.add(this.heldKalimba.group);
 
+        this.heldBambooFlute = buildHollowBambooFlute();
+        this.heldBambooFlute.group.position.set(0.115, 0.945, 0.225);
+        this.heldBambooFlute.group.rotation.set(0.08, -0.06, -0.1);
+        this.heldBambooFlute.group.scale.setScalar(0.96);
+        this.heldBambooFlute.group.visible = false;
+        this.torsoGroup.add(this.heldBambooFlute.group);
+
         // -----------------------------------------------------------------------
         // 4. Star-Speckled Gold-Trimmed Cape & Soft Draped Cowl Scarf
         // -----------------------------------------------------------------------
@@ -467,6 +483,95 @@ export class WandererRig {
         shoulderTrim.rotation.x = Math.PI / 2;
         shoulderTrim.position.y = -0.015;
         this.cloakPivot.add(shoulderTrim);
+
+        // Unique Sunken Valley Reed-Weave Rain Cloak 3D mantle, cedar clasp & glowing lantern charm
+        const reedUpperMat = new THREE.MeshStandardMaterial({
+            color: 0xc8aa6d,
+            roughness: 0.86,
+            side: THREE.DoubleSide,
+        });
+        const reedLowerMat = new THREE.MeshStandardMaterial({
+            color: 0xab8b52,
+            roughness: 0.88,
+            side: THREE.DoubleSide,
+        });
+        const valleyCordMat = new THREE.MeshStandardMaterial({
+            color: 0x4b382c,
+            roughness: 0.88,
+        });
+        const valleyTasselMat = new THREE.MeshStandardMaterial({
+            color: 0xc9523d,
+            roughness: 0.78,
+        });
+        const valleyLanternMat = new THREE.MeshStandardMaterial({
+            color: 0xffe4a0,
+            emissive: 0xffa838,
+            emissiveIntensity: 1.05,
+            roughness: 0.24,
+        });
+        this.mats.push(reedUpperMat, reedLowerMat, valleyCordMat, valleyTasselMat, valleyLanternMat);
+
+        const reedTierUpperGeo = createPleatedCloakGeometry(
+            0.205,
+            0.315,
+            0.165,
+            -Math.PI * 0.72,
+            Math.PI * 1.44,
+            0.022,
+        );
+        const reedTierLowerGeo = createPleatedCloakGeometry(
+            0.245,
+            0.355,
+            0.16,
+            -Math.PI * 0.68,
+            Math.PI * 1.36,
+            0.026,
+        );
+        const reedCollarGeo = new THREE.TorusGeometry(0.205, 0.018, 8, 22);
+        const claspPinGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.085, 8);
+        claspPinGeo.rotateZ(Math.PI / 2);
+        const charmBeadGeo = new THREE.OctahedronGeometry(0.024, 1);
+        const charmTasselGeo = new THREE.CylinderGeometry(0.005, 0.014, 0.075, 8);
+        this.geos.push(
+            reedTierUpperGeo,
+            reedTierLowerGeo,
+            reedCollarGeo,
+            claspPinGeo,
+            charmBeadGeo,
+            charmTasselGeo,
+        );
+
+        const reedUpper = new THREE.Mesh(reedTierUpperGeo, reedUpperMat);
+        reedUpper.position.set(0, -0.075, -0.018);
+        reedUpper.rotation.y = Math.PI;
+        reedUpper.castShadow = true;
+        this.valleyCloakExtras.add(reedUpper);
+
+        const reedLower = new THREE.Mesh(reedTierLowerGeo, reedLowerMat);
+        reedLower.position.set(0, -0.155, -0.024);
+        reedLower.rotation.y = Math.PI;
+        reedLower.castShadow = true;
+        this.valleyCloakExtras.add(reedLower);
+
+        const reedCollar = new THREE.Mesh(reedCollarGeo, valleyCordMat);
+        reedCollar.rotation.x = Math.PI / 2;
+        reedCollar.position.set(0, -0.008, -0.004);
+        this.valleyCloakExtras.add(reedCollar);
+
+        const claspPin = new THREE.Mesh(claspPinGeo, brassMat);
+        claspPin.position.set(0, -0.018, 0.205);
+        this.valleyCloakExtras.add(claspPin);
+
+        // Dangling glowing amber lantern-charm & vermilion tassel on back-right shoulder
+        const charmBead = new THREE.Mesh(charmBeadGeo, valleyLanternMat);
+        charmBead.position.set(0.185, -0.255, -0.255);
+        charmBead.scale.set(0.95, 1.22, 0.95);
+        const charmTassel = new THREE.Mesh(charmTasselGeo, valleyTasselMat);
+        charmTassel.position.set(0.185, -0.315, -0.26);
+        this.valleyCloakExtras.add(charmBead, charmTassel);
+
+        this.valleyCloakExtras.visible = initialCloak === 'valleyWeave';
+        this.cloakPivot.add(this.valleyCloakExtras);
 
         const cowlDrapeProfile = [
             new THREE.Vector2(0.195, -0.055),
@@ -607,6 +712,13 @@ export class WandererRig {
         const pal = CLOAK_PALETTES[cloakId];
         this.cloakMat.color.setHex(pal.main);
         this.cloakLiningMat.color.setHex(pal.lining);
+        const isValleyWeave = cloakId === 'valleyWeave';
+        const nextMap = isValleyWeave ? this.valleyWeaveTex : this.fabricTex;
+        if (this.cloakMat.map !== nextMap) {
+            this.cloakMat.map = nextMap;
+            this.cloakMat.needsUpdate = true;
+        }
+        this.valleyCloakExtras.visible = isValleyWeave;
     }
 
     public setWearHat(_wearHat: boolean): void { }
@@ -706,6 +818,68 @@ export class WandererRig {
         this.headPivot.rotation.y = THREE.MathUtils.lerp(this.headPivot.rotation.y, 0, dt * 8);
         this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, -0.1, dt * 8);
         this.updateBlinkAndScarf(dt, elapsedTime, 0.9);
+    }
+
+    public updateGlideJumpPose(
+        dt: number,
+        elapsedTime: number,
+        velY: number,
+        moving: boolean,
+    ): void {
+        const rate = Math.min(1, dt * 8);
+        const rising = THREE.MathUtils.clamp(velY / 3.8, -1, 1); // +1 rising, -1 descending
+        const flutter = Math.sin(elapsedTime * 3.6);
+
+        // Keep bodyGroup smoothly elevated so jumping from/to floating idle has zero snap
+        this.bodyGroup.position.y = THREE.MathUtils.lerp(
+            this.bodyGroup.position.y,
+            0.36 + Math.max(0, rising) * 0.06,
+            rate,
+        );
+        this.bodyGroup.position.z = THREE.MathUtils.lerp(this.bodyGroup.position.z, 0, rate);
+
+        const targetTorsoX = moving
+            ? 0.22 + (1 - Math.max(0, rising)) * 0.22
+            : -0.12 * Math.max(0, rising) - 0.03;
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, targetTorsoX, rate);
+
+        this.headPivot.rotation.y = THREE.MathUtils.lerp(this.headPivot.rotation.y, 0, rate);
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(
+            this.headPivot.rotation.x,
+            moving ? -0.24 : -0.1 - Math.max(0, rising) * 0.08,
+            rate,
+        );
+
+        // Graceful soaring legs (gently tucked on rise, trailing smoothly on glide descent)
+        const targetLeftHip = moving ? 0.36 + flutter * 0.06 : -0.18 + Math.max(0, rising) * -0.14;
+        const targetRightHip = moving ? 0.2 - flutter * 0.06 : 0.16 + flutter * 0.05;
+        const targetLeftKnee = moving ? 0.38 : 0.48 + Math.max(0, rising) * 0.16;
+        const targetRightKnee = moving ? 0.5 : 0.26;
+        this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(this.leftHipPivot.rotation.x, targetLeftHip, rate);
+        this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(this.rightHipPivot.rotation.x, targetRightHip, rate);
+        this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(this.leftKneePivot.rotation.x, targetLeftKnee, rate);
+        this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(this.rightKneePivot.rotation.x, targetRightKnee, rate);
+
+        // Buoyant soaring arms: lifted on ascent, spread wide/swept back on descent
+        const targetArmX = moving ? 0.32 - Math.max(0, rising) * 0.28 : -0.22 * Math.max(0, rising) + 0.06;
+        const targetArmZ = 0.72 + Math.max(0, rising) * 0.14 + flutter * 0.04;
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, targetArmX, rate);
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, targetArmX, rate);
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, -targetArmZ, rate);
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, targetArmZ, rate);
+
+        this.cloakPivot.rotation.x = THREE.MathUtils.lerp(
+            this.cloakPivot.rotation.x,
+            (moving ? 0.24 : 0.2) + Math.sin(elapsedTime * 6.0) * 0.07,
+            rate,
+        );
+        this.cloakPivot.rotation.z = THREE.MathUtils.lerp(
+            this.cloakPivot.rotation.z,
+            Math.sin(elapsedTime * 3.8) * 0.045,
+            rate,
+        );
+        this.cloakPivot.scale.y = THREE.MathUtils.lerp(this.cloakPivot.scale.y, 1.0, rate);
+        this.updateBlinkAndScarf(dt, elapsedTime, moving ? 1.15 : 0.75);
     }
 
     public updateSitPose(dt: number, elapsedTime: number): void {
@@ -810,6 +984,8 @@ export class WandererRig {
 
     public resetStandingNeutral(dt: number): void {
         this.bodyGroup.position.z = THREE.MathUtils.lerp(this.bodyGroup.position.z, 0, dt * 8);
+        this.torsoGroup.rotation.z = THREE.MathUtils.lerp(this.torsoGroup.rotation.z, 0, dt * 8);
+        this.cloakPivot.rotation.z = THREE.MathUtils.lerp(this.cloakPivot.rotation.z, 0, dt * 8);
         this.cloakPivot.scale.y = THREE.MathUtils.lerp(this.cloakPivot.scale.y, 1.0, dt * 8);
         this.headPivot.rotation.y = THREE.MathUtils.lerp(this.headPivot.rotation.y, 0, dt * 6);
         this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, 0, dt * 6);
@@ -996,6 +1172,9 @@ export class WandererRig {
         if (this.heldKalimba) {
             this.heldKalimba.group.visible = id === 'glassKalimba';
         }
+        if (this.heldBambooFlute) {
+            this.heldBambooFlute.group.visible = id === 'bambooFlute';
+        }
     }
 
     public updateInstrumentPose(
@@ -1030,6 +1209,18 @@ export class WandererRig {
             this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, -0.42, rate);
             this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, 0.12 + breathBob * 0.4, dt * 6);
             this.headPivot.rotation.z = THREE.MathUtils.lerp(this.headPivot.rotation.z, sway * 1.1, dt * 4);
+            return;
+        }
+
+        if (this.heldInstrumentId === 'bambooFlute') {
+            // Transverse flute pose: left hand crosses near embouchure, right hand extends out along bamboo tube
+            const breathBob = strumKick * 0.18;
+            this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, -1.32 - breathBob * 0.6, rate);
+            this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(this.leftArmPivot.rotation.z, 0.54, rate);
+            this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, -1.26 - breathBob, rate);
+            this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, 0.16 + sway * 0.8, rate);
+            this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, 0.08 + breathBob * 0.35, dt * 6);
+            this.headPivot.rotation.z = THREE.MathUtils.lerp(this.headPivot.rotation.z, -0.09 + sway * 1.2, dt * 4);
             return;
         }
 
@@ -1081,6 +1272,175 @@ export class WandererRig {
             this.cloakPivot.rotation.x,
             0.04 + Math.sin(elapsedTime * 1.6) * 0.02,
             dt * 6,
+        );
+    }
+
+    public updateFloatIdlePose(dt: number, elapsedTime: number): void {
+        const rate = Math.min(1, dt * 8);
+        const bob = Math.sin(elapsedTime * 2.3) * 0.08;
+        const sway = Math.sin(elapsedTime * 1.7);
+        const drift = Math.cos(elapsedTime * 1.5);
+
+        this.bodyGroup.position.y = THREE.MathUtils.lerp(
+            this.bodyGroup.position.y,
+            0.38 + bob,
+            rate,
+        );
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(
+            this.torsoGroup.rotation.x,
+            -0.06 + sway * 0.045,
+            rate,
+        );
+        this.torsoGroup.rotation.z = THREE.MathUtils.lerp(
+            this.torsoGroup.rotation.z,
+            drift * 0.035,
+            rate,
+        );
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(
+            this.headPivot.rotation.x,
+            -0.04 + drift * 0.035,
+            rate,
+        );
+
+        // Weightless suspended legs (one gently tucked, one relaxed)
+        this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(
+            this.leftHipPivot.rotation.x,
+            -0.24 + sway * 0.09,
+            rate,
+        );
+        this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(
+            this.leftKneePivot.rotation.x,
+            0.42 + drift * 0.09,
+            rate,
+        );
+        this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(
+            this.rightHipPivot.rotation.x,
+            0.14 - sway * 0.08,
+            rate,
+        );
+        this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(
+            this.rightKneePivot.rotation.x,
+            0.2 + sway * 0.08,
+            rate,
+        );
+
+        // Softly lifted buoyant arms
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(
+            this.leftArmPivot.rotation.x,
+            0.08 + drift * 0.09,
+            rate,
+        );
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(
+            this.rightArmPivot.rotation.x,
+            0.08 - drift * 0.09,
+            rate,
+        );
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(
+            this.leftArmPivot.rotation.z,
+            -0.46 - sway * 0.09,
+            rate,
+        );
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(
+            this.rightArmPivot.rotation.z,
+            0.46 + sway * 0.09,
+            rate,
+        );
+
+        this.cloakPivot.rotation.x = THREE.MathUtils.lerp(
+            this.cloakPivot.rotation.x,
+            0.14 + Math.sin(elapsedTime * 2.8) * 0.06,
+            rate,
+        );
+        this.cloakPivot.rotation.z = THREE.MathUtils.lerp(
+            this.cloakPivot.rotation.z,
+            sway * 0.035,
+            rate,
+        );
+    }
+
+    public updateFloatMovePose(dt: number, elapsedTime: number, speedFactor: number): void {
+        const rate = Math.min(1, dt * 9);
+        const s = THREE.MathUtils.clamp(speedFactor, 0, 1);
+        const bob = Math.sin(elapsedTime * 3.4) * 0.065;
+        const flutter = Math.sin(elapsedTime * 3.6);
+        const wave = Math.cos(elapsedTime * 2.4);
+
+        this.bodyGroup.position.y = THREE.MathUtils.lerp(
+            this.bodyGroup.position.y,
+            0.36 + bob,
+            rate,
+        );
+        // Lean forward into the direction of travel like soaring/floating
+        this.torsoGroup.rotation.x = THREE.MathUtils.lerp(
+            this.torsoGroup.rotation.x,
+            0.36 + s * 0.24 + wave * 0.035,
+            rate,
+        );
+        this.torsoGroup.rotation.z = THREE.MathUtils.lerp(
+            this.torsoGroup.rotation.z,
+            Math.sin(elapsedTime * 2.1) * 0.045,
+            rate,
+        );
+        // Keep head lifted to look forward along the glide path
+        this.headPivot.rotation.x = THREE.MathUtils.lerp(
+            this.headPivot.rotation.x,
+            -0.26 - s * 0.14 - wave * 0.03,
+            rate,
+        );
+
+        // Legs swept gracefully behind with gentle air-tread motion
+        this.leftHipPivot.rotation.x = THREE.MathUtils.lerp(
+            this.leftHipPivot.rotation.x,
+            0.4 + s * 0.2 + flutter * 0.14,
+            rate,
+        );
+        this.leftKneePivot.rotation.x = THREE.MathUtils.lerp(
+            this.leftKneePivot.rotation.x,
+            0.36 + s * 0.1 + wave * 0.12,
+            rate,
+        );
+        this.rightHipPivot.rotation.x = THREE.MathUtils.lerp(
+            this.rightHipPivot.rotation.x,
+            0.26 + s * 0.16 - flutter * 0.14,
+            rate,
+        );
+        this.rightKneePivot.rotation.x = THREE.MathUtils.lerp(
+            this.rightKneePivot.rotation.x,
+            0.46 + s * 0.1 - wave * 0.12,
+            rate,
+        );
+
+        // Arms swept back & outward with buoyant air-current balance
+        this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(
+            this.leftArmPivot.rotation.x,
+            0.46 + s * 0.24 + wave * 0.08,
+            rate,
+        );
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(
+            this.rightArmPivot.rotation.x,
+            0.46 + s * 0.24 - wave * 0.08,
+            rate,
+        );
+        this.leftArmPivot.rotation.z = THREE.MathUtils.lerp(
+            this.leftArmPivot.rotation.z,
+            -0.52 - s * 0.14 - flutter * 0.09,
+            rate,
+        );
+        this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(
+            this.rightArmPivot.rotation.z,
+            0.52 + s * 0.14 + flutter * 0.09,
+            rate,
+        );
+
+        this.cloakPivot.rotation.x = THREE.MathUtils.lerp(
+            this.cloakPivot.rotation.x,
+            0.18 + s * 0.14 + Math.sin(elapsedTime * 5.8) * 0.065 + Math.cos(elapsedTime * 9.1) * 0.025,
+            rate,
+        );
+        this.cloakPivot.rotation.z = THREE.MathUtils.lerp(
+            this.cloakPivot.rotation.z,
+            Math.sin(elapsedTime * 4.2) * 0.05,
+            rate,
         );
     }
 
@@ -1247,9 +1607,12 @@ export class WandererRig {
         this.heldOcarina = null;
         this.heldKalimba?.dispose();
         this.heldKalimba = null;
+        this.heldBambooFlute?.dispose();
+        this.heldBambooFlute = null;
         this.activeHair?.dispose();
         this.activeHair = null;
         this.fabricTex.dispose();
+        this.valleyWeaveTex.dispose();
         this.faceTex.dispose();
         for (const g of this.geos) g.dispose();
         for (const m of this.mats) m.dispose();

@@ -17,6 +17,8 @@ export interface TerrainPaintOptions {
     readonly getSandbarMask?: (x: number, z: number, height: number) => number;
     readonly getSurfacePaint?: (x: number, z: number) => number;
     readonly getSaltPaint?: (x: number, z: number) => number;
+    readonly getValleyPaint?: (x: number, z: number) => number;
+    readonly getPaddyPaint?: (x: number, z: number) => number;
 }
 
 function applySeabedDarken(
@@ -46,6 +48,8 @@ export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasT
         getSandbarMask,
         getSurfacePaint,
         getSaltPaint,
+        getValleyPaint,
+        getPaddyPaint,
     } = options;
     const isSaltFlats = theme === 'saltflats';
     const isValley = theme === 'valley';
@@ -187,6 +191,44 @@ export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasT
                 r = THREE.MathUtils.lerp(r, ssr, saltSandAmt);
                 g = THREE.MathUtils.lerp(g, ssg, saltSandAmt);
                 b = THREE.MathUtils.lerp(b, ssb, saltSandAmt);
+            }
+
+            // Explicit Sunken Valley Moss (< 0) / Warm Clay (> 0) brush layer on any theme
+            const vp = getValleyPaint ? Math.max(-1, Math.min(1, getValleyPaint(wx, wz))) : 0;
+            if (vp < -0.002) {
+                const mossR = 136 + patch * 20 + grain * 9 - shadowMask * 14;
+                const mossG = 166 + patch * 18 + grain * 9 - shadowMask * 10;
+                const mossB = 104 + patch * 12 + grain * 6 - shadowMask * 6;
+                const amt = -vp;
+                r = THREE.MathUtils.lerp(r, mossR, amt);
+                g = THREE.MathUtils.lerp(g, mossG, amt);
+                b = THREE.MathUtils.lerp(b, mossB, amt);
+            } else if (vp > 0.002) {
+                const dikeEarthR = 208 - grain * 10;
+                const dikeEarthG = 192 - grain * 9;
+                const dikeEarthB = 156 - grain * 8;
+                r = THREE.MathUtils.lerp(r, dikeEarthR, vp);
+                g = THREE.MathUtils.lerp(g, dikeEarthG, vp);
+                b = THREE.MathUtils.lerp(b, dikeEarthB, vp);
+            }
+
+            // Explicit Sunken Valley River-Stone (> 0) / Lakebed Teal (< 0) brush layer on any theme
+            const pp = getPaddyPaint ? Math.max(-1, Math.min(1, getPaddyPaint(wx, wz))) : 0;
+            if (pp > 0.002) {
+                const paddyFloorR = 166 + grain * 8 - shadowMask * 7;
+                const paddyFloorG = 172 + grain * 8 - shadowMask * 6;
+                const paddyFloorB = 150 + grain * 6 - shadowMask * 5;
+                r = THREE.MathUtils.lerp(r, paddyFloorR, pp);
+                g = THREE.MathUtils.lerp(g, paddyFloorG, pp);
+                b = THREE.MathUtils.lerp(b, paddyFloorB, pp);
+            } else if (pp < -0.002) {
+                const tealR = 112 + grain * 6 - shadowMask * 6;
+                const tealG = 150 + grain * 6 - shadowMask * 5;
+                const tealB = 144 + grain * 5 - shadowMask * 4;
+                const amt = -pp;
+                r = THREE.MathUtils.lerp(r, tealR, amt);
+                g = THREE.MathUtils.lerp(g, tealG, amt);
+                b = THREE.MathUtils.lerp(b, tealB, amt);
             }
 
             const idx = (py * size + px) * 4;

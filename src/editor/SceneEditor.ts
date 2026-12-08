@@ -20,6 +20,7 @@ import {
 } from '../zones/placedProps';
 import type {
     PlacedMomentSpec,
+    PlacedMinnowStreamSpec,
     TerrainTheme,
     ZoneDefinition,
     ZoneId,
@@ -32,7 +33,9 @@ import {
     type TrackedPropEntry,
     type TransformSnapshot,
 } from './EditorHistory';
+import { getQuestTemplates } from '../core/QuestSystem';
 import { EditorViewport, type ToolMode } from './EditorViewport';
+import { QuestEditorPanel } from './QuestEditorPanel';
 
 export interface SceneEditorDeps {
     readonly scene: THREE.Scene;
@@ -60,16 +63,33 @@ export interface SceneEditorDeps {
     readonly setTimeOfDaySeconds?: (seconds: number | null) => void;
     readonly getMoonLevel?: () => 1 | 2 | 3 | 4;
     readonly setMoonLevel?: (level: 1 | 2 | 3 | 4) => void;
+    readonly isQuestCompleted?: (questId: string) => boolean;
     readonly isSpecialBoatPlayer?: () => boolean;
     readonly replayQuest?: (questId: string) => void;
+    readonly onQuestsChanged?: () => void;
     readonly onBeforeSave?: () => void;
     readonly onSaveError?: () => void;
 }
 
-type TabId = 'props' | 'terrain' | 'world' | 'moments';
+type TabId = 'props' | 'terrain' | 'world' | 'moments' | 'quests';
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+function parseMoonVisValue(v: string): { min?: number; max?: number } {
+    if (v.startsWith('min:')) return { min: Number(v.slice(4)) };
+    if (v.startsWith('eq:')) {
+        const n = Number(v.slice(3));
+        return { min: n, max: n };
+    }
+    return {};
+}
+
+function formatMoonVisValue(min?: number, max?: number): string {
+    if (min !== undefined && max !== undefined && min === max) return `eq:${min}`;
+    if (min !== undefined && max === undefined) return `min:${min}`;
+    return '';
+}
 const tmpYawEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 function getObjectYaw(obj: THREE.Object3D): number {
@@ -103,6 +123,19 @@ export function serializePlacedProp(
             ? entry.object.userData.boatMessage.trim()
             : '';
     const specialOnly = Boolean(entry.object.userData.specialBoatOnly);
+    const visibleMinMoon =
+        typeof entry.object.userData.visibleMinMoon === 'number'
+            ? entry.object.userData.visibleMinMoon
+            : undefined;
+    const visibleMaxMoon =
+        typeof entry.object.userData.visibleMaxMoon === 'number'
+            ? entry.object.userData.visibleMaxMoon
+            : undefined;
+    const visibleAfterQuest =
+        typeof entry.object.userData.visibleAfterQuest === 'string' &&
+        entry.object.userData.visibleAfterQuest.trim()
+            ? entry.object.userData.visibleAfterQuest.trim()
+            : undefined;
     return {
         type: entry.kind as PrefabKind,
         ...(entry.variant ? { variant: entry.variant } : {}),
@@ -113,6 +146,9 @@ export function serializePlacedProp(
         ...(Math.abs(scale - 1) > 0.005 ? { scale } : {}),
         ...(boatMsg ? { message: boatMsg } : {}),
         ...(specialOnly ? { specialOnly: true } : {}),
+        ...(visibleMinMoon !== undefined ? { visibleMinMoon } : {}),
+        ...(visibleMaxMoon !== undefined ? { visibleMaxMoon } : {}),
+        ...(visibleAfterQuest ? { visibleAfterQuest } : {}),
     };
 }
 
@@ -149,6 +185,10 @@ export class SceneEditor {
     private readonly boatMsgCard: HTMLDivElement;
     private readonly boatMsgInput: HTMLTextAreaElement;
     private readonly boatSpecialInput: HTMLInputElement;
+    private readonly propVisCard: HTMLDivElement;
+    private readonly propVisMoonSelect: HTMLSelectElement;
+    private readonly propVisQuestSelect: HTMLSelectElement;
+    private readonly propVisStatus: HTMLDivElement;
     private readonly moonLevelButtons = new Map<1 | 2 | 3 | 4, HTMLButtonElement>();
 
     private readonly terrainEraseInput: HTMLInputElement;
@@ -176,6 +216,8 @@ export class SceneEditor {
 
     private readonly momentList: HTMLDivElement;
     private readonly momentForm: HTMLDivElement;
+    private readonly questEditor: QuestEditorPanel;
+    private readonly questReplaySelect: HTMLSelectElement;
     private readonly momentTitleInput: HTMLInputElement;
     private readonly momentPoemInput: HTMLTextAreaElement;
     private readonly momentHintInput: HTMLInputElement;
@@ -193,6 +235,10 @@ export class SceneEditor {
     private brushRadius = 2.6;
     private readonly brushRadiusBindings: { input: HTMLInputElement; val: HTMLSpanElement }[] = [];
     private brushStrength = 0.25;
+    private minnowStreamWidth = 1.85;
+    private minnowStreamSpeed = 0.045;
+    private activeMinnowPoints: [number, number][] | null = null;
+    private minnowBeforeSnapshot: PlacedMinnowStreamSpec[] | null = null;
     private selected: THREE.Object3D | null = null;
     private spawnCounter = 1000;
     private dragStart: TransformSnapshot | null = null;
@@ -200,8 +246,7 @@ export class SceneEditor {
     private painting = false;
     private flattenTargetY = 0;
     private strokeBefore: Map<number, number> | null = null;
-    private strokeSecondaryBefore: Map<number, number> | null = null;
-    private strokeSecondaryBuffer: Float32Array | null = null;
+    private strokeExtraBuffers: { readonly buffer: Float32Array; readonly before: Map<number, number> }[] = [];
     private strokeLayer: GridLayer | null = null;
 
     constructor(deps: SceneEditorDeps) {
@@ -238,6 +283,7 @@ export class SceneEditor {
             ['terrain', 'Terrain'],
             ['world', 'World'],
             ['moments', 'Moments'],
+            ['quests', 'Quests'],
         ] as const) {
             const b = this.btn(label, 'lt-tab', () => this.setTab(id));
             b.setAttribute('role', 'tab');
@@ -258,6 +304,7 @@ export class SceneEditor {
         for (const [kind, def] of Object.entries(PREFAB_CATALOG) as Array<
             [PrefabKind, (typeof PREFAB_CATALOG)[PrefabKind]]
         >) {
+            if (def.hidden) continue;
             groupedPrefabs.get(def.group)?.push([kind, def.label]);
         }
         for (const group of PREFAB_GROUP_ORDER) {
@@ -325,7 +372,69 @@ export class SceneEditor {
             specialCheck.label,
         );
 
-        selCard.append(this.propReadout, this.boatMsgCard, this.propDeleteBtn);
+        this.propVisCard = this.el('div', 'lt-card');
+        this.propVisMoonSelect = this.makeMoonVisSelect();
+        this.propVisQuestSelect = this.selectEl();
+        this.propVisMoonSelect.disabled = true;
+        this.propVisQuestSelect.disabled = true;
+        const applyPropVis = (): void => {
+            if (!this.selected) return;
+            const { min, max } = parseMoonVisValue(this.propVisMoonSelect.value);
+            const afterQuest = this.propVisQuestSelect.value || undefined;
+            const streamId = this.selected.userData.minnowStreamId as string | undefined;
+            if (streamId) {
+                const terrain = this.deps.getZone()?.terrain;
+                const idx = terrain?.minnowStreams.findIndex((s) => s.id === streamId) ?? -1;
+                if (terrain && idx >= 0) {
+                    const cur = terrain.minnowStreams[idx]!;
+                    terrain.minnowStreams[idx] = {
+                        id: cur.id,
+                        waypoints: cur.waypoints,
+                        streamWidth: cur.streamWidth,
+                        speed: cur.speed,
+                        ...(min !== undefined ? { visibleMinMoon: min } : {}),
+                        ...(max !== undefined ? { visibleMaxMoon: max } : {}),
+                        ...(afterQuest ? { visibleAfterQuest: afterQuest } : {}),
+                    };
+                    terrain.syncMinnowStreams();
+                    const rebuilt = this.deps
+                        .getZone()
+                        ?.root.children.find((c) => c.userData.minnowStreamId === streamId);
+                    if (rebuilt) this.select(rebuilt);
+                    this.setDirty(true);
+                    this.updatePropVisStatus();
+                }
+                return;
+            }
+            if (min !== undefined) this.selected.userData.visibleMinMoon = min;
+            else delete this.selected.userData.visibleMinMoon;
+            if (max !== undefined) this.selected.userData.visibleMaxMoon = max;
+            else delete this.selected.userData.visibleMaxMoon;
+            if (afterQuest) {
+                this.selected.userData.visibleAfterQuest = afterQuest;
+            } else {
+                delete this.selected.userData.visibleAfterQuest;
+            }
+            const entry = this.tracked.get(this.selected);
+            if (entry) entry.dirty = true;
+            this.setDirty(true);
+            this.updatePropVisStatus();
+        };
+        this.propVisMoonSelect.addEventListener('change', applyPropVis);
+        this.propVisQuestSelect.addEventListener('change', applyPropVis);
+        const visMoonRow = this.el('div', 'lt-row');
+        visMoonRow.append(this.textEl('span', 'lt-hint', 'Moon Lv:'), this.propVisMoonSelect);
+        const visQuestRow = this.el('div', 'lt-row');
+        visQuestRow.append(this.textEl('span', 'lt-hint', 'After Quest:'), this.propVisQuestSelect);
+        this.propVisStatus = this.textEl('div', 'lt-hint', 'Select a placed prop or current');
+        this.propVisCard.append(
+            this.textEl('span', 'lt-label', 'Visibility Condition'),
+            visMoonRow,
+            visQuestRow,
+            this.propVisStatus,
+        );
+
+        selCard.append(this.propReadout, this.boatMsgCard, this.propVisCard, this.propDeleteBtn);
 
         propsPane.append(spawnSec, xformSec, selCard);
         this.tabPanes.set('props', propsPane);
@@ -352,6 +461,10 @@ export class SceneEditor {
             ['sandTex', 'Sand'],
             ['saltTex', 'Salt Flat'],
             ['saltSandTex', 'Salt Sand'],
+            ['valleyMossTex', 'Valley Moss'],
+            ['valleyClayTex', 'Warm Clay'],
+            ['paddyStoneTex', 'River-Stone'],
+            ['lakebedTealTex', 'Lakebed Teal'],
         ] as const) {
             const b = this.btn(label, 'lt-btn', () => this.setTool(mode));
             this.toolButtons.set(mode, b);
@@ -376,6 +489,10 @@ export class SceneEditor {
                 this.tool !== 'sandTex' &&
                 this.tool !== 'saltTex' &&
                 this.tool !== 'saltSandTex' &&
+                this.tool !== 'valleyMossTex' &&
+                this.tool !== 'valleyClayTex' &&
+                this.tool !== 'paddyStoneTex' &&
+                this.tool !== 'lakebedTealTex' &&
                 this.tool !== 'grass3d' &&
                 this.tool !== 'fog'
             ) {
@@ -459,6 +576,7 @@ export class SceneEditor {
             ['exit', 'Exit Brush'],
             ['block', 'Wall Brush'],
             ['resource', 'Resource Brush'],
+            ['minnowStream', 'Minnow Current'],
         ] as const) {
             const b = this.btn(label, 'lt-btn', () => this.setTool(mode));
             this.toolButtons.set(mode, b);
@@ -475,7 +593,31 @@ export class SceneEditor {
         resRow.append(this.textEl('span', 'lt-hint', 'Resource:'), this.resourceKindSelect);
         const wErase = this.checkbox('Erase Brush', false);
         this.worldEraseInput = wErase.input;
-        regionSec.append(regionGrid, exitRow, resRow, wErase.label, this.brushSizeSlider());
+        const minnowWidthSlider = this.slider(
+            'Stream Width',
+            0.8,
+            4.0,
+            0.2,
+            this.minnowStreamWidth,
+            (v) => (this.minnowStreamWidth = v),
+        );
+        const minnowSpeedSlider = this.slider(
+            'Stream Speed',
+            0.015,
+            0.12,
+            0.005,
+            this.minnowStreamSpeed,
+            (v) => (this.minnowStreamSpeed = v),
+        );
+        regionSec.append(
+            regionGrid,
+            exitRow,
+            resRow,
+            minnowWidthSlider,
+            minnowSpeedSlider,
+            wErase.label,
+            this.brushSizeSlider(),
+        );
 
         const spSec = this.section('Spawn Points');
         const spBtnRow = this.el('div', 'lt-grid-2');
@@ -574,15 +716,12 @@ export class SceneEditor {
         const questReplayCard = this.el('div', 'lt-card');
         questReplayCard.append(this.textEl('span', 'lt-label', 'Replay Quest'));
         const questReplayRow = this.el('div', 'lt-row');
-        const questSelect = this.selectEl();
-        questSelect.add(new Option('Trace Back Your Steps (Paper Boats)', 'trace_steps_paper_boats'));
-        questSelect.add(new Option('Terrace Meadow Lanterns', 'terrace_main_lanterns'));
-        questSelect.add(new Option('Coral Isle Woods (Moon Lv 2)', 'coral_woods_wisps'));
-        questSelect.add(new Option('Glass Flats & Shard (Moon Lv 3)', 'glass_flats_approach'));
+        this.questReplaySelect = this.selectEl();
+        this.syncReplayQuestOptions();
         questReplayRow.append(
-            questSelect,
+            this.questReplaySelect,
             this.btn('Replay', 'lt-btn lt-btn-primary', () => {
-                this.deps.replayQuest?.(questSelect.value);
+                this.deps.replayQuest?.(this.questReplaySelect.value);
                 this.syncMoonLevelUi();
             }),
         );
@@ -687,7 +826,24 @@ export class SceneEditor {
         momentsPane.append(mHeader, this.momentList, this.momentForm);
         this.tabPanes.set('moments', momentsPane);
 
-        body.append(propsPane, terrainPane, worldPane, momentsPane);
+        // ---- Tab 5: Quests ----
+        this.questEditor = new QuestEditorPanel({
+            getZones: () => this.deps.getZones(),
+            getActiveZoneId: () => this.deps.getZone()?.id ?? null,
+            isPickingTarget: () => this.tool === 'questTarget',
+            setPickingTarget: (picking) => this.setTool(picking ? 'questTarget' : 'select'),
+            syncMarker: (pos) =>
+                this.viewport.syncQuestMarker(pos, this.active && this.activeTab === 'quests'),
+            onBeforeSave: () => this.deps.onBeforeSave?.(),
+            onQuestsChanged: () => {
+                this.setDirty(true);
+                this.syncReplayQuestOptions();
+                this.deps.onQuestsChanged?.();
+            },
+        });
+        this.tabPanes.set('quests', this.questEditor.root);
+
+        body.append(propsPane, terrainPane, worldPane, momentsPane, this.questEditor.root);
         this.panel.appendChild(body);
 
         // Sticky Footer
@@ -802,6 +958,16 @@ export class SceneEditor {
             showMoments,
         );
         this.viewport.syncGridOverlay(zone, this.active, this.tool);
+        this.viewport.syncMinnowOverlay(
+            zone,
+            this.active && this.tool === 'minnowStream',
+            this.activeMinnowPoints ?? undefined,
+        );
+        if (this.active && this.activeTab === 'quests') {
+            this.questEditor.syncSelectedMarker();
+        } else {
+            this.viewport.syncQuestMarker(null, false);
+        }
         this.spawnToggleBtn.classList.toggle('active', showSpawns);
         if (zone) {
             const isSpecialPlayer = Boolean(this.deps.isSpecialBoatPlayer?.());
@@ -816,6 +982,71 @@ export class SceneEditor {
         const cur = this.deps.getMoonLevel?.() ?? 1;
         for (const [lv, btn] of this.moonLevelButtons) {
             btn.classList.toggle('active', lv === cur);
+        }
+        this.updatePropVisStatus();
+    }
+
+    private updatePropVisStatus(): void {
+        if (this.propVisMoonSelect.disabled) {
+            this.propVisStatus.textContent = 'Select a placed prop or painted current';
+            this.propVisStatus.style.color = '';
+            return;
+        }
+        const { min, max } = parseMoonVisValue(this.propVisMoonSelect.value);
+        const afterQuest = this.propVisQuestSelect.value || undefined;
+        const lv = this.deps.getMoonLevel?.() ?? 1;
+        const reasons: string[] = [];
+        if (min !== undefined && lv < min) reasons.push(`needs Moon Lv ≥ ${min} (now ${lv})`);
+        if (max !== undefined && lv > max) reasons.push(`needs Moon Lv ≤ ${max} (now ${lv})`);
+        if (afterQuest && this.deps.isQuestCompleted && !this.deps.isQuestCompleted(afterQuest)) {
+            const qLabel =
+                this.propVisQuestSelect.selectedOptions[0]?.textContent || afterQuest;
+            reasons.push(`"${qLabel}" not completed`);
+        }
+        if (reasons.length === 0) {
+            this.propVisStatus.textContent = `Visible in-game right now (Moon Lv ${lv})`;
+            this.propVisStatus.style.color = '#8ce6b0';
+        } else {
+            this.propVisStatus.textContent = `Hidden in-game: ${reasons.join(' · ')}`;
+            this.propVisStatus.style.color = '#f0b875';
+        }
+    }
+
+    private makeMoonVisSelect(): HTMLSelectElement {
+        const sel = this.selectEl();
+        sel.add(new Option('Always Visible', ''));
+        sel.add(new Option('Moon Lv ≥ 2', 'min:2'));
+        sel.add(new Option('Moon Lv ≥ 3', 'min:3'));
+        sel.add(new Option('Moon Lv ≥ 4', 'min:4'));
+        sel.add(new Option('Only Moon Lv 1', 'eq:1'));
+        sel.add(new Option('Only Moon Lv 2', 'eq:2'));
+        sel.add(new Option('Only Moon Lv 3', 'eq:3'));
+        sel.add(new Option('Only Moon Lv 4', 'eq:4'));
+        return sel;
+    }
+
+    private syncReplayQuestOptions(): void {
+        const quests = getQuestTemplates();
+        const prev = this.questReplaySelect.value;
+        this.questReplaySelect.replaceChildren();
+        this.questReplaySelect.add(
+            new Option('Trace Back Your Steps (Paper Boats)', 'trace_steps_paper_boats'),
+        );
+        for (const q of quests) {
+            this.questReplaySelect.add(new Option(q.title || q.id, q.id));
+        }
+        if (prev && Array.from(this.questReplaySelect.options).some((o) => o.value === prev)) {
+            this.questReplaySelect.value = prev;
+        }
+
+        const cur = this.propVisQuestSelect.value;
+        this.propVisQuestSelect.replaceChildren();
+        this.propVisQuestSelect.add(new Option('Always (Any Quest)', ''));
+        for (const q of quests) {
+            this.propVisQuestSelect.add(new Option(q.title || q.id, q.id));
+        }
+        if (cur && Array.from(this.propVisQuestSelect.options).some((o) => o.value === cur)) {
+            this.propVisQuestSelect.value = cur;
         }
     }
 
@@ -833,8 +1064,9 @@ export class SceneEditor {
             p.classList.toggle('active', id === tab);
         }
         if (tab !== 'world') this.showSpawns = false;
-        if (tab === 'props' || tab === 'moments') {
+        if (tab === 'props' || tab === 'moments' || tab === 'quests') {
             this.setTool('select');
+            if (tab === 'quests') this.questEditor.refresh();
         } else {
             this.syncOverlayVisibility();
         }
@@ -894,7 +1126,7 @@ export class SceneEditor {
             if (id.startsWith('coral_isle')) return 'Coral Isle';
             if (id.startsWith('glass_flats')) return 'Glass Flats';
             if (
-                id === 'southern_current' ||
+                id === 'southern_shallows' ||
                 id === 'valley_bell_islet' ||
                 id.startsWith('sunken_')
             ) {
@@ -1175,6 +1407,8 @@ export class SceneEditor {
     private getActiveLayer(): GridLayer {
         if (this.tool === 'grassTex' || this.tool === 'sandTex') return 'surfacePaint';
         if (this.tool === 'saltTex' || this.tool === 'saltSandTex') return 'saltPaint';
+        if (this.tool === 'valleyMossTex' || this.tool === 'valleyClayTex') return 'valleyPaint';
+        if (this.tool === 'paddyStoneTex' || this.tool === 'lakebedTealTex') return 'paddyPaint';
         if (this.tool === 'grass3d') return 'grassMask';
         if (this.tool === 'fog') return 'fogMask';
         if (this.tool === 'exit') return 'transition';
@@ -1188,6 +1422,8 @@ export class SceneEditor {
         if (!terrain) return null;
         if (layer === 'surfacePaint') return terrain.surfacePaint;
         if (layer === 'saltPaint') return terrain.saltPaint;
+        if (layer === 'valleyPaint') return terrain.valleyPaint;
+        if (layer === 'paddyPaint') return terrain.paddyPaint;
         if (layer === 'grassMask') return terrain.grassMask;
         if (layer === 'fogMask') return terrain.fogMask;
         if (layer === 'transition') return terrain.transitionCells;
@@ -1209,7 +1445,12 @@ export class SceneEditor {
             this.viewport.syncMomentMarkers(zone, this.active && this.activeTab === 'moments');
             this.viewport.syncGridOverlay(zone, this.active, this.tool);
             this.deps.onTerrainPainted?.();
-        } else if (layer === 'surfacePaint' || layer === 'saltPaint') {
+        } else if (
+            layer === 'surfacePaint' ||
+            layer === 'saltPaint' ||
+            layer === 'valleyPaint' ||
+            layer === 'paddyPaint'
+        ) {
             terrain.repaint?.();
         } else if (layer === 'grassMask') {
             terrain.syncGrass();
@@ -1232,6 +1473,10 @@ export class SceneEditor {
             this.tool === 'sandTex' ||
             this.tool === 'saltTex' ||
             this.tool === 'saltSandTex' ||
+            this.tool === 'valleyMossTex' ||
+            this.tool === 'valleyClayTex' ||
+            this.tool === 'paddyStoneTex' ||
+            this.tool === 'lakebedTealTex' ||
             this.tool === 'grass3d' ||
             this.tool === 'fog'
                 ? this.terrainEraseInput.checked
@@ -1249,8 +1494,7 @@ export class SceneEditor {
             exitTargetId: this.exitZoneSelect.value,
             resourcePaintValue: Number(this.resourceKindSelect.value) || 1,
             strokeBefore: this.strokeBefore,
-            secondaryBuffer: this.strokeSecondaryBuffer,
-            strokeSecondaryBefore: this.strokeSecondaryBefore,
+            extraBuffers: this.strokeExtraBuffers,
         });
         if (this.tool === 'grass3d' && erase) {
             this.erasePlacedGrassNear(point);
@@ -1277,6 +1521,22 @@ export class SceneEditor {
         }
     }
 
+    private eraseMinnowStreamsNear(zone: ZoneInstance, point: THREE.Vector3): void {
+        const terrain = zone.terrain;
+        if (!terrain) return;
+        const r = Math.max(0.8, this.brushRadius);
+        const beforeLen = terrain.minnowStreams.length;
+        for (let i = terrain.minnowStreams.length - 1; i >= 0; i--) {
+            const s = terrain.minnowStreams[i]!;
+            const hit = s.waypoints.some(([wx, wz]) => Math.hypot(wx - point.x, wz - point.z) <= r);
+            if (hit) terrain.minnowStreams.splice(i, 1);
+        }
+        if (terrain.minnowStreams.length !== beforeLen) {
+            terrain.syncMinnowStreams();
+            this.viewport.syncMinnowOverlay(zone, true);
+        }
+    }
+
     private onPointerDown = (e: PointerEvent): void => {
         if (!this.active || e.button !== 0) {
             this.downPos = null;
@@ -1287,19 +1547,43 @@ export class SceneEditor {
         if (this.tool !== 'select') {
             const hit = this.viewport.raycastTerrain(zone, this.tool, e.clientX, e.clientY);
             if (!hit) return;
+            if (this.tool === 'questTarget') {
+                this.questEditor.onViewportTargetPicked(zone.id, hit.x, hit.y, hit.z);
+                return;
+            }
+            if (this.tool === 'minnowStream') {
+                if (!zone.terrain) return;
+                this.painting = true;
+                this.minnowBeforeSnapshot = zone.terrain.minnowStreams.map((s) => ({
+                    ...s,
+                    waypoints: s.waypoints.map(([wx, wz]) => [wx, wz] as const),
+                }));
+                if (this.worldEraseInput.checked) {
+                    this.eraseMinnowStreamsNear(zone, hit);
+                } else {
+                    this.activeMinnowPoints = [[hit.x, hit.z]];
+                    this.viewport.syncMinnowOverlay(zone, true, this.activeMinnowPoints);
+                }
+                return;
+            }
             const layer = this.getActiveLayer();
             const buffer = this.getLayerBuffer(layer);
             if (!buffer) return;
             this.painting = true;
             this.flattenTargetY = hit.y;
             this.strokeBefore = new Map();
-            this.strokeSecondaryBuffer =
-                layer === 'surfacePaint'
-                    ? (zone.terrain?.saltPaint ?? null)
-                    : layer === 'saltPaint'
-                      ? (zone.terrain?.surfacePaint ?? null)
-                      : null;
-            this.strokeSecondaryBefore = this.strokeSecondaryBuffer ? new Map() : null;
+            const surfaceLayers: readonly (readonly [GridLayer, Float32Array | undefined])[] = [
+                ['surfacePaint', zone.terrain?.surfacePaint],
+                ['saltPaint', zone.terrain?.saltPaint],
+                ['valleyPaint', zone.terrain?.valleyPaint],
+                ['paddyPaint', zone.terrain?.paddyPaint],
+            ];
+            const isSurfaceLayer = surfaceLayers.some(([l]) => l === layer);
+            this.strokeExtraBuffers = isSurfaceLayer
+                ? surfaceLayers
+                      .filter(([l, buf]) => l !== layer && buf !== undefined)
+                      .map(([, buf]) => ({ buffer: buf!, before: new Map<number, number>() }))
+                : [];
             this.strokeLayer = layer;
             this.applyBrushAt(zone, layer, buffer, hit);
             return;
@@ -1317,16 +1601,35 @@ export class SceneEditor {
         const hit = this.viewport.raycastTerrain(zone, this.tool, e.clientX, e.clientY);
         if (hit && zone) {
             const ringY =
-                this.tool === 'exit' || this.tool === 'block' || this.tool === 'resource'
+                this.tool === 'exit' ||
+                this.tool === 'block' ||
+                this.tool === 'resource' ||
+                this.tool === 'minnowStream'
                     ? Math.max(hit.y, HIGH_TIDE_Y) + 0.08
                     : hit.y + 0.05;
             this.viewport.brushRing.position.set(hit.x, ringY, hit.z);
-            this.viewport.brushRing.scale.setScalar(this.brushRadius);
+            this.viewport.brushRing.scale.setScalar(
+                this.tool === 'minnowStream' && !this.worldEraseInput.checked
+                    ? this.minnowStreamWidth * 0.5
+                    : this.brushRadius,
+            );
             this.viewport.brushRing.visible = true;
-            if (this.painting && this.strokeLayer) {
-                const buffer = this.getLayerBuffer(this.strokeLayer);
-                if (buffer) {
-                    this.applyBrushAt(zone, this.strokeLayer, buffer, hit);
+            if (this.painting) {
+                if (this.tool === 'minnowStream') {
+                    if (this.worldEraseInput.checked) {
+                        this.eraseMinnowStreamsNear(zone, hit);
+                    } else if (this.activeMinnowPoints) {
+                        const last = this.activeMinnowPoints[this.activeMinnowPoints.length - 1]!;
+                        if (Math.hypot(hit.x - last[0], hit.z - last[1]) >= 2.0) {
+                            this.activeMinnowPoints.push([hit.x, hit.z]);
+                            this.viewport.syncMinnowOverlay(zone, true, this.activeMinnowPoints);
+                        }
+                    }
+                } else if (this.strokeLayer) {
+                    const buffer = this.getLayerBuffer(this.strokeLayer);
+                    if (buffer) {
+                        this.applyBrushAt(zone, this.strokeLayer, buffer, hit);
+                    }
                 }
             }
         } else {
@@ -1338,32 +1641,79 @@ export class SceneEditor {
         if (!this.active || e.button !== 0) return;
         if (this.painting) {
             this.painting = false;
+            if (this.tool === 'minnowStream') {
+                const zone = this.deps.getZone();
+                const terrain = zone?.terrain;
+                if (zone && terrain) {
+                    if (this.activeMinnowPoints && this.activeMinnowPoints.length >= 2) {
+                        let len = 0;
+                        for (let i = 1; i < this.activeMinnowPoints.length; i++) {
+                            len += Math.hypot(
+                                this.activeMinnowPoints[i]![0] - this.activeMinnowPoints[i - 1]![0],
+                                this.activeMinnowPoints[i]![1] - this.activeMinnowPoints[i - 1]![1],
+                            );
+                        }
+                        if (len >= 1.2) {
+                            const rounded = this.activeMinnowPoints.map(
+                                ([wx, wz]) =>
+                                    [Math.round(wx * 100) / 100, Math.round(wz * 100) / 100] as const,
+                            );
+                            terrain.minnowStreams.push({
+                                id: `stream_${Date.now().toString(36)}`,
+                                waypoints: rounded,
+                                streamWidth: Math.round(this.minnowStreamWidth * 100) / 100,
+                                speed: Math.round(this.minnowStreamSpeed * 1000) / 1000,
+                            });
+                            terrain.syncMinnowStreams();
+                        }
+                    }
+                    if (
+                        this.minnowBeforeSnapshot &&
+                        JSON.stringify(this.minnowBeforeSnapshot) !==
+                            JSON.stringify(terrain.minnowStreams)
+                    ) {
+                        this.history.push({
+                            type: 'minnowStreams',
+                            before: this.minnowBeforeSnapshot,
+                            after: terrain.minnowStreams.map((s) => ({
+                                ...s,
+                                waypoints: s.waypoints.map(([wx, wz]) => [wx, wz] as const),
+                            })),
+                        });
+                        this.setDirty(true);
+                        this.syncHistoryButtons();
+                    }
+                    this.viewport.syncMinnowOverlay(zone, true);
+                }
+                this.activeMinnowPoints = null;
+                this.minnowBeforeSnapshot = null;
+                return;
+            }
             const layer = this.strokeLayer;
             const buffer = layer ? this.getLayerBuffer(layer) : null;
-            if (layer && buffer && this.strokeBefore && (this.strokeBefore.size > 0 || (this.strokeSecondaryBefore?.size ?? 0) > 0)) {
+            const hasExtra = this.strokeExtraBuffers.some((eb) => eb.before.size > 0);
+            if (layer && buffer && this.strokeBefore && (this.strokeBefore.size > 0 || hasExtra)) {
                 const changes: GridCellChange[] = [];
                 for (const [idx, before] of this.strokeBefore) {
                     const after = buffer[idx]!;
                     if (Math.abs(after - before) > 1e-5) changes.push({ idx, before, after });
                 }
-                const secBuf = this.strokeSecondaryBuffer;
-                const secondaryChanges: GridCellChange[] = [];
-                if (secBuf && this.strokeSecondaryBefore) {
-                    for (const [idx, before] of this.strokeSecondaryBefore) {
-                        const after = secBuf[idx]!;
-                        if (Math.abs(after - before) > 1e-5) secondaryChanges.push({ idx, before, after });
+                const extraBuffers: { readonly buffer: Float32Array; readonly changes: GridCellChange[] }[] = [];
+                for (const eb of this.strokeExtraBuffers) {
+                    const ebChanges: GridCellChange[] = [];
+                    for (const [idx, before] of eb.before) {
+                        const after = eb.buffer[idx]!;
+                        if (Math.abs(after - before) > 1e-5) ebChanges.push({ idx, before, after });
                     }
+                    if (ebChanges.length > 0) extraBuffers.push({ buffer: eb.buffer, changes: ebChanges });
                 }
-                if (changes.length > 0 || secondaryChanges.length > 0) {
+                if (changes.length > 0 || extraBuffers.length > 0) {
                     this.history.push({
                         type: 'grid',
                         layer,
                         buffer,
                         changes,
-                        secondary:
-                            secBuf && secondaryChanges.length > 0
-                                ? { buffer: secBuf, changes: secondaryChanges }
-                                : undefined,
+                        extraBuffers: extraBuffers.length > 0 ? extraBuffers : undefined,
                     });
                     this.setDirty(true);
                     this.syncHistoryButtons();
@@ -1381,8 +1731,7 @@ export class SceneEditor {
                 this.commitLayerVisuals(layer);
             }
             this.strokeBefore = null;
-            this.strokeSecondaryBefore = null;
-            this.strokeSecondaryBuffer = null;
+            this.strokeExtraBuffers = [];
             this.strokeLayer = null;
             return;
         }
@@ -1422,6 +1771,10 @@ export class SceneEditor {
         this.momentForm.style.display = 'none';
         this.propDeleteBtn.style.display = 'none';
         this.boatMsgCard.style.display = 'none';
+        this.propVisMoonSelect.disabled = true;
+        this.propVisQuestSelect.disabled = true;
+        this.propVisMoonSelect.value = '';
+        this.propVisQuestSelect.value = '';
 
         if (!obj) {
             this.viewport.controls.detach();
@@ -1436,6 +1789,7 @@ export class SceneEditor {
 
         const spawnKey = obj.userData.spawnKey as string | undefined;
         const momentId = obj.userData.momentId as string | undefined;
+        const streamId = obj.userData.minnowStreamId as string | undefined;
         if (spawnKey !== undefined) {
             if (this.activeTab !== 'world') this.setTab('world');
             this.spawnFromCard.style.display = 'flex';
@@ -1452,6 +1806,19 @@ export class SceneEditor {
                 this.momentRadiusInput.value = String(spec.radius);
                 this.momentRadiusVal.textContent = `${spec.radius.toFixed(1)}m`;
             }
+        } else if (streamId !== undefined) {
+            if (this.activeTab !== 'props') this.setTab('props');
+            const stream = this.deps.getZone()?.terrain?.minnowStreams.find((s) => s.id === streamId);
+            this.propDeleteBtn.style.display = stream ? 'inline-flex' : 'none';
+            if (stream) {
+                this.propVisMoonSelect.disabled = false;
+                this.propVisQuestSelect.disabled = false;
+                this.propVisMoonSelect.value = formatMoonVisValue(
+                    stream.visibleMinMoon,
+                    stream.visibleMaxMoon,
+                );
+                this.propVisQuestSelect.value = stream.visibleAfterQuest ?? '';
+            }
         } else {
             if (this.activeTab !== 'props') this.setTab('props');
             const entry = this.tracked.get(obj);
@@ -1461,9 +1828,26 @@ export class SceneEditor {
                 this.boatMsgInput.value = String(obj.userData.boatMessage ?? '');
                 this.boatSpecialInput.checked = Boolean(obj.userData.specialBoatOnly);
             }
+            if (entry?.saveable) {
+                this.propVisMoonSelect.disabled = false;
+                this.propVisQuestSelect.disabled = false;
+                this.propVisMoonSelect.value = formatMoonVisValue(
+                    typeof obj.userData.visibleMinMoon === 'number'
+                        ? obj.userData.visibleMinMoon
+                        : undefined,
+                    typeof obj.userData.visibleMaxMoon === 'number'
+                        ? obj.userData.visibleMaxMoon
+                        : undefined,
+                );
+                this.propVisQuestSelect.value =
+                    typeof obj.userData.visibleAfterQuest === 'string'
+                        ? obj.userData.visibleAfterQuest
+                        : '';
+            }
         }
         this.renderMomentList();
         this.updateReadout();
+        this.updatePropVisStatus();
     }
 
     private onObjectChange = (): void => {
@@ -1474,8 +1858,7 @@ export class SceneEditor {
 
         if (spawnKey !== undefined && zone?.terrain) {
             const p = this.selected.position;
-            p.y = Math.max(zone.navigation.getTerrainHeight(p.x, p.z), HIGH_TIDE_Y);
-            const sp = { x: r2(p.x), z: r2(p.z), facing: getObjectYaw(this.selected) };
+            const sp = { x: r2(p.x), y: r2(p.y), z: r2(p.z), facing: getObjectYaw(this.selected) };
             if (spawnKey) zone.terrain.entrySpawns[spawnKey] = sp;
             else zone.terrain.spawnPoint = sp;
             this.setDirty(true);
@@ -1485,7 +1868,8 @@ export class SceneEditor {
 
         if (momentId !== undefined && zone?.terrain) {
             const p = this.selected.position;
-            p.y = Math.max(zone.navigation.getTerrainHeight(p.x, p.z), HIGH_TIDE_Y);
+            const groundY = zone.navigation.getSurfaceHeight(p.x, p.z, false);
+            p.y = zone.theme === 'shallows' ? Math.max(groundY, HIGH_TIDE_Y) : groundY;
             const spec = zone.terrain.moments.find((m) => m.id === momentId);
             if (spec) {
                 spec.x = r2(p.x);
@@ -1535,7 +1919,12 @@ export class SceneEditor {
         const terrain = this.deps.getZone()?.terrain;
         if (!terrain) return;
         if (snap.spawnKey !== undefined) {
-            const sp = { x: r2(obj.position.x), z: r2(obj.position.z), facing: getObjectYaw(obj) };
+            const sp = {
+                x: r2(obj.position.x),
+                y: r2(obj.position.y),
+                z: r2(obj.position.z),
+                facing: getObjectYaw(obj),
+            };
             if (snap.spawnKey) terrain.entrySpawns[snap.spawnKey] = sp;
             else terrain.spawnPoint = sp;
         } else if (snap.momentId !== undefined) {
@@ -1568,10 +1957,25 @@ export class SceneEditor {
         if (!action) return;
         if (action.type === 'grid') {
             for (const c of action.changes) action.buffer[c.idx] = c.before;
-            if (action.secondary) {
-                for (const c of action.secondary.changes) action.secondary.buffer[c.idx] = c.before;
+            if (action.extraBuffers) {
+                for (const eb of action.extraBuffers) {
+                    for (const c of eb.changes) eb.buffer[c.idx] = c.before;
+                }
             }
             this.commitLayerVisuals(action.layer);
+        } else if (action.type === 'minnowStreams') {
+            const zone = this.deps.getZone();
+            if (zone?.terrain) {
+                zone.terrain.minnowStreams.length = 0;
+                zone.terrain.minnowStreams.push(
+                    ...action.before.map((s) => ({
+                        ...s,
+                        waypoints: s.waypoints.map(([wx, wz]) => [wx, wz] as const),
+                    })),
+                );
+                zone.terrain.syncMinnowStreams();
+                this.viewport.syncMinnowOverlay(zone, this.active && this.tool === 'minnowStream');
+            }
         } else if (action.type === 'transform') {
             this.applySnapshot(action.object, action.before);
             this.select(action.object);
@@ -1593,10 +1997,25 @@ export class SceneEditor {
         if (!action) return;
         if (action.type === 'grid') {
             for (const c of action.changes) action.buffer[c.idx] = c.after;
-            if (action.secondary) {
-                for (const c of action.secondary.changes) action.secondary.buffer[c.idx] = c.after;
+            if (action.extraBuffers) {
+                for (const eb of action.extraBuffers) {
+                    for (const c of eb.changes) eb.buffer[c.idx] = c.after;
+                }
             }
             this.commitLayerVisuals(action.layer);
+        } else if (action.type === 'minnowStreams') {
+            const zone = this.deps.getZone();
+            if (zone?.terrain) {
+                zone.terrain.minnowStreams.length = 0;
+                zone.terrain.minnowStreams.push(
+                    ...action.after.map((s) => ({
+                        ...s,
+                        waypoints: s.waypoints.map(([wx, wz]) => [wx, wz] as const),
+                    })),
+                );
+                zone.terrain.syncMinnowStreams();
+                this.viewport.syncMinnowOverlay(zone, this.active && this.tool === 'minnowStream');
+            }
         } else if (action.type === 'transform') {
             this.applySnapshot(action.object, action.after);
             this.select(action.object);
@@ -1627,7 +2046,7 @@ export class SceneEditor {
         const spawnKey = this.selected.userData.spawnKey as string | undefined;
         if (spawnKey !== undefined) {
             const title = spawnKey ? `Entry from ${spawnKey}` : 'Default Zone Spawn';
-            this.spawnReadout.textContent = `${title}\nx: ${r2(p.x)}  z: ${r2(p.z)}  yaw: ${getObjectYaw(this.selected)}`;
+            this.spawnReadout.textContent = `${title}\nx: ${r2(p.x)}  y: ${r2(p.y)}  z: ${r2(p.z)}  yaw: ${getObjectYaw(this.selected)}`;
             return;
         }
         const entry = this.tracked.get(this.selected);
@@ -1661,6 +2080,30 @@ export class SceneEditor {
             this.setDirty(true);
             return;
         }
+        const streamId = this.selected.userData.minnowStreamId as string | undefined;
+        if (streamId !== undefined && terrain) {
+            const idx = terrain.minnowStreams.findIndex((s) => s.id === streamId);
+            if (idx >= 0) {
+                const before = terrain.minnowStreams.map((s) => ({
+                    ...s,
+                    waypoints: s.waypoints.map((pt) => [pt[0] ?? 0, pt[1] ?? 0] as const),
+                }));
+                terrain.minnowStreams.splice(idx, 1);
+                terrain.syncMinnowStreams();
+                this.history.push({
+                    type: 'minnowStreams',
+                    before,
+                    after: terrain.minnowStreams.map((s) => ({
+                        ...s,
+                        waypoints: s.waypoints.map((pt) => [pt[0] ?? 0, pt[1] ?? 0] as const),
+                    })),
+                });
+            }
+            this.select(null);
+            this.setDirty(true);
+            this.syncHistoryButtons();
+            return;
+        }
         const entry = this.tracked.get(this.selected);
         if (!entry?.saveable || !entry.object.parent) return;
         const parent = entry.object.parent;
@@ -1684,6 +2127,10 @@ export class SceneEditor {
         }
         const terrain = zone.terrain;
         this.deps.onBeforeSave?.();
+        let questsOk = true;
+        if (this.questEditor.isDirty || this.activeTab === 'quests') {
+            questsOk = await this.questEditor.save();
+        }
         const res = await fetch('/__editor/save', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1694,6 +2141,8 @@ export class SceneEditor {
                 terrainDelta: terrain?.exportDelta(),
                 surfacePaint: terrain?.exportSurfacePaint(),
                 saltPaint: terrain?.exportSaltPaint(),
+                valleyPaint: terrain?.exportValleyPaint(),
+                paddyPaint: terrain?.exportPaddyPaint(),
                 grassMask: terrain?.exportGrassMask(),
                 fogMask: terrain?.exportFogMask(),
                 fogThickness: terrain?.exportFogThickness(),
@@ -1703,11 +2152,12 @@ export class SceneEditor {
                 spawnPoint: terrain?.spawnPoint,
                 entrySpawns: terrain?.exportEntrySpawns(),
                 moments: terrain?.exportMoments(),
+                minnowStreams: terrain?.exportMinnowStreams(),
             }),
         });
-        if (res.ok) this.setDirty(false);
+        if (res.ok && questsOk) this.setDirty(false);
         else this.deps.onSaveError?.();
-        this.saveBtn.textContent = res.ok ? 'Saved!' : 'Error';
+        this.saveBtn.textContent = res.ok && questsOk ? 'Saved!' : 'Error';
         window.setTimeout(() => {
             this.saveBtn.textContent = 'Save';
         }, 1300);

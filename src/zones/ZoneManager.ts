@@ -142,8 +142,11 @@ export class ZoneManager {
             (prevZoneId && prevZoneId !== id ? instance.terrain?.entrySpawns[prevZoneId] : undefined) ??
             instance.spawnPoint;
         const onPier = Boolean(spawn.onPier);
-        let spawnY = instance.navigation.getSurfaceHeight(spawn.x, spawn.z, onPier);
-        if (this.deps.wanderer.waterWalkUnlocked && !onPier) {
+        let spawnY =
+            typeof spawn.y === 'number'
+                ? spawn.y
+                : instance.navigation.getSurfaceHeight(spawn.x, spawn.z, onPier);
+        if (typeof spawn.y !== 'number' && this.deps.wanderer.waterWalkUnlocked && !onPier) {
             spawnY = Math.max(spawnY, this.deps.water.uniforms.uTideY.value + 0.03);
         }
         this.deps.wanderer.spawnAt(spawn.x, spawn.z, spawnY, spawn.facing, onPier);

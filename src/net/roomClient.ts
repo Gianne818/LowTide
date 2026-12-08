@@ -1,4 +1,4 @@
-import type { CloakId, HairId, InstrumentId } from '../assets/palettes/cosmetics';
+import { isInstrumentId, type CloakId, type HairId, type InstrumentId } from '../assets/palettes/cosmetics';
 import { isTideLevel, type TideLevel } from '../environment/TideSystem';
 
 export interface RoomPlayerState {
@@ -480,10 +480,7 @@ export class RoomClient {
                     typeof msg.zoneId === 'string' &&
                     typeof msg.midiNote === 'number'
                 ) {
-                    const inst =
-                        msg.instrument === 'ocarina' || msg.instrument === 'ukulele'
-                            ? msg.instrument
-                            : undefined;
+                    const inst = isInstrumentId(msg.instrument) ? msg.instrument : undefined;
                     this.callbacks.onPlayerUkulele?.(msg.userId, msg.zoneId, msg.midiNote, inst);
                 }
                 break;

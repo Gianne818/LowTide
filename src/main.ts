@@ -103,7 +103,14 @@ import { FieldJournal } from './ui/FieldJournal';
 import { InboxPanel } from './ui/InboxPanel';
 import { UnifiedMenu } from './ui/UnifiedMenu';
 import { JourneyDrawer } from './ui/JourneyDrawer';
-import { QuestSystem, findTransitionCentroid, type QuestContext, type QuestSnapshot } from './core/QuestSystem';
+import {
+    QuestSystem,
+    findTransitionCentroid,
+    getQuestTemplates,
+    isQuestCompletedById,
+    type QuestContext,
+    type QuestSnapshot,
+} from './core/QuestSystem';
 import { MoonGuideWisp } from './entities/MoonGuideWisp';
 import { KitsuneShrineMaiden } from './entities/KitsuneShrineMaiden';
 import { CurrentMinnows } from './entities/wildlife/CurrentMinnows';
@@ -197,6 +204,8 @@ interface LowtideSave {
     glassFlatsTeleportUnlocked?: boolean;
     valleyTeleportUnlocked?: boolean;
     coralIsleReached?: boolean;
+    visitedZones?: string[];
+    completedQuests?: string[];
     moments: string[];
     claimedMoments?: string[];
     completedMomentZones?: string[];
@@ -241,6 +250,7 @@ const GLASS_FLATS_LANTERN_IDS: Record<string, string[]> = {};
 const SUNKEN_VALLEY_LANTERN_IDS: Record<string, string[]> = {};
 const CORAL_WOODS_WISP_IDS: Record<string, string[]> = {};
 const GLASS_FLATS_WISP_IDS: Record<string, string[]> = {};
+const SUNKEN_VALLEY_WISP_IDS: Record<string, string[]> = {};
 for (const zm of customZoneManifest) {
     if (CORAL_WOODS_ZONES.includes(zm.id)) {
         CORAL_WOODS_LANTERN_IDS[zm.id] = zm.lanternIds.filter((id) =>
@@ -254,6 +264,7 @@ for (const zm of customZoneManifest) {
     }
     if (SUNKEN_VALLEY_ZONES.includes(zm.id)) {
         SUNKEN_VALLEY_LANTERN_IDS[zm.id] = [...zm.lanternIds];
+        SUNKEN_VALLEY_WISP_IDS[zm.id] = [...zm.wispIds];
     }
 }
 
@@ -298,6 +309,8 @@ function loadSave(): LowtideSave {
         glassFlatsTeleportUnlocked: false,
         valleyTeleportUnlocked: false,
         coralIsleReached: false,
+        visitedZones: [],
+        completedQuests: [],
         moments: [],
         claimedMoments: [],
         completedMomentZones: [],
@@ -403,6 +416,12 @@ function loadSave(): LowtideSave {
                 typeof parsed.coralIsleReached === 'boolean'
                     ? parsed.coralIsleReached
                     : fallback.coralIsleReached,
+            visitedZones: Array.isArray(parsed.visitedZones)
+                ? parsed.visitedZones.filter((x): x is string => typeof x === 'string')
+                : [],
+            completedQuests: Array.isArray(parsed.completedQuests)
+                ? parsed.completedQuests.filter((x): x is string => typeof x === 'string')
+                : [],
             moments,
             claimedMoments,
             completedMomentZones: Array.isArray(parsed.completedMomentZones)
@@ -764,6 +783,9 @@ const SUNKEN_LOWER_TO_UPPER: Partial<Record<ZoneId, ZoneId>> = {
     sunken_valley_heart: 'sunken_valley_rim',
 };
 let deepTideSource: 'moon' | ZoneId | null = null;
+// Tracks Sunken Valley level owners whose tide has been lowered during the current visit to the valley.
+// Cleared only when the player exits the entire Sunken Valley region.
+const drainedValleyLevels = new Set<ZoneId>();
 
 let pendingTideTarget: TideLevel | null = null;
 
@@ -779,6 +801,8 @@ let fixedCamTarget = camTarget.clone();
 
 // Runtime state
 const saveData = loadSave();
+const visitedZonesSet = new Set<ZoneId>(saveData.visitedZones ?? []);
+const completedQuestsSet = new Set<string>(saveData.completedQuests ?? []);
 const unlockedMoments = new Set<string>(saveData.moments);
 const claimedMoments = new Set<string>(saveData.claimedMoments ?? saveData.moments);
 const completedMomentZones = new Set<string>(saveData.completedMomentZones ?? []);
@@ -932,7 +956,7 @@ function syncWaterWalkBlessing(now = Date.now()): void {
     const walkActive = hasActiveWaterWalk(now);
     const glideActive = isLunarGlideActive(now);
     wanderer.setWaterWalk(walkActive);
-    wanderer.setLunarGlide(glideActive);
+    wanderer.setLunarGlide(glideActive, moonLevel >= 4 ? 4 : 3);
     const effectiveLevel = Math.max(moonLevel, glideActive ? 3 : walkActive ? 2 : 1) as 1 | 2 | 3 | 4;
     moonGuideWisp.setCompanionActive(walkActive || glideActive, effectiveLevel);
 }
@@ -1010,6 +1034,8 @@ function buildSavePayload(): LowtideSave {
         glassFlatsTeleportUnlocked: saveData.glassFlatsTeleportUnlocked,
         valleyTeleportUnlocked: saveData.valleyTeleportUnlocked,
         coralIsleReached: saveData.coralIsleReached,
+        visitedZones: Array.from(visitedZonesSet),
+        completedQuests: Array.from(completedQuestsSet),
         moments: Array.from(unlockedMoments),
         claimedMoments: Array.from(claimedMoments),
         completedMomentZones: Array.from(completedMomentZones),
@@ -1344,6 +1370,16 @@ const forestWispSystem = new ForestWispSystem(scene, (wispId) => {
     audio.playWindChime(0.14, 1);
     hud.showToast(`Forest wisp gathered (${getCarriedForestWisps()} carried)`);
 });
+
+function areSunkenValleyWispsUnlocked(): boolean {
+    return moonLevel >= 3 && completedQuestsSet.has('sunken');
+}
+
+function syncZoneWisps(zone: ZoneInstance | null): void {
+    if (!zone) return;
+    const enabled = !SUNKEN_VALLEY_ZONES.includes(zone.id) || areSunkenValleyWispsUnlocked();
+    forestWispSystem.loadForZone(zone, collectedForestWisps, enabled);
+}
 
 const projectileCallbacks = {
     onRipple: (x: number, z: number, strength: number) => water.spawnRipple(x, z, strength),
@@ -1923,6 +1959,8 @@ const settingsDrawer = new SettingsDrawer({
         saveData.glassFlatsTeleportUnlocked = false;
         saveData.valleyTeleportUnlocked = false;
         saveData.coralIsleReached = false;
+        visitedZonesSet.clear();
+        completedQuestsSet.clear();
         saveData.lunarShardCollected = false;
         valleyOfferedWisps = 0;
         unlockedValleyBells.clear();
@@ -2188,27 +2226,26 @@ function getZoneInstrumentEcho(zoneId: ZoneId): number {
 }
 
 function getValleyLanternProgress(zoneId: ZoneId): { lit: number; total: number } {
-    const group = VALLEY_LEVEL_GROUPS[zoneId];
-    if (!group || group.length === 0) return { lit: 0, total: 0 };
+    const manifestEntry = customZoneManifest.find((m) => m.id === zoneId);
+    const ids =
+        manifestEntry && manifestEntry.lanternIds.length > 0
+            ? manifestEntry.lanternIds
+            : (SUNKEN_VALLEY_LANTERN_IDS[zoneId] ?? []);
+    if (ids.length === 0) return { lit: 0, total: 0 };
+    const litSet = litLanternMap.get(zoneId);
     let lit = 0;
-    let total = 0;
-    for (const zId of group) {
-        const ids = SUNKEN_VALLEY_LANTERN_IDS[zId] ?? [];
-        const litSet = litLanternMap.get(zId);
-        total += ids.length;
-        for (const id of ids) {
-            if (litSet?.has(id)) lit++;
-        }
+    for (const id of ids) {
+        if (litSet?.has(id)) lit++;
     }
-    return { lit, total };
+    return { lit, total: ids.length };
 }
 
 let lastSubmergedGateToastAt = 0;
 
 function isValleyBellUnlocked(zoneId: ZoneId): boolean {
-    if (unlockedValleyBells.has(zoneId)) return true;
     const prog = getValleyLanternProgress(zoneId);
-    return prog.total === 0 || prog.lit >= prog.total;
+    if (prog.total > 0) return prog.lit >= prog.total;
+    return true;
 }
 
 function getZoneLanternProgress(zoneId: ZoneId): { lit: number; total: number } {
@@ -2228,6 +2265,7 @@ function buildQuestContext(): QuestContext {
         activeZoneId: currentZone?.id ?? 'terraceMeadow',
         activeZone: currentZone,
         isHighTide: tide.highTide,
+        isDeepTide: tide.tideLevel === 'deep',
         waterWalkUnlocked: wanderer.waterWalkUnlocked,
         coralTeleportUnlocked: Boolean(saveData.coralTeleportUnlocked),
         glassFlatsTeleportUnlocked: Boolean(saveData.glassFlatsTeleportUnlocked),
@@ -2240,6 +2278,12 @@ function buildQuestContext(): QuestContext {
         playerX: wanderer.position.x,
         playerZ: wanderer.position.z,
         isLanternLit: (zoneId, lanternId) => litLanternMap.get(zoneId)?.has(lanternId) ?? false,
+        isWispCollected: (wispKey) => collectedForestWisps.has(wispKey),
+        visitedZones: visitedZonesSet,
+        rungWatchtowerBells: unlockedValleyBells,
+        unlockedMoments,
+        unlockedInstruments,
+        completedQuests: completedQuestsSet,
         getCoralLanternProgress,
         getGlassLanternProgress,
         getZoneLanternProgress,
@@ -2275,6 +2319,7 @@ function refreshJourneyView(): void {
     if (saveData.waterWalkUnlocked) blessings.push("Tidewalker's Blessing");
     if (saveData.coralTeleportUnlocked) blessings.push('Pavilion Wayfinder Map');
     if (saveData.glassFlatsTeleportUnlocked) blessings.push('Glass Flats Wayfinder');
+    if (saveData.valleyTeleportUnlocked) blessings.push('Sunken Valley Wayfinder');
     if (moonLevel >= 3) {
         blessings.push('Lunar Glide');
         blessings.push('Tidewalk Mastery');
@@ -2336,7 +2381,38 @@ function beginZoneIntroSequence(zoneName: string): void {
 }
 
 function refreshQuest(): void {
-    activeQuests = questSystem.evaluateAll(buildQuestContext());
+    const prevActiveIds = new Set(activeQuests.map((q) => q.id));
+    let ctx = buildQuestContext();
+    let nextActive = questSystem.evaluateAll(ctx);
+
+    // Record any previously active quest that has now finished so dependent quests unlock immediately
+    let newlyCompleted = false;
+    const nextActiveIds = new Set(nextActive.map((q) => q.id));
+    for (const prevId of prevActiveIds) {
+        if (!nextActiveIds.has(prevId) && !completedQuestsSet.has(prevId)) {
+            completedQuestsSet.add(prevId);
+            newlyCompleted = true;
+        }
+    }
+    if (newlyCompleted) {
+        persist();
+        ctx = buildQuestContext();
+        nextActive = questSystem.evaluateAll(ctx);
+        syncZoneWisps(zoneManager.getCurrent());
+    }
+
+    activeQuests = nextActive;
+
+    // Auto-track any newly unlocked quest with autoTrack enabled
+    if (questInitialized) {
+        const autoTrackCandidate = activeQuests.find(
+            (q) => q.autoTrack && !prevActiveIds.has(q.id),
+        );
+        if (autoTrackCandidate) {
+            trackedQuestId = autoTrackCandidate.id;
+        }
+    }
+
     const chosen =
         (trackedQuestId ? activeQuests.find((q) => q.id === trackedQuestId) : undefined) ??
         activeQuests[0] ??
@@ -2434,9 +2510,24 @@ function resolveNearestWispTarget(): { readonly x: number; readonly y?: number; 
     }
     if (bestSpot) return { x: bestSpot.x, y: bestSpot.y, z: bestSpot.z };
 
-    const stageZones = moonLevel >= 2 ? GLASS_FLATS_ZONES : CORAL_WOODS_ZONES;
-    const wispIdsByZone = moonLevel >= 2 ? GLASS_FLATS_WISP_IDS : CORAL_WOODS_WISP_IDS;
-    const hubZone = moonLevel >= 2 ? 'glass_flats_basin' : 'coral_isle_woods';
+    const stageZones =
+        moonLevel >= 3
+            ? SUNKEN_VALLEY_ZONES
+            : moonLevel >= 2
+              ? GLASS_FLATS_ZONES
+              : CORAL_WOODS_ZONES;
+    const wispIdsByZone =
+        moonLevel >= 3
+            ? SUNKEN_VALLEY_WISP_IDS
+            : moonLevel >= 2
+              ? GLASS_FLATS_WISP_IDS
+              : CORAL_WOODS_WISP_IDS;
+    const hubZone =
+        moonLevel >= 3
+            ? 'sunken_paddies'
+            : moonLevel >= 2
+              ? 'glass_flats_basin'
+              : 'coral_isle_woods';
     const pointAtTransition = (targetId: ZoneId) => {
         const pt = findTransitionCentroid(currentZone.terrain, currentZone.worldSize, targetId);
         if (!pt) return null;
@@ -3049,7 +3140,7 @@ function activateLunarGlide(): void {
     wasLunarGlideActive = true;
     audio.init();
     audio.playLunarGlideCast(wanderer.position.x, wanderer.position.z);
-    wanderer.setLunarGlide(true);
+    wanderer.setLunarGlide(true, moonLevel >= 4 ? 4 : 3);
     wanderer.triggerMoonAbilityPulse('glide');
     moonGuideWisp.setCompanionActive(true, moonLevel);
     moonGuideWisp.triggerAbilityEffect('glide', wanderer.position);
@@ -3299,7 +3390,7 @@ function ascendMoonAtShrine(): void {
         if (glassFlatsOfferedWisps < MOON_LV3_WISP_COST || !saveData.lunarShardCollected) return;
     }
     if (targetLevel === 4) {
-        if (valleyOfferedWisps < MOON_LV4_WISP_COST || !isValleyBellUnlocked('sunken_valley_heart')) return;
+        if (valleyOfferedWisps < MOON_LV4_WISP_COST) return;
     }
     const shrinePos = lastShrinePos;
     if (!shrinePos) return;
@@ -3650,6 +3741,18 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     }
     if (typeof raw.coralIsleReached === 'boolean') {
         saveData.coralIsleReached = raw.coralIsleReached;
+    }
+    if (Array.isArray(raw.visitedZones)) {
+        visitedZonesSet.clear();
+        for (const z of raw.visitedZones) {
+            if (typeof z === 'string') visitedZonesSet.add(z);
+        }
+    }
+    if (Array.isArray(raw.completedQuests)) {
+        completedQuestsSet.clear();
+        for (const qId of raw.completedQuests) {
+            if (typeof qId === 'string') completedQuestsSet.add(qId);
+        }
     }
     if (Array.isArray(raw.moments)) {
         unlockedMoments.clear();
@@ -6085,6 +6188,20 @@ function getCoralLanternProgress(): { lit: number; total: number } {
     return { lit, total };
 }
 
+function getAllValleyLanternProgress(): { lit: number; total: number } {
+    let lit = 0;
+    let total = 0;
+    for (const zId of SUNKEN_VALLEY_ZONES) {
+        const ids = SUNKEN_VALLEY_LANTERN_IDS[zId] ?? [];
+        const litSet = litLanternMap.get(zId);
+        total += ids.length;
+        for (const id of ids) {
+            if (litSet?.has(id)) lit++;
+        }
+    }
+    return { lit, total };
+}
+
 function getTotalUnclaimedMomentRewards(): number {
     let unclaimedMoments = 0;
     for (const id of unlockedMoments) {
@@ -6203,6 +6320,10 @@ const zoneManager: ZoneManager = new ZoneManager({
             pendingTideReveal = () => {
                 tide.setTideLevel('deep');
                 deepTideSource = zoneManager.getCurrent()?.id ?? null;
+                if (deepTideSource) {
+                    const owner = SUNKEN_LOWER_TO_UPPER[deepTideSource] ?? deepTideSource;
+                    if (SUNKEN_VALLEY_ZONES.includes(owner)) drainedValleyLevels.add(owner);
+                }
                 audio.init();
                 audio.playDeepTideDrain();
                 syncHudWeather();
@@ -6230,6 +6351,11 @@ const zoneManager: ZoneManager = new ZoneManager({
             const applyTideChange = (): void => {
                 tide.setTideLevel(nextLevel);
                 deepTideSource = nextLevel === 'deep' ? zoneId : null;
+                const levelOwner = SUNKEN_LOWER_TO_UPPER[zoneId] ?? zoneId;
+                if (SUNKEN_VALLEY_ZONES.includes(levelOwner)) {
+                    if (nextLevel === 'deep') drainedValleyLevels.add(levelOwner);
+                    else drainedValleyLevels.delete(levelOwner);
+                }
                 audio.init();
                 if (nextLevel === 'deep') audio.playDeepTideDrain();
                 else audio.playWindChime(0.24, 2);
@@ -6335,7 +6461,17 @@ const zoneManager: ZoneManager = new ZoneManager({
             });
         },
         requestZoneTransition: (targetZone, spawnOverride) => {
-            if (!spawnOverride && SUNKEN_LOWER_TO_UPPER[targetZone] && tide.tideLevel !== 'deep') {
+            const targetOwner = SUNKEN_LOWER_TO_UPPER[targetZone];
+            const currentId = zoneManager.getCurrent()?.id;
+            // Only gate descending from a level's own upper Watchtower zone into its submerged lower zone.
+            // Backtracking to a previous level (or any level already drained on this valley visit) is always allowed.
+            if (
+                !spawnOverride &&
+                targetOwner &&
+                currentId === targetOwner &&
+                tide.tideLevel !== 'deep' &&
+                !drainedValleyLevels.has(targetOwner)
+            ) {
                 const nowMs = performance.now();
                 if (nowMs - lastSubmergedGateToastAt > 3000) {
                     lastSubmergedGateToastAt = nowMs;
@@ -6497,12 +6633,30 @@ const zoneManager: ZoneManager = new ZoneManager({
             refreshQuest();
         },
         getValleyLanternProgress,
+        getAllValleyLanternProgress,
+        onValleyLanternToggled: (zoneId, _lanternId, isNowLit) => {
+            if (!SUNKEN_VALLEY_ZONES.includes(zoneId)) return;
+            const prog = getAllValleyLanternProgress();
+            if (
+                isNowLit &&
+                prog.total > 0 &&
+                prog.lit >= prog.total &&
+                !saveData.valleyTeleportUnlocked
+            ) {
+                audio.playMilestoneCue();
+                hud.showToast(
+                    'All Sunken Valley lanterns lit — inspect the Old Schoolyard Pavilion Wayfinder to unlock travel!',
+                    { priority: 'high' },
+                );
+            }
+            refreshQuest();
+        },
         isValleyBellUnlocked,
         onValleyBellRung: (zoneId) => {
             if (!isValleyBellUnlocked(zoneId)) {
                 const prog = getValleyLanternProgress(zoneId);
                 hud.showToast(
-                    `Light every lantern in this level (${prog.lit}/${prog.total}) to unseal the Watchtower Bell`,
+                    `Light every lantern in this zone (${prog.lit}/${prog.total}) to ring the Watchtower Bell`,
                 );
                 return false;
             }
@@ -6553,12 +6707,12 @@ const zoneManager: ZoneManager = new ZoneManager({
                 variant === 'rainCharm'
                     ? { lookY: 0.92, dist: 2.65 }
                     : variant === 'pocketWatch'
-                      ? { lookY: 0.88, dist: 2.55 }
-                      : variant === 'pocketConsole'
-                        ? { lookY: 0.62, dist: 2.45 }
-                        : variant === 'riceBowl'
-                          ? { lookY: 0.64, dist: 2.25 }
-                          : { lookY: 0.58, dist: 2.2 };
+                        ? { lookY: 0.88, dist: 2.55 }
+                        : variant === 'pocketConsole'
+                            ? { lookY: 0.62, dist: 2.45 }
+                            : variant === 'riceBowl'
+                                ? { lookY: 0.64, dist: 2.25 }
+                                : { lookY: 0.58, dist: 2.2 };
             cinematic.play({
                 duration: 5.8,
                 peakTime: 0.32,
@@ -6657,6 +6811,8 @@ const zoneManager: ZoneManager = new ZoneManager({
             hud.showToast(`Found ${INSTRUMENTS[id].label} — open Menu › Customize to play`);
         },
         isEditorActive: () => Boolean(sceneEditor?.isActive),
+        getMoonLevel: () => moonLevel,
+        isQuestCompleted: (questId) => isQuestCompletedById(questId, buildQuestContext()),
         getMoonWorldPosition: (out) => moonGuideWisp.getWorldPosition(out),
         isSpecialBoatPlayer: () => areSpecialBoatsVisible(),
         onPaperBoatInteract: (boat) => handleZonePaperBoatInteract(boat),
@@ -6677,16 +6833,54 @@ const zoneManager: ZoneManager = new ZoneManager({
         tideOverviewTimer = 0;
         pendingTideReveal = null;
         pendingTideTarget = null;
+        const inValley = SUNKEN_VALLEY_ZONES.includes(zone.id);
+        if (!inValley) {
+            drainedValleyLevels.clear();
+        }
         const lowerOwner = SUNKEN_LOWER_TO_UPPER[zone.id];
-        if (lowerOwner && tide.tideLevel !== 'deep') {
-            tide.setTideLevel('deep');
-            tide.currentY = tide.targetY;
-            deepTideSource = lowerOwner;
+        const levelOwner = lowerOwner ?? zone.id;
+        if (lowerOwner) {
+            drainedValleyLevels.add(lowerOwner);
+        }
+        if (inValley && (lowerOwner || drainedValleyLevels.has(levelOwner))) {
+            if (tide.tideLevel !== 'deep') {
+                tide.setTideLevel('deep');
+                tide.currentY = tide.targetY;
+            }
+            water.uniforms.uTideY.value = tide.currentY;
+            water.mesh.position.y = tide.currentY;
+            const groundY = zone.navigation.getSurfaceHeight(
+                wanderer.position.x,
+                wanderer.position.z,
+                wanderer.onPier,
+            );
+            const hasExplicitSpawnY =
+                typeof zone.spawnPoint.y === 'number' ||
+                Object.values(zone.terrain?.entrySpawns ?? {}).some(
+                    (sp) =>
+                        typeof sp.y === 'number' &&
+                        Math.hypot(sp.x - wanderer.position.x, sp.z - wanderer.position.z) < 0.25,
+                );
+            if (!hasExplicitSpawnY) {
+                const snappedY =
+                    wanderer.waterWalkUnlocked && !wanderer.onPier
+                        ? Math.max(groundY, tide.currentY + 0.03)
+                        : groundY;
+                wanderer.spawnAt(
+                    wanderer.position.x,
+                    wanderer.position.z,
+                    snappedY,
+                    wanderer.facing,
+                    wanderer.onPier,
+                );
+            }
+            deepTideSource = levelOwner;
             syncHudWeather();
         } else if (tide.tideLevel === 'deep' && deepTideSource !== 'moon') {
             const allowed = deepTideSource ? DEEP_TIDE_CARRY_MAP[deepTideSource] : undefined;
             if (!allowed || !allowed.includes(zone.id)) {
                 tide.setTideLevel('high');
+                tide.currentY = tide.targetY;
                 deepTideSource = null;
                 syncHudWeather();
             }
@@ -6712,6 +6906,10 @@ const zoneManager: ZoneManager = new ZoneManager({
         if (!entryPortal.isOpen()) awaitingZoneBanner = true;
         if (CORAL_WOODS_ZONES.includes(zone.id) && !saveData.coralIsleReached) {
             saveData.coralIsleReached = true;
+            persist();
+        }
+        if (!visitedZonesSet.has(zone.id)) {
+            visitedZonesSet.add(zone.id);
             persist();
         }
         fixedCamTarget = zone.fixedCameraTarget.clone();
@@ -6750,7 +6948,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             Math.floor(cycleElapsed / FULL_DAY_CYCLE_SECONDS),
             atmosphere.isRaining(),
         );
-        forestWispSystem.loadForZone(zone, collectedForestWisps);
+        syncZoneWisps(zone);
         syncSceneScryPropsForZone(zone);
         syncScenePaperBoatsForZone(zone);
         syncZoneSpecialBoatVisibility(zone);
@@ -6853,6 +7051,7 @@ if (import.meta.env.DEV) {
                     syncMomentRewardsUi(zoneManager.getCurrent());
                 },
                 getMoonLevel: () => moonLevel,
+                isQuestCompleted: (questId) => isQuestCompletedById(questId, buildQuestContext()),
                 setMoonLevel: (level) => {
                     moonLevel = level;
                     saveData.moonLevel = level;
@@ -6877,6 +7076,8 @@ if (import.meta.env.DEV) {
                         saveData.moonLevel = 1;
                         saveData.waterWalkUnlocked = false;
                         saveData.coralIsleReached = false;
+                        visitedZonesSet.clear();
+                        completedQuestsSet.clear();
                         saveData.coralTeleportUnlocked = false;
                         wanderer.setWaterWalk(false);
                         litLanternMap.set(
@@ -6934,8 +7135,77 @@ if (import.meta.env.DEV) {
                         zoneManager.loadZone('coral_isle_threshold');
                         refreshQuest();
                         hud.showToast('Replaying Glass Flats & Shard (Moon Lv 3)');
+                    } else {
+                        const spec = getQuestTemplates().find((q) => q.id === questId);
+                        if (spec) {
+                            const req = spec.requires;
+                            const targetLv = (req?.moonLevelMin ?? req?.moonLevelMax ?? moonLevel) as
+                                | 1
+                                | 2
+                                | 3
+                                | 4;
+                            moonLevel = Math.max(1, Math.min(4, targetLv)) as 1 | 2 | 3 | 4;
+                            saveData.moonLevel = moonLevel;
+                            if (req?.waterWalkUnlocked !== undefined) {
+                                saveData.waterWalkUnlocked = req.waterWalkUnlocked;
+                                wanderer.setWaterWalk(req.waterWalkUnlocked);
+                            }
+                            if (req?.coralIsleReached !== undefined) {
+                                saveData.coralIsleReached = req.coralIsleReached;
+                            }
+                            if (req?.coralTeleportUnlocked !== undefined) {
+                                saveData.coralTeleportUnlocked = req.coralTeleportUnlocked;
+                            }
+                            if (req?.glassFlatsTeleportUnlocked !== undefined) {
+                                saveData.glassFlatsTeleportUnlocked = req.glassFlatsTeleportUnlocked;
+                            }
+                            if (req?.valleyTeleportUnlocked !== undefined) {
+                                saveData.valleyTeleportUnlocked = req.valleyTeleportUnlocked;
+                            }
+                            if (req?.lunarShardCollected !== undefined) {
+                                saveData.lunarShardCollected = req.lunarShardCollected;
+                            }
+                            if (spec.objective?.kind === 'reachZone') {
+                                for (const z of spec.objective.scopedZones ?? []) {
+                                    visitedZonesSet.delete(z);
+                                }
+                            }
+                            if (spec.objective?.kind === 'watchtowerBell') {
+                                for (const z of spec.objective.scopedZones ?? []) {
+                                    unlockedValleyBells.delete(z);
+                                }
+                            }
+                            for (const z of req?.requireWatchtowerBellsRung ?? []) {
+                                unlockedValleyBells.add(z);
+                            }
+                            for (const z of req?.requireVisitedZones ?? []) {
+                                visitedZonesSet.add(z);
+                            }
+                            for (const z of req?.requireNotVisitedZones ?? []) {
+                                visitedZonesSet.delete(z);
+                            }
+                            completedQuestsSet.delete(spec.id);
+                            for (const qId of req?.requireCompletedQuests ?? []) {
+                                completedQuestsSet.add(qId);
+                            }
+                            moonGuideWisp.setMoonLevel(moonLevel);
+                            hud.setMoonLevel(moonLevel);
+                            trackedQuestId = spec.id;
+                            persist();
+                            syncMoonShrineState();
+                            const destZone =
+                                req?.activeInZones?.[0] ??
+                                spec.objective?.scopedZones?.[0] ??
+                                spec.guide?.target.zoneId;
+                            if (destZone && zoneManager.getCurrent()?.id !== destZone) {
+                                zoneManager.loadZone(destZone);
+                            }
+                            refreshQuest();
+                            hud.showToast(`Replaying ${spec.title}`);
+                        }
                     }
                 },
+                onQuestsChanged: () => refreshQuest(),
                 onBeforeSave: () => {
                     const z = zoneManager.getCurrent();
                     if (!z) return;

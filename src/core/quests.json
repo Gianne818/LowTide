@@ -1,0 +1,763 @@
+{
+  "quests": [
+    {
+      "id": "terrace_main_lanterns",
+      "title": "Wake the Sleeping Lanterns",
+      "poeticHint": "Wake the sleeping lanterns",
+      "guidedMilestone": "Light the stone lanterns along the Terrace Meadow path.",
+      "detailLabel": "Main-island lanterns",
+      "requires": {
+        "waterWalkUnlocked": false,
+        "coralIsleReached": false,
+        "coralTeleportUnlocked": false
+      },
+      "objective": {
+        "kind": "lanterns",
+        "scopedZones": [
+          "terraceMeadow"
+        ],
+        "excludeLanternIds": [
+          "islet"
+        ]
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "nearestUnlitLantern",
+          "zoneId": "terraceMeadow"
+        }
+      }
+    },
+    {
+      "id": "terrace_lower_tide",
+      "title": "Call the Tide to Ebb",
+      "poeticHint": "Call the tide to ebb",
+      "guidedMilestone": "Ring the Tea Pavilion wind bell on the hilltop to lower the tide and reveal the stepping stones.",
+      "requires": {
+        "waterWalkUnlocked": false,
+        "coralIsleReached": false,
+        "coralTeleportUnlocked": false,
+        "tideState": "high",
+        "requireAllLanternsLitInZones": [
+          "terraceMeadow"
+        ],
+        "requireAllLanternsExcludeIds": [
+          "islet"
+        ],
+        "requireLanternLit": {
+          "zoneId": "terraceMeadow",
+          "lanternId": "islet",
+          "lit": false
+        }
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "bell",
+          "zoneId": "terraceMeadow"
+        }
+      }
+    },
+    {
+      "id": "terrace_islet_lantern",
+      "title": "Cross to the Willow Islet",
+      "poeticHint": "Cross to the willow islet",
+      "guidedMilestone": "Cross the stepping stones to the willow islet and light its stone lantern.",
+      "detailLabel": "Islet lantern",
+      "requires": {
+        "waterWalkUnlocked": false,
+        "coralIsleReached": false,
+        "coralTeleportUnlocked": false,
+        "tideState": "low"
+      },
+      "objective": {
+        "kind": "lanternId",
+        "scopedZones": [
+          "terraceMeadow"
+        ],
+        "lanternId": "islet"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "lanternId",
+          "zoneId": "terraceMeadow",
+          "lanternId": "islet"
+        }
+      }
+    },
+    {
+      "id": "terrace_awaken_bell",
+      "title": "Ring the Hilltop Wind Bell",
+      "poeticHint": "Ring the hilltop wind bell",
+      "guidedMilestone": "Return to the Tea Pavilion and ring the wind bell to awaken Tidewalker's Blessing.",
+      "requires": {
+        "waterWalkUnlocked": false,
+        "coralTeleportUnlocked": false,
+        "excludeInZones": [
+          "coral_isle_beach",
+          "coral_isle_woods",
+          "coral_isle_inner_woods",
+          "coral_isle_innermost_woods"
+        ],
+        "requireAllLanternsLitInZones": [
+          "terraceMeadow"
+        ]
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "bell",
+          "zoneId": "terraceMeadow"
+        }
+      }
+    },
+    {
+      "id": "cross_to_coral_isle_shore",
+      "title": "Coral Isle Shore",
+      "poeticHint": "Wander the coral shore",
+      "guidedMilestone": "Explore the shoreline and look for a path leading deeper inland.",
+      "requires": {
+        "coralTeleportUnlocked": false,
+        "coralIsleReached": false,
+        "activeInZones": [
+          "coral_isle_beach"
+        ]
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": false,
+        "costStarlight": 0,
+        "target": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "id": "cross_to_coral_isle_pier",
+      "title": "Step Beyond the Pier",
+      "poeticHint": "Step beyond the pier",
+      "guidedMilestone": "Walk across the water past the wooden pier to reach Open Shallows.",
+      "requires": {
+        "waterWalkUnlocked": true,
+        "coralTeleportUnlocked": false,
+        "coralIsleReached": false,
+        "activeInZones": [
+          "terraceMeadow"
+        ]
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "pier",
+          "zoneId": "terraceMeadow"
+        }
+      }
+    },
+    {
+      "id": "cross_to_coral_isle_shallows",
+      "title": "Follow the Sunlit Shallows",
+      "poeticHint": "Follow the sunlit shallows",
+      "guidedMilestone": "Cross the Open Shallows toward Coral Isle Beach.",
+      "requires": {
+        "waterWalkUnlocked": true,
+        "coralTeleportUnlocked": false,
+        "coralIsleReached": false,
+        "activeInZones": [
+          "openShallows"
+        ]
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "zoneTransition",
+          "zoneId": "coral_isle_beach"
+        }
+      }
+    },
+    {
+      "id": "coral_woods_wisps",
+      "title": "Moonlight in the Woods",
+      "poeticHint": "Gather wandering wisps",
+      "guidedMilestone": "Collect glowing wisps drifting through Coral Isle Woods to empower the Moon.",
+      "detailLabel": "Coral Isle wisps",
+      "requires": {
+        "activeInZones": [
+          "coral_isle_woods",
+          "coral_isle_inner_woods",
+          "coral_isle_innermost_woods"
+        ],
+        "moonLevelMax": 1
+      },
+      "objective": {
+        "kind": "wisps",
+        "scopedZones": [
+          "coral_isle_woods",
+          "coral_isle_inner_woods",
+          "coral_isle_innermost_woods"
+        ],
+        "wispRegion": "coral"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 1,
+        "target": {
+          "kind": "nearestWisp",
+          "zoneId": "coral_isle_woods"
+        }
+      }
+    },
+    {
+      "id": "coral_woods_shrine",
+      "title": "Awaken the Forest Moon",
+      "poeticHint": "Offer wisps at the Forest Shrine",
+      "guidedMilestone": "You have gathered enough Coral Isle wisps. Go to the Forest Shrine in Coral Isle Woods to awaken Moon Level 2.",
+      "requires": {
+        "activeInZones": [
+          "coral_isle_woods",
+          "coral_isle_inner_woods",
+          "coral_isle_innermost_woods"
+        ],
+        "moonLevelMax": 1,
+        "requireWispsReady": "coral"
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "point",
+          "zoneId": "coral_isle_woods",
+          "x": 0.4,
+          "y": 1.8,
+          "z": -7.5
+        }
+      }
+    },
+    {
+      "id": "coral_woods_lanterns",
+      "title": "Slumbering Light in the Mist",
+      "poeticHint": "Seek slumbering light",
+      "guidedMilestone": "Unlit lanterns rest along the misted trails of Coral Isle Woods. Explore the groves and kindle what you discover.",
+      "detailLabel": "Coral Woods lanterns",
+      "requires": {
+        "activeInZones": [
+          "coral_isle_woods",
+          "coral_isle_inner_woods",
+          "coral_isle_innermost_woods"
+        ],
+        "coralTeleportUnlocked": false
+      },
+      "objective": {
+        "kind": "lanterns",
+        "scopedZones": [
+          "coral_isle_woods",
+          "coral_isle_inner_woods",
+          "coral_isle_innermost_woods"
+        ]
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 1,
+        "target": {
+          "kind": "nearestUnlitLantern",
+          "zoneId": "coral_isle_woods"
+        }
+      }
+    },
+    {
+      "id": "coral_woods_wayfinder",
+      "title": "Awaken the Forest Wayfinder",
+      "poeticHint": "Awaken the pavilion wayfinder",
+      "guidedMilestone": "All Coral Isle lanterns are lit. Inspect the Wayfinder Map at the Innermost Woods Tea Pavilion to unlock travel.",
+      "requires": {
+        "activeInZones": [
+          "coral_isle_woods",
+          "coral_isle_inner_woods",
+          "coral_isle_innermost_woods"
+        ],
+        "coralTeleportUnlocked": false,
+        "requireAllLanternsLitInZones": [
+          "coral_isle_woods",
+          "coral_isle_inner_woods",
+          "coral_isle_innermost_woods"
+        ]
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "point",
+          "zoneId": "coral_isle_innermost_woods",
+          "x": 0,
+          "y": 4.37,
+          "z": -5.81
+        }
+      }
+    },
+    {
+      "id": "glass_flats_approach",
+      "title": "Journey to the Moonlit Salt Desert",
+      "poeticHint": "Cross to the Moonlit Salt Desert",
+      "guidedMilestone": "Pass the weathered torii beyond Coral Isle Inner Woods and cross Outer Glass Shallows with Lunar Tidewalk to reach the Moonlit Salt Desert.",
+      "requires": {
+        "moonLevelMin": 2,
+        "glassFlatsTeleportUnlocked": false,
+        "lunarShardCollected": false,
+        "excludeInZones": [
+          "glass_flats_beach",
+          "glass_flats_shoal",
+          "glass_flats_basin",
+          "glass_flats_east_wing",
+          "glass_flats_west_wing",
+          "glass_flats_zenith"
+        ],
+        "requireZeroLanternsLitInZones": [
+          "glass_flats_shoal",
+          "glass_flats_basin",
+          "glass_flats_east_wing",
+          "glass_flats_west_wing",
+          "glass_flats_zenith"
+        ]
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "zoneTransition",
+          "zoneId": "glass_flats_beach"
+        }
+      }
+    },
+    {
+      "id": "glass_flats_wisps",
+      "title": "Echoes of the Salt Flats",
+      "poeticHint": "Gather salt-flat wisps",
+      "guidedMilestone": "Gather wandering wisps across Glass Flats to awaken Moon Level 3.",
+      "detailLabel": "Glass Flats wisps",
+      "requires": {
+        "activeInZones": [
+          "glass_flats_beach",
+          "glass_flats_shoal",
+          "glass_flats_basin",
+          "glass_flats_east_wing",
+          "glass_flats_west_wing",
+          "glass_flats_zenith"
+        ],
+        "moonLevelMin": 2,
+        "moonLevelMax": 2
+      },
+      "objective": {
+        "kind": "wisps",
+        "scopedZones": [
+          "glass_flats_shoal",
+          "glass_flats_basin",
+          "glass_flats_east_wing",
+          "glass_flats_west_wing",
+          "glass_flats_zenith"
+        ],
+        "wispRegion": "glass"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 1,
+        "target": {
+          "kind": "nearestWisp",
+          "zoneId": "glass_flats_basin"
+        }
+      }
+    },
+    {
+      "id": "glass_flats_lanterns",
+      "title": "Mirrors of the Salt Flats",
+      "poeticHint": "Kindle the mirror lanterns",
+      "guidedMilestone": "Light the Mirror Lanterns across Glass Flats and align Lunar Tide Shift to solidify mirage bridges.",
+      "detailLabel": "Mirror lanterns",
+      "requires": {
+        "moonLevelMin": 2,
+        "glassFlatsTeleportUnlocked": false,
+        "requireAnyProgressOrInZones": [
+          "glass_flats_beach",
+          "glass_flats_shoal",
+          "glass_flats_basin",
+          "glass_flats_east_wing",
+          "glass_flats_west_wing",
+          "glass_flats_zenith"
+        ]
+      },
+      "objective": {
+        "kind": "lanterns",
+        "scopedZones": [
+          "glass_flats_shoal",
+          "glass_flats_basin",
+          "glass_flats_east_wing",
+          "glass_flats_west_wing",
+          "glass_flats_zenith"
+        ]
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 1,
+        "target": {
+          "kind": "nearestUnlitLantern",
+          "zoneId": "glass_flats_basin"
+        }
+      }
+    },
+    {
+      "id": "glass_flats_wayfinder",
+      "title": "Awaken the Salt Flats Wayfinder",
+      "poeticHint": "Awaken the basin wayfinder",
+      "guidedMilestone": "All Glass Flats Mirror Lanterns are lit. Inspect the Wayfinder Map at the Starlight Mirror Basin Tea Pavilion to unlock travel.",
+      "requires": {
+        "activeInZones": [
+          "glass_flats_beach",
+          "glass_flats_shoal",
+          "glass_flats_basin",
+          "glass_flats_east_wing",
+          "glass_flats_west_wing",
+          "glass_flats_zenith"
+        ],
+        "moonLevelMin": 2,
+        "glassFlatsTeleportUnlocked": false,
+        "requireAllLanternsLitInZones": [
+          "glass_flats_shoal",
+          "glass_flats_basin",
+          "glass_flats_east_wing",
+          "glass_flats_west_wing",
+          "glass_flats_zenith"
+        ]
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "point",
+          "zoneId": "glass_flats_basin",
+          "x": 0.89,
+          "y": 2.16,
+          "z": -0.31
+        }
+      }
+    },
+    {
+      "id": "glass_flats_lunar_shard",
+      "title": "Crown of the Zenith Spire",
+      "poeticHint": "Claim the Lunar Shard",
+      "guidedMilestone": "Enter the unsealed Mirror Gate in Zenith Spire and claim the Lunar Shard at its peak altar.",
+      "requires": {
+        "moonLevelMin": 2,
+        "moonLevelMax": 2,
+        "lunarShardCollected": false,
+        "requireAllLanternsLitInZones": [
+          "glass_flats_shoal",
+          "glass_flats_basin",
+          "glass_flats_east_wing",
+          "glass_flats_west_wing",
+          "glass_flats_zenith"
+        ]
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": false,
+        "costStarlight": 0,
+        "target": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "id": "moon_level_3_ascension",
+      "title": "Lunar Sovereignty",
+      "poeticHint": "Ascend the Moon at a Shrine",
+      "guidedMilestone": "Offer Glass Flats wisps at a Shrine to awaken Moon Level 3 and Lunar Glide.",
+      "requires": {
+        "moonLevelMin": 2,
+        "moonLevelMax": 2,
+        "lunarShardCollected": true
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": false,
+        "costStarlight": 0,
+        "target": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "id": "current_in_open_shallows",
+      "title": "Currents from the South",
+      "poeticHint": "Investigate the new current in the shallows",
+      "guidedMilestone": "A new current has brought something into the open shallows.",
+      "requires": {
+        "requireCompletedQuests": [
+          "moon_level_4_ascension"
+        ]
+      },
+      "objective": {
+        "kind": "reachZone",
+        "scopedZones": [
+          "openShallows"
+        ]
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "zoneTransition",
+          "zoneId": "sunken_paddies"
+        }
+      }
+    },
+    {
+      "id": "sunken",
+      "title": "The Watchtower's Bell",
+      "poeticHint": "Investigate the Watchtower",
+      "guidedMilestone": "Use Lunar Glide and Bamboo Spring Arches to reach the Watchtower Bell.",
+      "outsideScopedHint": "Follow the southern current from the Open Shallows",
+      "outsideScopedMilestone": "Inspect the waterlogged satchel in Open Shallows and cross the southern shallows with Lunar Glide.",
+      "autoTrack": true,
+      "requires": {
+        "moonLevelMin": 3,
+        "moonLevelMax": 3,
+        "requireCompletedQuests": [
+          "current_in_open_shallows"
+        ]
+      },
+      "objective": {
+        "kind": "eventFlag",
+        "scopedZones": [
+          "valley_bell_islet"
+        ],
+        "eventKey": "deepTide"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "point",
+          "zoneId": "valley_bell_islet",
+          "x": -1.3,
+          "y": 7.8,
+          "z": -0.7
+        }
+      }
+    },
+    {
+      "id": "quest_mxebzwod",
+      "title": "The Sunken Valley",
+      "poeticHint": "Explore into the heart of the Valley",
+      "guidedMilestone": "Explore into the Heart of the Valley and gather the lingering soul wisps scattered across the sunken ruins.",
+      "autoTrack": true,
+      "requires": {
+        "moonLevelMin": 3,
+        "requireCompletedQuests": [
+          "sunken"
+        ]
+      },
+      "objective": {
+        "kind": "reachZone",
+        "scopedZones": [
+          "sunken_valley_heart"
+        ]
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "zoneTransition",
+          "zoneId": "sunken_valley_heart"
+        }
+      }
+    },
+    {
+      "id": "sunken_valley_wisps",
+      "title": "Echoes of the Sunken Valley",
+      "poeticHint": "Gather valley soul wisps",
+      "guidedMilestone": "Gather 12 lingering soul wisps scattered across the Sunken Valley to awaken Moon Level 4.",
+      "detailLabel": "Valley soul wisps",
+      "requires": {
+        "moonLevelMin": 3,
+        "moonLevelMax": 3,
+        "requireCompletedQuests": [
+          "sunken"
+        ]
+      },
+      "objective": {
+        "kind": "wisps",
+        "scopedZones": [
+          "sunken_paddies",
+          "sunken_village_edge",
+          "sunken_hamlet",
+          "sunken_canal",
+          "sunken_schoolyard",
+          "sunken_cedar_ridge",
+          "sunken_sluice",
+          "sunken_valley_rim",
+          "sunken_valley_heart"
+        ],
+        "wispRegion": "valley"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 1,
+        "target": {
+          "kind": "nearestWisp",
+          "zoneId": "sunken_paddies"
+        }
+      }
+    },
+    {
+      "id": "sunken_valley_lanterns",
+      "title": "Lanterns of the Sunken Valley",
+      "poeticHint": "Kindle the valley lanterns",
+      "guidedMilestone": "Light every stone lantern across the Sunken Valley to awaken the Old Schoolyard Pavilion Wayfinder.",
+      "detailLabel": "Valley lanterns",
+      "requires": {
+        "moonLevelMin": 3,
+        "valleyTeleportUnlocked": false,
+        "requireCompletedQuests": [
+          "sunken"
+        ],
+        "requireAnyProgressOrInZones": [
+          "sunken_paddies",
+          "sunken_village_edge",
+          "sunken_hamlet",
+          "sunken_canal",
+          "sunken_schoolyard",
+          "sunken_cedar_ridge",
+          "sunken_sluice",
+          "sunken_valley_rim",
+          "sunken_valley_heart"
+        ]
+      },
+      "objective": {
+        "kind": "lanterns",
+        "scopedZones": [
+          "sunken_paddies",
+          "sunken_village_edge",
+          "sunken_hamlet",
+          "sunken_canal",
+          "sunken_schoolyard",
+          "sunken_cedar_ridge",
+          "sunken_sluice",
+          "sunken_valley_rim",
+          "sunken_valley_heart"
+        ]
+      },
+      "guide": {
+        "canGuide": false,
+        "costStarlight": 0,
+        "target": {
+          "kind": "none"
+        }
+      }
+    },
+    {
+      "id": "sunken_valley_wayfinder",
+      "title": "Awaken the Valley Wayfinder",
+      "poeticHint": "Awaken the schoolyard wayfinder",
+      "guidedMilestone": "All Sunken Valley lanterns are lit. Inspect the Wayfinder Map at the Old Schoolyard Tea Pavilion to unlock travel.",
+      "requires": {
+        "activeInZones": [
+          "sunken_paddies",
+          "sunken_village_edge",
+          "sunken_hamlet",
+          "sunken_canal",
+          "sunken_schoolyard",
+          "sunken_cedar_ridge",
+          "sunken_sluice",
+          "sunken_valley_rim",
+          "sunken_valley_heart"
+        ],
+        "moonLevelMin": 3,
+        "valleyTeleportUnlocked": false,
+        "requireAllLanternsLitInZones": [
+          "sunken_paddies",
+          "sunken_village_edge",
+          "sunken_hamlet",
+          "sunken_canal",
+          "sunken_schoolyard",
+          "sunken_cedar_ridge",
+          "sunken_sluice",
+          "sunken_valley_rim",
+          "sunken_valley_heart"
+        ]
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": true,
+        "costStarlight": 0,
+        "target": {
+          "kind": "point",
+          "zoneId": "sunken_schoolyard",
+          "x": -2.6,
+          "y": -0.2,
+          "z": -1.4
+        }
+      }
+    },
+    {
+      "id": "moon_level_4_ascension",
+      "title": "Heart of the Valley",
+      "poeticHint": "Pray at the Valley Shrine",
+      "guidedMilestone": "Offer the 12 gathered soul wisps and pray at the Valley Shrine to awaken Moon Level 4.",
+      "requires": {
+        "moonLevelMin": 3,
+        "moonLevelMax": 3,
+        "requireWispsOffered": "valley",
+        "requireCompletedQuests": [
+          "quest_mxebzwod"
+        ]
+      },
+      "objective": {
+        "kind": "none"
+      },
+      "guide": {
+        "canGuide": false,
+        "costStarlight": 0,
+        "target": {
+          "kind": "none"
+        }
+      }
+    }
+  ]
+}

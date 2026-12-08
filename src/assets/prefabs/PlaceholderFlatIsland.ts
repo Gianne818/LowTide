@@ -32,13 +32,17 @@ const RINGS = 9;
 const SEGMENTS = 24;
 const SHELF_DEPTH = 1.25;
 
-const COLOR_MEADOW_TOP = new THREE.Color(0x9ab378);
-const COLOR_MEADOW = new THREE.Color(0x88a169);
-const COLOR_DUNE = new THREE.Color(0xb8bc8c);
-const COLOR_DRY_SAND = new THREE.Color(0xdfd1ad);
-const COLOR_WET_SAND = new THREE.Color(0xbaab89);
-const COLOR_CORAL_SHELF = new THREE.Color(0x5a857a);
-const COLOR_DEEP_SHALLOWS = new THREE.Color(0x365b53);
+// Matched directly to terrainPainter.ts (Valley Moss / Meadow Grass -> Warm Sand)
+// so Flat Islands blend seamlessly against the sculptable terrain edge with no teal outline.
+const COLOR_GRASS_TOP = new THREE.Color(0x98b474);   // ~rgb(152, 180, 116)
+const COLOR_GRASS_BASE = new THREE.Color(0x8eaa6a);  // ~rgb(142, 170, 106)
+const COLOR_WARM_SAND = new THREE.Color(0xd8c9a1);   // ~rgb(216, 201, 161)
+const COLOR_SOFT_SAND = new THREE.Color(0xc4b793);   // ~rgb(196, 183, 147)
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+}
 
 function hash(seed: number): number {
     const s = Math.sin(seed * 143.3 + 277.9) * 43758.5453;
@@ -83,24 +87,19 @@ function flatProfile(t: number, elevation: number, angle: number, seed: number):
 }
 
 function colorForFlatHeight(y: number, elevation: number, seed: number): THREE.Color {
-    const jitter = 0.028 * (hash(seed + y * 23.3) - 0.5);
-    if (y > elevation * 0.72) {
-        return COLOR_MEADOW_TOP.clone().offsetHSL(0, 0, jitter);
-    }
-    if (y > elevation * 0.44) {
-        return COLOR_MEADOW.clone().offsetHSL(0, 0, jitter);
-    }
-    if (y > elevation * 0.22) {
-        return COLOR_DUNE.clone().offsetHSL(0, 0, jitter);
-    }
-    if (y > 0.03) {
-        return COLOR_DRY_SAND.clone().offsetHSL(0, 0, jitter);
-    }
-    if (y > -0.16) {
-        return COLOR_WET_SAND.clone().offsetHSL(0, 0, jitter);
-    }
-    const depthT = Math.max(0, Math.min(1, (y + SHELF_DEPTH) / SHELF_DEPTH));
-    return COLOR_DEEP_SHALLOWS.clone().lerp(COLOR_CORAL_SHELF, depthT);
+    const jitter = 0.018 * (hash(seed + y * 23.3) - 0.5);
+    const grassCrown = smoothstep(elevation * 0.35, elevation * 0.85, y);
+    const grassCol = COLOR_GRASS_BASE.clone().lerp(COLOR_GRASS_TOP, grassCrown);
+
+    // Smoothly transition from grass to warm sand near the shoreline (matching terrainPainter.ts)
+    const shoreSand = smoothstep(elevation * 0.42, 0.04, y);
+    const col = grassCol.lerp(COLOR_WARM_SAND, shoreSand);
+
+    // Below shoreline stay soft warm sand (no dark greenish/teal outline)
+    const lowerSand = smoothstep(0.02, -SHELF_DEPTH * 0.85, y);
+    col.lerp(COLOR_SOFT_SAND, lowerSand * 0.65);
+
+    return col.offsetHSL(0, 0, jitter);
 }
 
 function buildFlatLandGeometry(preset: FlatIslandPreset, seed: number): THREE.BufferGeometry {
@@ -174,9 +173,9 @@ export function createPlaceholderFlatIsland(
     const landGeo = buildFlatLandGeometry(preset, seed);
     const landMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.95,
-        metalness: 0,
-        flatShading: true,
+        roughness: 0.94,
+        metalness: 0.02,
+        flatShading: false,
     });
     const land = new THREE.Mesh(landGeo, landMat);
     land.castShadow = true;

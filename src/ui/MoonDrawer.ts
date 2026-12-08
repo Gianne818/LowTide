@@ -168,15 +168,15 @@ export class MoonDrawer {
                 this.elHint.textContent =
                     'Deep Tide Shift (10s CD), Tidewalk (1m CD) & Extended Lunar Glide (1m / 1:30 CD) are awakened.';
             } else if (view.moonLevel === 3) {
-                if (view.offeredWisps >= view.requiredWisps && view.valleyReady) {
+                if (view.offeredWisps >= view.requiredWisps) {
                     this.elHint.textContent =
-                        'Ready — pray at the Valley Shrine (Level 5) to awaken Moon Level 4.';
+                        'Ready — pray at the Valley Shrine to awaken Moon Level 4.';
                 } else if (view.carriedWisps > 0) {
                     this.elHint.textContent =
                         'Offer gathered soul wisps at the Valley Shrine in the Heart of the Valley.';
                 } else {
                     this.elHint.textContent =
-                        'Explore the Sunken Valley, ring all 5 Watchtower Bells, and gather soul wisps for the Valley Shrine.';
+                        'Explore the Sunken Valley and gather 12 lingering soul wisps for the Valley Shrine.';
                 }
             } else if (view.moonLevel === 2) {
                 if (view.offeredWisps >= view.requiredWisps && view.lunarShardCollected) {

@@ -123,7 +123,12 @@ export const openShallowsZone: ZoneDefinition = {
         let seabedTex: THREE.CanvasTexture | null = null;
         const zoneData = placedPropsData as PlacedZoneJson;
         const paintSeabed = (): void => {
-            if (!terrain.exportSurfacePaint() && !terrain.exportSaltPaint()) {
+            if (
+                !terrain.exportSurfacePaint() &&
+                !terrain.exportSaltPaint() &&
+                !terrain.exportValleyPaint() &&
+                !terrain.exportPaddyPaint()
+            ) {
                 seabedTex?.dispose();
                 seabedTex = null;
                 seabedMat.map = null;
@@ -137,6 +142,8 @@ export const openShallowsZone: ZoneDefinition = {
                 getPathFactor: () => 0,
                 getSurfacePaint: terrain.sampleSurfacePaint,
                 getSaltPaint: terrain.sampleSaltPaint,
+                getValleyPaint: terrain.sampleValleyPaint,
+                getPaddyPaint: terrain.samplePaddyPaint,
             });
             seabedTex?.dispose();
             seabedTex = nextTex;
@@ -206,7 +213,9 @@ export const openShallowsZone: ZoneDefinition = {
             root.add(j.group);
         }
 
-        const placedProps = mountPlacedProps(root, zoneData, terrain.getHeight, ctx);
+        const placedProps = mountPlacedProps(root, zoneData, terrain.getHeight, ctx, {
+            lanternZoneId: 'openShallows',
+        });
 
         let currentChimeCooldown = 0;
 
@@ -264,7 +273,7 @@ export const openShallowsZone: ZoneDefinition = {
                         ctx.playWaterPlop(1.35, 0.1, x, z);
                         ctx.spawnRipple(x, z, 1.0);
                     }
-                    return sample ?? placedProps.sampleCurrent(x, z);
+                    return sample ?? terrain.sampleMinnowStreams(x, z) ?? placedProps.sampleCurrent(x, z);
                 },
 
                 checkJumpPad: (x, y, z, facing, tideY) => {
@@ -291,7 +300,7 @@ export const openShallowsZone: ZoneDefinition = {
                     j.update(dt, elapsedTime, tideY);
                 }
                 placedProps.update(dt, elapsedTime, tideY, _timeCfg, playerPos);
-                terrain.update(elapsedTime, playerPos, ctx);
+                terrain.update(elapsedTime, playerPos, ctx, dt, tideY);
 
                 // Walking back past the entry edge returns smoothly to Terrace Meadow's pier
                 const behindEntry =

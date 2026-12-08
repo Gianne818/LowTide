@@ -1,6 +1,17 @@
 import * as THREE from 'three';
+import type { PlacedMinnowStreamSpec } from '../zones/ZoneTypes';
 
-export type GridLayer = 'delta' | 'surfacePaint' | 'saltPaint' | 'grassMask' | 'fogMask' | 'transition' | 'blocked' | 'resource';
+export type GridLayer =
+    | 'delta'
+    | 'surfacePaint'
+    | 'saltPaint'
+    | 'valleyPaint'
+    | 'paddyPaint'
+    | 'grassMask'
+    | 'fogMask'
+    | 'transition'
+    | 'blocked'
+    | 'resource';
 
 export interface TrackedPropEntry {
     readonly kind: string;
@@ -44,10 +55,15 @@ export type EditorAction =
           readonly layer: GridLayer;
           readonly buffer: Float32Array | Uint8Array;
           readonly changes: readonly GridCellChange[];
-          readonly secondary?: {
+          readonly extraBuffers?: readonly {
               readonly buffer: Float32Array | Uint8Array;
               readonly changes: readonly GridCellChange[];
-          };
+          }[];
+      }
+    | {
+          readonly type: 'minnowStreams';
+          readonly before: readonly PlacedMinnowStreamSpec[];
+          readonly after: readonly PlacedMinnowStreamSpec[];
       };
 
 const MAX_HISTORY = 50;

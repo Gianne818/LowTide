@@ -98,6 +98,8 @@ export const terraceMeadowZone: ZoneDefinition = {
                 getSandbarMask,
                 getSurfacePaint: terrain.sampleSurfacePaint,
                 getSaltPaint: terrain.sampleSaltPaint,
+                getValleyPaint: terrain.sampleValleyPaint,
+                getPaddyPaint: terrain.samplePaddyPaint,
             });
             terrainTex?.dispose();
             terrainTex = nextTex;
@@ -500,7 +502,8 @@ export const terraceMeadowZone: ZoneDefinition = {
                     ...placedProps.colliders,
                 ],
                 isBlocked: terrain.isBlocked,
-                sampleCurrent: (x, z) => placedProps.sampleCurrent(x, z),
+                sampleCurrent: (x, z) =>
+                    terrain.sampleMinnowStreams(x, z) ?? placedProps.sampleCurrent(x, z),
                 checkJumpPad: (x, y, z, facing, tideY) =>
                     placedProps.checkJumpPad(x, y, z, facing, tideY),
             },
@@ -516,7 +519,7 @@ export const terraceMeadowZone: ZoneDefinition = {
                 crane.update(dt, elapsedTime);
                 koiSchool.update(dt, elapsedTime, tideY);
                 placedProps.update(dt, elapsedTime, tideY, timeCfg, playerPos);
-                terrain.update(elapsedTime, playerPos, ctx);
+                terrain.update(elapsedTime, playerPos, ctx, dt, tideY);
 
                 // Pier-to-Open-Shallows transition trigger once water-walking is unlocked
                 if (ctx.hasWaterWalk()) {

@@ -1,4 +1,4 @@
-export const CLOAK_IDS = ['terracotta', 'sage', 'indigo', 'ochre', 'saltFrost'] as const;
+export const CLOAK_IDS = ['terracotta', 'sage', 'indigo', 'ochre', 'saltFrost', 'valleyWeave'] as const;
 
 export type CloakId = (typeof CLOAK_IDS)[number];
 
@@ -35,13 +35,16 @@ export const MOON_REVIVE_COST_STARLIGHT = 1;
 export const OCARINA_ITEM_ID = 'ocarina';
 export const OCARINA_COST_STARLIGHT = 15;
 
+export const BAMBOO_FLUTE_ITEM_ID = 'bambooFlute';
+export const BAMBOO_FLUTE_COST_STARLIGHT = 15;
+
 export const SCRYING_CRYSTAL_ITEM_ID = 'scryingCrystal';
 export const SCRYING_CRYSTAL_COST_STARLIGHT = 20;
 
 export const PAPER_BOAT_ITEM_ID = 'paperBoat';
 export const PAPER_BOAT_COST_STARLIGHT = 1;
 
-export const INSTRUMENT_IDS = ['ukulele', 'ocarina', 'glassKalimba'] as const;
+export const INSTRUMENT_IDS = ['ukulele', 'ocarina', 'glassKalimba', 'bambooFlute'] as const;
 
 export type InstrumentId = (typeof INSTRUMENT_IDS)[number];
 
@@ -79,6 +82,15 @@ export const INSTRUMENTS: Record<InstrumentId, InstrumentSpec> = {
         label: 'Glass Kalimba',
         description: 'Faceted ice-glass thumb piano with seven resonant brass tines',
         lockedHint: 'Find floating in Starlight Mirror Basin to unlock',
+        minRows: 2,
+        maxRows: 6,
+        defaultRows: 3,
+    },
+    bambooFlute: {
+        id: 'bambooFlute',
+        label: 'Hollow Bamboo Flute',
+        description: 'Segmented valley bamboo transverse flute bound with twine and a wisp tassel',
+        lockedHint: 'Obtain at Valley Shrine for 15 Starlight',
         minRows: 2,
         maxRows: 6,
         defaultRows: 3,
@@ -182,8 +194,17 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         id: 'crescentCrown',
         category: 'appearance',
         shrineKind: 'salt',
-        label: 'Crescent Crown',
-        description: 'Lunar brass circlet and upturned crescent crest cradling a glowing star-prism',
+        label: 'Crescent Crown (F)',
+        description: 'Lunar brass tiara and crescent crest cradling a star-prism, with a woven back braid',
+        costSunmotes: 20,
+        costStarlight: 2,
+    },
+    {
+        id: 'crescentCrownMale',
+        category: 'appearance',
+        shrineKind: 'salt',
+        label: 'Crescent Crown (M)',
+        description: 'Swept-back undercut fade with a signature brow lock and lunar crescent crown',
         costSunmotes: 20,
         costStarlight: 2,
     },
@@ -215,6 +236,69 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         costStarlight: 0,
     },
     {
+        id: 'lanternPinBun',
+        category: 'appearance',
+        shrineKind: 'valley',
+        label: 'Lantern Pin Bun',
+        description: 'Low nape chignon pierced with a cedar hairpin and glowing amber lantern bead',
+        costSunmotes: 25,
+        costStarlight: 0,
+    },
+    {
+        id: 'willowBraids',
+        category: 'appearance',
+        shrineKind: 'valley',
+        label: 'Willow Braids',
+        description: 'Soft parted bangs with twin low braids bound in terracotta cord and brass',
+        costSunmotes: 30,
+        costStarlight: 0,
+    },
+    {
+        id: 'orchardHime',
+        category: 'appearance',
+        shrineKind: 'valley',
+        label: 'Orchard Hime',
+        description: 'Blunt brow bangs, sculpted cheek sidelocks, and a long straight veil with a blossom clip',
+        costSunmotes: 30,
+        costStarlight: 0,
+    },
+    {
+        id: 'sluiceTopknot',
+        category: 'appearance',
+        shrineKind: 'valley',
+        label: 'Sluice Topknot',
+        description: 'Relaxed shoulder waves with a half-up topknot tied in mossy valley cloth',
+        costSunmotes: 35,
+        costStarlight: 0,
+    },
+    {
+        id: 'rainCharmCrown',
+        category: 'appearance',
+        shrineKind: 'valley',
+        label: 'Rain-Charm Crown',
+        description: 'Flowing valley locks crowned with a reed wreath, blossoms, and glowing soul-wisp charm',
+        costSunmotes: 30,
+        costStarlight: 3,
+    },
+    {
+        id: 'canalCrown',
+        category: 'appearance',
+        shrineKind: 'valley',
+        label: 'Canal Crown',
+        description: 'Windswept textured crop crowned with a cedar-and-brass warden circlet and wisp crest',
+        costSunmotes: 30,
+        costStarlight: 3,
+    },
+    {
+        id: 'valleyWeave',
+        category: 'appearance',
+        shrineKind: 'valley',
+        label: 'Reed-Weave Rain Cloak',
+        description: 'Layered woven-reed shoulder mantle over a canal-wave tapestry cloak with a glowing lantern charm',
+        costSunmotes: 28,
+        costStarlight: 2,
+    },
+    {
         id: OCARINA_ITEM_ID,
         category: 'instruments',
         shrineKind: 'forest',
@@ -222,6 +306,15 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         description: 'Glazed ceramic vessel flute humming with coastal breeze',
         costSunmotes: 0,
         costStarlight: OCARINA_COST_STARLIGHT,
+    },
+    {
+        id: BAMBOO_FLUTE_ITEM_ID,
+        category: 'instruments',
+        shrineKind: 'valley',
+        label: 'Hollow Bamboo Flute',
+        description: 'Woody breathy bamboo transverse flute bound in dark twine with a glowing wisp tassel',
+        costSunmotes: 0,
+        costStarlight: BAMBOO_FLUTE_COST_STARLIGHT,
     },
     {
         id: WOODS_FOG_CLEAR_BLESSING_ID,
@@ -263,6 +356,15 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         id: PAPER_BOAT_ITEM_ID,
         category: 'blessings',
         shrineKind: 'salt',
+        label: 'Paper Boat',
+        description: 'Fold a note (up to 200 characters) and set it afloat on the water for friends or all wanderers',
+        costSunmotes: 0,
+        costStarlight: PAPER_BOAT_COST_STARLIGHT,
+    },
+    {
+        id: PAPER_BOAT_ITEM_ID,
+        category: 'blessings',
+        shrineKind: 'valley',
         label: 'Paper Boat',
         description: 'Fold a note (up to 200 characters) and set it afloat on the water for friends or all wanderers',
         costSunmotes: 0,
@@ -317,6 +419,13 @@ export const CLOAK_PALETTES = {
         swatchHex: '#cfe6f2',
         main: 0xcfe6f2,
         lining: 0x6b8da6,
+    },
+    valleyWeave: {
+        id: 'valleyWeave',
+        label: 'Reed-Weave',
+        swatchHex: '#4c6b5e',
+        main: 0x7b9b8e,
+        lining: 0xd9a85b,
     },
 } as const satisfies Record<CloakId, CloakPalette>;
 

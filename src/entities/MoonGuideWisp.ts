@@ -162,6 +162,9 @@ export class MoonGuideWisp {
     private lightIntensity = 0;
     private readonly lv2Ring: THREE.Mesh;
     private readonly lv3Ring: THREE.Mesh;
+    private readonly lv4Ring: THREE.Mesh;
+    private readonly lv4RingMat: THREE.MeshBasicMaterial;
+    private readonly lv4MoonletMat: THREE.MeshBasicMaterial;
 
     private readonly headSparkleMat: THREE.MeshBasicMaterial;
     private readonly headSparkleInst: THREE.InstancedMesh;
@@ -369,6 +372,40 @@ export class MoonGuideWisp {
         this.vessel.add(this.lv3Ring);
         this.geometries.push(lv3Geo, lv3ShardGeo);
         this.materials.push(lv3Mat);
+
+        // Level 4 outer jade-teal halo ring + 3 delicate orbiting pearl moonlets
+        const lv4RingGeo = new THREE.TorusGeometry(0.75, 0.014, 8, 44);
+        this.lv4RingMat = new THREE.MeshBasicMaterial({
+            color: 0x4effdc,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.lv4Ring = new THREE.Mesh(lv4RingGeo, this.lv4RingMat);
+        this.lv4Ring.rotation.set(0.35, 0.22, 0);
+        this.lv4Ring.visible = true;
+        this.lv4Ring.scale.setScalar(0.0001);
+        this.lv4Ring.renderOrder = 9;
+
+        const lv4MoonletGeo = new THREE.OctahedronGeometry(0.044, 1);
+        this.lv4MoonletMat = new THREE.MeshBasicMaterial({
+            color: 0xfff2c6,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        for (let i = 0; i < 3; i++) {
+            const a = (i * Math.PI * 2) / 3;
+            const moonlet = new THREE.Mesh(lv4MoonletGeo, this.lv4MoonletMat);
+            moonlet.position.set(Math.cos(a) * 0.75, Math.sin(a) * 0.75, 0);
+            this.lv4Ring.add(moonlet);
+        }
+        this.vessel.add(this.lv4Ring);
+
+        this.geometries.push(lv4RingGeo, lv4MoonletGeo);
+        this.materials.push(this.lv4RingMat, this.lv4MoonletMat);
 
         // Shared unit octahedron geometry for all instanced mote/sparkle pools
         const moteOctaGeo = new THREE.OctahedronGeometry(1, 0);
@@ -704,6 +741,20 @@ export class MoonGuideWisp {
         (this.lv2Ring.material as THREE.MeshBasicMaterial).opacity = level >= 2 ? 0.72 : 0;
         this.lv3Ring.scale.setScalar(level >= 3 ? 1 : 0.0001);
         (this.lv3Ring.material as THREE.MeshBasicMaterial).opacity = level >= 3 ? 0.68 : 0;
+
+        const isLv4 = level >= 4;
+        this.lv4Ring.scale.setScalar(isLv4 ? 1 : 0.0001);
+        this.lv4RingMat.opacity = isLv4 ? 0.74 : 0;
+        this.lv4MoonletMat.opacity = isLv4 ? 0.9 : 0;
+
+        // Subtle jade-tinted aura shift at Moon Level 4
+        (this.crescentAura.material as THREE.MeshBasicMaterial).color.setHex(
+            isLv4 ? 0x56f5d4 : 0xe8bf69,
+        );
+        (this.crescentAura.material as THREE.MeshBasicMaterial).opacity = isLv4 ? 0.44 : 0.38;
+        (this.halo.material as THREE.SpriteMaterial).color.setHex(
+            isLv4 ? 0xcfffe8 : 0xffeab3,
+        );
     }
 
     private isCurrentlyVisible(): boolean {
@@ -784,19 +835,31 @@ export class MoonGuideWisp {
                 const isAura = mat === this.crescentAura.material;
                 const isRing = mat === this.lv2Ring.material;
                 const isLv3Ring = mat === this.lv3Ring.material;
-                const base = isLv3Ring
-                    ? this.moonLevel >= 3
-                        ? 0.68
+                const isLv4Ring = mat === this.lv4RingMat;
+                const isLv4Moonlet = mat === this.lv4MoonletMat;
+                const base = isLv4Ring
+                    ? this.moonLevel >= 4
+                        ? 0.74
                         : 0
-                    : isRing
-                      ? this.moonLevel >= 2
-                          ? 0.72
+                    : isLv4Moonlet
+                      ? this.moonLevel >= 4
+                          ? 0.9
                           : 0
-                      : isAura
-                        ? 0.38
-                        : isMote
-                          ? 0.65
-                          : 0.95;
+                      : isLv3Ring
+                        ? this.moonLevel >= 3
+                            ? 0.68
+                            : 0
+                        : isRing
+                          ? this.moonLevel >= 2
+                              ? 0.72
+                              : 0
+                          : isAura
+                            ? this.moonLevel >= 4
+                                ? 0.44
+                                : 0.38
+                            : isMote
+                              ? 0.65
+                              : 0.95;
                 mat.opacity = base * scale;
             }
         }
@@ -832,7 +895,9 @@ export class MoonGuideWisp {
             this.headSparkleInst.setMatrixAt(i, this.dummy.matrix);
         }
         this.headSparkleInst.instanceMatrix.needsUpdate = true;
-        this.halo.scale.setScalar(1.75 + Math.sin(t * 2.6) * 0.2);
+        this.halo.scale.setScalar(
+            (this.moonLevel >= 4 ? 1.92 : 1.75) + Math.sin(t * 2.6) * 0.2,
+        );
         if (this.moonLevel >= 2) {
             this.lv2Ring.rotation.z = t * 0.9;
             this.lv2Ring.rotation.x = 0.65 + Math.sin(t * 1.1) * 0.2;
@@ -840,6 +905,10 @@ export class MoonGuideWisp {
         if (this.moonLevel >= 3) {
             this.lv3Ring.rotation.z = -t * 0.7;
             this.lv3Ring.rotation.y = -0.35 + Math.cos(t * 0.9) * 0.25;
+        }
+        if (this.moonLevel >= 4) {
+            this.lv4Ring.rotation.z = t * 0.52;
+            this.lv4Ring.rotation.x = 0.35 + Math.sin(t * 0.85) * 0.22;
         }
     }
 

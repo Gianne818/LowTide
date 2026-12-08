@@ -173,7 +173,6 @@ export class ShrineModal {
             requiredWisps,
             lunarShardCollected,
             isNight,
-            valleyBellReady,
         } = this.moonState;
         const card = document.createElement('div');
         card.className = 'rounded-xl p-3 border border-[#7cf7e4]/25 bg-[#7cf7e4]/8 space-y-2';
@@ -197,9 +196,7 @@ export class ShrineModal {
         const shardRow =
             moonLevel === 2
                 ? `<div class="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.14em] text-[#b6e8ff]/90 pt-1 tabular-nums"><span>Zenith Lunar Shard</span><span>${lunarShardCollected ? '1 / 1' : '0 / 1'}</span></div>`
-                : moonLevel === 3
-                  ? `<div class="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.14em] text-[#b6e8ff]/90 pt-1 tabular-nums"><span>Heart of the Valley Bell</span><span>${valleyBellReady ? 'Rung' : 'Locked'}</span></div>`
-                  : '';
+                : '';
         info.innerHTML = `
             <div class="flex items-center justify-between gap-2">
                 <div class="text-xs font-medium text-[#eafffb]">The Moon · ${levelLabel}</div>
@@ -232,7 +229,7 @@ export class ShrineModal {
         ruleNote.className = 'text-[11px] leading-snug text-[#b6e8ff]/80';
         ruleNote.textContent =
             moonLevel === 3
-                ? 'Offer valley soul wisps & ring the Level 5 Watchtower Bell to awaken Level 4.'
+                ? 'Offer 12 valley soul wisps at the Valley Shrine to awaken Level 4.'
                 : 'Can only be upgraded when it is dark (dusk or night).';
         card.appendChild(ruleNote);
 
@@ -240,7 +237,6 @@ export class ShrineModal {
         btn.type = 'button';
         const readyWisps = offeredWisps >= requiredWisps;
         const readyShard = moonLevel === 1 || moonLevel === 3 || lunarShardCollected;
-        const readyBell = moonLevel !== 3 || Boolean(valleyBellReady);
         const darkOk = moonLevel >= 3 || isNight;
         if (!readyWisps) {
             btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
@@ -250,10 +246,6 @@ export class ShrineModal {
             btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
             btn.disabled = true;
             btn.textContent = 'Claim Zenith Lunar Shard';
-        } else if (!readyBell) {
-            btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
-            btn.disabled = true;
-            btn.textContent = 'Ring Heart of the Valley Bell';
         } else if (!darkOk) {
             btn.className = 'hair-btn opacity-45 cursor-not-allowed w-full text-[11px]';
             btn.disabled = true;
