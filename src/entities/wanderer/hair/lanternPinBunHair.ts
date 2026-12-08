@@ -1,67 +1,15 @@
 import * as THREE from 'three';
 import {
     addAhogeStrands,
-    type AhogeSpec,
+    createBlendedLockGeometry,
+    createSculptedHairShell,
+    mergeHairGeometries,
+    WANDERER_HEAD_RX as HEAD_RX,
+    WANDERER_HEAD_RY as HEAD_RY,
+    WANDERER_HEAD_RZ as HEAD_RZ,
     type HairStyleBuildResult,
     type HairStyleDefinition,
 } from './HairStyle';
-
-const HEAD_RX = 0.18236;
-const HEAD_RY = 0.1786;
-const HEAD_RZ = 0.1974;
-
-const STRAND_SPECS: readonly AhogeSpec[] = [
-    // Soft center-parted curtain fringe framing the brow
-    {
-        points: [
-            [0.012, 0.132, HEAD_RZ * 0.96],
-            [HEAD_RX * 0.44, 0.095, HEAD_RZ * 1.01],
-            [HEAD_RX * 0.88, 0.024, HEAD_RZ * 0.82],
-            [HEAD_RX * 1.02, -0.055, HEAD_RZ * 0.48],
-        ],
-        width: 0.052,
-        thickness: 0.025,
-    },
-    {
-        points: [
-            [-0.012, 0.132, HEAD_RZ * 0.96],
-            [-HEAD_RX * 0.44, 0.095, HEAD_RZ * 1.01],
-            [-HEAD_RX * 0.88, 0.024, HEAD_RZ * 0.82],
-            [-HEAD_RX * 1.02, -0.055, HEAD_RZ * 0.48],
-        ],
-        width: 0.052,
-        thickness: 0.025,
-    },
-    // Delicate wisps tucked behind cheeks
-    {
-        points: [
-            [HEAD_RX * 0.94, 0.018, HEAD_RZ * 0.44],
-            [HEAD_RX * 1.05, -0.068, HEAD_RZ * 0.42],
-            [HEAD_RX * 0.98, -0.145, HEAD_RZ * 0.28],
-        ],
-        width: 0.028,
-        thickness: 0.015,
-    },
-    {
-        points: [
-            [-HEAD_RX * 0.94, 0.018, HEAD_RZ * 0.44],
-            [-HEAD_RX * 1.05, -0.068, HEAD_RZ * 0.42],
-            [-HEAD_RX * 0.98, -0.145, HEAD_RZ * 0.28],
-        ],
-        width: 0.028,
-        thickness: 0.015,
-    },
-    // Gentle crown ahoge
-    {
-        points: [
-            [0.0, HEAD_RY * 1.04, -0.015],
-            [0.018, HEAD_RY * 1.2, -0.048],
-            [0.036, HEAD_RY * 1.24, -0.092],
-        ],
-        width: 0.026,
-        thickness: 0.014,
-    },
-];
 
 function smoothstep(e0: number, e1: number, x: number): number {
     const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
@@ -88,89 +36,85 @@ function paintGrayscale(geo: THREE.BufferGeometry, minY: number, maxY: number): 
     return geo;
 }
 
-function buildSleekCrownCap(): THREE.BufferGeometry {
-    const rings = 20;
-    const segs = 36;
-    const stride = segs + 1;
-    const vertCount = (rings + 1) * stride;
-    const positions = new Float32Array(vertCount * 3);
-    const colors = new Float32Array(vertCount * 3);
-    const uvs = new Float32Array(vertCount * 2);
-    const indices: number[] = [];
-
-    for (let ir = 0; ir <= rings; ir++) {
-        const v = ir / rings;
-        for (let is = 0; is <= segs; is++) {
-            const u = is / segs;
-            const theta = u * Math.PI * 2;
-            const signedT = Math.atan2(Math.sin(theta), Math.cos(theta));
-            const absT = Math.abs(signedT);
-
-            const frontToSide = smoothstep(0.28, 1.15, absT);
-            const sideToBack = smoothstep(1.15, 2.1, absT);
-            let hemPhi = 1.2 + 0.56 * frontToSide + 0.62 * sideToBack;
-            const partGroove = gauss(absT, 0.0, 0.14);
-            hemPhi -= 0.16 * partGroove;
-
-            const phi = v * hemPhi;
-            const sinP = Math.sin(phi);
-            const cosP = Math.cos(phi);
-
-            const shell = 1.075 + 0.025 * smoothstep(0.25, 0.9, v) - 0.022 * partGroove * smoothstep(0.15, 0.8, v);
-            const x = Math.sin(theta) * sinP * HEAD_RX * shell;
-            const y = cosP * HEAD_RY * shell + 0.008;
-            const z = Math.cos(theta) * sinP * HEAD_RZ * shell;
-
-            const idx = ir * stride + is;
-            positions[idx * 3] = x;
-            positions[idx * 3 + 1] = y;
-            positions[idx * 3 + 2] = z;
-
-            const shade = THREE.MathUtils.lerp(0.98, 0.83, smoothstep(0.15, 1.0, v)) - 0.04 * partGroove;
-            colors[idx * 3] = shade;
-            colors[idx * 3 + 1] = shade;
-            colors[idx * 3 + 2] = shade;
-
-            uvs[idx * 2] = u;
-            uvs[idx * 2 + 1] = v;
-        }
-    }
-
-    for (let ir = 0; ir < rings; ir++) {
-        for (let is = 0; is < segs; is++) {
-            const a = ir * stride + is;
-            const b = a + 1;
-            const c = a + stride;
-            const d = c + 1;
-            indices.push(a, c, b, b, c, d);
-        }
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    return geo;
-}
-
 function buildLanternPinBun(material: THREE.Material): HairStyleBuildResult {
     const group = new THREE.Group();
     const geos: THREE.BufferGeometry[] = [];
     const mats: THREE.Material[] = [];
 
-    const capGeo = buildSleekCrownCap();
-    geos.push(capGeo);
-    const capMesh = new THREE.Mesh(capGeo, material);
-    capMesh.castShadow = true;
-    capMesh.receiveShadow = true;
-    group.add(capMesh);
+    const hairParts: THREE.BufferGeometry[] = [];
 
-    const strandGeos = addAhogeStrands(group, material, STRAND_SPECS);
-    geos.push(...strandGeos);
+    // 1. Sleek thick sculpted crown shell with center part & gentle lobe grooves
+    hairParts.push(
+        createSculptedHairShell({
+            baseScale: 1.088,
+            sideFullnessGain: 0.03,
+            backLoftGain: 0.026,
+            sampleHairline: (_signedT, absT) => {
+                const frontToSide = smoothstep(0.28, 1.15, absT);
+                const sideToBack = smoothstep(1.2, 2.05, absT);
+                let hemPhi = 1.24 + 0.54 * frontToSide + 0.44 * sideToBack;
 
-    // Chunky low nape chignon bun
+                const partGroove = gauss(absT, 0.0, 0.15);
+                const lobeGroove = Math.min(
+                    1,
+                    0.65 * gauss(absT, 0.65, 0.14) +
+                        0.55 * gauss(absT, 1.45, 0.16) +
+                        0.5 * gauss(absT, 2.35, 0.18),
+                );
+                hemPhi -= 0.15 * partGroove + 0.035 * lobeGroove;
+                return { hemPhi, partGroove, lobeGroove };
+            },
+        }),
+    );
+
+    // 2. Soft parted curtain bangs & cheek-tucked wisps
+    for (const side of [-1, 1] as const) {
+        hairParts.push(
+            createBlendedLockGeometry(
+                [
+                    [side * 0.015, 0.132, HEAD_RZ * 0.95],
+                    [side * HEAD_RX * 0.48, 0.095, HEAD_RZ * 1.03],
+                    [side * HEAD_RX * 0.9, 0.02, HEAD_RZ * 0.82],
+                    [side * HEAD_RX * 1.04, -0.065, HEAD_RZ * 0.48],
+                ],
+                0.066,
+                0.032,
+                [0.8, 0.98],
+            ),
+            createBlendedLockGeometry(
+                [
+                    [side * HEAD_RX * 0.94, 0.015, HEAD_RZ * 0.44],
+                    [side * HEAD_RX * 1.06, -0.075, HEAD_RZ * 0.42],
+                    [side * HEAD_RX * 0.98, -0.155, HEAD_RZ * 0.28],
+                ],
+                0.042,
+                0.022,
+                [0.79, 0.97],
+            ),
+        );
+    }
+
+    const mergedHairGeo = mergeHairGeometries(hairParts);
+    geos.push(mergedHairGeo);
+    const hairMesh = new THREE.Mesh(mergedHairGeo, material);
+    hairMesh.castShadow = true;
+    hairMesh.receiveShadow = true;
+    group.add(hairMesh);
+
+    const ahogeGeos = addAhogeStrands(group, material, [
+        {
+            points: [
+                [0.0, HEAD_RY * 1.04, -0.015],
+                [0.018, HEAD_RY * 1.2, -0.048],
+                [0.036, HEAD_RY * 1.24, -0.092],
+            ],
+            width: 0.026,
+            thickness: 0.014,
+        },
+    ]);
+    geos.push(...ahogeGeos);
+
+    // 3. Chunky low nape chignon bun & sculpted twist ring
     const bunGeo = paintGrayscale(new THREE.SphereGeometry(0.108, 16, 14), -0.11, 0.11);
     geos.push(bunGeo);
     const bun = new THREE.Mesh(bunGeo, material);
@@ -180,7 +124,6 @@ function buildLanternPinBun(material: THREE.Material): HairStyleBuildResult {
     bun.receiveShadow = true;
     group.add(bun);
 
-    // Sculpted twist ring around the chignon base
     const wrapGeo = paintGrayscale(new THREE.TorusGeometry(0.088, 0.026, 10, 20), -0.1, 0.1);
     geos.push(wrapGeo);
     const wrap = new THREE.Mesh(wrapGeo, material);
@@ -189,7 +132,7 @@ function buildLanternPinBun(material: THREE.Material): HairStyleBuildResult {
     wrap.castShadow = true;
     group.add(wrap);
 
-    // Lacquered cedar & brass hairpin piercing the bun
+    // 4. Lacquered cedar & brass hairpin piercing the bun with glowing lantern bead
     const cedarMat = new THREE.MeshStandardMaterial({
         color: 0x6b3a2a,
         roughness: 0.42,
@@ -231,7 +174,6 @@ function buildLanternPinBun(material: THREE.Material): HairStyleBuildResult {
     capRing.position.set(0.145, 0, 0);
     pinGroup.add(capRing);
 
-    // Miniature glowing lantern bead at the right pin head
     const beadGeo = new THREE.OctahedronGeometry(0.022, 1);
     geos.push(beadGeo);
     const bead = new THREE.Mesh(beadGeo, lanternGlowMat);
@@ -247,7 +189,6 @@ function buildLanternPinBun(material: THREE.Material): HairStyleBuildResult {
     beadBot.position.set(0.172, -0.024, 0);
     pinGroup.add(beadTop, beadBot);
 
-    // Tiny vermilion tassel hanging from the lantern bead
     const tasselGeo = new THREE.CylinderGeometry(0.004, 0.011, 0.055, 8);
     geos.push(tasselGeo);
     const tassel = new THREE.Mesh(tasselGeo, cordMat);

@@ -1,85 +1,14 @@
 import * as THREE from 'three';
 import {
     addAhogeStrands,
-    type AhogeSpec,
+    createBlendedLockGeometry,
+    mergeHairGeometries,
+    WANDERER_HEAD_RX as HEAD_RX,
+    WANDERER_HEAD_RY as HEAD_RY,
+    WANDERER_HEAD_RZ as HEAD_RZ,
     type HairStyleBuildResult,
     type HairStyleDefinition,
 } from './HairStyle';
-
-const HEAD_RX = 0.18236;
-const HEAD_RY = 0.1786;
-const HEAD_RZ = 0.1974;
-
-const MALE_CROWN_STRANDS: readonly AhogeSpec[] = [
-    // Bold windswept masculine fringe swept across the brow from left-of-center
-    {
-        points: [
-            [-0.045, 0.145, HEAD_RZ * 0.93],
-            [0.015, 0.118, HEAD_RZ * 1.05],
-            [0.088, 0.072, HEAD_RZ * 0.98],
-            [HEAD_RX * 0.86, 0.018, HEAD_RZ * 0.72],
-        ],
-        width: 0.062,
-        thickness: 0.028,
-    },
-    {
-        points: [
-            [-0.015, 0.155, HEAD_RZ * 0.88],
-            [0.065, 0.132, HEAD_RZ * 0.98],
-            [HEAD_RX * 0.82, 0.072, HEAD_RZ * 0.8],
-        ],
-        width: 0.052,
-        thickness: 0.024,
-    },
-    // Counter-sweep lock on the left brow for a sharp asymmetric silhouette
-    {
-        points: [
-            [-0.052, 0.142, HEAD_RZ * 0.94],
-            [-HEAD_RX * 0.56, 0.098, HEAD_RZ * 0.99],
-            [-HEAD_RX * 0.96, 0.032, HEAD_RZ * 0.72],
-        ],
-        width: 0.05,
-        thickness: 0.024,
-    },
-    // Textured nape tufts flaring crisply at the back collar
-    {
-        points: [
-            [0.055, -0.055, -HEAD_RZ * 0.96],
-            [0.088, -0.105, -HEAD_RZ * 1.12],
-            [0.105, -0.145, -HEAD_RZ * 1.04],
-        ],
-        width: 0.046,
-        thickness: 0.022,
-    },
-    {
-        points: [
-            [-0.055, -0.055, -HEAD_RZ * 0.96],
-            [-0.088, -0.105, -HEAD_RZ * 1.12],
-            [-0.105, -0.145, -HEAD_RZ * 1.04],
-        ],
-        width: 0.046,
-        thickness: 0.022,
-    },
-    // Spirited crown cowlicks rising above the circlet
-    {
-        points: [
-            [-0.02, HEAD_RY * 1.05, 0.02],
-            [0.018, HEAD_RY * 1.24, -0.015],
-            [0.065, HEAD_RY * 1.3, -0.065],
-        ],
-        width: 0.036,
-        thickness: 0.018,
-    },
-    {
-        points: [
-            [0.032, HEAD_RY * 1.04, -0.03],
-            [0.068, HEAD_RY * 1.18, -0.085],
-            [0.095, HEAD_RY * 1.16, -0.135],
-        ],
-        width: 0.032,
-        thickness: 0.016,
-    },
-];
 
 function smoothstep(e0: number, e1: number, x: number): number {
     const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
@@ -91,65 +20,131 @@ function gauss(x: number, center: number, width: number): number {
     return Math.exp(-(d * d));
 }
 
-function buildTexturedMaleCropCap(): THREE.BufferGeometry {
-    const rings = 22;
-    const segs = 36;
-    const stride = segs + 1;
-    const vertCount = (rings + 1) * stride;
+function averageSeamNormals(
+    geo: THREE.BufferGeometry,
+    rings: number,
+    radialSegs: number,
+    startRing = 0,
+): void {
+    const norm = geo.getAttribute('normal') as THREE.BufferAttribute;
+    const rowStride = radialSegs + 1;
+    for (let i = startRing; i <= rings; i++) {
+        const i0 = i * rowStride;
+        const i1 = i0 + radialSegs;
+        const nx = norm.getX(i0) + norm.getX(i1);
+        const ny = norm.getY(i0) + norm.getY(i1);
+        const nz = norm.getZ(i0) + norm.getZ(i1);
+        const len = Math.hypot(nx, ny, nz) || 1;
+        norm.setXYZ(i0, nx / len, ny / len, nz / len);
+        norm.setXYZ(i1, nx / len, ny / len, nz / len);
+    }
+}
+
+/**
+ * Clean, handsome swept-back masculine crop shell with crisp chevron nape taper
+ * (no spiky back tufts) and soft sculpted directional hair grooves.
+ */
+function createCleanWardenShell(): THREE.BufferGeometry {
+    const radialSegs = 72;
+    const outerRings = 20;
+    const totalRings = outerRings + 2;
+    const rowStride = radialSegs + 1;
+    const vertCount = (totalRings + 1) * rowStride;
+
     const positions = new Float32Array(vertCount * 3);
     const colors = new Float32Array(vertCount * 3);
     const uvs = new Float32Array(vertCount * 2);
     const indices: number[] = [];
 
-    for (let ir = 0; ir <= rings; ir++) {
-        const v = ir / rings;
-        for (let is = 0; is <= segs; is++) {
-            const u = is / segs;
-            const theta = u * Math.PI * 2;
-            const signedT = Math.atan2(Math.sin(theta), Math.cos(theta));
+    for (let i = 0; i <= totalRings; i++) {
+        const isLip = i === outerRings + 1;
+        const isInner = i === outerRings + 2;
+        const u = Math.min(1, i / outerRings);
+
+        for (let j = 0; j <= radialSegs; j++) {
+            const theta = (j / radialSegs) * Math.PI * 2;
+            const signedT = theta > Math.PI ? theta - Math.PI * 2 : theta;
             const absT = Math.abs(signedT);
 
-            // Clean tapered short-to-mid masculine cut: open brow, crisp sideburns, layered nape
-            const frontToSide = smoothstep(0.32, 1.18, absT);
-            const sideToBack = smoothstep(1.18, 2.05, absT);
-            let hemPhi = 1.16 + 0.56 * frontToSide + 0.58 * sideToBack;
+            const frontToSide = smoothstep(0.42, 1.2, absT);
+            const sideToBack = smoothstep(1.5, 2.55, absT);
 
-            // Subtle layered tuft scallops along the hem
-            const tuft = 0.055 * Math.sin(theta * 9 + 0.6) * smoothstep(0.55, 1.0, v);
-            hemPhi += tuft;
-            hemPhi -= 0.1 * gauss(signedT, -0.35, 0.22);
+            let basePhi = 1.28 * (1 - frontToSide) + 1.66 * frontToSide;
+            basePhi = basePhi * (1 - sideToBack) + 1.94 * sideToBack;
 
-            const phi = v * hemPhi;
-            const sinP = Math.sin(phi);
-            const cosP = Math.cos(phi);
+            // Gentle handsome V-taper down the center nape
+            basePhi += 0.1 * gauss(Math.PI - absT, 0.0, 0.45);
 
-            const volume =
-                1.095 +
-                0.042 * smoothstep(0.15, 0.72, v) * (1 - 0.35 * smoothstep(0.75, 1.0, v)) +
-                0.014 * Math.cos(theta * 7) * smoothstep(0.25, 0.9, v);
+            const partGroove = gauss(signedT, -0.32, 0.16);
+            const lobeGroove = Math.min(
+                1,
+                0.75 * gauss(signedT, 0.46, 0.14) +
+                    0.7 * gauss(absT, 1.02, 0.15) +
+                    0.6 * gauss(absT, 1.78, 0.18) +
+                    0.55 * gauss(absT, 2.48, 0.18),
+            );
 
-            const idx = ir * stride + is;
-            positions[idx * 3] = Math.sin(theta) * sinP * HEAD_RX * volume;
-            positions[idx * 3 + 1] = cosP * HEAD_RY * volume + 0.012;
-            positions[idx * 3 + 2] = Math.cos(theta) * sinP * HEAD_RZ * volume;
+            const hemPhi = basePhi - 0.16 * partGroove - 0.055 * lobeGroove;
 
-            const shade = THREE.MathUtils.lerp(0.99, 0.81, smoothstep(0.16, 1.0, v));
+            let phi = 0.003 + u * (hemPhi - 0.003);
+            if (isLip) phi = hemPhi + 0.022;
+            if (isInner) phi = Math.max(0.22, hemPhi - 0.085);
+
+            const midBelt = smoothstep(0.1, 0.56, u) * (1 - 0.34 * smoothstep(0.74, 1.0, u));
+            const crownLoft = (1 - smoothstep(0.32, 0.9, u)) * 0.055;
+            const sideFullness =
+                smoothstep(0.45, 1.25, absT) * (1 - smoothstep(1.9, 2.7, absT));
+            const backLoft = smoothstep(1.55, 2.65, absT) * smoothstep(0.16, 0.68, u);
+
+            let scale =
+                1.092 +
+                crownLoft * 0.68 +
+                0.042 * sideFullness * midBelt +
+                0.036 * backLoft;
+            scale -= 0.032 * smoothstep(0.68, 1.0, u);
+
+            const partStrength = smoothstep(0.12, 0.58, u);
+            const lobeStrength = smoothstep(0.28, 0.86, u);
+            scale += 0.014 * (1 - lobeGroove) * lobeStrength;
+            scale -= 0.038 * partGroove * partStrength;
+            scale -= 0.024 * lobeGroove * lobeStrength;
+
+            if (isLip) scale -= 0.034;
+            if (isInner) scale = 0.91;
+
+            const sinPhi = Math.sin(phi);
+            const cosPhi = Math.cos(phi);
+            const x = HEAD_RX * scale * sinPhi * Math.sin(theta);
+            const y = HEAD_RY * scale * cosPhi;
+            const z = HEAD_RZ * scale * sinPhi * Math.cos(theta);
+
+            const idx = i * rowStride + j;
+            positions[idx * 3] = x;
+            positions[idx * 3 + 1] = y;
+            positions[idx * 3 + 2] = z;
+
+            uvs[idx * 2] = j / radialSegs;
+            uvs[idx * 2 + 1] = u;
+
+            const heightGrad = 0.84 + 0.15 * smoothstep(-0.1, 0.21, y);
+            const grooveAO =
+                0.048 * partGroove * partStrength + 0.032 * lobeGroove * lobeStrength;
+            const rimAO = isInner ? 0.13 : isLip ? 0.065 : 0;
+            const shade = THREE.MathUtils.clamp(heightGrad - grooveAO - rimAO, 0.72, 0.99);
+
             colors[idx * 3] = shade;
             colors[idx * 3 + 1] = shade;
             colors[idx * 3 + 2] = shade;
-
-            uvs[idx * 2] = u;
-            uvs[idx * 2 + 1] = v;
         }
     }
 
-    for (let ir = 0; ir < rings; ir++) {
-        for (let is = 0; is < segs; is++) {
-            const a = ir * stride + is;
-            const b = a + 1;
-            const c = a + stride;
-            const d = c + 1;
-            indices.push(a, c, b, b, c, d);
+    for (let i = 0; i < totalRings; i++) {
+        for (let j = 0; j < radialSegs; j++) {
+            const a = i * rowStride + j;
+            const b = (i + 1) * rowStride + j;
+            const c = (i + 1) * rowStride + (j + 1);
+            const d = i * rowStride + (j + 1);
+            indices.push(a, b, d, b, c, d);
         }
     }
 
@@ -159,7 +154,173 @@ function buildTexturedMaleCropCap(): THREE.BufferGeometry {
     geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geo.setIndex(indices);
     geo.computeVertexNormals();
+
+    const norm = geo.getAttribute('normal') as THREE.BufferAttribute;
+    for (let j = 0; j <= radialSegs; j++) {
+        norm.setXYZ(j, 0, 1, 0);
+    }
+    averageSeamNormals(geo, totalRings, radialSegs, 1);
+
     return geo;
+}
+
+/** Soft skull-hugging alpha-faded nape taper beneath the clean undercut rim. */
+function createNapeFadeAlphaTexture(): THREE.CanvasTexture {
+    const w = 64;
+    const h = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    const img = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+        const v = y / (h - 1);
+        const topIn = smoothstep(0.0, 0.25, v);
+        const botOut = 1 - smoothstep(0.45, 0.96, v);
+        const alpha = Math.round(topIn * botOut * 215);
+        for (let x = 0; x < w; x++) {
+            const idx = (y * w + x) * 4;
+            img.data[idx] = alpha;
+            img.data[idx + 1] = alpha;
+            img.data[idx + 2] = alpha;
+            img.data[idx + 3] = 255;
+        }
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+}
+
+function createNapeFadeGeometry(): THREE.BufferGeometry {
+    const radialSegs = 48;
+    const rings = 10;
+    const rowStride = radialSegs + 1;
+    const vertCount = (rings + 1) * rowStride;
+    const positions = new Float32Array(vertCount * 3);
+    const colors = new Float32Array(vertCount * 3);
+    const uvs = new Float32Array(vertCount * 2);
+    const indices: number[] = [];
+
+    for (let i = 0; i <= rings; i++) {
+        const v = i / rings;
+        for (let j = 0; j <= radialSegs; j++) {
+            const u = j / radialSegs;
+            const theta = u * Math.PI * 2;
+            const signedT = theta > Math.PI ? theta - Math.PI * 2 : theta;
+            const absT = Math.abs(signedT);
+
+            // Fade only wraps the sides and back nape
+            const backSide = smoothstep(0.85, 1.55, absT);
+            const phiStart = THREE.MathUtils.lerp(1.42, 1.72, backSide);
+            const phiEnd = THREE.MathUtils.lerp(1.62, 2.38, backSide);
+            const phi = THREE.MathUtils.lerp(phiStart, phiEnd, v);
+            const scale = 1.028 - 0.01 * v;
+
+            const idx = i * rowStride + j;
+            positions[idx * 3] = HEAD_RX * scale * Math.sin(phi) * Math.sin(theta);
+            positions[idx * 3 + 1] = HEAD_RY * scale * Math.cos(phi);
+            positions[idx * 3 + 2] = HEAD_RZ * scale * Math.sin(phi) * Math.cos(theta);
+
+            uvs[idx * 2] = u;
+            uvs[idx * 2 + 1] = v;
+
+            const shade = THREE.MathUtils.lerp(0.84, 0.74, v) * (0.4 + 0.6 * backSide);
+            colors[idx * 3] = shade;
+            colors[idx * 3 + 1] = shade;
+            colors[idx * 3 + 2] = shade;
+        }
+    }
+
+    for (let i = 0; i < rings; i++) {
+        for (let j = 0; j < radialSegs; j++) {
+            const a = i * rowStride + j;
+            const b = (i + 1) * rowStride + j;
+            const c = (i + 1) * rowStride + (j + 1);
+            const d = i * rowStride + (j + 1);
+            indices.push(a, b, d, b, c, d);
+        }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    averageSeamNormals(geo, rings, radialSegs, 0);
+    return geo;
+}
+
+function buildRibbonTube(
+    pts: readonly THREE.Vector3[],
+    segCount: number,
+    radSegs: number,
+    radiusAt: (u: number) => readonly [number, number],
+): THREE.BufferGeometry {
+    const curve = new THREE.CatmullRomCurve3([...pts], false, 'catmullrom', 0.5);
+    const rowStride = radSegs + 1;
+    const vertCount = (segCount + 1) * rowStride;
+    const positions = new Float32Array(vertCount * 3);
+    const uvs = new Float32Array(vertCount * 2);
+    const indices: number[] = [];
+
+    const center = new THREE.Vector3();
+    const tangent = new THREE.Vector3();
+    const outward = new THREE.Vector3();
+    const binormal = new THREE.Vector3();
+
+    for (let i = 0; i <= segCount; i++) {
+        const u = i / segCount;
+        curve.getPoint(u, center);
+        curve.getTangent(u, tangent).normalize();
+
+        outward.copy(center).normalize();
+        outward.addScaledVector(tangent, -outward.dot(tangent)).normalize();
+        binormal.crossVectors(tangent, outward).normalize();
+
+        const [rOut, rHeight] = radiusAt(u);
+        for (let j = 0; j <= radSegs; j++) {
+            const v = (j / radSegs) * Math.PI * 2;
+            const c = Math.cos(v);
+            const s = Math.sin(v);
+            const idx = i * rowStride + j;
+            positions[idx * 3] = center.x + outward.x * c * rOut + binormal.x * s * rHeight;
+            positions[idx * 3 + 1] = center.y + outward.y * c * rOut + binormal.y * s * rHeight;
+            positions[idx * 3 + 2] = center.z + outward.z * c * rOut + binormal.z * s * rHeight;
+            uvs[idx * 2] = j / radSegs;
+            uvs[idx * 2 + 1] = u;
+        }
+    }
+
+    for (let i = 0; i < segCount; i++) {
+        for (let j = 0; j < radSegs; j++) {
+            const a = i * rowStride + j;
+            const b = (i + 1) * rowStride + j;
+            const c = (i + 1) * rowStride + (j + 1);
+            const d = i * rowStride + (j + 1);
+            indices.push(a, b, d, b, c, d);
+        }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+}
+
+function sampleWardenBandPoint(theta: number, bandScale = 1.17, phiOffset = 0): THREE.Vector3 {
+    const absT = Math.abs(theta);
+    const phi =
+        0.92 + 0.14 * smoothstep(0.0, 1.05, absT) + 0.1 * smoothstep(1.2, 2.4, absT) + phiOffset;
+    return new THREE.Vector3(
+        HEAD_RX * bandScale * Math.sin(phi) * Math.sin(theta),
+        HEAD_RY * bandScale * Math.cos(phi),
+        HEAD_RZ * bandScale * Math.sin(phi) * Math.cos(theta),
+    );
 }
 
 function buildCanalCrown(material: THREE.Material): HairStyleBuildResult {
@@ -167,103 +328,264 @@ function buildCanalCrown(material: THREE.Material): HairStyleBuildResult {
     const geos: THREE.BufferGeometry[] = [];
     const mats: THREE.Material[] = [];
 
-    const capGeo = buildTexturedMaleCropCap();
-    geos.push(capGeo);
-    const capMesh = new THREE.Mesh(capGeo, material);
-    capMesh.castShadow = true;
-    capMesh.receiveShadow = true;
-    group.add(capMesh);
+    // 1. Clean sculpted undercut-taper masculine hair shell + swept brow locks (NO back spikes!)
+    const hairParts: THREE.BufferGeometry[] = [createCleanWardenShell()];
 
-    const strandGeos = addAhogeStrands(group, material, MALE_CROWN_STRANDS);
-    geos.push(...strandGeos);
+    hairParts.push(
+        createBlendedLockGeometry(
+            [
+                [-0.045, 0.148, HEAD_RZ * 0.92],
+                [0.022, 0.116, HEAD_RZ * 1.06],
+                [0.095, 0.064, HEAD_RZ * 0.99],
+                [HEAD_RX * 0.9, 0.008, HEAD_RZ * 0.72],
+            ],
+            0.076,
+            0.036,
+            [0.82, 0.98],
+        ),
+        createBlendedLockGeometry(
+            [
+                [-0.012, 0.156, HEAD_RZ * 0.88],
+                [0.068, 0.13, HEAD_RZ * 0.99],
+                [HEAD_RX * 0.86, 0.066, HEAD_RZ * 0.78],
+            ],
+            0.062,
+            0.03,
+            [0.83, 0.99],
+        ),
+        createBlendedLockGeometry(
+            [
+                [-0.056, 0.144, HEAD_RZ * 0.93],
+                [-HEAD_RX * 0.56, 0.096, HEAD_RZ * 1.02],
+                [-HEAD_RX * 0.98, 0.022, HEAD_RZ * 0.72],
+            ],
+            0.062,
+            0.03,
+            [0.81, 0.98],
+        ),
+    );
 
-    // Masculine braided cedar-reed & hammered brass brow circlet with angular spirit-warden crest
-    const cedarBandMat = new THREE.MeshStandardMaterial({
-        color: 0x5c4636,
-        roughness: 0.7,
-        metalness: 0.14,
+    const mergedHairGeo = mergeHairGeometries(hairParts);
+    geos.push(mergedHairGeo);
+    const hairMesh = new THREE.Mesh(mergedHairGeo, material);
+    hairMesh.castShadow = true;
+    hairMesh.receiveShadow = true;
+    group.add(hairMesh);
+
+    // 2. Smooth skull-hugging taper fade along the lower nape
+    const fadeAlphaTex = createNapeFadeAlphaTexture();
+    const fadeMat = material.clone() as THREE.MeshStandardMaterial;
+    fadeMat.transparent = true;
+    fadeMat.depthWrite = false;
+    fadeMat.alphaMap = fadeAlphaTex;
+    fadeMat.polygonOffset = true;
+    fadeMat.polygonOffsetFactor = -1;
+    fadeMat.polygonOffsetUnits = -1;
+    fadeMat.needsUpdate = true;
+    mats.push(fadeMat);
+
+    const fadeGeo = createNapeFadeGeometry();
+    geos.push(fadeGeo);
+    const fadeMesh = new THREE.Mesh(fadeGeo, fadeMat);
+    fadeMesh.receiveShadow = true;
+    group.add(fadeMesh);
+
+    // Subtle single crown cowlick
+    const cowlickGeos = addAhogeStrands(group, material, [
+        {
+            points: [
+                [-0.016, HEAD_RY * 1.08, 0.018],
+                [0.018, HEAD_RY * 1.24, -0.018],
+                [0.056, HEAD_RY * 1.27, -0.062],
+            ],
+            width: 0.028,
+            thickness: 0.014,
+        },
+    ]);
+    geos.push(...cowlickGeos);
+
+    // 3. Regal Sunken Valley Warden Crown (matches Rain-Charm Crown's richness from front AND back)
+    const reedBandMat = new THREE.MeshStandardMaterial({
+        color: 0xa6834c,
+        roughness: 0.62,
+        metalness: 0.16,
     });
-    const brassMat = new THREE.MeshStandardMaterial({
-        color: 0xe6c471,
-        roughness: 0.28,
+    const goldBrassMat = new THREE.MeshStandardMaterial({
+        color: 0xf0d588,
+        emissive: 0x4a3818,
+        emissiveIntensity: 0.24,
+        roughness: 0.26,
         metalness: 0.78,
     });
+    const mossLeafMat = new THREE.MeshStandardMaterial({
+        color: 0x528267,
+        roughness: 0.62,
+    });
+    const ribbonMat = new THREE.MeshStandardMaterial({
+        color: 0x3f685c,
+        roughness: 0.78,
+        side: THREE.DoubleSide,
+    });
     const wispMat = new THREE.MeshStandardMaterial({
-        color: 0xdff8ff,
-        emissive: 0x72dbe6,
-        emissiveIntensity: 1.35,
-        roughness: 0.18,
+        color: 0xe4fdff,
+        emissive: 0x76ecf2,
+        emissiveIntensity: 1.4,
+        roughness: 0.16,
     });
     const wispHaloMat = new THREE.MeshBasicMaterial({
-        color: 0x9ef0f6,
+        color: 0x9ef4fa,
         transparent: true,
-        opacity: 0.3,
+        opacity: 0.36,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
     });
-    mats.push(cedarBandMat, brassMat, wispMat, wispHaloMat);
+    mats.push(reedBandMat, goldBrassMat, mossLeafMat, ribbonMat, wispMat, wispHaloMat);
 
-    const crownGroup = new THREE.Group();
-    crownGroup.position.set(0, 0.102, 0.006);
-    crownGroup.rotation.x = -0.14;
-    group.add(crownGroup);
+    // Full sculpted braided reed & gold-edged circlet wrapping seamlessly around the head
+    const fullBandPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 36; i++) {
+        const theta = -Math.PI + (i / 36) * Math.PI * 2;
+        fullBandPts.push(sampleWardenBandPoint(theta, 1.175));
+    }
+    const baseBandGeo = buildRibbonTube(fullBandPts, 42, 8, (u) => {
+        const front = Math.sin(u * Math.PI);
+        return [0.0085 + 0.004 * front, 0.011 + 0.006 * front];
+    });
+    geos.push(baseBandGeo);
+    const baseBand = new THREE.Mesh(baseBandGeo, reedBandMat);
+    baseBand.castShadow = true;
+    group.add(baseBand);
 
-    const bandGeo = new THREE.TorusGeometry(0.206, 0.014, 8, 28);
-    bandGeo.rotateX(Math.PI / 2);
-    const trimGeo = new THREE.TorusGeometry(0.209, 0.006, 6, 28);
-    trimGeo.rotateX(Math.PI / 2);
-    geos.push(bandGeo, trimGeo);
+    // Elevated sweeping gold Warden Diadem Arch rising proudly above the front crown
+    const archPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 26; i++) {
+        const t = i / 26;
+        const theta = THREE.MathUtils.lerp(-1.05, 1.05, t);
+        const rise = Math.pow(Math.sin(t * Math.PI), 1.35);
+        archPts.push(sampleWardenBandPoint(theta, 1.19 + 0.055 * rise, -0.34 * rise));
+    }
+    const archGeo = buildRibbonTube(archPts, 32, 8, (u) => {
+        const front = Math.sin(u * Math.PI);
+        return [0.0055 + 0.0045 * front, 0.0065 + 0.0075 * front];
+    });
+    geos.push(archGeo);
+    const archMesh = new THREE.Mesh(archGeo, goldBrassMat);
+    archMesh.castShadow = true;
+    group.add(archMesh);
 
-    const band = new THREE.Mesh(bandGeo, cedarBandMat);
-    band.scale.set(0.97, 1.0, 1.06);
-    band.castShadow = true;
-    crownGroup.add(band);
-
-    const upperTrim = new THREE.Mesh(trimGeo, brassMat);
-    upperTrim.position.y = 0.009;
-    upperTrim.scale.set(0.97, 1.0, 1.06);
-    const lowerTrim = new THREE.Mesh(trimGeo, brassMat);
-    lowerTrim.position.y = -0.009;
-    lowerTrim.scale.set(0.97, 1.0, 1.06);
-    crownGroup.add(upperTrim, lowerTrim);
-
-    // Angular twin brass temple horns / crest prongs rising from the front-center
-    const prongGeo = new THREE.CylinderGeometry(0.004, 0.011, 0.095, 6);
-    geos.push(prongGeo);
+    // Sweeping twin reed-blade gold wings curving upward on either side of the peak (bold silhouette from rear!)
     for (const side of [-1, 1] as const) {
-        const prong = new THREE.Mesh(prongGeo, brassMat);
-        prong.position.set(side * 0.044, 0.048, 0.214);
-        prong.rotation.z = side * -0.42;
-        prong.rotation.x = -0.12;
-        prong.castShadow = true;
-        crownGroup.add(prong);
+        const wingPts = [
+            sampleWardenBandPoint(side * 0.92, 1.185, -0.02),
+            sampleWardenBandPoint(side * 0.58, 1.225, -0.22),
+            sampleWardenBandPoint(side * 0.3, 1.27, -0.44),
+            sampleWardenBandPoint(side * 0.16, 1.295, -0.56),
+        ];
+        const wingGeo = buildRibbonTube(wingPts, 18, 6, (u) => {
+            const taper = Math.sin(Math.min(1, u * 1.15) * Math.PI * 0.82);
+            return [0.004 + 0.0045 * taper, 0.004 + 0.006 * taper];
+        });
+        geos.push(wingGeo);
+        const wing = new THREE.Mesh(wingGeo, goldBrassMat);
+        wing.castShadow = true;
+        group.add(wing);
+
+        // Tall sculptural reed-antler prong flanking the floating soul-wisp
+        const antlerPts = [
+            sampleWardenBandPoint(side * 0.24, 1.225, -0.28),
+            sampleWardenBandPoint(side * 0.19, 1.29, -0.46),
+            sampleWardenBandPoint(side * 0.11, 1.38, -0.62),
+        ];
+        const antlerGeo = buildRibbonTube(antlerPts, 14, 6, (u) => {
+            const s = 1 - u * 0.65;
+            return [0.0065 * s, 0.0065 * s];
+        });
+        geos.push(antlerGeo);
+        const antler = new THREE.Mesh(antlerGeo, goldBrassMat);
+        antler.castShadow = true;
+        group.add(antler);
     }
 
-    // Hammered brass brow plate + inset glowing soul-wisp diamond
-    const plateGeo = new THREE.OctahedronGeometry(0.028, 0);
-    const gemGeo = new THREE.OctahedronGeometry(0.017, 0);
-    const haloGeo = new THREE.SphereGeometry(0.036, 10, 8);
-    geos.push(plateGeo, gemGeo, haloGeo);
+    // Floating luminous soul-wisp diamond & soft halo seated high at the crown apex (clearly visible from behind!)
+    const peakPt = sampleWardenBandPoint(0, 1.24, -0.34);
+    const wispGeo = new THREE.OctahedronGeometry(0.028, 0);
+    wispGeo.scale(0.82, 1.48, 0.82);
+    const wispHaloGeo = new THREE.SphereGeometry(0.048, 12, 10);
+    const gemGeo = new THREE.OctahedronGeometry(0.013, 0);
+    gemGeo.scale(0.84, 1.28, 0.68);
+    geos.push(wispGeo, wispHaloGeo, gemGeo);
 
-    const plate = new THREE.Mesh(plateGeo, brassMat);
-    plate.position.set(0, 0.018, 0.22);
-    plate.scale.set(1.15, 1.35, 0.38);
-    crownGroup.add(plate);
+    const wisp = new THREE.Mesh(wispGeo, wispMat);
+    wisp.position.set(0, peakPt.y + 0.072, peakPt.z - 0.008);
+    group.add(wisp);
 
-    const gem = new THREE.Mesh(gemGeo, wispMat);
-    gem.position.set(0, 0.022, 0.228);
-    gem.scale.set(0.85, 1.25, 0.55);
-    crownGroup.add(gem);
+    const wispHalo = new THREE.Mesh(wispHaloGeo, wispHaloMat);
+    wispHalo.position.copy(wisp.position);
+    group.add(wispHalo);
 
-    const halo = new THREE.Mesh(haloGeo, wispHaloMat);
-    halo.position.copy(gem.position);
-    crownGroup.add(halo);
+    // Glowing temple & brow accent gems + mossy valley willow-leaf clusters around the circlet
+    const browGem = new THREE.Mesh(gemGeo, wispMat);
+    browGem.position.copy(sampleWardenBandPoint(0, 1.195, 0.02));
+    browGem.scale.setScalar(1.18);
+    group.add(browGem);
+
+    const leafGeo = new THREE.SphereGeometry(0.022, 8, 6);
+    const rivetGeo = new THREE.SphereGeometry(0.0095, 8, 6);
+    geos.push(leafGeo, rivetGeo);
+
+    for (const side of [-1, 1] as const) {
+        const templePt = sampleWardenBandPoint(side * 0.92, 1.19, 0);
+        const templeGem = new THREE.Mesh(gemGeo, wispMat);
+        templeGem.position.copy(templePt);
+        templeGem.rotation.z = -side * 0.4;
+        group.add(templeGem);
+
+        for (const a of [0.65, 1.45, 2.25]) {
+            const pt = sampleWardenBandPoint(side * a, 1.185, -0.02);
+            const leaf = new THREE.Mesh(leafGeo, mossLeafMat);
+            leaf.position.copy(pt);
+            leaf.scale.set(0.45, 0.3, 1.55);
+            leaf.rotation.y = side * a + side * 0.45;
+            leaf.rotation.x = -0.22;
+            group.add(leaf);
+        }
+    }
+
+    // Ceremonial rear brass clasp & twin short fluttering valley-moss spirit ribbons (gorgeous rear silhouette!)
+    const rearPt = sampleWardenBandPoint(Math.PI, 1.185, 0.02);
+    const rearClasp = new THREE.Mesh(rivetGeo, goldBrassMat);
+    rearClasp.position.copy(rearPt);
+    rearClasp.scale.set(2.1, 1.4, 1.1);
+    group.add(rearClasp);
+
+    const rearGem = new THREE.Mesh(gemGeo, wispMat);
+    rearGem.position.set(rearPt.x, rearPt.y, rearPt.z - 0.01);
+    rearGem.scale.setScalar(0.85);
+    group.add(rearGem);
+
+    const ribbonGeo = new THREE.BoxGeometry(0.024, 0.125, 0.005);
+    const tipBrassGeo = new THREE.BoxGeometry(0.026, 0.016, 0.007);
+    geos.push(ribbonGeo, tipBrassGeo);
+
+    for (const side of [-1, 1] as const) {
+        const ribGroup = new THREE.Group();
+        ribGroup.position.set(side * 0.016, rearPt.y - 0.008, rearPt.z - 0.008);
+        ribGroup.rotation.set(0.28, 0, side * 0.24);
+        group.add(ribGroup);
+
+        const strip = new THREE.Mesh(ribbonGeo, ribbonMat);
+        strip.position.y = -0.062;
+        const tip = new THREE.Mesh(tipBrassGeo, goldBrassMat);
+        tip.position.y = -0.122;
+        ribGroup.add(strip, tip);
+    }
 
     return {
         group,
         dispose(): void {
             for (const g of geos) g.dispose();
             for (const m of mats) m.dispose();
+            fadeAlphaTex.dispose();
         },
     };
 }
@@ -271,7 +593,7 @@ function buildCanalCrown(material: THREE.Material): HairStyleBuildResult {
 export const hairStyle: HairStyleDefinition = {
     id: 'canalCrown',
     label: 'Canal Crown',
-    description: 'Windswept textured crop crowned with a cedar-and-brass warden circlet and wisp crest',
+    description: 'Clean swept undercut topped with a winged reed-and-gold warden crown and floating wisp',
     order: 31,
     build: buildCanalCrown,
 };

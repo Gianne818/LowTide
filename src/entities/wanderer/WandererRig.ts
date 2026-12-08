@@ -512,22 +512,22 @@ export class WandererRig {
         this.mats.push(reedUpperMat, reedLowerMat, valleyCordMat, valleyTasselMat, valleyLanternMat);
 
         const reedTierUpperGeo = createPleatedCloakGeometry(
-            0.205,
-            0.315,
-            0.165,
-            -Math.PI * 0.72,
-            Math.PI * 1.44,
-            0.022,
+            0.242,
+            0.286,
+            0.145,
+            -Math.PI * 0.56,
+            Math.PI * 1.12,
+            0.016,
         );
         const reedTierLowerGeo = createPleatedCloakGeometry(
-            0.245,
-            0.355,
-            0.16,
-            -Math.PI * 0.68,
-            Math.PI * 1.36,
-            0.026,
+            0.268,
+            0.314,
+            0.14,
+            -Math.PI * 0.56,
+            Math.PI * 1.12,
+            0.018,
         );
-        const reedCollarGeo = new THREE.TorusGeometry(0.205, 0.018, 8, 22);
+        const reedCollarGeo = new THREE.TorusGeometry(0.198, 0.016, 8, 22);
         const claspPinGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.085, 8);
         claspPinGeo.rotateZ(Math.PI / 2);
         const charmBeadGeo = new THREE.OctahedronGeometry(0.024, 1);
@@ -542,13 +542,13 @@ export class WandererRig {
         );
 
         const reedUpper = new THREE.Mesh(reedTierUpperGeo, reedUpperMat);
-        reedUpper.position.set(0, -0.075, -0.018);
+        reedUpper.position.set(0, -0.078, -0.025);
         reedUpper.rotation.y = Math.PI;
         reedUpper.castShadow = true;
         this.valleyCloakExtras.add(reedUpper);
 
         const reedLower = new THREE.Mesh(reedTierLowerGeo, reedLowerMat);
-        reedLower.position.set(0, -0.155, -0.024);
+        reedLower.position.set(0, -0.158, -0.025);
         reedLower.rotation.y = Math.PI;
         reedLower.castShadow = true;
         this.valleyCloakExtras.add(reedLower);

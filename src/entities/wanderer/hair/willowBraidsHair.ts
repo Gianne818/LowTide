@@ -1,48 +1,13 @@
 import * as THREE from 'three';
 import {
-    addAhogeStrands,
-    type AhogeSpec,
+    createBlendedLockGeometry,
+    createSculptedHairShell,
+    mergeHairGeometries,
+    WANDERER_HEAD_RX as HEAD_RX,
+    WANDERER_HEAD_RZ as HEAD_RZ,
     type HairStyleBuildResult,
     type HairStyleDefinition,
 } from './HairStyle';
-
-const HEAD_RX = 0.18236;
-const HEAD_RY = 0.1786;
-const HEAD_RZ = 0.1974;
-
-const BANG_STRANDS: readonly AhogeSpec[] = [
-    // Soft middle-parted bangs sweeping gently past the brows
-    {
-        points: [
-            [0.01, 0.135, HEAD_RZ * 0.96],
-            [HEAD_RX * 0.42, 0.105, HEAD_RZ * 1.02],
-            [HEAD_RX * 0.84, 0.036, HEAD_RZ * 0.86],
-            [HEAD_RX * 1.01, -0.045, HEAD_RZ * 0.56],
-        ],
-        width: 0.052,
-        thickness: 0.024,
-    },
-    {
-        points: [
-            [-0.01, 0.135, HEAD_RZ * 0.96],
-            [-HEAD_RX * 0.42, 0.105, HEAD_RZ * 1.02],
-            [-HEAD_RX * 0.84, 0.036, HEAD_RZ * 0.86],
-            [-HEAD_RX * 1.01, -0.045, HEAD_RZ * 0.56],
-        ],
-        width: 0.052,
-        thickness: 0.024,
-    },
-    // Soft small center wisp
-    {
-        points: [
-            [0.0, 0.145, HEAD_RZ * 0.95],
-            [0.016, 0.095, HEAD_RZ * 1.04],
-            [0.008, 0.045, HEAD_RZ * 1.02],
-        ],
-        width: 0.024,
-        thickness: 0.013,
-    },
-];
 
 function smoothstep(e0: number, e1: number, x: number): number {
     const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
@@ -69,83 +34,72 @@ function paintGrayscale(geo: THREE.BufferGeometry, minY: number, maxY: number): 
     return geo;
 }
 
-function buildPartedCrownCap(): THREE.BufferGeometry {
-    const rings = 20;
-    const segs = 36;
-    const stride = segs + 1;
-    const vertCount = (rings + 1) * stride;
-    const positions = new Float32Array(vertCount * 3);
-    const colors = new Float32Array(vertCount * 3);
-    const uvs = new Float32Array(vertCount * 2);
-    const indices: number[] = [];
-
-    for (let ir = 0; ir <= rings; ir++) {
-        const v = ir / rings;
-        for (let is = 0; is <= segs; is++) {
-            const u = is / segs;
-            const theta = u * Math.PI * 2;
-            const signedT = Math.atan2(Math.sin(theta), Math.cos(theta));
-            const absT = Math.abs(signedT);
-
-            const frontToSide = smoothstep(0.25, 1.15, absT);
-            const sideToBack = smoothstep(1.15, 2.05, absT);
-            let hemPhi = 1.22 + 0.56 * frontToSide + 0.54 * sideToBack;
-            const partGroove = gauss(absT, 0.0, 0.14) + 0.65 * gauss(Math.PI - absT, 0.0, 0.16);
-            hemPhi -= 0.15 * gauss(absT, 0.0, 0.15);
-
-            const phi = v * hemPhi;
-            const sinP = Math.sin(phi);
-            const cosP = Math.cos(phi);
-            const shell = 1.08 + 0.028 * smoothstep(0.2, 0.9, v) - 0.025 * partGroove * smoothstep(0.1, 0.85, v);
-
-            const idx = ir * stride + is;
-            positions[idx * 3] = Math.sin(theta) * sinP * HEAD_RX * shell;
-            positions[idx * 3 + 1] = cosP * HEAD_RY * shell + 0.008;
-            positions[idx * 3 + 2] = Math.cos(theta) * sinP * HEAD_RZ * shell;
-
-            const shade = THREE.MathUtils.lerp(0.98, 0.83, smoothstep(0.15, 1.0, v)) - 0.045 * partGroove;
-            colors[idx * 3] = shade;
-            colors[idx * 3 + 1] = shade;
-            colors[idx * 3 + 2] = shade;
-
-            uvs[idx * 2] = u;
-            uvs[idx * 2 + 1] = v;
-        }
-    }
-
-    for (let ir = 0; ir < rings; ir++) {
-        for (let is = 0; is < segs; is++) {
-            const a = ir * stride + is;
-            const b = a + 1;
-            const c = a + stride;
-            const d = c + 1;
-            indices.push(a, c, b, b, c, d);
-        }
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    return geo;
-}
-
 function buildWillowBraids(material: THREE.Material): HairStyleBuildResult {
     const group = new THREE.Group();
     const geos: THREE.BufferGeometry[] = [];
     const mats: THREE.Material[] = [];
 
-    const capGeo = buildPartedCrownCap();
-    geos.push(capGeo);
-    const capMesh = new THREE.Mesh(capGeo, material);
-    capMesh.castShadow = true;
-    capMesh.receiveShadow = true;
-    group.add(capMesh);
+    const hairParts: THREE.BufferGeometry[] = [];
 
-    const strandGeos = addAhogeStrands(group, material, BANG_STRANDS);
-    geos.push(...strandGeos);
+    // 1. Thick sculpted middle-parted crown shell with back center part
+    hairParts.push(
+        createSculptedHairShell({
+            baseScale: 1.092,
+            sideFullnessGain: 0.036,
+            backLoftGain: 0.028,
+            sampleHairline: (_signedT, absT) => {
+                const frontToSide = smoothstep(0.25, 1.15, absT);
+                const sideToBack = smoothstep(1.2, 2.05, absT);
+                let hemPhi = 1.24 + 0.56 * frontToSide + 0.4 * sideToBack;
+
+                const partGroove = gauss(absT, 0.0, 0.15) + 0.7 * gauss(Math.PI - absT, 0.0, 0.18);
+                const lobeGroove = Math.min(
+                    1,
+                    0.7 * gauss(absT, 0.62, 0.14) +
+                        0.6 * gauss(absT, 1.38, 0.16) +
+                        0.5 * gauss(absT, 2.28, 0.18),
+                );
+                hemPhi -= 0.15 * gauss(absT, 0.0, 0.15) + 0.04 * lobeGroove;
+                return { hemPhi, partGroove, lobeGroove };
+            },
+        }),
+    );
+
+    // 2. Soft middle-parted bangs sweeping gently past the brows
+    for (const side of [-1, 1] as const) {
+        hairParts.push(
+            createBlendedLockGeometry(
+                [
+                    [side * 0.012, 0.135, HEAD_RZ * 0.95],
+                    [side * HEAD_RX * 0.44, 0.1, HEAD_RZ * 1.04],
+                    [side * HEAD_RX * 0.86, 0.03, HEAD_RZ * 0.86],
+                    [side * HEAD_RX * 1.04, -0.055, HEAD_RZ * 0.54],
+                ],
+                0.068,
+                0.032,
+                [0.8, 0.98],
+            ),
+        );
+    }
+    hairParts.push(
+        createBlendedLockGeometry(
+            [
+                [0.0, 0.145, HEAD_RZ * 0.94],
+                [0.016, 0.095, HEAD_RZ * 1.05],
+                [0.008, 0.04, HEAD_RZ * 1.03],
+            ],
+            0.036,
+            0.018,
+            [0.82, 0.99],
+        ),
+    );
+
+    const mergedHairGeo = mergeHairGeometries(hairParts);
+    geos.push(mergedHairGeo);
+    const hairMesh = new THREE.Mesh(mergedHairGeo, material);
+    hairMesh.castShadow = true;
+    hairMesh.receiveShadow = true;
+    group.add(hairMesh);
 
     const cordMat = new THREE.MeshStandardMaterial({
         color: 0xc95b42,
@@ -158,7 +112,7 @@ function buildWillowBraids(material: THREE.Material): HairStyleBuildResult {
     });
     mats.push(cordMat, brassMat);
 
-    // Sculpted chunky low twin braids draping forward over the shoulders
+    // 3. Sculpted chunky low twin braids draping forward over the shoulders
     const beadGeo = paintGrayscale(new THREE.SphereGeometry(0.044, 12, 10), -0.05, 0.05);
     const tipGeo = paintGrayscale(new THREE.CylinderGeometry(0.022, 0.005, 0.075, 10), -0.04, 0.04);
     const wrapGeo = new THREE.TorusGeometry(0.028, 0.008, 8, 16);
@@ -180,7 +134,6 @@ function buildWillowBraids(material: THREE.Material): HairStyleBuildResult {
             const pt = curve.getPoint(t);
             const tan = curve.getTangent(t);
             const scale = THREE.MathUtils.lerp(1.06, 0.66, t);
-            // Alternating slight crisscross offset evokes woven plaiting
             const weaveOffset = (i % 2 === 0 ? 1 : -1) * 0.008 * side;
 
             const seg = new THREE.Mesh(beadGeo, material);
@@ -192,7 +145,6 @@ function buildWillowBraids(material: THREE.Material): HairStyleBuildResult {
             group.add(seg);
         }
 
-        // Terracotta cord tie & brass collar near the braid tail
         const tiePt = curve.getPoint(0.84);
         const tieTan = curve.getTangent(0.84);
         const tieQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), tieTan);
@@ -209,7 +161,6 @@ function buildWillowBraids(material: THREE.Material): HairStyleBuildResult {
         brass.rotateX(Math.PI / 2);
         group.add(brass);
 
-        // Tapered hair tassel tip below the cord
         const tipPt = curve.getPoint(1.0);
         const tipTan = curve.getTangent(1.0);
         const tip = new THREE.Mesh(tipGeo, material);
