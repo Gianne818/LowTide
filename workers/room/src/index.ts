@@ -6,6 +6,8 @@ export interface Env {
     SUPABASE_ANON_KEY?: string;
     DEV_ALLOW_GUEST?: string;
     ALLOWED_ORIGINS?: string;
+    CF_TURN_TOKEN_ID?: string;
+    CF_TURN_API_TOKEN?: string;
 }
 
 const MAX_PLAYERS = 6;
@@ -77,6 +79,45 @@ export default {
 
         if (url.pathname === '/health') {
             return Response.json({ ok: true, maxPlayers: MAX_PLAYERS });
+        }
+
+        if (url.pathname === '/turn-credentials') {
+            const origin = request.headers.get('Origin') ?? '*';
+            const corsHeaders: Record<string, string> = {
+                'Access-Control-Allow-Origin': isOriginAllowed(request, env) ? origin : '*',
+                'Access-Control-Allow-Methods': 'GET, OPTIONS',
+                'Access-Control-Allow-Headers': 'Content-Type',
+                'Cache-Control': 'no-store',
+            };
+            if (request.method === 'OPTIONS') {
+                return new Response(null, { status: 204, headers: corsHeaders });
+            }
+            if (!env.CF_TURN_TOKEN_ID || !env.CF_TURN_API_TOKEN) {
+                return Response.json({ iceServers: [] }, { headers: corsHeaders });
+            }
+            try {
+                const turnRes = await fetch(
+                    `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.CF_TURN_TOKEN_ID)}/credentials/generate-ice-servers`,
+                    {
+                        method: 'POST',
+                        headers: {
+                            Authorization: `Bearer ${env.CF_TURN_API_TOKEN}`,
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ ttl: 3600 }),
+                    },
+                );
+                if (!turnRes.ok) {
+                    return Response.json({ iceServers: [] }, { headers: corsHeaders });
+                }
+                const payload = (await turnRes.json()) as { iceServers?: unknown };
+                return Response.json(
+                    { iceServers: Array.isArray(payload.iceServers) ? payload.iceServers : [] },
+                    { headers: corsHeaders },
+                );
+            } catch {
+                return Response.json({ iceServers: [] }, { headers: corsHeaders });
+            }
         }
 
         const match = /^\/room\/([a-zA-Z0-9_-]{1,32})$/.exec(url.pathname);

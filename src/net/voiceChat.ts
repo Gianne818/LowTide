@@ -9,12 +9,14 @@ export interface VoiceRoomMemberInfo {
     readonly userId: string;
     readonly displayName: string;
     readonly speaking: boolean;
+    readonly connectionState: 'self' | 'connecting' | 'connected' | 'failed';
 }
 
 export interface VoiceChatCallbacks {
     readonly onSendSignal: (toUserId: string, signal: VoiceSignal) => void;
     readonly onRoomStateChange?: () => void;
     readonly onError?: (message: string) => void;
+    readonly getTurnEndpointUrl?: () => string | null;
 }
 
 export function isVoiceSignal(signal: unknown): signal is VoiceSignal {
@@ -29,10 +31,11 @@ export function isVoiceSignal(signal: unknown): signal is VoiceSignal {
     );
 }
 
-function buildRtcConfig(): RTCConfiguration {
+function buildBaseIceServers(): RTCIceServer[] {
     const iceServers: RTCIceServer[] = [
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
     ];
     const turnUrlsRaw = (import.meta.env.VITE_TURN_URLS ?? '').trim();
     if (turnUrlsRaw) {
@@ -50,12 +53,13 @@ function buildRtcConfig(): RTCConfiguration {
             });
         }
     }
-    return { iceServers };
+    return iceServers;
 }
 
-const RTC_CONFIG: RTCConfiguration = buildRtcConfig();
 const SPEAKING_RMS_THRESHOLD = 0.035;
-const MAX_EARLY_ICE = 32;
+const MAX_EARLY_ICE = 48;
+const EARLY_SIGNAL_TTL_MS = 10_000;
+const TURN_CACHE_TTL_MS = 10 * 60 * 1000;
 
 interface VoicePeer {
     readonly pc: RTCPeerConnection;
@@ -63,8 +67,15 @@ interface VoicePeer {
     audioSender: RTCRtpSender | null;
     readonly pendingIce: RTCIceCandidateInit[];
     remoteDescSet: boolean;
+    iceRestarted: boolean;
+    state: 'connecting' | 'connected' | 'failed';
     source: MediaStreamAudioSourceNode | null;
     analyser: AnalyserNode | null;
+}
+
+interface EarlyOfferEntry {
+    readonly sdp: RTCSessionDescriptionInit;
+    readonly receivedAt: number;
 }
 
 export class VoiceChatManager {
@@ -79,9 +90,15 @@ export class VoiceChatManager {
     private readonly roomMembers = new Map<string, string>();
     private readonly peers = new Map<string, VoicePeer>();
     private readonly earlyIce = new Map<string, RTCIceCandidateInit[]>();
+    private readonly earlyOffers = new Map<string, EarlyOfferEntry>();
     private readonly speakingIds = new Set<string>();
     private meterTimer: number | null = null;
     private meterBuf: Uint8Array<ArrayBuffer> | null = null;
+    private cachedRtcConfig: RTCConfiguration = { iceServers: buildBaseIceServers() };
+    private turnFetchedAt = 0;
+    private turnFetchInFlight: Promise<void> | null = null;
+    private playbackUnlockBound = false;
+    private natWarningShown = false;
 
     constructor(callbacks: VoiceChatCallbacks) {
         this.callbacks = callbacks;
@@ -106,13 +123,28 @@ export class VoiceChatManager {
     public getMembers(): VoiceRoomMemberInfo[] {
         const out: VoiceRoomMemberInfo[] = [];
         for (const [userId, displayName] of this.roomMembers.entries()) {
+            const isSelf = userId === this.selfUserId;
+            const peer = this.peers.get(userId);
             out.push({
                 userId,
                 displayName,
                 speaking: this.speakingIds.has(userId),
+                connectionState: isSelf ? 'self' : (peer?.state ?? 'connecting'),
             });
         }
         return out;
+    }
+
+    public getConnectionSummary(): 'connecting' | 'connected' | 'failed' {
+        let anyConnecting = false;
+        let anyConnected = false;
+        for (const peer of this.peers.values()) {
+            if (peer.state === 'connected') anyConnected = true;
+            else if (peer.state === 'connecting') anyConnecting = true;
+        }
+        if (anyConnected) return 'connected';
+        if (anyConnecting || this.peers.size === 0) return 'connecting';
+        return 'failed';
     }
 
     public async setMuted(muted: boolean): Promise<boolean> {
@@ -175,8 +207,41 @@ export class VoiceChatManager {
      */
     public async prepareMic(): Promise<boolean> {
         this.unlockAudioContext();
+        void this.refreshIceConfig();
         const stream = await this.ensureMic();
         return Boolean(stream);
+    }
+
+    private async refreshIceConfig(): Promise<void> {
+        const endpoint = this.callbacks.getTurnEndpointUrl?.();
+        if (!endpoint) return;
+        const now = Date.now();
+        if (now - this.turnFetchedAt < TURN_CACHE_TTL_MS) return;
+        if (this.turnFetchInFlight) {
+            await this.turnFetchInFlight;
+            return;
+        }
+        this.turnFetchInFlight = (async () => {
+            try {
+                const res = await fetch(endpoint, { method: 'GET' });
+                if (!res.ok) return;
+                const data = (await res.json()) as { iceServers?: unknown };
+                const extra = Array.isArray(data.iceServers)
+                    ? (data.iceServers as RTCIceServer[])
+                    : [];
+                if (extra.length > 0) {
+                    this.cachedRtcConfig = {
+                        iceServers: [...buildBaseIceServers(), ...extra],
+                    };
+                }
+                this.turnFetchedAt = Date.now();
+            } catch {
+                // Keep base STUN/env TURN servers on error
+            } finally {
+                this.turnFetchInFlight = null;
+            }
+        })();
+        await this.turnFetchInFlight;
     }
 
     public async syncRoomMembers(
@@ -191,6 +256,7 @@ export class VoiceChatManager {
 
         this.selfUserId = selfUserId;
         this.voiceRoomId = voiceRoomId;
+        this.natWarningShown = false;
         this.roomMembers.clear();
         for (const m of members) {
             this.roomMembers.set(m.userId, m.displayName || 'Friend');
@@ -202,6 +268,8 @@ export class VoiceChatManager {
                 this.closePeer(peerId);
             }
         }
+
+        await this.refreshIceConfig();
 
         let stream: MediaStream | null = null;
         if (!this.muted) {
@@ -217,8 +285,22 @@ export class VoiceChatManager {
         }
         this.startMeterLoop();
 
+        const now = Date.now();
         for (const m of members) {
             if (m.userId === selfUserId) continue;
+
+            // If an offer arrived right before voice_room_state, accept it now instead of dropping it
+            const bufferedOffer = this.earlyOffers.get(m.userId);
+            if (bufferedOffer && now - bufferedOffer.receivedAt < EARLY_SIGNAL_TTL_MS) {
+                this.earlyOffers.delete(m.userId);
+                await this.handleSignal(
+                    m.userId,
+                    { channel: 'voice', kind: 'offer', sdp: bufferedOffer.sdp },
+                    true,
+                );
+                continue;
+            }
+
             if (this.peers.has(m.userId)) continue;
 
             const peer = this.createPeer(m.userId, stream);
@@ -252,9 +334,11 @@ export class VoiceChatManager {
         }
         this.roomMembers.clear();
         this.earlyIce.clear();
+        this.earlyOffers.clear();
         this.speakingIds.clear();
         this.voiceRoomId = null;
         this.muted = false;
+        this.natWarningShown = false;
         this.stopMeterLoop();
         this.stopMic();
         if (this.audioCtx && this.audioCtx.state === 'running') {
@@ -266,7 +350,21 @@ export class VoiceChatManager {
     }
 
     public async handleSignal(fromUserId: string, signal: unknown, allowed: boolean): Promise<void> {
-        if (!allowed || !isVoiceSignal(signal)) return;
+        if (!isVoiceSignal(signal)) return;
+
+        // Buffer early offer/ICE signals that race slightly ahead of voice_room_state
+        if (!allowed) {
+            if (signal.kind === 'offer' && signal.sdp) {
+                this.earlyOffers.set(fromUserId, { sdp: signal.sdp, receivedAt: Date.now() });
+            } else if (signal.kind === 'ice' && signal.candidate) {
+                const q = this.earlyIce.get(fromUserId) ?? [];
+                if (q.length < MAX_EARLY_ICE) {
+                    q.push(signal.candidate);
+                    this.earlyIce.set(fromUserId, q);
+                }
+            }
+            return;
+        }
 
         if (signal.kind === 'hangup') {
             this.closePeer(fromUserId);
@@ -293,21 +391,31 @@ export class VoiceChatManager {
         }
 
         if (signal.kind === 'offer' && signal.sdp) {
+            await this.refreshIceConfig();
             let stream: MediaStream | null = null;
             if (!this.muted) {
                 stream = await this.ensureMic();
                 if (!stream) return;
                 this.attachLocalAnalyser(stream);
             }
-            const existing = this.peers.get(fromUserId);
-            if (existing) {
-                // If glare occurs despite tie-break, polite peer (larger ID) resets to accept remote offer
-                if (this.selfUserId && this.selfUserId < fromUserId && existing.pc.signalingState === 'have-local-offer') {
+            let peer = this.peers.get(fromUserId);
+            if (peer) {
+                // If glare occurs despite tie-break, impolite peer (smaller ID) keeps its local offer
+                if (
+                    this.selfUserId &&
+                    this.selfUserId < fromUserId &&
+                    peer.pc.signalingState === 'have-local-offer'
+                ) {
                     return;
                 }
-                this.closePeer(fromUserId);
+                if (peer.pc.signalingState !== 'stable') {
+                    this.closePeer(fromUserId);
+                    peer = undefined;
+                }
             }
-            const peer = this.createPeer(fromUserId, stream);
+            if (!peer) {
+                peer = this.createPeer(fromUserId, stream);
+            }
             try {
                 await peer.pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
                 peer.remoteDescSet = true;
@@ -504,10 +612,24 @@ export class VoiceChatManager {
         this.localStream = null;
     }
 
+    private bindPlaybackResumeGesture(): void {
+        if (this.playbackUnlockBound) return;
+        this.playbackUnlockBound = true;
+        const resume = (): void => {
+            this.playbackUnlockBound = false;
+            this.unlockAudioContext();
+            for (const peer of this.peers.values()) {
+                void peer.audioEl.play().catch(() => {});
+            }
+        };
+        window.addEventListener('pointerdown', resume, { once: true });
+        window.addEventListener('keydown', resume, { once: true });
+    }
+
     private createPeer(peerUserId: string, stream: MediaStream | null): VoicePeer {
         this.closePeer(peerUserId);
 
-        const pc = new RTCPeerConnection(RTC_CONFIG);
+        const pc = new RTCPeerConnection(this.cachedRtcConfig);
         const audioEl = document.createElement('audio');
         audioEl.autoplay = true;
         audioEl.setAttribute('playsinline', 'true');
@@ -530,14 +652,23 @@ export class VoiceChatManager {
             audioSender,
             pendingIce: [],
             remoteDescSet: false,
+            iceRestarted: false,
+            state: 'connecting',
             source: null,
             analyser: null,
+        };
+
+        const tryPlayRemote = (): void => {
+            void audioEl.play().catch(() => {
+                this.bindPlaybackResumeGesture();
+                this.callbacks.onError?.('Tap anywhere to enable voice playback');
+            });
         };
 
         pc.ontrack = (ev) => {
             const remoteStream = ev.streams[0] ?? new MediaStream([ev.track]);
             audioEl.srcObject = remoteStream;
-            void audioEl.play().catch(() => {});
+            tryPlayRemote();
             this.attachRemoteAnalyser(peer, remoteStream);
         };
 
@@ -551,15 +682,50 @@ export class VoiceChatManager {
             }
         };
 
-        pc.onconnectionstatechange = () => {
-            if (pc.connectionState === 'connected') {
-                void audioEl.play().catch(() => {});
+        const handleConnectionCheck = (): void => {
+            const conn = pc.connectionState;
+            const ice = pc.iceConnectionState;
+            if (conn === 'connected' || ice === 'connected' || ice === 'completed') {
+                peer.state = 'connected';
+                tryPlayRemote();
                 this.callbacks.onRoomStateChange?.();
-            } else if (pc.connectionState === 'failed') {
-                this.closePeer(peerUserId);
+                return;
+            }
+            if (conn === 'failed' || ice === 'failed') {
+                // Attempt one automatic ICE restart from the offerer before reporting failure
+                if (this.selfUserId && this.selfUserId < peerUserId && !peer.iceRestarted) {
+                    peer.iceRestarted = true;
+                    peer.state = 'connecting';
+                    void (async () => {
+                        try {
+                            const offer = await pc.createOffer({ iceRestart: true });
+                            await pc.setLocalDescription(offer);
+                            this.callbacks.onSendSignal(peerUserId, {
+                                channel: 'voice',
+                                kind: 'offer',
+                                sdp: offer,
+                            });
+                        } catch {
+                            peer.state = 'failed';
+                            this.callbacks.onRoomStateChange?.();
+                        }
+                    })();
+                    this.callbacks.onRoomStateChange?.();
+                    return;
+                }
+                peer.state = 'failed';
                 this.callbacks.onRoomStateChange?.();
+                if (!this.natWarningShown) {
+                    this.natWarningShown = true;
+                    this.callbacks.onError?.(
+                        'Voice audio blocked by network firewall/NAT — a TURN relay server is needed.',
+                    );
+                }
             }
         };
+
+        pc.onconnectionstatechange = handleConnectionCheck;
+        pc.oniceconnectionstatechange = handleConnectionCheck;
 
         this.peers.set(peerUserId, peer);
         return peer;

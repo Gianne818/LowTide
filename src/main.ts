@@ -4183,15 +4183,34 @@ const syncVoicePill = (): void => {
     if (!active) return;
 
     const members = voiceChat.getMembers();
+    const connState = voiceChat.getConnectionSummary();
+    const statusDot = elVoicePill.querySelector<HTMLElement>(':scope > span');
+    if (statusDot) {
+        statusDot.className =
+            connState === 'connected'
+                ? 'w-2 h-2 rounded-full bg-emerald-300 shadow-[0_0_8px_#6ee7b7] shrink-0'
+                : connState === 'failed'
+                  ? 'w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185] shrink-0'
+                  : 'w-2 h-2 rounded-full bg-amber-300 shadow-[0_0_8px_#fcd34d] animate-pulse shrink-0';
+    }
     elVoicePillMembers.innerHTML = '';
     for (const m of members) {
         const chip = document.createElement('span');
         chip.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap border transition-colors ${m.speaking
             ? 'bg-emerald-400/20 text-[#fcfaf5] border-emerald-300/60 shadow-[0_0_8px_rgba(110,231,183,0.45)]'
-            : 'bg-white/8 text-white/80 border-white/12'
+            : m.connectionState === 'failed'
+              ? 'bg-rose-500/15 text-rose-200 border-rose-300/35'
+              : 'bg-white/8 text-white/80 border-white/12'
             }`;
-        const label = m.userId === activeUserId ? `${m.displayName} (You)` : m.displayName;
-        chip.textContent = label;
+        const suffix =
+            m.userId === activeUserId
+                ? ' (You)'
+                : m.connectionState === 'connecting'
+                  ? ' · connecting…'
+                  : m.connectionState === 'failed'
+                    ? ' · blocked'
+                    : '';
+        chip.textContent = `${m.displayName}${suffix}`;
         elVoicePillMembers.appendChild(chip);
     }
 
@@ -4484,6 +4503,18 @@ const coopBanner = new CoopBanner({
     },
 });
 
+const getVoiceTurnEndpointUrl = (): string | null => {
+    const rawWs = (import.meta.env.VITE_ROOM_WS_URL ?? '').trim();
+    if (!rawWs) return null;
+    try {
+        const httpUrl = rawWs.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
+        const u = new URL(httpUrl);
+        return `${u.origin}/turn-credentials`;
+    } catch {
+        return null;
+    }
+};
+
 const voiceChat = new VoiceChatManager({
     onSendSignal: (toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal),
     onRoomStateChange: () => {
@@ -4491,6 +4522,7 @@ const voiceChat = new VoiceChatManager({
         syncFriendshipModalVoiceUi();
     },
     onError: (msg) => hud.showToast(msg),
+    getTurnEndpointUrl: getVoiceTurnEndpointUrl,
 });
 
 const screenShare = new ScreenShareManager((toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal));
