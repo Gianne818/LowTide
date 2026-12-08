@@ -233,8 +233,8 @@ export class VoiceChatManager {
                     this.cachedRtcConfig = {
                         iceServers: [...buildBaseIceServers(), ...extra],
                     };
+                    this.turnFetchedAt = Date.now();
                 }
-                this.turnFetchedAt = Date.now();
             } catch {
                 // Keep base STUN/env TURN servers on error
             } finally {

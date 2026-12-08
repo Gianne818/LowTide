@@ -161,13 +161,18 @@ export class PocketConsoleModal {
         this.iconFsExpand?.classList.toggle('hidden', next);
         this.iconFsCompress?.classList.toggle('hidden', !next);
         if (this.labelFs) {
-            this.labelFs.textContent = next ? 'Exit' : 'Full';
+            this.labelFs.textContent = next ? 'Exit Full' : 'Full';
         }
         if (next && this.activeTab !== 'play') {
             this.setTab('play');
         }
         requestAnimationFrame(() => {
             this.game?.resize();
+            window.setTimeout(() => {
+                if (this.open && this.activeTab === 'play') {
+                    this.game?.resize();
+                }
+            }, 60);
         });
     }
 
