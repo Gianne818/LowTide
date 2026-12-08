@@ -309,14 +309,22 @@ export class VoiceChatManager {
                 try {
                     const offer = await peer.pc.createOffer();
                     await peer.pc.setLocalDescription(offer);
+                    console.info('[VoiceChat] sending offer to', m.userId.slice(0, 8), {
+                        iceServers: this.cachedRtcConfig.iceServers?.length ?? 0,
+                    });
                     this.callbacks.onSendSignal(m.userId, {
                         channel: 'voice',
                         kind: 'offer',
-                        sdp: offer,
+                        sdp: { type: offer.type, sdp: offer.sdp },
                     });
-                } catch {
+                } catch (err) {
+                    console.warn('[VoiceChat] createOffer failed:', err);
                     this.closePeer(m.userId);
                 }
+            } else {
+                console.info('[VoiceChat] waiting for offer from', m.userId.slice(0, 8), {
+                    iceServers: this.cachedRtcConfig.iceServers?.length ?? 0,
+                });
             }
         }
 
@@ -383,14 +391,24 @@ export class VoiceChatManager {
                 return;
             }
             try {
-                await peer.pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
-            } catch {
-                // Ignore late ICE candidates
+                const candStr = signal.candidate.candidate ?? '';
+                const candType = /\btyp (\w+)/.exec(candStr)?.[1] ?? 'unknown';
+                const isMdns = candStr.includes('.local');
+                console.info(
+                    '[VoiceChat] recv ICE from',
+                    fromUserId.slice(0, 8),
+                    candType,
+                    isMdns ? '(mDNS)' : '',
+                );
+                await peer.pc.addIceCandidate(signal.candidate);
+            } catch (err) {
+                console.warn('[VoiceChat] addIceCandidate failed:', err);
             }
             return;
         }
 
         if (signal.kind === 'offer' && signal.sdp) {
+            console.info('[VoiceChat] recv offer from', fromUserId.slice(0, 8));
             await this.refreshIceConfig();
             let stream: MediaStream | null = null;
             if (!this.muted) {
@@ -417,17 +435,19 @@ export class VoiceChatManager {
                 peer = this.createPeer(fromUserId, stream);
             }
             try {
-                await peer.pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+                await peer.pc.setRemoteDescription(signal.sdp);
                 peer.remoteDescSet = true;
                 await this.drainIceCandidates(fromUserId, peer);
                 const answer = await peer.pc.createAnswer();
                 await peer.pc.setLocalDescription(answer);
+                console.info('[VoiceChat] sending answer to', fromUserId.slice(0, 8));
                 this.callbacks.onSendSignal(fromUserId, {
                     channel: 'voice',
                     kind: 'answer',
-                    sdp: answer,
+                    sdp: { type: answer.type, sdp: answer.sdp },
                 });
-            } catch {
+            } catch (err) {
+                console.warn('[VoiceChat] handle offer failed:', err);
                 this.closePeer(fromUserId);
             }
             return;
@@ -437,10 +457,12 @@ export class VoiceChatManager {
             const peer = this.peers.get(fromUserId);
             if (!peer || peer.pc.signalingState !== 'have-local-offer') return;
             try {
-                await peer.pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+                console.info('[VoiceChat] recv answer from', fromUserId.slice(0, 8));
+                await peer.pc.setRemoteDescription(signal.sdp);
                 peer.remoteDescSet = true;
                 await this.drainIceCandidates(fromUserId, peer);
-            } catch {
+            } catch (err) {
+                console.warn('[VoiceChat] handle answer failed:', err);
                 this.closePeer(fromUserId);
             }
         }
@@ -452,18 +474,18 @@ export class VoiceChatManager {
             this.earlyIce.delete(peerUserId);
             for (const c of early) {
                 try {
-                    await peer.pc.addIceCandidate(new RTCIceCandidate(c));
-                } catch {
-                    // Ignore invalid candidate
+                    await peer.pc.addIceCandidate(c);
+                } catch (err) {
+                    console.warn('[VoiceChat] drain early ICE failed:', err);
                 }
             }
         }
         while (peer.pendingIce.length > 0) {
             const c = peer.pendingIce.shift()!;
             try {
-                await peer.pc.addIceCandidate(new RTCIceCandidate(c));
-            } catch {
-                // Ignore invalid candidate
+                await peer.pc.addIceCandidate(c);
+            } catch (err) {
+                console.warn('[VoiceChat] drain pending ICE failed:', err);
             }
         }
     }
@@ -580,7 +602,11 @@ export class VoiceChatManager {
     }
 
     private async ensureMic(): Promise<MediaStream | null> {
-        if (this.localStream) return this.localStream;
+        if (this.localStream) {
+            const hasLive = this.localStream.getAudioTracks().some((t) => t.readyState === 'live');
+            if (hasLive) return this.localStream;
+            this.stopMic();
+        }
         if (!navigator.mediaDevices?.getUserMedia) {
             this.callbacks.onError?.('Microphone is not supported in this browser.');
             return null;
@@ -673,7 +699,15 @@ export class VoiceChatManager {
         };
 
         pc.onicecandidate = (ev) => {
-            if (ev.candidate) {
+            if (ev.candidate && ev.candidate.candidate) {
+                const candType = /\btyp (\w+)/.exec(ev.candidate.candidate)?.[1] ?? 'unknown';
+                const isMdns = ev.candidate.candidate.includes('.local');
+                console.info(
+                    '[VoiceChat] send ICE to',
+                    peerUserId.slice(0, 8),
+                    candType,
+                    isMdns ? '(mDNS)' : '',
+                );
                 this.callbacks.onSendSignal(peerUserId, {
                     channel: 'voice',
                     kind: 'ice',
@@ -685,6 +719,7 @@ export class VoiceChatManager {
         const handleConnectionCheck = (): void => {
             const conn = pc.connectionState;
             const ice = pc.iceConnectionState;
+            console.info('[VoiceChat] peer state', peerUserId.slice(0, 8), { conn, ice });
             if (conn === 'connected' || ice === 'connected' || ice === 'completed') {
                 peer.state = 'connected';
                 tryPlayRemote();
@@ -700,12 +735,14 @@ export class VoiceChatManager {
                         try {
                             const offer = await pc.createOffer({ iceRestart: true });
                             await pc.setLocalDescription(offer);
+                            console.info('[VoiceChat] sending ICE restart offer to', peerUserId.slice(0, 8));
                             this.callbacks.onSendSignal(peerUserId, {
                                 channel: 'voice',
                                 kind: 'offer',
-                                sdp: offer,
+                                sdp: { type: offer.type, sdp: offer.sdp },
                             });
-                        } catch {
+                        } catch (err) {
+                            console.warn('[VoiceChat] ICE restart failed:', err);
                             peer.state = 'failed';
                             this.callbacks.onRoomStateChange?.();
                         }
