@@ -33,9 +33,8 @@ export function isVoiceSignal(signal: unknown): signal is VoiceSignal {
 
 function buildBaseIceServers(): RTCIceServer[] {
     const iceServers: RTCIceServer[] = [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
         { urls: 'stun:stun.cloudflare.com:3478' },
+        { urls: 'stun:stun.l.google.com:19302' },
     ];
     const turnUrlsRaw = (import.meta.env.VITE_TURN_URLS ?? '').trim();
     if (turnUrlsRaw) {
@@ -54,6 +53,45 @@ function buildBaseIceServers(): RTCIceServer[] {
         }
     }
     return iceServers;
+}
+
+function normalizeRemoteIceServers(raw: readonly RTCIceServer[]): {
+    iceServers: RTCIceServer[];
+    hasTurn: boolean;
+} {
+    const turnEntries: RTCIceServer[] = [];
+    for (const entry of raw) {
+        if (!entry || !entry.urls) continue;
+        const urlList = (Array.isArray(entry.urls) ? entry.urls : [entry.urls])
+            .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+            .map((u) => u.trim());
+        const turnUrls = urlList.filter((u) => /^turns?:/i.test(u));
+        if (turnUrls.length === 0) continue;
+
+        // Drop port 80 TCP and UDP 443 which frequently stall/timeout in Firefox/Gecko & strict firewalls
+        const preferred = turnUrls.filter(
+            (u) => !/:80(\?|$)/i.test(u) && !/^turn:[^?]*:443\?transport=udp/i.test(u),
+        );
+        turnEntries.push({
+            ...entry,
+            urls: preferred.length > 0 ? preferred : turnUrls,
+        });
+    }
+
+    if (turnEntries.length === 0) {
+        const base = buildBaseIceServers();
+        const hasEnvTurn = base.some((s) => {
+            const list = Array.isArray(s.urls) ? s.urls : [s.urls];
+            return list.some((u) => /^turns?:/i.test(u));
+        });
+        return { iceServers: base, hasTurn: hasEnvTurn };
+    }
+
+    // Compact, Firefox-friendly list: 1 STUN + cleaned TURN entry
+    return {
+        iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, ...turnEntries],
+        hasTurn: true,
+    };
 }
 
 const SPEAKING_RMS_THRESHOLD = 0.035;
@@ -95,6 +133,7 @@ export class VoiceChatManager {
     private meterTimer: number | null = null;
     private meterBuf: Uint8Array<ArrayBuffer> | null = null;
     private cachedRtcConfig: RTCConfiguration = { iceServers: buildBaseIceServers() };
+    private hasTurnServers = Boolean((import.meta.env.VITE_TURN_URLS ?? '').trim());
     private turnFetchedAt = 0;
     private turnFetchInFlight: Promise<void> | null = null;
     private playbackUnlockBound = false;
@@ -212,11 +251,11 @@ export class VoiceChatManager {
         return Boolean(stream);
     }
 
-    private async refreshIceConfig(): Promise<void> {
+    private async refreshIceConfig(force = false): Promise<void> {
         const endpoint = this.callbacks.getTurnEndpointUrl?.();
         if (!endpoint) return;
         const now = Date.now();
-        if (now - this.turnFetchedAt < TURN_CACHE_TTL_MS) return;
+        if (!force && now - this.turnFetchedAt < TURN_CACHE_TTL_MS) return;
         if (this.turnFetchInFlight) {
             await this.turnFetchInFlight;
             return;
@@ -230,9 +269,9 @@ export class VoiceChatManager {
                     ? (data.iceServers as RTCIceServer[])
                     : [];
                 if (extra.length > 0) {
-                    this.cachedRtcConfig = {
-                        iceServers: [...buildBaseIceServers(), ...extra],
-                    };
+                    const normalized = normalizeRemoteIceServers(extra);
+                    this.cachedRtcConfig = { iceServers: normalized.iceServers };
+                    this.hasTurnServers = normalized.hasTurn;
                     this.turnFetchedAt = Date.now();
                 }
             } catch {
@@ -426,7 +465,11 @@ export class VoiceChatManager {
                 ) {
                     return;
                 }
-                if (peer.pc.signalingState !== 'stable') {
+                if (
+                    peer.pc.signalingState !== 'stable' ||
+                    peer.pc.iceConnectionState === 'failed' ||
+                    peer.pc.connectionState === 'failed'
+                ) {
                     this.closePeer(fromUserId);
                     peer = undefined;
                 }
@@ -652,10 +695,18 @@ export class VoiceChatManager {
         window.addEventListener('keydown', resume, { once: true });
     }
 
-    private createPeer(peerUserId: string, stream: MediaStream | null): VoicePeer {
+    private createPeer(
+        peerUserId: string,
+        stream: MediaStream | null,
+        opts: { relayOnly?: boolean; iceRestarted?: boolean } = {},
+    ): VoicePeer {
         this.closePeer(peerUserId);
 
-        const pc = new RTCPeerConnection(this.cachedRtcConfig);
+        const rtcConfig: RTCConfiguration =
+            opts.relayOnly && this.hasTurnServers
+                ? { ...this.cachedRtcConfig, iceTransportPolicy: 'relay' }
+                : this.cachedRtcConfig;
+        const pc = new RTCPeerConnection(rtcConfig);
         const audioEl = document.createElement('audio');
         audioEl.autoplay = true;
         audioEl.setAttribute('playsinline', 'true');
@@ -678,7 +729,7 @@ export class VoiceChatManager {
             audioSender,
             pendingIce: [],
             remoteDescSet: false,
-            iceRestarted: false,
+            iceRestarted: Boolean(opts.iceRestarted),
             state: 'connecting',
             source: null,
             analyser: null,
@@ -716,6 +767,14 @@ export class VoiceChatManager {
             }
         };
 
+        pc.onicecandidateerror = (ev) => {
+            console.warn('[VoiceChat] ICE candidate error', peerUserId.slice(0, 8), {
+                url: ev.url,
+                code: ev.errorCode,
+                text: ev.errorText,
+            });
+        };
+
         const handleConnectionCheck = (): void => {
             const conn = pc.connectionState;
             const ice = pc.iceConnectionState;
@@ -727,23 +786,34 @@ export class VoiceChatManager {
                 return;
             }
             if (conn === 'failed' || ice === 'failed') {
-                // Attempt one automatic ICE restart from the offerer before reporting failure
+                // Attempt one automatic TURN-relay retry from the offerer with fresh credentials
                 if (this.selfUserId && this.selfUserId < peerUserId && !peer.iceRestarted) {
                     peer.iceRestarted = true;
                     peer.state = 'connecting';
                     void (async () => {
                         try {
-                            const offer = await pc.createOffer({ iceRestart: true });
-                            await pc.setLocalDescription(offer);
-                            console.info('[VoiceChat] sending ICE restart offer to', peerUserId.slice(0, 8));
+                            await this.refreshIceConfig(true);
+                            const activeStream = this.muted ? null : this.localStream;
+                            const relayPeer = this.createPeer(peerUserId, activeStream, {
+                                relayOnly: this.hasTurnServers,
+                                iceRestarted: true,
+                            });
+                            const offer = await relayPeer.pc.createOffer({ iceRestart: true });
+                            await relayPeer.pc.setLocalDescription(offer);
+                            console.info(
+                                '[VoiceChat] sending TURN-relay retry offer to',
+                                peerUserId.slice(0, 8),
+                                { relayOnly: this.hasTurnServers },
+                            );
                             this.callbacks.onSendSignal(peerUserId, {
                                 channel: 'voice',
                                 kind: 'offer',
                                 sdp: { type: offer.type, sdp: offer.sdp },
                             });
                         } catch (err) {
-                            console.warn('[VoiceChat] ICE restart failed:', err);
-                            peer.state = 'failed';
+                            console.warn('[VoiceChat] TURN-relay retry failed:', err);
+                            const current = this.peers.get(peerUserId);
+                            if (current) current.state = 'failed';
                             this.callbacks.onRoomStateChange?.();
                         }
                     })();
