@@ -1,7 +1,7 @@
 import type { InstrumentId } from '../assets/palettes/cosmetics';
 import type { TimeMode } from '../assets/palettes/timePalettes';
 
-export type PropIconId = 'scryCrystal' | 'paperBoat' | 'pocketConsole' | 'christmasTree';
+export type PropIconId = 'scryCrystal' | 'paperBoat' | 'pocketConsole' | 'christmasTree' | 'doubleBench';
 
 /**
  * LowTide bespoke etched coastal iconography — directly derived from the actual 3D prefabs:
@@ -206,6 +206,21 @@ export const PROP_ICONS: Record<PropIconId, string> = {
                 <path d="M18.6 22.8 Q24 25.0 29.4 22.8 M15.2 29.8 Q24 32.6 32.8 29.8" stroke-width="0.95" opacity="0.48" />
             </g>
             <path d="M24 5.8 L25.3 8.8 L28.2 10.0 L25.3 11.2 L24 14.0 L22.7 11.2 L19.8 10.0 L22.7 8.8 Z" fill="#e9c983" opacity="0.96" />
+        </svg>`,
+
+    // From DoubleBenchProp.ts: wide cedar two-seat bench with slatted backrest, two cushions, center lantern finial
+    doubleBench: `
+        <svg class="lt-glyph-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <g stroke="#fcf8ee" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9.5 19.5 H38.5 M11 26.5 H37" stroke-width="1.45" opacity="0.95" />
+                <path d="M13 19.5 V26.5 M18.5 19.5 V26.5 M24 19.5 V26.5 M29.5 19.5 V26.5 M35 19.5 V26.5" stroke-width="1.1" opacity="0.62" />
+                <rect x="7.5" y="26.5" width="33" height="4.2" rx="1.2" stroke-width="1.5" opacity="0.96" />
+                <rect x="11.2" y="24.2" width="10.4" height="2.4" rx="1.0" stroke-width="1.1" opacity="0.72" />
+                <rect x="26.4" y="24.2" width="10.4" height="2.4" rx="1.0" stroke-width="1.1" opacity="0.72" />
+                <path d="M12.5 30.8 V38.5 M35.5 30.8 V38.5 M10 38.5 H15.5 M32.5 38.5 H38 M12.5 34.5 H35.5" stroke-width="1.35" opacity="0.86" />
+                <path d="M24 19.5 V15.2 M21.2 12.2 L24 10.4 L26.8 12.2" stroke-width="1.25" opacity="0.82" />
+            </g>
+            <rect x="22.6" y="12.4" width="2.8" height="3.2" rx="0.8" fill="#e9c983" opacity="0.96" />
         </svg>`,
 };
 

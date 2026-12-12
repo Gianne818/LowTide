@@ -23,6 +23,7 @@ import {
     MOON_TIDE_COOLDOWN_MS,
     MOON_WATERWALK_COOLDOWN_MS,
     MOON_WATERWALK_DURATION_MS,
+    DOUBLE_BENCH_ITEM_ID,
     PAPER_BOAT_ITEM_ID,
     SCRYING_CRYSTAL_ITEM_ID,
     SEASONAL_COSMETIC_IDS,
@@ -53,6 +54,7 @@ import {
     type TreeOrnamentId,
     type TreeTopperId,
 } from './assets/prefabs/ChristmasTreeProp';
+import { DoubleBenchProp } from './assets/prefabs/DoubleBenchProp';
 import { PaperBoat, type PaperBoatVariant } from './assets/prefabs/PaperBoat';
 import { ScryingCrystal } from './assets/prefabs/ScryingCrystal';
 import { ValleyMemoryApparition } from './assets/prefabs/ValleyMemoryApparition';
@@ -162,6 +164,7 @@ import {
     isRoomConfigured,
     RoomClient,
     type RoomChristmasTree,
+    type RoomDoubleBench,
     type RoomPaperBoat,
     type RoomScryProp,
 } from './net/roomClient';
@@ -2338,6 +2341,14 @@ const customizeDrawer = new CustomizationDrawer({
         const own = getOwnChristmasTree();
         if (own) openTreeDecoratorFor(own);
     },
+    onPlaceDoubleBench: () => {
+        audio.init();
+        placeOwnDoubleBench();
+    },
+    onPickupDoubleBench: () => {
+        audio.init();
+        removeOwnDoubleBench(false);
+    },
 });
 
 const instrumentOverlay = new InstrumentOverlay({
@@ -3076,6 +3087,11 @@ const shrineModal = new ShrineModal({
             syncScryingModal();
             hud.showToast(
                 'Obtained Scrying Glass prop! Place it from Customize to watch with friends.',
+            );
+        } else if (item.id === DOUBLE_BENCH_ITEM_ID) {
+            syncCustomizeProps();
+            hud.showToast(
+                'Obtained Cedar Double Bench! Place it from Customize so two wanderers can sit together.',
             );
         } else {
             hud.showToast(`Unlocked ${item.label}`);
@@ -5186,6 +5202,7 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
 function syncCustomizeProps(): void {
     const ownProp = getOwnScryProp();
     const ownTree = getOwnChristmasTree();
+    const ownBench = getOwnDoubleBench();
     const curZoneId = zoneManager.getCurrent()?.id ?? null;
     let placedPaperBoatsInZone = 0;
     if (curZoneId) {
@@ -5206,7 +5223,183 @@ function syncCustomizeProps(): void {
         ownsChristmasTree: unlockedItems.has(CHRISTMAS_TREE_ITEM_ID),
         christmasTreeZoneLabel: ownTree ? getZoneDisplayName(ownTree.zoneId) : null,
         christmasTreeInCurrentZone: Boolean(ownTree && curZoneId && ownTree.zoneId === curZoneId),
+        ownsDoubleBench: unlockedItems.has(DOUBLE_BENCH_ITEM_ID),
+        doubleBenchZoneLabel: ownBench ? getZoneDisplayName(ownBench.zoneId) : null,
+        doubleBenchInCurrentZone: Boolean(ownBench && curZoneId && ownBench.zoneId === curZoneId),
     });
+}
+
+// Player-placed Cedar Double Benches (two wanderers can sit side by side)
+const roomDoubleBenches = new Map<string, RoomDoubleBench>();
+interface ActiveDoubleBenchVisual {
+    readonly key: string;
+    readonly interactId: string;
+    readonly bench: DoubleBenchProp;
+    readonly data: RoomDoubleBench;
+}
+const activeDoubleBenchVisuals = new Map<string, ActiveDoubleBenchVisual>();
+
+const getOwnDoubleBench = (): RoomDoubleBench | null => {
+    const localKey = getLocalScryOwnerKey();
+    return roomDoubleBenches.get(localKey) ?? roomDoubleBenches.get('local') ?? null;
+};
+
+function unmountDoubleBenchVisual(key: string): void {
+    const vis = activeDoubleBenchVisuals.get(key);
+    if (!vis) return;
+    interactables.remove(vis.interactId);
+    scene.remove(vis.bench.group);
+    vis.bench.dispose();
+    activeDoubleBenchVisuals.delete(key);
+}
+
+function clearActiveDoubleBenchVisuals(): void {
+    for (const key of [...activeDoubleBenchVisuals.keys()]) {
+        unmountDoubleBenchVisual(key);
+    }
+}
+
+function findDoubleBenchOccupant(
+    seat: { readonly x: number; readonly z: number },
+    zoneId: string,
+): string | null {
+    for (const uid of remoteWanderers.getAllPlayerIds()) {
+        const p = remoteWanderers.getPlayer(uid);
+        if (!p || p.zoneId !== zoneId) continue;
+        const d = Math.hypot(p.currentPos.x - seat.x, p.currentPos.z - seat.z);
+        if (d < 0.58) return p.displayName || 'a friend';
+    }
+    return null;
+}
+
+function syncSceneDoubleBenchesForZone(zone: ZoneInstance | null | undefined): void {
+    clearActiveDoubleBenchVisuals();
+    if (!zone) return;
+    const localKey = getLocalScryOwnerKey();
+    for (const [key, data] of roomDoubleBenches.entries()) {
+        if (data.zoneId !== zone.id) continue;
+        const bench = new DoubleBenchProp();
+        bench.group.position.set(data.x, data.y, data.z);
+        bench.group.rotation.y = data.yaw;
+        applyFogClearingToObject(bench.group, 0.48);
+        scene.add(bench.group);
+
+        const interactId = `placed_double_bench_${key}`;
+        const isOwn = key === localKey || key === 'local';
+        interactables.add({
+            id: interactId,
+            x: data.x,
+            z: data.z,
+            radius: 2.3,
+            cooldown: 0.5,
+            getLabel: () => {
+                if (wanderer.sitting) return 'Stand up';
+                const seat0 = bench.getSeatWorldTransform(0);
+                const seat1 = bench.getSeatWorldTransform(1);
+                const occ0 = findDoubleBenchOccupant(seat0, zone.id);
+                const occ1 = findDoubleBenchOccupant(seat1, zone.id);
+                if (occ0 && occ1) return 'Bench Full';
+                if (occ0 || occ1) return `Sit beside ${occ0 ?? occ1}`;
+                return isOwn ? 'Sit on Double Bench' : `Sit on ${data.ownerName}'s Bench`;
+            },
+            action: () => {
+                if (wanderer.sitting) {
+                    wanderer.standUp();
+                    return;
+                }
+                const seat0 = bench.getSeatWorldTransform(0);
+                const seat1 = bench.getSeatWorldTransform(1);
+                const occ0 = findDoubleBenchOccupant(seat0, zone.id);
+                const occ1 = findDoubleBenchOccupant(seat1, zone.id);
+                if (occ0 && occ1) {
+                    hud.showToast('Both seats on this bench are currently taken');
+                    return;
+                }
+                let chosen = seat0;
+                if (occ0 && !occ1) {
+                    chosen = seat1;
+                } else if (!occ0 && occ1) {
+                    chosen = seat0;
+                } else {
+                    const d0 = Math.hypot(wanderer.position.x - seat0.x, wanderer.position.z - seat0.z);
+                    const d1 = Math.hypot(wanderer.position.x - seat1.x, wanderer.position.z - seat1.z);
+                    chosen = d1 < d0 ? seat1 : seat0;
+                }
+                wanderer.toggleSit({
+                    x: chosen.x,
+                    y: chosen.y,
+                    z: chosen.z,
+                    facing: chosen.facing,
+                    onPier: false,
+                });
+            },
+        });
+
+        activeDoubleBenchVisuals.set(key, {
+            key,
+            interactId,
+            bench,
+            data,
+        });
+    }
+}
+
+function placeOwnDoubleBench(): boolean {
+    if (!unlockedItems.has(DOUBLE_BENCH_ITEM_ID)) {
+        hud.showToast('Unlock Cedar Double Bench at the Sunken Valley Shrine (30 Starlight)');
+        return false;
+    }
+    const zone = zoneManager.getCurrent();
+    if (!zone) return false;
+    const distAhead = 2.05;
+    let px = wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
+    let pz = wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
+    const limit = zone.worldSize * 0.46;
+    px = Math.max(-limit, Math.min(limit, px));
+    pz = Math.max(-limit, Math.min(limit, pz));
+    const groundY = zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y);
+    const py = Math.max(groundY, tide.currentY + 0.02);
+    const yaw = wanderer.facing + Math.PI;
+    const localKey = getLocalScryOwnerKey();
+    const benchData: RoomDoubleBench = {
+        ownerUserId: localKey,
+        ownerName: activeProfile?.displayName ?? 'You',
+        zoneId: zone.id,
+        x: px,
+        y: py,
+        z: pz,
+        yaw,
+    };
+    roomDoubleBenches.delete('local');
+    roomDoubleBenches.set(localKey, benchData);
+    roomClient.sendDoubleBenchPlace({
+        zoneId: benchData.zoneId,
+        x: benchData.x,
+        y: benchData.y,
+        z: benchData.z,
+        yaw: benchData.yaw,
+    });
+    closeAllDrawers();
+    syncSceneDoubleBenchesForZone(zone);
+    syncCustomizeProps();
+    audio.init();
+    audio.playWindChime(0.22, 2, px, pz);
+    hud.showToast('Placed Cedar Double Bench — two wanderers can sit together');
+    return true;
+}
+
+function removeOwnDoubleBench(silent = false): void {
+    const localKey = getLocalScryOwnerKey();
+    const existed = roomDoubleBenches.delete(localKey) || roomDoubleBenches.delete('local');
+    if (!existed) return;
+    roomClient.sendDoubleBenchRemove();
+    syncSceneDoubleBenchesForZone(zoneManager.getCurrent());
+    syncCustomizeProps();
+    if (!silent) {
+        audio.init();
+        audio.playWindChime(0.16, 1);
+        hud.showToast('Picked up your Cedar Double Bench');
+    }
 }
 
 // Player-placed Decoratable Christmas Trees (everyone sees; owner & Friends can decorate)
@@ -6526,7 +6719,7 @@ const roomClient = new RoomClient({
             syncVoicePill();
         }
     },
-    onWelcome: (_selfId, players, serverNow, _world, scryProps, paperBoats, christmasTrees) => {
+    onWelcome: (_selfId, players, serverNow, _world, scryProps, paperBoats, christmasTrees, doubleBenches) => {
         if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {
             serverClockOffsetMs = serverNow - Date.now();
             cycleElapsed = getSyncedCycleSeconds();
@@ -6560,6 +6753,29 @@ const roomClient = new RoomClient({
             });
         }
         syncSceneScryPropsForZone(zoneManager.getCurrent());
+        const ownBenchExisting = getOwnDoubleBench();
+        roomDoubleBenches.clear();
+        if (doubleBenches) {
+            for (const b of doubleBenches) {
+                roomDoubleBenches.set(b.ownerUserId, b);
+            }
+        }
+        if (ownBenchExisting && activeUserId) {
+            const migratedBench: RoomDoubleBench = {
+                ...ownBenchExisting,
+                ownerUserId: activeUserId,
+                ownerName: activeProfile?.displayName ?? ownBenchExisting.ownerName,
+            };
+            roomDoubleBenches.set(activeUserId, migratedBench);
+            roomClient.sendDoubleBenchPlace({
+                zoneId: migratedBench.zoneId,
+                x: migratedBench.x,
+                y: migratedBench.y,
+                z: migratedBench.z,
+                yaw: migratedBench.yaw,
+            });
+        }
+        syncSceneDoubleBenchesForZone(zoneManager.getCurrent());
         const ownTreeExisting = getOwnChristmasTree();
         roomChristmasTrees.clear();
         if (christmasTrees) {
@@ -6680,6 +6896,17 @@ const roomClient = new RoomClient({
             if (isScryingOpen()) syncScryingModal();
         }
     },
+    onDoubleBenchPlace: (bench) => {
+        roomDoubleBenches.set(bench.ownerUserId, bench);
+        syncSceneDoubleBenchesForZone(zoneManager.getCurrent());
+        syncCustomizeProps();
+    },
+    onDoubleBenchRemove: (ownerUserId) => {
+        if (roomDoubleBenches.delete(ownerUserId)) {
+            syncSceneDoubleBenchesForZone(zoneManager.getCurrent());
+            syncCustomizeProps();
+        }
+    },
     onPaperBoatPlace: (boat) => {
         if (!isPaperBoatExpired(boat)) {
             roomPaperBoats.set(boat.id, boat);
@@ -6747,6 +6974,9 @@ const roomClient = new RoomClient({
         }
         if (roomScryProps.delete(userId)) {
             syncSceneScryPropsForZone(zoneManager.getCurrent());
+        }
+        if (roomDoubleBenches.delete(userId)) {
+            syncSceneDoubleBenchesForZone(zoneManager.getCurrent());
         }
         screenShare.handlePeerLeave(userId);
         youtubeWatch.handlePeerLeave(userId);
@@ -7100,6 +7330,11 @@ const entryPortal = new EntryPortal({
                 roomScryProps.delete(key);
             }
         }
+        for (const key of [...roomDoubleBenches.keys()]) {
+            if (key !== 'local' && key !== getLocalScryOwnerKey()) {
+                roomDoubleBenches.delete(key);
+            }
+        }
         for (const [id, b] of [...roomPaperBoats.entries()]) {
             if (b.ownerUserId !== 'local' && b.ownerUserId !== getLocalScryOwnerKey()) {
                 roomPaperBoats.delete(id);
@@ -7109,6 +7344,7 @@ const entryPortal = new EntryPortal({
         specialMusic.stop();
         syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
         syncSceneScryPropsForZone(zoneManager.getCurrent());
+        syncSceneDoubleBenchesForZone(zoneManager.getCurrent());
         syncSceneChristmasTreesForZone(zoneManager.getCurrent());
         syncScenePaperBoatsForZone(zoneManager.getCurrent());
         syncCustomizeProps();
@@ -7956,6 +8192,7 @@ const zoneManager: ZoneManager = new ZoneManager({
         syncZoneWisps(zone);
         rareMomentSystem.onZoneUnload();
         syncSceneScryPropsForZone(zone);
+        syncSceneDoubleBenchesForZone(zone);
         syncSceneChristmasTreesForZone(zone);
         syncScenePaperBoatsForZone(zone);
         syncZoneSpecialBoatVisibility(zone);
@@ -8991,6 +9228,11 @@ function animate(now: number): void {
             if (pruneExpiredRoomPaperBoats(nowReal + serverClockOffsetMs)) {
                 syncScenePaperBoatsForZone(zoneManager.getCurrent());
             }
+        }
+    }
+    if (activeDoubleBenchVisuals.size > 0) {
+        for (const vis of activeDoubleBenchVisuals.values()) {
+            vis.bench.update(elapsedTime);
         }
     }
     if (activePaperBoatVisuals.size > 0) {

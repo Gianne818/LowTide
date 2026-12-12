@@ -63,6 +63,9 @@ export const SCRYING_CRYSTAL_COST_STARLIGHT = 20;
 export const PAPER_BOAT_ITEM_ID = 'paperBoat';
 export const PAPER_BOAT_COST_STARLIGHT = 1;
 
+export const DOUBLE_BENCH_ITEM_ID = 'doubleBench';
+export const DOUBLE_BENCH_COST_STARLIGHT = 30;
+
 export const INSTRUMENT_IDS = ['ukulele', 'ocarina', 'glassKalimba', 'bambooFlute'] as const;
 
 export type InstrumentId = (typeof INSTRUMENT_IDS)[number];
@@ -385,9 +388,18 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         category: 'blessings',
         shrineKind: 'valley',
         label: 'Paper Boat',
-        description: 'Fold a note (up to 200 characters) and set it afloat on the water for friends or all wanderers',
+        description: 'Fold a note (up to 200 characters) and set it afloat on the water for friends',
         costSunmotes: 0,
         costStarlight: PAPER_BOAT_COST_STARLIGHT,
+    },
+    {
+        id: DOUBLE_BENCH_ITEM_ID,
+        category: 'blessings',
+        shrineKind: 'valley',
+        label: 'Cedar Double Bench',
+        description: 'Placeable two-seat valley bench — set it down anywhere so two wanderers can sit together',
+        costSunmotes: 0,
+        costStarlight: DOUBLE_BENCH_COST_STARLIGHT,
     },
 ];
 

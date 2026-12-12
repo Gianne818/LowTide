@@ -1,5 +1,6 @@
 import {
     formatCountdown,
+    DOUBLE_BENCH_ITEM_ID,
     PAPER_BOAT_ITEM_ID,
     SHRINE_CATALOG,
     STILL_MIRROR_BLESSING_ID,
@@ -325,7 +326,9 @@ export class ShrineModal {
                       ? PROP_ICONS.paperBoat
                       : item.id === 'scryingCrystal'
                         ? PROP_ICONS.scryCrystal
-                        : null;
+                        : item.id === DOUBLE_BENCH_ITEM_ID
+                          ? PROP_ICONS.doubleBench
+                          : null;
             if (iconHtml) {
                 const thumb = document.createElement('span');
                 thumb.className =

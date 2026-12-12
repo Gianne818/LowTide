@@ -45,6 +45,8 @@ export interface RoomScryProp {
     readonly yaw: number;
 }
 
+export type RoomDoubleBench = RoomScryProp;
+
 export interface RoomPaperBoat {
     readonly id: string;
     readonly ownerUserId: string;
@@ -105,6 +107,7 @@ export interface RoomClientCallbacks {
         scryProps?: readonly RoomScryProp[],
         paperBoats?: readonly RoomPaperBoat[],
         christmasTrees?: readonly RoomChristmasTree[],
+        doubleBenches?: readonly RoomDoubleBench[],
     ) => void;
     readonly onPlayerJoin?: (player: RoomPlayerState) => void;
     readonly onPlayerLeave?: (userId: string) => void;
@@ -152,6 +155,8 @@ export interface RoomClientCallbacks {
     readonly onChristmasTreePlace?: (tree: RoomChristmasTree) => void;
     readonly onChristmasTreeDecorate?: (tree: RoomChristmasTree, changedSlotIndex: number | null) => void;
     readonly onChristmasTreeRemove?: (ownerUserId: string) => void;
+    readonly onDoubleBenchPlace?: (bench: RoomDoubleBench) => void;
+    readonly onDoubleBenchRemove?: (ownerUserId: string) => void;
 }
 
 const RAW_WS_URL = (import.meta.env.VITE_ROOM_WS_URL ?? '').trim().replace(/\/+$/, '');
@@ -374,6 +379,14 @@ export class RoomClient {
         this.sendRaw({ type: 'scry_prop_remove' });
     }
 
+    public sendDoubleBenchPlace(bench: Omit<RoomDoubleBench, 'ownerUserId' | 'ownerName'>): void {
+        this.sendRaw({ type: 'double_bench_place', ...bench });
+    }
+
+    public sendDoubleBenchRemove(): void {
+        this.sendRaw({ type: 'double_bench_remove' });
+    }
+
     public sendPaperBoatPlace(
         boat: Omit<RoomPaperBoat, 'ownerUserId' | 'ownerName' | 'createdAt'>,
     ): void {
@@ -495,6 +508,9 @@ export class RoomClient {
                 const christmasTrees = Array.isArray(msg.christmasTrees)
                     ? (msg.christmasTrees as RoomChristmasTree[])
                     : undefined;
+                const doubleBenches = Array.isArray(msg.doubleBenches)
+                    ? (msg.doubleBenches as RoomDoubleBench[])
+                    : undefined;
                 if (this.selfUserId) {
                     this.callbacks.onWelcome?.(
                         this.selfUserId,
@@ -504,6 +520,7 @@ export class RoomClient {
                         scryProps,
                         paperBoats,
                         christmasTrees,
+                        doubleBenches,
                     );
                 }
                 break;
@@ -773,6 +790,35 @@ export class RoomClient {
             case 'scry_prop_remove': {
                 if (typeof msg.ownerUserId === 'string') {
                     this.callbacks.onScryPropRemove?.(msg.ownerUserId);
+                }
+                break;
+            }
+            case 'double_bench_place': {
+                const b = msg.bench as Partial<RoomDoubleBench> | undefined;
+                if (
+                    b &&
+                    typeof b.ownerUserId === 'string' &&
+                    typeof b.zoneId === 'string' &&
+                    typeof b.x === 'number' &&
+                    typeof b.y === 'number' &&
+                    typeof b.z === 'number' &&
+                    typeof b.yaw === 'number'
+                ) {
+                    this.callbacks.onDoubleBenchPlace?.({
+                        ownerUserId: b.ownerUserId,
+                        ownerName: typeof b.ownerName === 'string' ? b.ownerName : 'Wanderer',
+                        zoneId: b.zoneId,
+                        x: b.x,
+                        y: b.y,
+                        z: b.z,
+                        yaw: b.yaw,
+                    });
+                }
+                break;
+            }
+            case 'double_bench_remove': {
+                if (typeof msg.ownerUserId === 'string') {
+                    this.callbacks.onDoubleBenchRemove?.(msg.ownerUserId);
                 }
                 break;
             }

@@ -43,6 +43,8 @@ export interface CustomizationDrawerCallbacks {
     readonly onPlaceChristmasTree?: () => void;
     readonly onPickupChristmasTree?: () => void;
     readonly onDecorateChristmasTree?: () => void;
+    readonly onPlaceDoubleBench?: () => void;
+    readonly onPickupDoubleBench?: () => void;
 }
 
 export interface PropDrawerState {
@@ -55,6 +57,9 @@ export interface PropDrawerState {
     readonly ownsChristmasTree?: boolean;
     readonly christmasTreeZoneLabel?: string | null;
     readonly christmasTreeInCurrentZone?: boolean;
+    readonly ownsDoubleBench?: boolean;
+    readonly doubleBenchZoneLabel?: string | null;
+    readonly doubleBenchInCurrentZone?: boolean;
 }
 
 type CustomizeTab = 'wardrobe' | 'accessories' | 'props';
@@ -503,6 +508,65 @@ export class CustomizationDrawer {
             this.callbacks.onOpenPaperBoatCompose?.();
         });
         this.elPropList.appendChild(boatTile);
+
+        // 2b. Cedar Double Bench tile (placeable 2-seat valley prop)
+        const ownsBench = Boolean(this.propState.ownsDoubleBench);
+        const benchZoneLabel = this.propState.doubleBenchZoneLabel ?? null;
+        const benchInZone = Boolean(this.propState.doubleBenchInCurrentZone);
+        const benchWrap = document.createElement('div');
+        benchWrap.className = 'relative';
+
+        const benchTile = document.createElement('button');
+        benchTile.type = 'button';
+        const benchActive = Boolean(ownsBench && benchZoneLabel);
+        benchTile.className = `lt-glyph-tile w-full${benchActive ? ' is-active is-starlight' : ''}${!ownsBench ? ' is-locked' : ''}`;
+        const benchLockedHint = 'Unlock at Sunken Valley Shrine for 30 Starlight';
+        const benchHint = !ownsBench
+            ? benchLockedHint
+            : benchZoneLabel
+              ? benchInZone
+                  ? `Placed in ${benchZoneLabel} · Tap to move here`
+                  : `Placed in ${benchZoneLabel} · Tap to move here`
+              : 'Tap to place a two-seat bench ahead of you';
+        benchTile.title = `Double Bench · ${benchHint}`;
+        benchTile.setAttribute('aria-label', `Double Bench — ${benchHint}`);
+
+        const benchCorner = !ownsBench
+            ? `<span class="lt-tile-corner is-lock" aria-hidden="true">${UTILITY_ICONS.lock}</span>`
+            : '';
+
+        benchTile.innerHTML = `
+            <span class="lt-tile-frame" aria-hidden="true"></span>
+            ${benchCorner}
+            <span class="lt-tile-art">${PROP_ICONS.doubleBench}</span>
+            <span class="lt-tile-label">Double Bench</span>
+        `;
+
+        benchTile.addEventListener('click', () => {
+            if (!ownsBench) {
+                this.showSectionHint(this.elPropHint, `Cedar Double Bench — ${benchLockedHint}`);
+                return;
+            }
+            this.showSectionHint(this.elPropHint, null);
+            this.callbacks.onPlaceDoubleBench?.();
+        });
+        benchWrap.appendChild(benchTile);
+
+        if (ownsBench && benchZoneLabel) {
+            const recallBtn = document.createElement('button');
+            recallBtn.type = 'button';
+            recallBtn.className = 'lt-tile-recall-btn';
+            recallBtn.title = 'Pick up Double Bench';
+            recallBtn.setAttribute('aria-label', 'Pick up Double Bench');
+            recallBtn.innerHTML = UTILITY_ICONS.recall;
+            recallBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.showSectionHint(this.elPropHint, null);
+                this.callbacks.onPickupDoubleBench?.();
+            });
+            benchWrap.appendChild(recallBtn);
+        }
+        this.elPropList.appendChild(benchWrap);
 
         // 3. Christmas Tree tile (placeable co-op prop)
         const ownsTree = Boolean(this.propState.ownsChristmasTree);

@@ -219,6 +219,7 @@ interface StoredRoomWorldState {
     scryProps?: Record<string, RoomScryProp>;
     paperBoats?: Record<string, RoomPaperBoat>;
     christmasTrees?: Record<string, RoomChristmasTree>;
+    doubleBenches?: Record<string, RoomScryProp>;
 }
 
 const VALID_TREE_ORNAMENTS = new Set([
@@ -243,6 +244,7 @@ export class IslandRoom extends DurableObject<Env> {
     private readonly roomScryProps = new Map<string, RoomScryProp>();
     private readonly roomPaperBoats = new Map<string, RoomPaperBoat>();
     private readonly roomChristmasTrees = new Map<string, RoomChristmasTree>();
+    private readonly roomDoubleBenches = new Map<string, RoomScryProp>();
     private readonly voiceRooms = new Map<string, Set<string>>();
     private readonly userVoiceRoom = new Map<string, string>();
     private readonly pendingVoiceInvites = new Map<
@@ -313,6 +315,21 @@ export class IslandRoom extends DurableObject<Env> {
                 }
             }
         }
+        if (stored.doubleBenches && typeof stored.doubleBenches === 'object') {
+            for (const [uid, b] of Object.entries(stored.doubleBenches)) {
+                if (
+                    b &&
+                    typeof b.ownerUserId === 'string' &&
+                    typeof b.zoneId === 'string' &&
+                    Number.isFinite(b.x) &&
+                    Number.isFinite(b.y) &&
+                    Number.isFinite(b.z) &&
+                    Number.isFinite(b.yaw)
+                ) {
+                    this.roomDoubleBenches.set(uid, b);
+                }
+            }
+        }
         if (prunedExpiredBoats) {
             await this.saveWorldState();
         }
@@ -345,10 +362,15 @@ export class IslandRoom extends DurableObject<Env> {
         for (const [uid, t] of this.roomChristmasTrees.entries()) {
             christmasTrees[uid] = t;
         }
+        const doubleBenches: Record<string, RoomScryProp> = {};
+        for (const [uid, b] of this.roomDoubleBenches.entries()) {
+            doubleBenches[uid] = b;
+        }
         await this.ctx.storage.put('worldState', {
             scryProps,
             paperBoats,
             christmasTrees,
+            doubleBenches,
         });
     }
 
@@ -491,6 +513,12 @@ export class IslandRoom extends DurableObject<Env> {
                 prunedProps = true;
             }
         }
+        for (const ownerId of this.roomDoubleBenches.keys()) {
+            if (!activeUserIds.has(ownerId)) {
+                this.roomDoubleBenches.delete(ownerId);
+                prunedProps = true;
+            }
+        }
         const now = Date.now();
         const prunedBoats = this.pruneExpiredPaperBoats(now, false);
         if (prunedProps || prunedBoats) {
@@ -508,6 +536,7 @@ export class IslandRoom extends DurableObject<Env> {
                 scryProps: [...this.roomScryProps.values()],
                 paperBoats: [...this.roomPaperBoats.values()],
                 christmasTrees: [...this.roomChristmasTrees.values()],
+                doubleBenches: [...this.roomDoubleBenches.values()],
             }),
         );
 
@@ -981,6 +1010,45 @@ export class IslandRoom extends DurableObject<Env> {
                 break;
             }
 
+            case 'double_bench_place': {
+                if (
+                    typeof msg.zoneId !== 'string' ||
+                    typeof msg.x !== 'number' ||
+                    typeof msg.y !== 'number' ||
+                    typeof msg.z !== 'number' ||
+                    typeof msg.yaw !== 'number' ||
+                    !Number.isFinite(msg.x) ||
+                    !Number.isFinite(msg.y) ||
+                    !Number.isFinite(msg.z) ||
+                    !Number.isFinite(msg.yaw)
+                ) {
+                    return;
+                }
+                await this.ensureWorldState();
+                const bench: RoomScryProp = {
+                    ownerUserId: session.userId,
+                    ownerName: session.displayName,
+                    zoneId: msg.zoneId.slice(0, 48),
+                    x: Math.max(-256, Math.min(256, msg.x)),
+                    y: Math.max(-32, Math.min(64, msg.y)),
+                    z: Math.max(-256, Math.min(256, msg.z)),
+                    yaw: msg.yaw,
+                };
+                this.roomDoubleBenches.set(session.userId, bench);
+                await this.saveWorldState();
+                this.broadcast({ type: 'double_bench_place', bench }, ws);
+                break;
+            }
+
+            case 'double_bench_remove': {
+                await this.ensureWorldState();
+                if (this.roomDoubleBenches.delete(session.userId)) {
+                    await this.saveWorldState();
+                    this.broadcast({ type: 'double_bench_remove', ownerUserId: session.userId }, ws);
+                }
+                break;
+            }
+
             case 'tree_place': {
                 if (
                     typeof msg.zoneId !== 'string' ||
@@ -1161,9 +1229,17 @@ export class IslandRoom extends DurableObject<Env> {
     private async handleSessionDisconnect(ws: WebSocket, session: PlayerSession): Promise<void> {
         this.removeUserFromVoiceRoom(session.userId);
         await this.ensureWorldState();
+        let dirty = false;
         if (this.roomScryProps.delete(session.userId)) {
-            await this.saveWorldState();
+            dirty = true;
             this.broadcast({ type: 'scry_prop_remove', ownerUserId: session.userId }, ws);
+        }
+        if (this.roomDoubleBenches.delete(session.userId)) {
+            dirty = true;
+            this.broadcast({ type: 'double_bench_remove', ownerUserId: session.userId }, ws);
+        }
+        if (dirty) {
+            await this.saveWorldState();
         }
         this.broadcast({ type: 'player_leave', userId: session.userId }, ws);
     }
