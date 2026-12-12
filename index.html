@@ -1510,10 +1510,8 @@
         </div>
     </aside>
 
-    <!-- Persistent YouTube Player Stage (positions over modal when open, or projects onto 3D Scrying Glass when minimized) -->
-    <div id="scrying-youtube-stage"
-        class="fixed top-0 left-0 overflow-hidden bg-black hidden"
-        style="transform-origin: 0 0; will-change: transform;"></div>
+    <!-- Persistent YouTube Player Stage Host (one stage per active Scrying Glass owner) -->
+    <div id="scrying-youtube-stage" class="pointer-events-none"></div>
 
     <!-- Paper Boat Compose Modal (Placeable Note Boat) -->
     <aside id="paper-boat-compose-modal" role="dialog" aria-modal="true" aria-labelledby="paper-boat-compose-title"

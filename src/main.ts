@@ -4907,17 +4907,44 @@ const activeScryVisuals = new Map<string, ActiveScryPropVisual>();
 const getLocalScryOwnerKey = (): string => activeUserId ?? 'local';
 const getOwnScryProp = (): RoomScryProp | null =>
     roomScryProps.get(getLocalScryOwnerKey()) ?? roomScryProps.get('local') ?? null;
+let activeScryingTargetOwnerId: string | null = null;
 
-function resolveScryingState(): { readonly texture: THREE.Texture | null; readonly active: boolean } {
-    const localScreen = screenShare.isLocalSharing();
-    const screenPresenterId = screenShare.getRemotePresenterId();
-    const screenVisible =
-        localScreen || (screenPresenterId !== null && hasScryFriendship(screenPresenterId));
-    if (screenVisible && screenShare.isActive()) {
+function resolveScryingStateForOwner(
+    ownerKey: string,
+): { readonly texture: THREE.Texture | null; readonly active: boolean } {
+    const localKey = getLocalScryOwnerKey();
+    const isOwn = ownerKey === localKey || ownerKey === 'local';
+    if (isOwn && screenShare.isLocalSharing() && screenShare.isActive()) {
         return { texture: screenShare.getTexture(), active: true };
     }
-    if (youtubeWatch.isActive()) {
-        return { texture: youtubeWatch.getTexture(), active: true };
+    const screenPresenterId = screenShare.getRemotePresenterId();
+    if (
+        !isOwn &&
+        screenPresenterId === ownerKey &&
+        hasScryFriendship(ownerKey) &&
+        screenShare.isActive()
+    ) {
+        return { texture: screenShare.getTexture(), active: true };
+    }
+    const ytSession =
+        youtubeWatch.getSession(ownerKey) ??
+        (isOwn && youtubeWatch.getLocalOwnerId()
+            ? youtubeWatch.getSession(youtubeWatch.getLocalOwnerId()!)
+            : null);
+    if (ytSession) {
+        return { texture: ytSession.texture, active: true };
+    }
+    return { texture: null, active: false };
+}
+
+function resolveScryingState(): { readonly texture: THREE.Texture | null; readonly active: boolean } {
+    const own = resolveScryingStateForOwner(getLocalScryOwnerKey());
+    if (own.active) return own;
+    const firstYt = youtubeWatch.getAllSessions()[0];
+    if (firstYt) return { texture: firstYt.texture, active: true };
+    const screenPresenterId = screenShare.getRemotePresenterId();
+    if (screenPresenterId && hasScryFriendship(screenPresenterId) && screenShare.isActive()) {
+        return { texture: screenShare.getTexture(), active: true };
     }
     return { texture: null, active: false };
 }
@@ -4987,61 +5014,116 @@ function solveHomographyMatrix3d(
     return `matrix3d(${h0},${h3},0,${h6},${h1},${h4},0,${h7},0,0,1,0,${h2},${h5},0,1)`;
 }
 
+function parkScryStageOffscreen(stageEl: HTMLDivElement): void {
+    stageEl.style.width = `${SCRY_STAGE_W}px`;
+    stageEl.style.height = `${SCRY_STAGE_H}px`;
+    stageEl.style.transform = 'translate3d(-9999px, -9999px, 0)';
+    stageEl.style.zIndex = '8';
+    stageEl.style.pointerEvents = 'none';
+    stageEl.style.opacity = '0';
+}
+
+const SCRY_AUDIO_FULL_DIST = 3.5;
+const SCRY_AUDIO_MAX_DIST = 22.0;
+
 function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
-    if (!elScryingYoutubeStage) return;
-    const isYtActive = youtubeWatch.isActive() && !screenShare.isActive();
-    if (!isYtActive) {
-        elScryingYoutubeStage.classList.add('hidden');
-        return;
-    }
+    const sessions = youtubeWatch.getAllSessions();
+    if (sessions.length === 0) return;
 
-    elScryingYoutubeStage.classList.remove('hidden');
+    const modalOpen = isScryingOpen();
+    const localKey = getLocalScryOwnerKey();
+    const modalOwnerId = activeScryingTargetOwnerId ?? localKey;
+    const screenActive = screenShare.isActive();
 
-    // Case 1: Scrying modal is open -> dock directly over the modal's 16:9 slot with full controls
-    if (isScryingOpen() && elScryingYoutubeWrap) {
-        const rect = elScryingYoutubeWrap.getBoundingClientRect();
-        if (rect.width > 4 && rect.height > 4) {
-            elScryingYoutubeStage.style.width = `${rect.width}px`;
-            elScryingYoutubeStage.style.height = `${rect.height}px`;
-            elScryingYoutubeStage.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0)`;
-            elScryingYoutubeStage.style.zIndex = '41';
-            elScryingYoutubeStage.style.pointerEvents = 'auto';
-            elScryingYoutubeStage.style.opacity = '1';
-            elScryingYoutubeStage.style.borderRadius = '11px';
-            return;
+    // Precompute distances to every active session's placed crystal in this zone for spatial audio
+    const sessionVisuals = new Map<string, ActiveScryPropVisual | undefined>();
+    const sessionDists = new Map<string, number>();
+    let minAudibleDist = Infinity;
+
+    for (const session of sessions) {
+        const isOwn = session.isLocal || session.ownerId === localKey || session.ownerId === 'local';
+        const vis =
+            activeScryVisuals.get(session.ownerId) ??
+            (isOwn ? activeScryVisuals.get(localKey) ?? activeScryVisuals.get('local') : undefined);
+        sessionVisuals.set(session.ownerId, vis);
+        if (vis) {
+            const d = Math.hypot(
+                wanderer.position.x - vis.crystal.group.position.x,
+                wanderer.position.z - vis.crystal.group.position.z,
+            );
+            sessionDists.set(session.ownerId, d);
+            if (d < minAudibleDist) minAudibleDist = d;
         }
     }
 
-    // Case 2: Minimized -> project live YouTube iframe directly onto the 3D Scrying Glass screen
-    if (!hasBlockingModalOpen() && activeScryVisuals.size > 0) {
-        const presenterKey = youtubeWatch.isLocalHosting()
-            ? getLocalScryOwnerKey()
-            : youtubeWatch.getRemotePresenterId();
-        let chosen: ActiveScryPropVisual | undefined =
-            (presenterKey ? activeScryVisuals.get(presenterKey) : undefined) ??
-            activeScryVisuals.get('local');
-        if (!chosen) {
-            let bestDist = Infinity;
-            for (const vis of activeScryVisuals.values()) {
-                const d = vis.crystal.group.position.distanceToSquared(wanderer.position);
-                if (d < bestDist) {
-                    bestDist = d;
-                    chosen = vis;
+    const modalRect =
+        modalOpen && elScryingYoutubeWrap ? elScryingYoutubeWrap.getBoundingClientRect() : null;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const blockingModal = hasBlockingModalOpen();
+
+    for (const session of sessions) {
+        const stageEl = session.stageEl;
+        stageEl.classList.remove('hidden');
+
+        const isOwn = session.isLocal || session.ownerId === localKey || session.ownerId === 'local';
+        const isModalTarget =
+            modalOpen &&
+            !screenActive &&
+            (session.ownerId === modalOwnerId ||
+                (isOwn && (modalOwnerId === localKey || modalOwnerId === 'local')));
+
+        // 1. Proximity + focus-based volume mixing
+        let volume01 = 0;
+        if (modalOpen) {
+            volume01 = isModalTarget ? 1.0 : 0.0;
+        } else {
+            const dist = sessionDists.get(session.ownerId);
+            if (dist !== undefined) {
+                if (dist <= SCRY_AUDIO_FULL_DIST) {
+                    volume01 = 1.0;
+                } else if (dist < SCRY_AUDIO_MAX_DIST) {
+                    const t = (dist - SCRY_AUDIO_FULL_DIST) / (SCRY_AUDIO_MAX_DIST - SCRY_AUDIO_FULL_DIST);
+                    volume01 = Math.pow(1 - t, 1.6);
+                } else {
+                    volume01 = 0.0;
                 }
+                // Gently prioritize whichever Scrying Glass the player is standing closest to
+                if (volume01 > 0 && Number.isFinite(minAudibleDist) && dist > minAudibleDist + 0.35) {
+                    const dominance = Math.max(0.16, Math.min(1, (minAudibleDist + 1.5) / (dist + 1.5)));
+                    volume01 *= dominance;
+                }
+            } else if (isOwn && !getOwnScryProp()) {
+                // Local video playing before placing a crystal anywhere stays audible
+                volume01 = 0.9;
+            } else {
+                volume01 = 0.0;
             }
         }
+        youtubeWatch.setSessionVolume(session.ownerId, volume01);
 
-        if (chosen) {
-            const grp = chosen.crystal.group;
+        // 2. Position stage either docked in modal or projected onto this owner's 3D Scrying Glass
+        if (isModalTarget && modalRect && modalRect.width > 4 && modalRect.height > 4) {
+            stageEl.style.width = `${modalRect.width}px`;
+            stageEl.style.height = `${modalRect.height}px`;
+            stageEl.style.transform = `translate3d(${modalRect.left}px, ${modalRect.top}px, 0)`;
+            stageEl.style.zIndex = '41';
+            stageEl.style.pointerEvents = 'auto';
+            stageEl.style.opacity = '1';
+            stageEl.style.borderRadius = '11px';
+            continue;
+        }
+
+        const vis = sessionVisuals.get(session.ownerId);
+        if (!blockingModal && vis) {
+            const grp = vis.crystal.group;
             grp.updateMatrixWorld(true);
-            // Check front-face orientation toward camera (screen faces local +Z)
             _scryWorldCenter.set(0, 1.28, 0.022).applyMatrix4(grp.matrixWorld);
             _scryNormalMat.getNormalMatrix(grp.matrixWorld);
             _scryWorldNormal.set(0, 0, 1).applyMatrix3(_scryNormalMat).normalize();
             _scryToCam.copy(cam.position).sub(_scryWorldCenter).normalize();
 
             if (_scryWorldNormal.dot(_scryToCam) > 0.05) {
-                // ScryingCrystal screen plane is 2.16 x 1.22 centered at (0, 1.28, 0.022)
                 _scryCornerTL.set(-1.08, 1.89, 0.022).applyMatrix4(grp.matrixWorld).project(cam);
                 _scryCornerTR.set(1.08, 1.89, 0.022).applyMatrix4(grp.matrixWorld).project(cam);
                 _scryCornerBL.set(-1.08, 0.67, 0.022).applyMatrix4(grp.matrixWorld).project(cam);
@@ -5053,8 +5135,6 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
                     _scryCornerBL.z <= 1 &&
                     _scryCornerBR.z <= 1;
                 if (allInFront) {
-                    const vw = window.innerWidth;
-                    const vh = window.innerHeight;
                     const x0 = (_scryCornerTL.x * 0.5 + 0.5) * vw;
                     const y0 = (-_scryCornerTL.y * 0.5 + 0.5) * vh;
                     const x1 = (_scryCornerTR.x * 0.5 + 0.5) * vw;
@@ -5085,28 +5165,22 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
                             y3,
                         );
                         if (mat3d) {
-                            elScryingYoutubeStage.style.width = `${SCRY_STAGE_W}px`;
-                            elScryingYoutubeStage.style.height = `${SCRY_STAGE_H}px`;
-                            elScryingYoutubeStage.style.transform = mat3d;
-                            elScryingYoutubeStage.style.zIndex = '8';
-                            elScryingYoutubeStage.style.pointerEvents = 'none';
-                            elScryingYoutubeStage.style.opacity = '1';
-                            elScryingYoutubeStage.style.borderRadius = '4px';
-                            return;
+                            stageEl.style.width = `${SCRY_STAGE_W}px`;
+                            stageEl.style.height = `${SCRY_STAGE_H}px`;
+                            stageEl.style.transform = mat3d;
+                            stageEl.style.zIndex = '8';
+                            stageEl.style.pointerEvents = 'none';
+                            stageEl.style.opacity = '1';
+                            stageEl.style.borderRadius = '4px';
+                            continue;
                         }
                     }
                 }
             }
         }
-    }
 
-    // Keep iframe mounted off-screen (never display:none) so audio/video keeps playing smoothly
-    elScryingYoutubeStage.style.width = `${SCRY_STAGE_W}px`;
-    elScryingYoutubeStage.style.height = `${SCRY_STAGE_H}px`;
-    elScryingYoutubeStage.style.transform = 'translate3d(-9999px, -9999px, 0)';
-    elScryingYoutubeStage.style.zIndex = '8';
-    elScryingYoutubeStage.style.pointerEvents = 'none';
-    elScryingYoutubeStage.style.opacity = '0';
+        parkScryStageOffscreen(stageEl);
+    }
 }
 
 function syncCustomizeProps(): void {
@@ -5769,7 +5843,7 @@ function syncSceneScryPropsForZone(zone: ZoneInstance | null | undefined): void 
             getLabel: () =>
                 isOwn ? 'Gaze into Scrying Glass' : `Gaze into ${prop.ownerName}'s Scrying Glass`,
             action: () => {
-                openScryingModal();
+                openScryingModal(key);
             },
         });
         activeScryVisuals.set(key, {
@@ -5781,7 +5855,8 @@ function syncSceneScryPropsForZone(zone: ZoneInstance | null | undefined): void 
     }
 }
 
-function openScryingModal(): void {
+function openScryingModal(targetOwnerId?: string): void {
+    activeScryingTargetOwnerId = targetOwnerId ?? getLocalScryOwnerKey();
     audio.init();
     audio.playWindChime(0.24, 2);
     closeAllDrawers();
@@ -5901,31 +5976,44 @@ function sendScryInviteToFriend(targetUserId: string): boolean {
 const syncScryingModal = (): void => {
     const ownsCrystal = unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID);
     const ownProp = getOwnScryProp();
+    const localKey = getLocalScryOwnerKey();
+    const targetOwnerId = activeScryingTargetOwnerId ?? localKey;
+    const isTargetOwn = targetOwnerId === localKey || targetOwnerId === 'local';
+
     const rawStream = screenShare.getActiveStream();
     const localSharing = screenShare.isLocalSharing();
     const presenterId = screenShare.getRemotePresenterId();
-    const canViewRemoteScreen = presenterId !== null && hasScryFriendship(presenterId);
-    const activeStream = localSharing ? rawStream : canViewRemoteScreen ? rawStream : null;
+    const canViewRemoteScreen =
+        !isTargetOwn && presenterId === targetOwnerId && hasScryFriendship(targetOwnerId);
+    const activeStream =
+        isTargetOwn && localSharing ? rawStream : canViewRemoteScreen ? rawStream : null;
 
-    const localYoutube = youtubeWatch.isLocalHosting();
-    const ytPresenterId = youtubeWatch.getRemotePresenterId();
-    const activeYoutube = !activeStream && youtubeWatch.isActive();
+    const targetYtSession =
+        youtubeWatch.getSession(targetOwnerId) ??
+        (isTargetOwn && youtubeWatch.getLocalOwnerId()
+            ? youtubeWatch.getSession(youtubeWatch.getLocalOwnerId()!)
+            : null);
+    const localYoutube = Boolean(targetYtSession?.isLocal);
+    const activeYoutube = !activeStream && Boolean(targetYtSession);
 
-    const activePresenterId = activeStream ? presenterId : activeYoutube ? ytPresenterId : null;
-    const presenterName = activePresenterId
-        ? (remoteWanderers.getPlayer(activePresenterId)?.displayName ?? 'A wanderer')
-        : null;
+    const targetOwnerName = isTargetOwn
+        ? null
+        : (roomScryProps.get(targetOwnerId)?.ownerName ??
+            remoteWanderers.getPlayer(targetOwnerId)?.displayName ??
+            'A wanderer');
     const hasAnyMedia = Boolean(activeStream) || activeYoutube;
 
     if (elScryingStatus) {
-        if (localSharing) {
+        if (isTargetOwn && localSharing) {
             elScryingStatus.textContent = 'You are sharing your screen';
-        } else if (localYoutube) {
+        } else if (isTargetOwn && localYoutube) {
             elScryingStatus.textContent = 'You are playing a YouTube video';
-        } else if (activeStream && presenterName) {
-            elScryingStatus.textContent = `${presenterName} is sharing their screen`;
-        } else if (activeYoutube && presenterName) {
-            elScryingStatus.textContent = `${presenterName} is sharing a YouTube video`;
+        } else if (activeStream && targetOwnerName) {
+            elScryingStatus.textContent = `${targetOwnerName} is sharing their screen`;
+        } else if (activeYoutube && targetOwnerName) {
+            elScryingStatus.textContent = `${targetOwnerName} is playing a YouTube video`;
+        } else if (!isTargetOwn && targetOwnerName) {
+            elScryingStatus.textContent = `No reflection currently active on ${targetOwnerName}'s Scrying Glass`;
         } else if (!ownsCrystal) {
             elScryingStatus.textContent =
                 'Purchase the Scrying Crystal at a Shrine (20 Starlight) to project';
@@ -5948,27 +6036,27 @@ const syncScryingModal = (): void => {
     }
     elScryingYoutubeWrap?.classList.toggle('hidden', !activeYoutube);
     elScryingPlaceholder?.classList.toggle('hidden', hasAnyMedia);
-    elScryingYtForm?.classList.toggle('hidden', !ownsCrystal || localSharing);
+    elScryingYtForm?.classList.toggle('hidden', !isTargetOwn || !ownsCrystal || localSharing);
     btnScryingResync?.classList.toggle('hidden', !activeYoutube || localYoutube);
     btnScryingFullscreen?.classList.toggle('hidden', !hasAnyMedia);
     if (btnScryingStop) {
-        const canStop = localSharing || localYoutube;
+        const canStop = isTargetOwn && (localSharing || localYoutube);
         btnScryingStop.classList.toggle('hidden', !canStop);
         btnScryingStop.textContent = localYoutube ? 'Stop Video' : 'Stop Sharing';
     }
     if (btnScryingShare) {
         const supported = screenShare.isCaptureSupported();
-        btnScryingShare.classList.toggle('hidden', localSharing || !supported || !ownsCrystal);
+        btnScryingShare.classList.toggle('hidden', !isTargetOwn || localSharing || !supported || !ownsCrystal);
     }
     if (btnScryingPlaceProp) {
-        btnScryingPlaceProp.classList.toggle('hidden', !ownsCrystal);
+        btnScryingPlaceProp.classList.toggle('hidden', !isTargetOwn || !ownsCrystal);
         btnScryingPlaceProp.textContent = ownProp ? 'Move Here' : 'Place Here';
     }
     if (btnScryingPickupProp) {
-        btnScryingPickupProp.classList.toggle('hidden', !ownProp);
+        btnScryingPickupProp.classList.toggle('hidden', !isTargetOwn || !ownProp);
     }
     if (elScryingFriendsSection && elScryingFriendsList) {
-        elScryingFriendsSection.classList.toggle('hidden', !ownsCrystal);
+        elScryingFriendsSection.classList.toggle('hidden', !isTargetOwn || !ownsCrystal);
         elScryingFriendsList.innerHTML = '';
         if (ownsCrystal) {
             if (!ownProp) {
@@ -6039,7 +6127,9 @@ elScryingYtForm?.addEventListener('submit', (e) => {
         screenShare.stopSharing(scryPeers);
     }
     screenShare.stopRemoteViewer();
-    void youtubeWatch.startHosting(rawLink, allRoomPeers).then((started) => {
+    const localOwnerKey = getLocalScryOwnerKey();
+    activeScryingTargetOwnerId = localOwnerKey;
+    void youtubeWatch.startHosting(localOwnerKey, rawLink, allRoomPeers).then((started) => {
         if (started) {
             hud.showToast(
                 allRoomPeers.length > 0
@@ -6052,7 +6142,8 @@ elScryingYtForm?.addEventListener('submit', (e) => {
 });
 btnScryingResync?.addEventListener('click', () => {
     audio.init();
-    youtubeWatch.resyncToHost();
+    const targetOwnerId = activeScryingTargetOwnerId ?? getLocalScryOwnerKey();
+    youtubeWatch.resyncToHost(targetOwnerId);
     hud.showToast('Synced playback with host');
 });
 btnScryingShare?.addEventListener('click', () => {
@@ -6096,8 +6187,10 @@ btnScryingStop?.addEventListener('click', () => {
     hud.showToast(stoppedYt ? 'YouTube watch-along ended' : 'Crystal projection ended');
 });
 btnScryingFullscreen?.addEventListener('click', () => {
-    if (youtubeWatch.isActive() && !screenShare.isLocalSharing() && !screenShare.getRemotePresenterId()) {
-        void (elScryingYoutubeStage ?? elScryingYoutubeWrap)?.requestFullscreen?.().catch(() => { });
+    const targetOwnerId = activeScryingTargetOwnerId ?? getLocalScryOwnerKey();
+    const targetStage = youtubeWatch.getStageEl(targetOwnerId);
+    if (targetStage && !screenShare.isLocalSharing() && !screenShare.getRemotePresenterId()) {
+        void targetStage.requestFullscreen?.().catch(() => { });
         return;
     }
     void elScryingVideo?.requestFullscreen?.().catch(() => { });
@@ -6819,7 +6912,7 @@ const roomClient = new RoomClient({
                     allowed = nodes.includes('friend_scry');
                 }
                 if (!allowed) return;
-                if (signal.type === 'offer') youtubeWatch.stopRemoteViewer();
+                if (signal.type === 'offer') youtubeWatch.stopRemoteViewer(fromUserId);
                 await screenShare.handleSignal(fromUserId, signal);
             })();
             return;
@@ -8881,9 +8974,9 @@ function animate(now: number): void {
     water.update(elapsedTime, tideY);
     moonGuideWisp.update(dt, elapsedTime, wanderer.position);
     if (activeScryVisuals.size > 0) {
-        const scrySt = resolveScryingState();
-        const tex = scrySt.texture ?? null;
         for (const vis of activeScryVisuals.values()) {
+            const scrySt = resolveScryingStateForOwner(vis.key);
+            const tex = scrySt.texture ?? null;
             if (vis.lastTex !== tex) {
                 vis.lastTex = tex;
                 vis.crystal.setScreenTexture(tex);

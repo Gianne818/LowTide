@@ -11,6 +11,9 @@ interface YTPlayer {
     seekTo(seconds: number, allowSeekAhead: boolean): void;
     getCurrentTime(): number;
     getPlayerState(): number;
+    setVolume(volume: number): void;
+    mute(): void;
+    unMute(): void;
     loadVideoById(options: { videoId: string; startSeconds?: number }): void;
     destroy(): void;
 }
@@ -53,6 +56,34 @@ export interface YouTubeSignal {
     readonly playing?: boolean;
     readonly timeSec?: number;
     readonly seq?: number;
+}
+
+export interface YouTubeSessionView {
+    readonly ownerId: string;
+    readonly isLocal: boolean;
+    readonly videoId: string;
+    readonly stageEl: HTMLDivElement;
+    readonly texture: THREE.CanvasTexture | null;
+}
+
+interface InternalYouTubeSession {
+    readonly ownerId: string;
+    readonly isLocal: boolean;
+    readonly stageEl: HTMLDivElement;
+    player: YTPlayer | null;
+    playerReady: boolean;
+    videoId: string;
+    desiredPlaying: boolean;
+    desiredTimeSec: number;
+    lastSyncAtMs: number;
+    seq: number;
+    lastRemoteSeq: number;
+    suppressSyncUntilMs: number;
+    loadGeneration: number;
+    targetVolume: number;
+    lastAppliedVolume: number;
+    canvas: HTMLCanvasElement | null;
+    texture: THREE.CanvasTexture | null;
 }
 
 export function isYouTubeSignal(signal: unknown): signal is YouTubeSignal {
@@ -156,88 +187,150 @@ function loadYouTubeIframeApi(): Promise<YTNamespace> {
 }
 
 /**
- * Coordinates a synchronized YouTube watch-along session over the room WebRTC signal relay
- * and maintains a CanvasTexture preview for ScryingCrystal props in the 3D world.
+ * Coordinates per-owner synchronized YouTube watch-along sessions over the room signal relay.
+ * Each Scrying Glass owner has their own persistent iframe stage + CanvasTexture fallback so
+ * multiple crystals can play simultaneously with proximity-based audio volume.
  */
 export class YouTubeWatchManager {
-    private readonly mountEl: HTMLElement | null;
+    private readonly stageHostEl: HTMLElement | null;
     private readonly sendSignal: (toUserId: string, signal: YouTubeSignal) => void;
     private readonly getPeerIds: () => string[];
 
-    private player: YTPlayer | null = null;
-    private playerReady = false;
-    private localHosting = false;
-    private remotePresenterId: string | null = null;
-    private videoId: string | null = null;
-    private desiredPlaying = true;
-    private desiredTimeSec = 0;
-    private lastSyncAtMs = 0;
-    private seq = 0;
-    private lastRemoteSeq = -1;
-    private suppressSyncUntilMs = 0;
+    private readonly sessions = new Map<string, InternalYouTubeSession>();
+    private localOwnerId: string | null = null;
     private hostTimer: number | null = null;
-    private loadGeneration = 0;
-
-    private canvas: HTMLCanvasElement | null = null;
-    private texture: THREE.CanvasTexture | null = null;
 
     onStateChange?: () => void;
     onError?: (message: string) => void;
 
     constructor(
-        mountEl: HTMLElement | null,
+        stageHostEl: HTMLElement | null,
         sendSignal: (toUserId: string, signal: YouTubeSignal) => void,
         getPeerIds: () => string[],
     ) {
-        this.mountEl = mountEl;
+        this.stageHostEl = stageHostEl;
         this.sendSignal = sendSignal;
         this.getPeerIds = getPeerIds;
     }
 
-    isActive(): boolean {
-        return this.videoId !== null;
+    isActive(ownerId?: string): boolean {
+        if (ownerId !== undefined) {
+            return this.sessions.has(ownerId);
+        }
+        return this.sessions.size > 0;
     }
 
     isLocalHosting(): boolean {
-        return this.localHosting && this.videoId !== null;
+        return this.localOwnerId !== null && this.sessions.has(this.localOwnerId);
     }
 
-    getRemotePresenterId(): string | null {
-        return this.remotePresenterId;
+    getLocalOwnerId(): string | null {
+        return this.isLocalHosting() ? this.localOwnerId : null;
     }
 
-    getVideoId(): string | null {
-        return this.videoId;
+    getSession(ownerId: string): YouTubeSessionView | null {
+        const s = this.sessions.get(ownerId);
+        if (!s) return null;
+        return {
+            ownerId: s.ownerId,
+            isLocal: s.isLocal,
+            videoId: s.videoId,
+            stageEl: s.stageEl,
+            texture: s.texture,
+        };
     }
 
-    getTexture(): THREE.CanvasTexture | null {
-        return this.isActive() ? this.texture : null;
+    getAllSessions(): YouTubeSessionView[] {
+        const out: YouTubeSessionView[] = [];
+        for (const s of this.sessions.values()) {
+            out.push({
+                ownerId: s.ownerId,
+                isLocal: s.isLocal,
+                videoId: s.videoId,
+                stageEl: s.stageEl,
+                texture: s.texture,
+            });
+        }
+        return out;
     }
 
-    async startHosting(rawInput: string, peerIds: Iterable<string>): Promise<boolean> {
+    getTexture(ownerId: string): THREE.CanvasTexture | null {
+        return this.sessions.get(ownerId)?.texture ?? null;
+    }
+
+    getStageEl(ownerId: string): HTMLDivElement | null {
+        return this.sessions.get(ownerId)?.stageEl ?? null;
+    }
+
+    setSessionVolume(ownerId: string, volume01: number): void {
+        const session = this.sessions.get(ownerId);
+        if (!session) return;
+        const clamped = Math.max(0, Math.min(1, volume01));
+        const pct = Math.round(clamped * 100);
+        session.targetVolume = pct;
+        if (!session.player || !session.playerReady) return;
+        const diff = Math.abs(pct - session.lastAppliedVolume);
+        const atBoundary = (pct === 0 || pct === 100) && pct !== session.lastAppliedVolume;
+        if (diff < 2 && !atBoundary) return;
+        session.lastAppliedVolume = pct;
+        try {
+            if (pct <= 0) {
+                session.player.setVolume(0);
+                session.player.mute();
+            } else {
+                session.player.unMute();
+                session.player.setVolume(pct);
+            }
+        } catch {
+            // Ignore transient player API errors during teardown
+        }
+    }
+
+    async startHosting(
+        ownerId: string,
+        rawInput: string,
+        peerIds: Iterable<string>,
+    ): Promise<boolean> {
         const parsed = parseYouTubeInput(rawInput);
         if (!parsed) {
             this.onError?.('Paste a valid YouTube link or 11-character video ID');
             return false;
         }
 
-        const isNewSession = !this.localHosting;
-        this.remotePresenterId = null;
-        this.localHosting = true;
-        this.videoId = parsed.videoId;
-        this.desiredPlaying = true;
-        this.desiredTimeSec = parsed.startSec;
-        this.lastSyncAtMs = Date.now();
-        this.seq += 1;
+        // If local ownerId changed (e.g. signed in), migrate/clean previous local session
+        if (this.localOwnerId && this.localOwnerId !== ownerId) {
+            this.destroySession(this.localOwnerId);
+        }
 
-        this.updateCrystalThumbnail(parsed.videoId);
+        let session = this.sessions.get(ownerId);
+        const isNewSession = !session || !session.isLocal;
+        if (session && !session.isLocal) {
+            this.destroySession(ownerId);
+            session = undefined;
+        }
+        if (!session) {
+            session = this.createSession(ownerId, true, parsed.videoId);
+            this.sessions.set(ownerId, session);
+        } else {
+            session.videoId = parsed.videoId;
+        }
+
+        this.localOwnerId = ownerId;
+        session.desiredPlaying = true;
+        session.desiredTimeSec = parsed.startSec;
+        session.lastSyncAtMs = Date.now();
+        session.seq += 1;
+
+        this.updateCrystalThumbnail(session, parsed.videoId);
         this.startHostInterval();
         this.onStateChange?.();
 
-        const loaded = await this.mountOrLoadVideo(parsed.videoId, parsed.startSec, true);
+        const loaded = await this.mountOrLoadVideo(session, parsed.videoId, parsed.startSec, true);
         if (!loaded) {
             if (isNewSession) {
-                this.clearSessionState();
+                this.destroySession(ownerId);
+                if (this.localOwnerId === ownerId) this.localOwnerId = null;
+                this.stopHostInterval();
                 this.onStateChange?.();
             }
             return false;
@@ -249,7 +342,7 @@ export class YouTubeWatchManager {
             videoId: parsed.videoId,
             playing: true,
             timeSec: parsed.startSec,
-            seq: this.seq,
+            seq: session.seq,
         };
         for (const peerId of peerIds) {
             this.sendSignal(peerId, signal);
@@ -258,121 +351,204 @@ export class YouTubeWatchManager {
     }
 
     stopWatching(peerIds?: Iterable<string>): void {
-        const wasHosting = this.localHosting;
-        if (!this.isActive() && !wasHosting) return;
+        const ownerId = this.localOwnerId;
+        if (!ownerId || !this.sessions.has(ownerId)) return;
 
-        if (wasHosting && peerIds) {
+        if (peerIds) {
             for (const peerId of peerIds) {
                 this.sendSignal(peerId, { channel: 'youtube', type: 'stop' });
             }
         }
-        this.clearSessionState();
+        this.stopHostInterval();
+        this.destroySession(ownerId);
+        this.localOwnerId = null;
         this.onStateChange?.();
     }
 
-    stopRemoteViewer(): void {
-        if (this.localHosting || !this.remotePresenterId) return;
-        this.clearSessionState();
-        this.onStateChange?.();
+    stopRemoteViewer(ownerId?: string): void {
+        if (ownerId) {
+            const s = this.sessions.get(ownerId);
+            if (!s || s.isLocal) return;
+            this.destroySession(ownerId);
+            this.onStateChange?.();
+            return;
+        }
+        let changed = false;
+        for (const [id, s] of [...this.sessions.entries()]) {
+            if (!s.isLocal) {
+                this.destroySession(id);
+                changed = true;
+            }
+        }
+        if (changed) this.onStateChange?.();
     }
 
     connectLatePeer(peerId: string): void {
-        if (!this.localHosting || !this.videoId) return;
-        this.seq += 1;
+        if (!this.localOwnerId) return;
+        const session = this.sessions.get(this.localOwnerId);
+        if (!session || !session.isLocal) return;
+        session.seq += 1;
         this.sendSignal(peerId, {
             channel: 'youtube',
             type: 'load',
-            videoId: this.videoId,
-            playing: this.desiredPlaying,
-            timeSec: this.getEstimatedCurrentTime(),
-            seq: this.seq,
+            videoId: session.videoId,
+            playing: session.desiredPlaying,
+            timeSec: this.getEstimatedCurrentTime(session),
+            seq: session.seq,
         });
     }
 
     handlePeerLeave(peerId: string): void {
-        if (!this.localHosting && this.remotePresenterId === peerId) {
-            this.clearSessionState();
+        const s = this.sessions.get(peerId);
+        if (s && !s.isLocal) {
+            this.destroySession(peerId);
             this.onStateChange?.();
         }
     }
 
     async handleSignal(fromUserId: string, signal: YouTubeSignal): Promise<void> {
         if (signal.type === 'stop') {
-            if (!this.localHosting && this.remotePresenterId === fromUserId) {
-                this.clearSessionState();
+            const existing = this.sessions.get(fromUserId);
+            if (existing && !existing.isLocal) {
+                this.destroySession(fromUserId);
                 this.onStateChange?.();
             }
             return;
         }
 
         if (!signal.videoId || !YT_ID_RE.test(signal.videoId)) return;
-
-        if (this.localHosting) {
-            // Host session stays authoritative until the host explicitly stops it.
-            return;
-        }
+        if (fromUserId === this.localOwnerId) return;
 
         const incomingSeq = typeof signal.seq === 'number' ? signal.seq : 0;
-        const isNewPresenterOrVideo =
-            this.remotePresenterId !== fromUserId || this.videoId !== signal.videoId;
+        let session = this.sessions.get(fromUserId);
+        const isNewVideo = !session || session.videoId !== signal.videoId;
 
-        if (!isNewPresenterOrVideo && signal.type === 'sync' && incomingSeq <= this.lastRemoteSeq) {
+        if (!isNewVideo && session && signal.type === 'sync' && incomingSeq <= session.lastRemoteSeq) {
             return;
         }
 
-        this.lastRemoteSeq = incomingSeq;
-        this.remotePresenterId = fromUserId;
-        this.desiredPlaying = signal.playing ?? true;
-        this.desiredTimeSec = Math.max(0, signal.timeSec ?? 0);
-        this.lastSyncAtMs = Date.now();
+        if (!session) {
+            session = this.createSession(fromUserId, false, signal.videoId);
+            this.sessions.set(fromUserId, session);
+        }
 
-        if (isNewPresenterOrVideo) {
-            this.videoId = signal.videoId;
-            this.updateCrystalThumbnail(signal.videoId);
+        session.lastRemoteSeq = incomingSeq;
+        session.desiredPlaying = signal.playing ?? true;
+        session.desiredTimeSec = Math.max(0, signal.timeSec ?? 0);
+        session.lastSyncAtMs = Date.now();
+
+        if (isNewVideo) {
+            session.videoId = signal.videoId;
+            this.updateCrystalThumbnail(session, signal.videoId);
             this.onStateChange?.();
-            await this.mountOrLoadVideo(signal.videoId, this.desiredTimeSec, this.desiredPlaying);
+            await this.mountOrLoadVideo(
+                session,
+                signal.videoId,
+                session.desiredTimeSec,
+                session.desiredPlaying,
+            );
             return;
         }
 
-        this.applyRemotePlaybackState(this.desiredPlaying, this.desiredTimeSec);
+        this.applyRemotePlaybackState(session, session.desiredPlaying, session.desiredTimeSec);
     }
 
-    resyncToHost(): void {
-        if (this.localHosting || !this.videoId) return;
-        this.applyRemotePlaybackState(this.desiredPlaying, this.getEstimatedCurrentTime());
+    resyncToHost(ownerId: string): void {
+        const session = this.sessions.get(ownerId);
+        if (!session || session.isLocal) return;
+        this.applyRemotePlaybackState(
+            session,
+            session.desiredPlaying,
+            this.getEstimatedCurrentTime(session),
+        );
     }
 
     resetAll(): void {
-        this.clearSessionState();
+        this.stopHostInterval();
+        for (const id of [...this.sessions.keys()]) {
+            this.destroySession(id);
+        }
+        this.localOwnerId = null;
         this.onStateChange?.();
     }
 
     dispose(): void {
-        this.clearSessionState();
-        this.texture?.dispose();
-        this.texture = null;
-        this.canvas = null;
+        this.resetAll();
     }
 
-    private getEstimatedCurrentTime(): number {
-        if (this.localHosting && this.player && this.playerReady) {
+    private createSession(
+        ownerId: string,
+        isLocal: boolean,
+        videoId: string,
+    ): InternalYouTubeSession {
+        const stageEl = document.createElement('div');
+        stageEl.className = 'fixed top-0 left-0 overflow-hidden bg-black hidden';
+        stageEl.style.transformOrigin = '0 0';
+        stageEl.style.willChange = 'transform';
+        stageEl.dataset.scryOwner = ownerId;
+        this.stageHostEl?.appendChild(stageEl);
+
+        return {
+            ownerId,
+            isLocal,
+            stageEl,
+            player: null,
+            playerReady: false,
+            videoId,
+            desiredPlaying: true,
+            desiredTimeSec: 0,
+            lastSyncAtMs: Date.now(),
+            seq: 0,
+            lastRemoteSeq: -1,
+            suppressSyncUntilMs: 0,
+            loadGeneration: 0,
+            targetVolume: 100,
+            lastAppliedVolume: -1,
+            canvas: null,
+            texture: null,
+        };
+    }
+
+    private destroySession(ownerId: string): void {
+        const session = this.sessions.get(ownerId);
+        if (!session) return;
+        session.loadGeneration += 1;
+        session.playerReady = false;
+        if (session.player) {
             try {
-                return Math.max(0, this.player.getCurrentTime());
+                session.player.destroy();
+            } catch {
+                // Ignore player teardown errors
+            }
+            session.player = null;
+        }
+        session.stageEl.remove();
+        session.texture?.dispose();
+        session.texture = null;
+        session.canvas = null;
+        this.sessions.delete(ownerId);
+    }
+
+    private getEstimatedCurrentTime(session: InternalYouTubeSession): number {
+        if (session.isLocal && session.player && session.playerReady) {
+            try {
+                return Math.max(0, session.player.getCurrentTime());
             } catch {
                 // Fall back to tracked timestamp.
             }
         }
-        const elapsed = this.desiredPlaying ? (Date.now() - this.lastSyncAtMs) / 1000 : 0;
-        return Math.max(0, this.desiredTimeSec + elapsed);
+        const elapsed = session.desiredPlaying ? (Date.now() - session.lastSyncAtMs) / 1000 : 0;
+        return Math.max(0, session.desiredTimeSec + elapsed);
     }
 
     private async mountOrLoadVideo(
+        session: InternalYouTubeSession,
         videoId: string,
         startSec: number,
         autoplay: boolean,
     ): Promise<boolean> {
-        if (!this.mountEl) return false;
-        const generation = ++this.loadGeneration;
+        if (!this.stageHostEl) return false;
+        const generation = ++session.loadGeneration;
 
         let YT: YTNamespace;
         try {
@@ -382,25 +558,39 @@ export class YouTubeWatchManager {
             return false;
         }
 
-        if (generation !== this.loadGeneration || this.videoId !== videoId) {
+        if (
+            generation !== session.loadGeneration ||
+            this.sessions.get(session.ownerId) !== session ||
+            session.videoId !== videoId
+        ) {
             return false;
         }
 
-        if (this.player && this.playerReady) {
-            this.suppressSyncUntilMs = Date.now() + 900;
-            this.player.loadVideoById({ videoId, startSeconds: Math.floor(startSec) });
+        if (session.player && session.playerReady) {
+            session.suppressSyncUntilMs = Date.now() + 900;
+            session.player.loadVideoById({ videoId, startSeconds: Math.floor(startSec) });
             if (!autoplay) {
-                this.player.pauseVideo();
+                session.player.pauseVideo();
             }
             return true;
         }
 
-        this.destroyPlayer();
+        if (session.player) {
+            try {
+                session.player.destroy();
+            } catch {
+                // Ignore
+            }
+            session.player = null;
+        }
+        session.playerReady = false;
+        session.stageEl.replaceChildren();
+
         const target = document.createElement('div');
         target.className = 'w-full h-full';
-        this.mountEl.appendChild(target);
+        session.stageEl.appendChild(target);
 
-        this.player = new YT.Player(target, {
+        session.player = new YT.Player(target, {
             width: '100%',
             height: '100%',
             videoId,
@@ -414,29 +604,37 @@ export class YouTubeWatchManager {
             },
             events: {
                 onReady: (event) => {
-                    if (generation !== this.loadGeneration || this.videoId !== videoId) return;
-                    this.playerReady = true;
-                    this.suppressSyncUntilMs = Date.now() + 900;
-                    const targetTime = this.getEstimatedCurrentTime();
+                    if (
+                        generation !== session.loadGeneration ||
+                        this.sessions.get(session.ownerId) !== session ||
+                        session.videoId !== videoId
+                    ) {
+                        return;
+                    }
+                    session.playerReady = true;
+                    session.lastAppliedVolume = -1;
+                    this.setSessionVolume(session.ownerId, session.targetVolume / 100);
+                    session.suppressSyncUntilMs = Date.now() + 900;
+                    const targetTime = this.getEstimatedCurrentTime(session);
                     if (targetTime > 1) {
                         event.target.seekTo(targetTime, true);
                     }
-                    if (this.desiredPlaying) {
+                    if (session.desiredPlaying) {
                         event.target.playVideo();
                     } else {
                         event.target.pauseVideo();
                     }
                 },
                 onStateChange: (event) => {
-                    if (!this.localHosting || !this.playerReady) return;
-                    if (Date.now() < this.suppressSyncUntilMs) return;
+                    if (!session.isLocal || !session.playerReady) return;
+                    if (Date.now() < session.suppressSyncUntilMs) return;
                     const state = event.data;
                     // 1 = PLAYING, 2 = PAUSED, 0 = ENDED
                     if (state === 1 || state === 2 || state === 0) {
-                        this.desiredPlaying = state === 1;
-                        this.desiredTimeSec = Math.max(0, event.target.getCurrentTime());
-                        this.lastSyncAtMs = Date.now();
-                        this.broadcastSync();
+                        session.desiredPlaying = state === 1;
+                        session.desiredTimeSec = Math.max(0, event.target.getCurrentTime());
+                        session.lastSyncAtMs = Date.now();
+                        this.broadcastSync(session);
                     }
                 },
                 onError: () => {
@@ -447,19 +645,23 @@ export class YouTubeWatchManager {
         return true;
     }
 
-    private applyRemotePlaybackState(playing: boolean, targetSec: number): void {
-        if (!this.player || !this.playerReady) return;
-        this.suppressSyncUntilMs = Date.now() + 900;
+    private applyRemotePlaybackState(
+        session: InternalYouTubeSession,
+        playing: boolean,
+        targetSec: number,
+    ): void {
+        if (!session.player || !session.playerReady) return;
+        session.suppressSyncUntilMs = Date.now() + 900;
         try {
-            const current = this.player.getCurrentTime();
+            const current = session.player.getCurrentTime();
             if (Math.abs(current - targetSec) > DRIFT_RESYNC_SEC) {
-                this.player.seekTo(targetSec, true);
+                session.player.seekTo(targetSec, true);
             }
-            const state = this.player.getPlayerState();
+            const state = session.player.getPlayerState();
             if (playing && state !== 1 && state !== 3) {
-                this.player.playVideo();
+                session.player.playVideo();
             } else if (!playing && state === 1) {
-                this.player.pauseVideo();
+                session.player.pauseVideo();
             }
         } catch {
             // Ignore transient player API errors during teardown.
@@ -469,15 +671,17 @@ export class YouTubeWatchManager {
     private startHostInterval(): void {
         this.stopHostInterval();
         this.hostTimer = window.setInterval(() => {
-            if (!this.localHosting || !this.player || !this.playerReady || !this.videoId) return;
+            if (!this.localOwnerId) return;
+            const session = this.sessions.get(this.localOwnerId);
+            if (!session || !session.isLocal || !session.player || !session.playerReady) return;
             try {
-                const state = this.player.getPlayerState();
+                const state = session.player.getPlayerState();
                 const isPlaying = state === 1;
-                this.desiredPlaying = isPlaying;
-                this.desiredTimeSec = Math.max(0, this.player.getCurrentTime());
-                this.lastSyncAtMs = Date.now();
+                session.desiredPlaying = isPlaying;
+                session.desiredTimeSec = Math.max(0, session.player.getCurrentTime());
+                session.lastSyncAtMs = Date.now();
                 if (isPlaying) {
-                    this.broadcastSync();
+                    this.broadcastSync(session);
                 }
             } catch {
                 // Ignore transient player polling errors.
@@ -492,68 +696,40 @@ export class YouTubeWatchManager {
         }
     }
 
-    private broadcastSync(): void {
-        if (!this.localHosting || !this.videoId) return;
-        this.seq += 1;
+    private broadcastSync(session: InternalYouTubeSession): void {
+        if (!session.isLocal) return;
+        session.seq += 1;
         const signal: YouTubeSignal = {
             channel: 'youtube',
             type: 'sync',
-            videoId: this.videoId,
-            playing: this.desiredPlaying,
-            timeSec: this.desiredTimeSec,
-            seq: this.seq,
+            videoId: session.videoId,
+            playing: session.desiredPlaying,
+            timeSec: session.desiredTimeSec,
+            seq: session.seq,
         };
         for (const peerId of this.getPeerIds()) {
             this.sendSignal(peerId, signal);
         }
     }
 
-    private destroyPlayer(): void {
-        this.playerReady = false;
-        if (this.player) {
-            try {
-                this.player.destroy();
-            } catch {
-                // Ignore player teardown errors.
-            }
-            this.player = null;
+    private updateCrystalThumbnail(session: InternalYouTubeSession, videoId: string): void {
+        if (!session.canvas) {
+            session.canvas = document.createElement('canvas');
+            session.canvas.width = 512;
+            session.canvas.height = 288;
         }
-        if (this.mountEl) {
-            this.mountEl.replaceChildren();
-        }
-    }
-
-    private clearSessionState(): void {
-        this.loadGeneration += 1;
-        this.stopHostInterval();
-        this.destroyPlayer();
-        this.localHosting = false;
-        this.remotePresenterId = null;
-        this.videoId = null;
-        this.desiredPlaying = true;
-        this.desiredTimeSec = 0;
-        this.lastRemoteSeq = -1;
-    }
-
-    private updateCrystalThumbnail(videoId: string): void {
-        if (!this.canvas) {
-            this.canvas = document.createElement('canvas');
-            this.canvas.width = 512;
-            this.canvas.height = 288;
-        }
-        if (!this.texture) {
-            const tex = new THREE.CanvasTexture(this.canvas);
+        if (!session.texture) {
+            const tex = new THREE.CanvasTexture(session.canvas);
             tex.colorSpace = THREE.SRGBColorSpace;
             tex.minFilter = THREE.LinearFilter;
             tex.magFilter = THREE.LinearFilter;
             tex.generateMipmaps = false;
-            this.texture = tex;
+            session.texture = tex;
         }
 
-        const ctx = this.canvas.getContext('2d');
+        const ctx = session.canvas.getContext('2d');
         if (!ctx) return;
 
-        // Draw immediate fallback card while thumbnail loads.
         const grad = ctx.createLinearGradient(0, 0, 512, 288);
         grad.addColorStop(0, '#132238');
         grad.addColorStop(1, '#1e3a5f');
@@ -572,22 +748,21 @@ export class YouTubeWatchManager {
         ctx.lineTo(274, 144);
         ctx.closePath();
         ctx.fill();
-        this.texture.needsUpdate = true;
+        session.texture.needsUpdate = true;
 
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.onload = () => {
-            if (this.videoId !== videoId || !this.canvas || !this.texture) return;
-            const c = this.canvas.getContext('2d');
+            if (session.videoId !== videoId || !session.canvas || !session.texture) return;
+            const c = session.canvas.getContext('2d');
             if (!c) return;
-            // Crop 4:3 letterbox bars from hqdefault.jpg to fill 16:9 cleanly.
             const targetAspect = 16 / 9;
             const srcWidth = img.naturalWidth || 480;
             const srcHeight = img.naturalHeight || 360;
             const cropHeight = Math.min(srcHeight, srcWidth / targetAspect);
             const cropY = Math.max(0, (srcHeight - cropHeight) / 2);
             c.drawImage(img, 0, cropY, srcWidth, cropHeight, 0, 0, 512, 288);
-            this.texture.needsUpdate = true;
+            session.texture.needsUpdate = true;
         };
         img.src = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
     }
