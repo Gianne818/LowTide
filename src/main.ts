@@ -5042,6 +5042,118 @@ function parkScryStageOffscreen(stageEl: HTMLDivElement): void {
 const SCRY_AUDIO_FULL_DIST = 3.5;
 const SCRY_AUDIO_MAX_DIST = 22.0;
 
+const _occScreenCenter = new THREE.Vector3();
+const _occRayDir = new THREE.Vector3();
+const _occToPlayer = new THREE.Vector3();
+const _occPlayerPos = new THREE.Vector3();
+const _occNormal = new THREE.Vector3();
+const _occNormalMat = new THREE.Matrix3();
+let localScryOcclusionAlpha = 1.0;
+const remoteScryOcclusionAlphas = new Map<string, number>();
+
+function applyObjectOcclusionAlpha(root: THREE.Object3D, alpha: number): void {
+    if (alpha <= 0.02) {
+        root.visible = false;
+        return;
+    }
+    root.visible = true;
+    const isOpaque = alpha >= 0.99;
+    root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+            if (!mat || !('opacity' in mat)) continue;
+            const m = mat as THREE.Material & { opacity: number; transparent: boolean };
+            let base = m.userData.__ltOccBase as
+                | { readonly opacity: number; readonly transparent: boolean }
+                | undefined;
+            if (!base) {
+                base = { opacity: m.opacity, transparent: m.transparent };
+                m.userData.__ltOccBase = base;
+            }
+            if (isOpaque) {
+                m.opacity = base.opacity;
+                m.transparent = base.transparent;
+            } else {
+                m.transparent = true;
+                m.opacity = base.opacity * alpha;
+            }
+        }
+    });
+}
+
+function computeScryOcclusionTargetAlpha(
+    camPos: THREE.Vector3,
+    targetPos: THREE.Vector3,
+): number {
+    if (!wanderer.sitting || activeScryVisuals.size === 0) return 1.0;
+    let minAlpha = 1.0;
+
+    for (const vis of activeScryVisuals.values()) {
+        if (!resolveScryingStateForOwner(vis.key).active) continue;
+        const grp = vis.crystal.group;
+        grp.updateMatrixWorld(true);
+        _occScreenCenter.set(0, 1.28, 0.022).applyMatrix4(grp.matrixWorld);
+        _occRayDir.copy(_occScreenCenter).sub(camPos);
+        const distToScreen = _occRayDir.length();
+        if (distToScreen < 0.4 || distToScreen > 16.0) continue;
+        _occRayDir.divideScalar(distToScreen);
+
+        // Only fade when looking at the front face of the Scrying Glass screen
+        _occNormalMat.getNormalMatrix(grp.matrixWorld);
+        _occNormal.set(0, 0, 1).applyMatrix3(_occNormalMat).normalize();
+        if (_occNormal.dot(_occRayDir) > -0.1) continue;
+
+        _occToPlayer.copy(targetPos).sub(camPos);
+        const proj = _occToPlayer.dot(_occRayDir);
+        // Player must lie between the camera and the screen
+        if (proj <= 0.15 || proj >= distToScreen - 0.12) continue;
+
+        const perpSq = Math.max(0, _occToPlayer.lengthSq() - proj * proj);
+        const perpDist = Math.sqrt(perpSq);
+        // <= 0.42m from line of sight (straight head-on) -> 0.0 (100% transparent); >= 1.20m -> 1.0
+        const t = THREE.MathUtils.clamp((perpDist - 0.42) / (1.2 - 0.42), 0, 1);
+        const smooth = t * t * (3 - 2 * t);
+        if (smooth < minAlpha) minAlpha = smooth;
+    }
+    return minAlpha;
+}
+
+function updateSeatedScryOcclusion(cam: THREE.Camera, dt: number): void {
+    const lerpFactor = Math.min(1, dt * 11);
+
+    // 1. Local seated wanderer
+    _occPlayerPos.set(wanderer.position.x, wanderer.position.y + 0.72, wanderer.position.z);
+    const targetLocal = computeScryOcclusionTargetAlpha(cam.position, _occPlayerPos);
+    const nextLocal = THREE.MathUtils.lerp(localScryOcclusionAlpha, targetLocal, lerpFactor);
+    const snappedLocal = nextLocal < 0.015 ? 0 : nextLocal > 0.992 ? 1 : nextLocal;
+    if (Math.abs(snappedLocal - localScryOcclusionAlpha) > 0.002) {
+        localScryOcclusionAlpha = snappedLocal;
+        applyObjectOcclusionAlpha(wanderer.group, localScryOcclusionAlpha);
+    }
+
+    // 2. Remote players in the same zone who may also block the video while you sit
+    const curZoneId = zoneManager.getCurrent()?.id;
+    const seenIds = new Set<string>();
+    for (const uid of remoteWanderers.getAllPlayerIds()) {
+        const entry = remoteWanderers.getPlayer(uid);
+        if (!entry || entry.zoneId !== curZoneId) continue;
+        seenIds.add(uid);
+        _occPlayerPos.set(entry.currentPos.x, entry.currentPos.y + 0.72, entry.currentPos.z);
+        const targetRemote = computeScryOcclusionTargetAlpha(cam.position, _occPlayerPos);
+        const prev = remoteScryOcclusionAlphas.get(uid) ?? 1.0;
+        const next = THREE.MathUtils.lerp(prev, targetRemote, lerpFactor);
+        const snapped = next < 0.015 ? 0 : next > 0.992 ? 1 : next;
+        if (Math.abs(snapped - prev) > 0.002) {
+            remoteScryOcclusionAlphas.set(uid, snapped);
+            applyObjectOcclusionAlpha(entry.rig.root, snapped);
+        }
+    }
+    for (const uid of [...remoteScryOcclusionAlphas.keys()]) {
+        if (!seenIds.has(uid)) remoteScryOcclusionAlphas.delete(uid);
+    }
+}
+
 function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
     const sessions = youtubeWatch.getAllSessions();
     if (sessions.length === 0) return;
@@ -9882,6 +9994,7 @@ function animate(now: number): void {
             effectiveFogThickness,
         );
     }
+    updateSeatedScryOcclusion(activeCamera, dt);
     renderer.render(scene, activeCamera);
     updateScryingYoutubeOverlay(activeCamera);
     perfOverlay?.update(dt, now, renderer, scene, activeQuality);
