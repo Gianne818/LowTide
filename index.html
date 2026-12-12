@@ -88,9 +88,9 @@
     <header
         class="fixed top-4 left-4 sm:top-6 sm:left-6 z-20 pointer-events-none select-none flex flex-col items-start gap-2">
         <div id="hud-brand">
-            <h1 class="serif-title text-2xl sm:text-3xl font-medium text-[#fcfaf5] leading-none">LOWTIDE</h1>
+            <h1 class="serif-title text-[18px] sm:text-3xl font-medium text-[#fcfaf5] leading-none">LOWTIDE</h1>
             <p id="hud-subtitle"
-                class="subtitle-track text-[10px] sm:text-[11px] font-medium uppercase text-[#f4f1e8]/85 mt-1.5">
+                class="subtitle-track text-[9px] sm:text-[11px] font-medium uppercase text-[#f4f1e8]/85 mt-1 sm:mt-1.5">
                 TERRACE MEADOW
             </p>
         </div>
@@ -122,19 +122,19 @@
 
         <div id="quest-pill" class="hidden items-center gap-2 text-xs text-[#f5f2eb] pointer-events-auto">
             <button id="btn-moon-guide" type="button"
-                class="w-6 h-6 -ml-1 rounded-full flex items-center justify-center text-[#f8e7be] hover:bg-white/12 transition cursor-pointer shrink-0"
+                class="hud-float-btn w-6 h-6 -ml-0.5 flex items-center justify-center cursor-pointer shrink-0"
                 title="Summon Moon Guide (G)" aria-label="Summon Moon Guide">
-                <svg class="w-4 h-4 drop-shadow-[0_0_6px_rgba(233,201,131,0.75)]" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"
-                    aria-hidden="true">
-                    <path d="M20.2 14.1A8.4 8.4 0 1 1 9.9 3.8a6.6 6.6 0 0 0 10.3 10.3z" />
+                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M19.2 14.6A8 8 0 1 1 9.4 4.8a6.3 6.3 0 0 0 9.8 9.8z" fill="#e9c983" />
+                    <path d="M11.6 18.4a6.2 6.2 0 0 1-5.6-7.9 8 8 0 0 0 13.2 4.1 6.4 6.4 0 0 1-7.6 3.8z" fill="#fff3cf" opacity="0.72" />
+                    <path d="M17.2 4.6l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="#89b8ff" />
                 </svg>
             </button>
             <svg id="quest-pill-moon-static"
-                class="hidden w-3.5 h-3.5 text-[#f8e7be]/90 shrink-0 drop-shadow-[0_0_5px_rgba(233,201,131,0.55)]"
-                viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
-                stroke-linejoin="round" aria-hidden="true">
-                <path d="M20.2 14.1A8.4 8.4 0 1 1 9.9 3.8a6.6 6.6 0 0 0 10.3 10.3z" />
+                class="hidden w-4 h-4 shrink-0 drop-shadow-[0_1px_4px_rgba(6,14,18,0.45)]"
+                viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M19.2 14.6A8 8 0 1 1 9.4 4.8a6.3 6.3 0 0 0 9.8 9.8z" fill="#e9c983" opacity="0.88" />
+                <path d="M17.2 4.6l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="#89b8ff" />
             </svg>
             <span id="quest-pill-line" class="quest-side-line" aria-hidden="true"></span>
             <button id="quest-pill-body" type="button"
@@ -162,10 +162,8 @@
                     </svg>
                 </button>
             </div>
-            <p id="moon-guide-hint-body" class="text-[12.5px] leading-[1.48] text-[#f6f3eb]/92">
-                Press <kbd
-                    class="px-1.5 py-0.5 mx-0.5 rounded-md bg-white/14 border border-white/22 text-[11px] font-semibold text-[#fbf8f1]">G</kbd>
-                or tap the moon icon above to let the Moon light your path.
+            <p id="moon-guide-hint-body" class="text-[12px] leading-[1.45] text-[#f6f3eb]/90">
+                Press <kbd class="lt-kbd mx-0.5">G</kbd> or tap the moon above for a guide.
             </p>
             <div class="flex items-center gap-2 mt-2.5">
                 <button id="btn-moon-guide-hint-try" type="button"
@@ -224,9 +222,9 @@
         </div>
     </div>
 
-    <nav class="fixed top-4 right-4 sm:top-6 sm:right-6 z-20 pointer-events-none flex items-center gap-2 sm:gap-2.5">
+    <nav class="fixed top-4 right-4 sm:top-6 sm:right-6 z-20 pointer-events-none flex items-center gap-1.5 sm:gap-2.5">
         <div id="env-status"
-            class="env-readout pointer-events-auto flex items-center gap-2 sm:gap-2.5 pr-1 sm:pr-1.5 text-[11px] sm:text-[13px] font-medium text-[#f8f6f0]/92 select-none cursor-default whitespace-nowrap"
+            class="env-readout pointer-events-auto hidden sm:flex items-center gap-2 sm:gap-2.5 pr-1 sm:pr-1.5 text-[11px] sm:text-[13px] font-medium text-[#f8f6f0]/92 select-none cursor-default whitespace-nowrap"
             title="Shared valley time, weather &amp; tide">
             <span class="flex items-center gap-1.5">
                 <span id="time-icon" class="w-4 h-4 flex items-center justify-center opacity-90"></span>
@@ -234,64 +232,84 @@
             </span>
             <span class="w-px h-3 bg-white/25"></span>
             <span class="flex items-center gap-1.5">
-                <svg class="w-4 h-4 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M2 10c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
-                    <path d="M2 15.5c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
+                <svg class="w-[18px] h-[18px] drop-shadow-[0_1px_4px_rgba(6,14,18,0.45)]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M2.5 10.2c2.2-1.9 4.4-1.9 6.6 0s4.4 1.9 6.6 0 4.4-1.9 5.8-.4" stroke="#d8eeff" stroke-width="2" stroke-linecap="round" />
+                    <path d="M2.5 15.6c2.2-1.9 4.4-1.9 6.6 0s4.4 1.9 6.6 0 4.4-1.9 5.8-.4" stroke="#89b8ff" stroke-width="1.9" stroke-linecap="round" opacity="0.88" />
                 </svg>
-                <span id="tide-label">High Tide</span>
+                <span id="tide-label" class="hidden sm:inline">High Tide</span>
             </span>
         </div>
 
         <button id="btn-audio" type="button"
-            class="glass-pill pointer-events-auto rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
+            class="hud-float-btn pointer-events-auto w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center cursor-pointer"
             title="Toggle Ambient Soundscape" aria-label="Toggle Sound">
             <span id="audio-icon"></span>
         </button>
 
         <button id="btn-fullscreen" type="button"
-            class="glass-pill pointer-events-auto rounded-full w-9 h-9 sm:w-10 sm:h-10 hidden items-center justify-center text-[#f8f6f0] cursor-pointer"
+            class="hud-float-btn pointer-events-auto w-9 h-9 sm:w-10 sm:h-10 hidden items-center justify-center cursor-pointer"
             title="Toggle Fullscreen" aria-label="Toggle Fullscreen">
             <span id="fullscreen-icon"></span>
         </button>
 
         <button id="btn-moon-menu" type="button"
-            class="glass-pill pointer-events-auto rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8e7be] cursor-pointer"
+            class="hud-float-btn pointer-events-auto w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center cursor-pointer"
             title="Moon &amp; Lunar Abilities (M)" aria-label="Open Moon Menu">
-            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M20.2 14.1A8.4 8.4 0 1 1 9.9 3.8a6.6 6.6 0 0 0 10.3 10.3z" />
+            <svg class="w-[22px] h-[22px] sm:w-[24px] sm:h-[24px]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <!-- Faceted warm gold crescent moon -->
+                <path d="M19.4 14.6A8.2 8.2 0 1 1 9.4 4.6a6.5 6.5 0 0 0 10 10z" fill="#e9c983" />
+                <path d="M11.6 18.6a6.4 6.4 0 0 1-5.8-8.2 8.2 8.2 0 0 0 13.6 4.2 6.6 6.6 0 0 1-7.8 4z" fill="#fff3cf" opacity="0.72" />
+                <!-- Starlight 4-point blue star -->
+                <path d="M17.2 4.4l.9 2.5 2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9z" fill="#89b8ff" />
             </svg>
         </button>
 
         <button id="btn-journey" type="button"
-            class="glass-pill pointer-events-auto rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
+            class="hud-float-btn pointer-events-auto w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center cursor-pointer"
             title="Journey" aria-label="Open Journey">
-            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9.5" />
-                <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+            <svg class="w-[22px] h-[22px] sm:w-[24px] sm:h-[24px]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <!-- Airy open cream-gold compass ring (no dark fill) -->
+                <circle cx="12" cy="12" r="8.8" stroke="#e9c983" stroke-width="1.75" />
+                <path d="M12 3.4v1.6M12 19v1.6M3.4 12H5M19 12h1.6" stroke="#fff3cf" stroke-width="1.35" stroke-linecap="round" opacity="0.72" />
+                <!-- Starlight north needle & cream south needle -->
+                <polygon points="16.2,7.8 13.4,13.4 10.6,10.6" fill="#89b8ff" />
+                <polygon points="7.8,16.2 10.6,10.6 13.4,13.4" fill="#fff3cf" />
+                <circle cx="12" cy="12" r="1.25" fill="#e9c983" />
             </svg>
         </button>
 
         <button id="btn-customize" type="button"
-            class="glass-pill pointer-events-auto rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
+            class="hud-float-btn pointer-events-auto w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center cursor-pointer"
             title="Customize" aria-label="Open Customize">
-            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path
-                    d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z" />
+            <svg class="w-[22px] h-[22px] sm:w-[24px] sm:h-[24px]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <!-- Clean recognizable wanderer tunic/cloak with distinct angled sleeves & flared hem -->
+                <path d="M9.2 4.6a2.8 2.8 0 0 0 5.6 0l1.4.4 4.2 3.1a.9.9 0 0 1 .2 1.2l-1.5 2.4a.9.9 0 0 1-1.2.3l-1.5-.8v7.6a1.1 1.1 0 0 1-1.1 1.1H8.7a1.1 1.1 0 0 1-1.1-1.1v-7.6l-1.5.8a.9.9 0 0 1-1.2-.3L3.4 9.3a.9.9 0 0 1 .2-1.2L7.8 5l1.4-.4z"
+                    fill="#e9c983" />
+                <!-- Lit left facet matching the Moon & Audio speaker -->
+                <path d="M9.2 4.6a2.8 2.8 0 0 0 2.8 2.8v12.5H8.7a1.1 1.1 0 0 1-1.1-1.1v-7.6l-1.5.8a.9.9 0 0 1-1.2-.3L3.4 9.3a.9.9 0 0 1 .2-1.2L7.8 5l1.4-.4z"
+                    fill="#fff3cf" opacity="0.62" />
+                <!-- Starlight 4-point crest on chest -->
+                <path d="M12 9.4l.75 2.05 2.05.75-2.05.75L12 15l-.75-2.05-2.05-.75 2.05-.75z" fill="#89b8ff" />
             </svg>
         </button>
 
         <button id="btn-menu" type="button"
-            class="glass-pill pointer-events-auto relative rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#f8f6f0] cursor-pointer"
+            class="hud-float-btn pointer-events-auto relative w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center cursor-pointer"
             title="Settings &amp; Moments" aria-label="Open Settings">
-            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path
-                    d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            <svg class="w-[22px] h-[22px] sm:w-[24px] sm:h-[24px]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <!-- Mathematically symmetrical 8-tooth cream-gold gear with open hollow center -->
+                <g fill="#e9c983">
+                    <rect x="10.4" y="2.8" width="3.2" height="3.2" rx="0.9" />
+                    <rect x="10.4" y="18.0" width="3.2" height="3.2" rx="0.9" />
+                    <rect x="2.8" y="10.4" width="3.2" height="3.2" rx="0.9" />
+                    <rect x="18.0" y="10.4" width="3.2" height="3.2" rx="0.9" />
+                    <rect x="10.4" y="2.8" width="3.2" height="3.2" rx="0.9" transform="rotate(45 12 12)" />
+                    <rect x="10.4" y="18.0" width="3.2" height="3.2" rx="0.9" transform="rotate(45 12 12)" />
+                    <rect x="2.8" y="10.4" width="3.2" height="3.2" rx="0.9" transform="rotate(45 12 12)" />
+                    <rect x="18.0" y="10.4" width="3.2" height="3.2" rx="0.9" transform="rotate(45 12 12)" />
+                </g>
+                <circle cx="12" cy="12" r="5.9" stroke="#fff3cf" stroke-width="2.6" />
+                <circle cx="12" cy="12" r="2.2" fill="#89b8ff" />
             </svg>
             <span id="hud-moments-dot" class="hud-red-dot hidden" aria-hidden="true"></span>
         </button>
@@ -309,11 +327,13 @@
                 <circle id="moon-ring-tidewalk-arc" cx="22" cy="22" r="19" fill="none" stroke="#7cf7e4"
                     stroke-width="2.5" stroke-linecap="round" stroke-dasharray="119.38" stroke-dashoffset="0" />
             </svg>
-            <svg class="absolute w-5 h-5 text-[#d8fff8] drop-shadow-[0_0_6px_rgba(124,247,228,0.7)]" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+            <svg class="absolute w-6 h-6 drop-shadow-[0_0_6px_rgba(124,247,228,0.55)]" viewBox="0 0 28 28" fill="none"
                 aria-hidden="true">
-                <path d="M12 3.5c2.8 3.6 4.5 6.1 4.5 8.5a4.5 4.5 0 1 1-9 0c0-2.4 1.7-4.9 4.5-8.5z" />
-                <path d="M3 19c2-1.3 4-1.3 6 0s4 1.3 6 0 4-1.3 6 0" />
+                <ellipse cx="14" cy="20.4" rx="10.2" ry="3.3" stroke="#89b8ff" stroke-width="1.65" opacity="0.82" />
+                <ellipse cx="14" cy="20.4" rx="5.6" ry="1.8" stroke="#d8fff8" stroke-width="1.55" opacity="0.92" />
+                <path d="M14 4.2c3.2 4.2 5.2 7.2 5.2 10.2a5.2 5.2 0 1 1-10.4 0c0-3 2-6 5.2-10.2z" fill="#7cf7e4" />
+                <path d="M14 4.2c-3.2 4.2-5.2 7.2-5.2 10.2a5.2 5.2 0 0 0 5.2 5.2V4.2z" fill="#dcfff9" opacity="0.72" />
+                <path d="M14 11.4l.75 2 2 .75-2 .75-.75 2-.75-2-2-.75 2-.75z" fill="#fff3cf" />
             </svg>
         </div>
 
@@ -326,12 +346,21 @@
                 <circle id="moon-ring-glide-arc" cx="22" cy="22" r="19" fill="none" stroke="#a6c8ff" stroke-width="2.5"
                     stroke-linecap="round" stroke-dasharray="119.38" stroke-dashoffset="0" />
             </svg>
-            <svg class="absolute w-5 h-5 text-[#e6f0ff] drop-shadow-[0_0_6px_rgba(166,200,255,0.75)]"
-                viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-                stroke-linejoin="round" aria-hidden="true">
-                <path d="M19.5 13.5A7.5 7.5 0 1 1 10.5 4.5a5.8 5.8 0 0 0 9 9z" />
-                <path d="M4 18.5c2.5-.8 4.8-.8 7.5 0" />
-                <path d="M14.5 5.5l1-1.5 1 1.5 1.5 1-1.5 1-1 1.5-1-1.5-1.5-1z" />
+            <svg class="absolute w-6 h-6 drop-shadow-[0_0_6px_rgba(166,200,255,0.65)]" viewBox="0 0 28 28" fill="none"
+                aria-hidden="true">
+                <g transform="rotate(-18 14 15.8)">
+                    <path d="M3.2 15.8A10.8 3.5 0 0 1 24.8 15.8" stroke="#89b8ff" stroke-width="1.7"
+                        stroke-linecap="round" opacity="0.72" />
+                </g>
+                <circle cx="14" cy="11.2" r="4.3" fill="#e9c983" />
+                <path d="M14 6.9a4.3 4.3 0 0 0 0 8.6 3.4 3.4 0 0 1 0-8.6z" fill="#fff3cf" opacity="0.92" />
+                <g transform="rotate(-18 14 15.8)">
+                    <path d="M24.8 15.8A10.8 3.5 0 0 1 3.2 15.8" stroke="#d8eeff" stroke-width="1.95"
+                        stroke-linecap="round" />
+                </g>
+                <path d="M14 24.2v-3.2M9.6 22.8v-2.1M18.4 22.2v-2.1" stroke="#89b8ff" stroke-width="1.5"
+                    stroke-linecap="round" opacity="0.86" />
+                <path d="M21.4 4.8l.7 1.85 1.85.7-1.85.7-.7 1.85-.7-1.85-1.85-.7 1.85-.7z" fill="#89b8ff" />
             </svg>
         </div>
     </div>
@@ -378,12 +407,12 @@
     </div>
 
     <div id="moment-toast" aria-live="polite"
-        class="fixed top-20 sm:top-6 left-1/2 z-30 flex flex-col items-center gap-2 pointer-events-none max-w-[calc(100vw-2rem)]">
+        class="fixed left-1/2 z-30 flex flex-col items-center gap-1.5 sm:gap-2 pointer-events-none max-w-[calc(100vw-1.5rem)]">
     </div>
 
     <button id="btn-bench-friends" type="button"
-        class="fixed bottom-20 sm:bottom-22 left-1/2 -translate-x-1/2 z-20 glass-pill rounded-full px-4 py-2 hidden items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f9f6ee] cursor-pointer whitespace-nowrap"
-        title="Open Friends List">
+        class="fixed bottom-20 sm:bottom-22 left-1/2 -translate-x-1/2 z-20 glass-pill rounded-full px-3 py-1.5 sm:px-4 sm:py-2 hidden items-center gap-1.5 sm:gap-2 text-[11px] sm:text-[13px] font-medium text-[#f9f6ee] cursor-pointer whitespace-nowrap"
+        title="Open Friends List" aria-label="Open Friends List">
         <svg class="w-4 h-4 text-[#e9c983]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
             aria-hidden="true">
             <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -391,61 +420,178 @@
             <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
             <path d="M16 3.13a4 4 0 0 1 0 7.75" />
         </svg>
-        <span>Friends</span>
+        <span class="hidden sm:inline">Friends</span>
     </button>
 
     <button id="action-prompt" type="button"
-        class="fixed bottom-6 sm:bottom-8 left-1/2 z-20 glass-pill rounded-full pl-2.5 pr-4 py-2 flex items-center gap-3 text-xs sm:text-[13.5px] text-[#f9f6ee] cursor-pointer transition-all duration-300 prompt-hidden whitespace-nowrap">
+        class="fixed bottom-6 sm:bottom-8 left-1/2 z-20 glass-pill rounded-full pl-2 pr-3.5 py-1.5 sm:pl-2.5 sm:pr-4 sm:py-2 flex items-center gap-2 sm:gap-2.5 text-[11.5px] sm:text-[13px] text-[#f9f6ee] cursor-pointer transition-all duration-300 prompt-hidden whitespace-nowrap max-w-[calc(100vw-2rem)]">
         <span id="prompt-badge"
-            class="px-2.5 py-1 rounded-full bg-white/15 border border-white/15 text-[11px] font-medium tracking-wide text-[#faf7f0]">
-            Tap / F
+            class="w-5 h-5 sm:w-auto sm:h-auto sm:px-2 sm:py-0.5 rounded-full bg-white/15 border border-white/15 text-[10.5px] font-semibold tracking-wide text-[#faf7f0] inline-flex items-center justify-center shrink-0">
+            <span class="hidden sm:inline">F</span>
+            <svg class="w-3 h-3 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" fill="currentColor" />
+                <circle cx="12" cy="12" r="9" opacity="0.55" />
+            </svg>
         </span>
-        <span id="prompt-text" class="font-normal tracking-wide pr-1">Light stone lantern</span>
+        <span id="prompt-text" class="font-normal tracking-wide pr-0.5 truncate">Light stone lantern</span>
     </button>
 
     <div id="move-hint"
-        class="fixed bottom-6 sm:bottom-8 left-1/2 -translate-x-1/2 z-10 glass-pill rounded-full px-4 py-2 text-[11px] sm:text-xs text-[#f4f1e8]/90 tracking-wide pointer-events-none transition-opacity duration-700 whitespace-nowrap max-w-[calc(100vw-2rem)] truncate">
+        class="fixed bottom-6 sm:bottom-8 left-1/2 -translate-x-1/2 z-10 glass-pill rounded-full px-3 py-1.5 sm:px-4 sm:py-2 text-[10.5px] sm:text-xs text-[#f4f1e8]/90 tracking-wide pointer-events-none transition-opacity duration-700 whitespace-nowrap max-w-[calc(100vw-2rem)] truncate">
         Click or tap anywhere to wander &bull; WASD / Arrows &bull; Right-drag to gently turn view
     </div>
 
-    <button id="btn-mobile-jump" type="button"
-        class="mobile-jump-btn glass-pill fixed bottom-[4.75rem] right-4 z-20 w-[52px] h-[52px] rounded-full items-center justify-center text-[#f8f6f0] cursor-pointer select-none"
-        title="Jump" aria-label="Jump">
-        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 18V6" />
-            <path d="M6.5 11.5L12 6l5.5 5.5" />
-            <path d="M7 20.5h10" opacity="0.55" />
-        </svg>
-    </button>
-
-    <div class="fixed bottom-5 right-4 sm:bottom-6 sm:right-6 z-20 flex items-center gap-2">
-        <button id="btn-friends-chat" type="button" aria-expanded="false"
-            class="glass-pill rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 hidden items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer select-none"
-            title="Friends Chat (Enter)">
-            <svg class="w-4 h-4 shrink-0 text-[#e9c983]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path
-                    d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+    <!-- Bottom-right Moon Skills arc (pill-free floating emblems, unlocked at Moon Lv 2+) -->
+    <div id="hud-moon-skills"
+        class="hud-moon-skills hidden z-20 select-none pointer-events-none"
+        aria-label="Moon Skills">
+        <button id="hud-skill-tide" type="button"
+            class="lt-hud-skill-btn lt-skill-pos-1 pointer-events-auto"
+            title="Tide Shift (1)" aria-label="Tide Shift">
+            <svg class="lt-hud-skill-ring -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+                <circle id="hud-skill-tide-arc" cx="24" cy="24" r="21" fill="none" stroke="#e9c983"
+                    stroke-width="2.2" stroke-linecap="round" stroke-dasharray="131.95" stroke-dashoffset="131.95" />
             </svg>
-            <span>Chat</span>
-            <span id="friends-chat-unread"
-                class="hidden w-2 h-2 rounded-full bg-[#e9c983] shadow-[0_0_6px_#e9c983]"></span>
+            <!-- Crescent moon pulling flowing ocean tides -->
+            <svg class="lt-hud-skill-icon" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                <!-- Lush cream-gold crescent moon at upper-right -->
+                <path d="M22.8 9.2A4.8 4.8 0 1 1 17.4 3.8a4.2 4.2 0 0 0 5.4 5.4z" fill="#e9c983" />
+                <path d="M17.4 3.8a4.8 4.8 0 0 0-2.9 6.9 4.4 4.4 0 0 1 2.9-6.9z" fill="#fff3cf" opacity="0.88" />
+                <!-- Gentle upward tidal-pull sparkles lifting toward the moon -->
+                <circle cx="11.2" cy="11.2" r="1.05" fill="#d8eeff" opacity="0.9" />
+                <circle cx="14.2" cy="12.6" r="0.8" fill="#fff3cf" opacity="0.85" />
+                <!-- Upper flowing ocean tide wave swelling smoothly -->
+                <path d="M2.5 18.4c3.2-3.4 6.6-3.4 9.8 0s6.6 3.4 9.8 0c1.2-1.2 2.3-1.8 3.4-1.8v3.6c-1.1 0-2.2.6-3.4 1.8-3.2 3.4-6.6 3.4-9.8 0s-6.6-3.4-9.8 0v-3.6z"
+                    fill="#89b8ff" />
+                <path d="M2.5 18.4c3.2-3.4 6.6-3.4 9.8 0s6.6 3.4 9.8 0c1.2-1.2 2.3-1.8 3.4-1.8"
+                    stroke="#e4f3ff" stroke-width="1.65" stroke-linecap="round" />
+                <!-- Lower calm ocean swell -->
+                <path d="M4.0 23.6c3.0-2.2 6.0-2.2 9.0 0s6.0 2.2 9.0 0c.8-.6 1.6-.9 2.4-1.0"
+                    stroke="#89b8ff" stroke-width="1.75" stroke-linecap="round" opacity="0.9" />
+            </svg>
+            <span id="hud-skill-tide-cd" class="lt-hud-skill-cd hidden tabular-nums"></span>
+            <span class="lt-hud-skill-key hidden sm:inline" aria-hidden="true">1</span>
         </button>
 
-        <button id="btn-sprint" type="button" aria-pressed="false"
-            class="glass-pill rounded-full px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[#f8f6f0] cursor-pointer select-none"
-            title="Toggle Sprint">
-            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M13 4v4h5l-8 12v-6H5l8-10z" />
+        <button id="hud-skill-tidewalk" type="button"
+            class="lt-hud-skill-btn lt-skill-pos-2 pointer-events-auto"
+            title="Tidewalk (2)" aria-label="Tidewalk">
+            <svg class="lt-hud-skill-ring -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+                <circle id="hud-skill-tidewalk-arc" cx="24" cy="24" r="21" fill="none" stroke="#7cf7e4"
+                    stroke-width="2.2" stroke-linecap="round" stroke-dasharray="131.95" stroke-dashoffset="131.95" />
             </svg>
-            <span>Sprint</span>
+            <!-- Luminous seafoam ripple-step with floating moon-drop & water rings -->
+            <svg class="lt-hud-skill-icon" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                <!-- Concentric water surface rings -->
+                <ellipse cx="14" cy="20.4" rx="10.2" ry="3.4" stroke="#89b8ff" stroke-width="1.65" opacity="0.78" />
+                <ellipse cx="14" cy="20.4" rx="5.8" ry="1.9" stroke="#d8fff8" stroke-width="1.6" opacity="0.92" />
+                <!-- Faceted hovering seafoam crystal-drop -->
+                <path d="M14 4.2c3.2 4.2 5.2 7.2 5.2 10.2a5.2 5.2 0 1 1-10.4 0c0-3 2-6 5.2-10.2z" fill="#7cf7e4" />
+                <path d="M14 4.2c-3.2 4.2-5.2 7.2-5.2 10.2a5.2 5.2 0 0 0 5.2 5.2V4.2z" fill="#dcfff9" opacity="0.72" />
+                <!-- Tiny golden starlight core -->
+                <path d="M14 11.4l.75 2 2 .75-2 .75-.75 2-.75-2-2-.75 2-.75z" fill="#fff3cf" />
+            </svg>
+            <span id="hud-skill-tidewalk-cd" class="lt-hud-skill-cd hidden tabular-nums"></span>
+            <span class="lt-hud-skill-key hidden sm:inline" aria-hidden="true">2</span>
+        </button>
+
+        <button id="hud-skill-glide" type="button"
+            class="lt-hud-skill-btn lt-skill-pos-3 pointer-events-auto hidden"
+            title="Lunar Glide (3)" aria-label="Lunar Glide">
+            <svg class="lt-hud-skill-ring -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+                <circle id="hud-skill-glide-arc" cx="24" cy="24" r="21" fill="none" stroke="#89b8ff"
+                    stroke-width="2.2" stroke-linecap="round" stroke-dasharray="131.95" stroke-dashoffset="131.95" />
+            </svg>
+            <!-- Lunar anti-gravity: levitating moon inside a tilted orbital halo with upward lift streaks -->
+            <svg class="lt-hud-skill-icon" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                <!-- Back arc of tilted anti-gravity halo -->
+                <g transform="rotate(-18 14 15.8)">
+                    <path d="M3.2 15.8A10.8 3.5 0 0 1 24.8 15.8" stroke="#89b8ff" stroke-width="1.7"
+                        stroke-linecap="round" opacity="0.72" />
+                </g>
+                <!-- Weightless levitating moon orb -->
+                <circle cx="14" cy="11.2" r="4.3" fill="#e9c983" />
+                <path d="M14 6.9a4.3 4.3 0 0 0 0 8.6 3.4 3.4 0 0 1 0-8.6z" fill="#fff3cf" opacity="0.92" />
+                <!-- Front arc of tilted anti-gravity halo -->
+                <g transform="rotate(-18 14 15.8)">
+                    <path d="M24.8 15.8A10.8 3.5 0 0 1 3.2 15.8" stroke="#d8eeff" stroke-width="1.95"
+                        stroke-linecap="round" />
+                </g>
+                <!-- Upward anti-gravity buoyancy streaks -->
+                <path d="M14 24.4v-3.4M9.6 23.0v-2.2M18.4 22.4v-2.2" stroke="#89b8ff" stroke-width="1.5"
+                    stroke-linecap="round" opacity="0.86" />
+                <!-- Starlight spark -->
+                <path d="M21.4 4.8l.7 1.85 1.85.7-1.85.7-.7 1.85-.7-1.85-1.85-.7 1.85-.7z" fill="#89b8ff" />
+            </svg>
+            <span id="hud-skill-glide-cd" class="lt-hud-skill-cd hidden tabular-nums"></span>
+            <span class="lt-hud-skill-key hidden sm:inline" aria-hidden="true">3</span>
         </button>
     </div>
 
+    <button id="btn-mobile-jump" type="button"
+        class="mobile-jump-btn hud-float-btn fixed bottom-[4.75rem] right-4 z-20 w-[48px] h-[48px] items-center justify-center cursor-pointer select-none"
+        title="Jump" aria-label="Jump">
+        <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <!-- Faceted seafoam & ivory upward jump chevron over wave arc -->
+            <polygon points="12,3.8 18.2,11.6 14.4,11.6 14.4,16.4 9.6,16.4 9.6,11.6 5.8,11.6" fill="#7cf7e4" />
+            <polygon points="12,3.8 12,16.4 9.6,16.4 9.6,11.6 5.8,11.6" fill="#d8fff8" opacity="0.82" />
+            <path d="M5.8 19.2c2.1 1.3 4.2 1.8 6.2 1.8s4.1-.5 6.2-1.8" stroke="#e9c983" stroke-width="2" stroke-linecap="round" />
+        </svg>
+    </button>
+
+    <div id="hud-bottom-right" class="fixed bottom-5 right-4 sm:bottom-6 sm:right-6 z-20 flex items-center gap-2.5">
+        <button id="btn-sprint" type="button" aria-pressed="false" aria-label="Toggle Sprint"
+            class="hud-float-btn w-11 h-11 flex items-center justify-center cursor-pointer select-none"
+            title="Toggle Sprint">
+            <svg class="sprint-svg w-[28px] h-[28px]" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                <!-- Trailing wind-gust ribbons (appear only when sprinting) -->
+                <g class="sprint-trails" stroke-linecap="round">
+                    <path d="M2.5 11.2h5.2" stroke="#89b8ff" stroke-width="1.8" />
+                    <path d="M1.5 15.6h6.4" stroke="#fff3cf" stroke-width="1.6" opacity="0.88" />
+                    <path d="M4.2 20h4.2" stroke="#89b8ff" stroke-width="1.5" opacity="0.72" />
+                </g>
+                <!-- Core faceted bolt -->
+                <g class="sprint-bolt">
+                    <polygon class="sprint-bolt-base" points="16.2,3.8 7.6,15.2 13.8,15.2 12.2,24.2 21.4,12.2 15.2,12.2" fill="#e9c983" />
+                    <polygon class="sprint-bolt-facet" points="16.2,3.8 7.6,15.2 13.8,15.2 15.2,12.2" fill="#fff3cf" opacity="0.82" />
+                </g>
+                <!-- Starlight spark (lights up when sprinting) -->
+                <path class="sprint-spark" d="M22.2 4.6l.85 2.3 2.3.85-2.3.85-.85 2.3-.85-2.3-2.3-.85 2.3-.85z" fill="#89b8ff" />
+            </svg>
+        </button>
+    </div>
+
+    <div id="hud-bottom-left"
+        class="fixed bottom-5 left-4 sm:bottom-6 sm:left-6 z-20 flex items-center gap-2.5 pointer-events-none">
+        <button id="btn-friends-chat" type="button" aria-expanded="false" aria-label="Friends Chat"
+            class="hud-float-btn pointer-events-auto relative w-11 h-11 hidden items-center justify-center cursor-pointer select-none"
+            title="Friends Chat (Enter)">
+            <svg class="w-[26px] h-[26px]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <!-- Faceted parchment & warm-gold folded letter -->
+                <rect x="3" y="5.5" width="18" height="13" rx="2.4" fill="#f3ead6" />
+                <polygon points="3.6,6.3 12,13.2 20.4,6.3" fill="#fffdf7" />
+                <path d="M3.8 6.8L12 13.2l8.2-6.4" stroke="#c5a468" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+                <circle cx="12" cy="13.2" r="2.1" fill="#e07a5f" />
+                <circle cx="12" cy="13.2" r="0.9" fill="#ffe498" />
+            </svg>
+            <span id="friends-chat-unread"
+                class="hidden absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-[#ffd83b] shadow-[0_0_8px_#ffd83b]"></span>
+        </button>
+
+        <div id="voice-room-pill"
+            class="pointer-events-auto glass-pill rounded-2xl px-3 py-2 hidden items-center gap-2.5 max-w-[calc(100vw-5.5rem)] select-none">
+            <span class="w-2 h-2 rounded-full bg-emerald-300 shadow-[0_0_8px_#6ee7b7] shrink-0" aria-hidden="true"></span>
+            <div id="voice-pill-members" class="flex items-center gap-1.5 min-w-0 overflow-x-auto cozy-scroll"></div>
+            <button id="btn-voice-pill-mute" type="button"
+                class="hair-btn shrink-0 cursor-pointer">Mute</button>
+            <button id="btn-voice-pill-leave" type="button"
+                class="hair-btn shrink-0 cursor-pointer text-[#ffb4a2]">Leave</button>
+        </div>
+    </div>
+
     <aside id="friends-chat-popover"
-        class="fixed bottom-16 right-4 sm:bottom-20 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[320px] glass-drawer p-4 panel-hidden">
+        class="fixed bottom-16 left-4 sm:bottom-20 sm:left-6 z-30 w-[calc(100vw-2rem)] max-w-[320px] glass-drawer p-4 panel-hidden">
         <div class="flex items-start justify-between gap-2 pb-2.5 mb-2.5 border-b border-white/8">
             <div class="min-w-0">
                 <div class="serif-title text-[19px] font-medium text-[#fcfaf5] leading-tight">Friends Chat</div>
@@ -468,16 +614,6 @@
             <button type="submit" class="friend-btn is-primary shrink-0 cursor-pointer">Send</button>
         </form>
     </aside>
-
-    <div id="voice-room-pill"
-        class="fixed bottom-5 sm:bottom-6 left-4 sm:left-6 z-20 glass-pill rounded-2xl px-3 py-2 hidden items-center gap-2.5 max-w-[calc(100vw-2rem)] select-none">
-        <span class="w-2 h-2 rounded-full bg-emerald-300 shadow-[0_0_8px_#6ee7b7] shrink-0" aria-hidden="true"></span>
-        <div id="voice-pill-members" class="flex items-center gap-1.5 min-w-0 overflow-x-auto cozy-scroll"></div>
-        <button id="btn-voice-pill-mute" type="button"
-            class="hair-btn shrink-0 cursor-pointer">Mute</button>
-        <button id="btn-voice-pill-leave" type="button"
-            class="hair-btn shrink-0 cursor-pointer text-[#ffb4a2]">Leave</button>
-    </div>
 
     <div id="coop-banner"
         class="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-40 glass-drawer px-4 py-2.5 hidden items-center gap-3 max-w-[calc(100vw-2rem)]">
@@ -546,7 +682,9 @@
 
             <div class="py-3.5 space-y-2.5">
                 <span class="setting-name block">Instruments</span>
-                <div id="instrument-list" class="space-y-2"></div>
+                <div id="instrument-list" class="grid grid-cols-2 gap-2.5"></div>
+                <p id="instrument-locked-hint"
+                    class="hidden text-[11px] text-[#e9c983]/85 leading-snug px-1 pt-0.5" role="status"></p>
                 <div class="space-y-1.5 pt-2">
                     <div class="flex items-center justify-between text-xs">
                         <span class="text-white/75 font-medium">Instrument Pad Size</span>
@@ -559,17 +697,19 @@
 
             <div class="py-3.5 space-y-2.5">
                 <span class="setting-name block">Props</span>
-                <div id="prop-list" class="space-y-2"></div>
+                <div id="prop-list" class="grid grid-cols-2 gap-2.5"></div>
+                <p id="prop-locked-hint"
+                    class="hidden text-[11px] text-[#e9c983]/85 leading-snug px-1 pt-0.5" role="status"></p>
             </div>
         </section>
     </aside>
 
     <aside id="journey-drawer" aria-hidden="true"
         class="fixed top-4 sm:top-6 right-4 sm:right-6 z-30 w-[calc(100vw-2rem)] max-w-[380px] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto cozy-scroll glass-drawer p-5 sm:p-6 panel-hidden">
-        <div class="flex items-start justify-between gap-3 pb-4 mb-4 border-b border-white/8">
+        <div class="flex items-start justify-between gap-3 pb-3.5 mb-3.5 border-b border-white/8">
             <div>
                 <h2 class="serif-title text-[24px] font-medium text-[#fcfaf5] leading-tight">Journey</h2>
-                <p class="text-[12.5px] text-white/55 mt-0.5">Your path through the valley</p>
+                <p class="text-[12px] text-white/50 mt-0.5">Active paths</p>
             </div>
             <button id="btn-close-journey" type="button" aria-label="Close Journey"
                 class="menu-close-btn cursor-pointer shrink-0">
@@ -583,16 +723,15 @@
         <div id="journey-active" class="space-y-2.5"></div>
 
         <div id="journey-empty" class="hidden py-6 text-center">
-            <p class="serif-title text-lg text-[#fbf8f1]">The valley rests</p>
-            <p class="text-xs leading-relaxed text-white/55 mt-1.5">No path is calling just yet. Wander, listen
-                to the tide, and new journeys will find you.</p>
+            <p class="serif-title text-lg text-[#fbf8f1]">No active path</p>
+            <p class="text-xs leading-relaxed text-white/55 mt-1">Wander the islands to uncover new paths.</p>
         </div>
 
         <section class="pt-4 mt-4 border-t border-white/8 space-y-2.5">
-            <h3 class="setting-name">Blessings Gathered</h3>
-            <ul id="journey-blessings" class="space-y-2"></ul>
-            <p id="journey-blessings-empty" class="text-xs leading-relaxed text-white/45">No blessings
-                gathered yet. Light the valley's lanterns and ring its wind bells.</p>
+            <h3 class="setting-name">Blessings</h3>
+            <ul id="journey-blessings" class="flex flex-wrap gap-1.5"></ul>
+            <p id="journey-blessings-empty" class="text-xs leading-relaxed text-white/45">None yet. Light lanterns and
+                ring bells as you explore.</p>
         </section>
     </aside>
 
@@ -607,54 +746,59 @@
                 <button type="button" class="menu-nav-item is-active" data-menu-section="camera" role="tab"
                     aria-selected="true">
                     <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2.5 12s3.5-5.8 9.5-5.8S21.5 12 21.5 12s-3.5 5.8-9.5 5.8S2.5 12 2.5 12z" />
                         <circle cx="12" cy="12" r="3" />
-                        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" />
+                        <circle cx="12" cy="12" r="1.15" fill="#e9c983" stroke="none" />
                     </svg>
                     <span>Camera</span>
                 </button>
                 <button type="button" class="menu-nav-item" data-menu-section="graphics" role="tab"
                     aria-selected="false">
                     <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="3" y="4" width="18" height="12" rx="2" />
-                        <path d="M8 20h8M12 16v4" />
+                        stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="12,3 20,12 12,21 4,12" />
+                        <path d="M12 7.2L15.8 12L12 16.8L8.2 12Z" opacity="0.5" />
+                        <circle cx="12" cy="12" r="1.25" fill="#89b8ff" stroke="none" />
                     </svg>
                     <span>Graphics</span>
                 </button>
                 <button type="button" class="menu-nav-item" data-menu-section="controls" role="tab"
                     aria-selected="false">
                     <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="6" width="20" height="12" rx="3" />
-                        <path d="M6 12h4M8 10v4M15 11h.01M18 13h.01" />
+                        stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2.8" y="6.2" width="18.4" height="11.6" rx="3.2" />
+                        <path d="M6.8 12h3.6M8.6 10.2v3.6" />
+                        <circle cx="15.4" cy="11.2" r="1" fill="#e9c983" stroke="none" />
+                        <circle cx="17.6" cy="13.2" r="1" fill="#89b8ff" stroke="none" />
                     </svg>
                     <span>Controls</span>
                 </button>
                 <button type="button" class="menu-nav-item" data-menu-section="audio" role="tab" aria-selected="false">
                     <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                        stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="11 5.5 6.2 9.4 2.8 9.4 2.8 14.6 6.2 14.6 11 18.5 11 5.5" />
+                        <path d="M14.8 9.2a4.2 4.2 0 0 1 0 5.6" stroke="#89b8ff" />
+                        <path d="M17.5 6.8a7.4 7.4 0 0 1 0 10.4" opacity="0.55" />
                     </svg>
                     <span>Soundscape</span>
                 </button>
                 <button type="button" class="menu-nav-item" data-menu-section="account" role="tab"
                     aria-selected="false">
                     <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="8" r="4" />
-                        <path d="M5 20a7 7 0 0 1 14 0" />
+                        stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 4.2c-2 0-3.4 1.5-3.4 3.6 0 1.2.6 2.2 1.5 2.8L5.6 18.6c-.3.5 0 1.2.6 1.2h11.6c.6 0 .9-.7.6-1.2l-4.5-8c.9-.6 1.5-1.6 1.5-2.8 0-2.1-1.4-3.6-3.4-3.6z" />
+                        <circle cx="12" cy="11.2" r="1.2" fill="#e9c983" stroke="none" />
                     </svg>
                     <span>Account</span>
                 </button>
                 <button type="button" class="menu-nav-item" data-menu-section="inbox" role="tab"
                     aria-selected="false">
                     <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="3" y="5" width="18" height="14" rx="2.5" />
-                        <path d="M3 8l9 6 9-6" />
+                        stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="5.5" width="18" height="13" rx="2.4" />
+                        <path d="M3.6 7l8.4 6 8.4-6" opacity="0.72" />
+                        <circle cx="12" cy="13" r="1.2" fill="#e9c983" stroke="none" />
                     </svg>
                     <span>Inbox</span>
                     <span id="menu-inbox-dot" class="menu-nav-dot hidden" aria-hidden="true"></span>
@@ -663,8 +807,9 @@
                 <button type="button" class="menu-nav-item" data-menu-section="moments" role="tab"
                     aria-selected="false">
                     <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M20.2 14.1A8.4 8.4 0 1 1 9.9 3.8a6.6 6.6 0 0 0 10.3 10.3z" />
+                        stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M19.2 14.6A8 8 0 1 1 9.4 4.8a6.3 6.3 0 0 0 9.8 9.8z" />
+                        <path d="M16.8 5.2l.65 1.8 1.8.65-1.8.65-.65 1.8-.65-1.8-1.8-.65 1.8-.65z" fill="#e9c983" stroke="none" />
                     </svg>
                     <span>Moments</span>
                     <span id="menu-moments-dot" class="menu-nav-dot hidden" aria-hidden="true"></span>
@@ -679,8 +824,8 @@
                     <h2 id="menu-title"
                         class="serif-title text-[26px] sm:text-[30px] font-medium text-[#fcfaf5] leading-tight">
                         Camera</h2>
-                    <p id="menu-subtitle" class="text-[13px] text-[#f4f1e8]/58 mt-1">
-                        Diorama perspective, follow mode and zoom</p>
+                    <p id="menu-subtitle" class="text-[12.5px] text-[#f4f1e8]/58 mt-0.5">
+                        Framing and zoom</p>
                 </div>
                 <button id="btn-close-menu" type="button" aria-label="Close Menu"
                     class="menu-close-btn cursor-pointer shrink-0">
@@ -697,7 +842,7 @@
                     <div class="setting-row">
                         <div class="setting-label">
                             <span class="setting-name">Follow Character</span>
-                            <span class="setting-desc">Off keeps the steady full-island diorama framing</span>
+                            <span class="setting-desc">Off keeps the wide island view</span>
                         </div>
                         <button id="toggle-follow" type="button" class="toggle-track" role="switch" aria-checked="false"
                             aria-label="Follow Character">
@@ -708,7 +853,6 @@
                     <div class="setting-row setting-row-slider">
                         <div class="setting-label">
                             <span class="setting-name">Camera Zoom</span>
-                            <span class="setting-desc">Scroll wheel or two-finger pinch also zooms</span>
                         </div>
                         <div class="setting-slider-wrap">
                             <button id="btn-zoom-out" type="button" aria-label="Zoom out"
@@ -723,7 +867,6 @@
                     <div class="setting-row">
                         <div class="setting-label">
                             <span class="setting-name">Diorama Framing</span>
-                            <span class="setting-desc">Restore default camera angle and zoom level</span>
                         </div>
                         <button id="btn-reset-view" type="button" class="menu-action-btn">Reset View</button>
                     </div>
@@ -734,7 +877,6 @@
                     <div class="setting-row">
                         <div class="setting-label">
                             <span class="setting-name">Quality Preset</span>
-                            <span class="setting-desc">Changing any option below switches to Custom</span>
                         </div>
                         <div id="quality-options" class="seg-track" role="group" aria-label="Quality Preset">
                             <button type="button" class="seg-opt" data-quality="low">Low</button>
@@ -747,7 +889,7 @@
                     <div class="setting-row">
                         <div class="setting-label">
                             <span class="setting-name">Resolution</span>
-                            <span class="setting-desc">Active pixel density: <strong id="graphics-res-note"
+                            <span class="setting-desc"><strong id="graphics-res-note"
                                     class="font-medium text-[#e9c983] tabular-nums">1.00x DPR</strong></span>
                         </div>
                         <div id="gfx-res-options" class="seg-track" role="group" aria-label="Resolution Scale">
@@ -761,7 +903,6 @@
                     <div class="setting-row">
                         <div class="setting-label">
                             <span class="setting-name">Shadows</span>
-                            <span class="setting-desc">Sun shadow map sharpness and softness</span>
                         </div>
                         <div id="gfx-shadow-options" class="seg-track" role="group" aria-label="Shadow Quality">
                             <button type="button" class="seg-opt" data-shadow="off">Off</button>
@@ -774,7 +915,6 @@
                     <div class="setting-row">
                         <div class="setting-label">
                             <span class="setting-name">Dynamic Lights</span>
-                            <span class="setting-desc">Lantern pools, wisps and shrine point lights</span>
                         </div>
                         <div id="gfx-light-options" class="seg-track" role="group" aria-label="Dynamic Lights">
                             <button type="button" class="seg-opt" data-lights="low">Low</button>
@@ -786,7 +926,6 @@
                     <div class="setting-row">
                         <div class="setting-label">
                             <span class="setting-name">Atmosphere &amp; Mist</span>
-                            <span class="setting-desc">Fog layers, rain density and foliage detail</span>
                         </div>
                         <div id="gfx-effect-options" class="seg-track" role="group" aria-label="Atmosphere and Mist">
                             <button type="button" class="seg-opt" data-effects="low">Low</button>
@@ -797,8 +936,8 @@
 
                     <div class="setting-row">
                         <div class="setting-label">
-                            <span class="setting-name">Frame Rate Cap</span>
-                            <span class="setting-desc">Lower caps save mobile battery and heat</span>
+                            <span class="setting-name">Frame Cap</span>
+                            <span class="setting-desc">Saves battery on mobile</span>
                         </div>
                         <div id="fps-options" class="seg-track" role="group" aria-label="Frame Rate Cap">
                             <button type="button" class="seg-opt" data-fps="30">30</button>
@@ -812,35 +951,57 @@
                 <div id="menu-section-controls" class="menu-section hidden">
                     <div class="setting-row">
                         <span class="setting-name">Move</span>
-                        <span class="setting-bind">WASD, Arrows, Click, Touch Stick</span>
+                        <span class="setting-bind flex flex-wrap justify-end gap-1.5">
+                            <kbd class="lt-kbd">WASD</kbd><kbd class="lt-kbd">Arrows</kbd><kbd class="lt-kbd">Click / Stick</kbd>
+                        </span>
                     </div>
                     <div class="setting-row">
                         <span class="setting-name">Interact &amp; Sit</span>
-                        <span class="setting-bind">F, Tap Prompt</span>
+                        <span class="setting-bind flex flex-wrap justify-end gap-1.5">
+                            <kbd class="lt-kbd">F</kbd><kbd class="lt-kbd">Tap Prompt</kbd>
+                        </span>
                     </div>
                     <div class="setting-row">
                         <span class="setting-name">Jump</span>
-                        <span class="setting-bind">Space, Right-Side Jump Button</span>
+                        <span class="setting-bind flex flex-wrap justify-end gap-1.5">
+                            <kbd class="lt-kbd">Space</kbd><kbd class="lt-kbd">Jump Icon</kbd>
+                        </span>
                     </div>
                     <div class="setting-row">
                         <span class="setting-name">Orbit &amp; Zoom</span>
-                        <span class="setting-bind">Right-Drag, Scroll, Pinch</span>
+                        <span class="setting-bind flex flex-wrap justify-end gap-1.5">
+                            <kbd class="lt-kbd">Right-Drag</kbd><kbd class="lt-kbd">Scroll / Pinch</kbd>
+                        </span>
+                    </div>
+                    <div class="setting-row">
+                        <span class="setting-name">Moon Skills</span>
+                        <span class="setting-bind flex flex-wrap justify-end gap-1.5">
+                            <kbd class="lt-kbd">1 Tide</kbd><kbd class="lt-kbd">2 Walk</kbd><kbd class="lt-kbd">3 Glide</kbd>
+                        </span>
                     </div>
                     <div class="setting-row">
                         <span class="setting-name">Moon Guide</span>
-                        <span class="setting-bind">G, or Quest Crescent</span>
+                        <span class="setting-bind flex flex-wrap justify-end gap-1.5">
+                            <kbd class="lt-kbd">G</kbd><kbd class="lt-kbd">Quest Crescent</kbd>
+                        </span>
                     </div>
                     <div class="setting-row">
                         <span class="setting-name">Instrument (Scale)</span>
-                        <span class="setting-bind">6–0, 1–5, Q–T, A–G, Z–B, Y–P</span>
+                        <span class="setting-bind flex flex-wrap justify-end gap-1.5">
+                            <kbd class="lt-kbd">6–0</kbd><kbd class="lt-kbd">1–5</kbd><kbd class="lt-kbd">Q–T</kbd><kbd class="lt-kbd">A–G</kbd><kbd class="lt-kbd">Z–B</kbd><kbd class="lt-kbd">Y–P</kbd>
+                        </span>
                     </div>
                     <div class="setting-row">
                         <span class="setting-name">Instrument (12-Tone)</span>
-                        <span class="setting-bind">Q–U + 2 3 5 6 7 / Z–M + S D G H J</span>
+                        <span class="setting-bind flex flex-wrap justify-end gap-1.5">
+                            <kbd class="lt-kbd">Q–U</kbd><kbd class="lt-kbd">2 3 5 6 7</kbd><kbd class="lt-kbd">Z–M</kbd><kbd class="lt-kbd">S D G H J</kbd>
+                        </span>
                     </div>
                     <div class="setting-row">
                         <span class="setting-name">Octave &amp; Close</span>
-                        <span class="setting-bind">Shift (+1 Oct), [ / ] Range, Esc</span>
+                        <span class="setting-bind flex flex-wrap justify-end gap-1.5">
+                            <kbd class="lt-kbd">Shift +1</kbd><kbd class="lt-kbd">[ / ]</kbd><kbd class="lt-kbd">Esc</kbd>
+                        </span>
                     </div>
                 </div>
 
@@ -921,7 +1082,7 @@
                     <div class="setting-row">
                         <div class="setting-label">
                             <span class="setting-name">Journey Progress</span>
-                            <span class="setting-desc">Reset lanterns, wisps, currencies and blessings</span>
+                            <span class="setting-desc">Clears lanterns, wisps, and items</span>
                         </div>
                         <button id="btn-reset-progress" type="button" class="menu-action-btn is-danger">Reset
                             Progress</button>
@@ -931,14 +1092,14 @@
                 <!-- Inbox -->
                 <div id="menu-section-inbox" class="menu-section hidden">
                     <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/8">
-                        <span class="text-[13px] text-[#f4f1e8]/65">Saved Keepsake Letters</span>
+                        <span class="text-[13px] text-[#f4f1e8]/65">Saved Letters</span>
                         <span id="inbox-summary" class="text-[13px] text-[#89b8ff] tabular-nums font-medium">0
-                            archived</span>
+                            saved</span>
                     </div>
                     <div id="inbox-empty" class="py-8 text-center">
-                        <p class="serif-title text-lg text-[#fbf8f1]">Your inbox is quiet</p>
-                        <p class="text-xs leading-relaxed text-white/55 mt-1.5 max-w-[280px] mx-auto">
-                            Keepsake notes gathered along special journeys will be archived here.
+                        <p class="serif-title text-lg text-[#fbf8f1]">No letters yet</p>
+                        <p class="text-xs leading-relaxed text-white/55 mt-1.5 max-w-[260px] mx-auto">
+                            Notes you keep from the shore will show up here.
                         </p>
                     </div>
                     <div id="inbox-list" class="space-y-3"></div>
@@ -1060,71 +1221,153 @@
 
             <div class="pt-4 space-y-2.5">
                 <span class="setting-name block">Lunar Actions</span>
-                <button id="moon-menu-guide" type="button" class="hair-btn w-full cursor-pointer">
-                    Summon Moon Guide
-                </button>
-                <div class="grid grid-cols-2 gap-2">
-                    <button id="moon-menu-tide" type="button"
-                        class="hair-btn flex items-center justify-center gap-1.5 cursor-pointer">
-                        <svg class="w-3.5 h-3.5 text-[#e9c983] shrink-0" viewBox="0 0 24 24" fill="none"
-                            stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
-                            aria-hidden="true">
-                            <path d="M2 10c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
-                            <path d="M2 15.5c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
-                        </svg>
-                        <span id="moon-menu-tide-label">Tide Shift</span>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button id="moon-menu-guide" type="button" class="lt-glyph-tile" title="Summon Moon Guide (G)">
+                        <span class="lt-tile-frame" aria-hidden="true"></span>
+                        <span class="lt-tile-art">
+                            <svg class="lt-glyph-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                                <g stroke="#fcf8ee" stroke-linecap="round" stroke-linejoin="round">
+                                    <!-- Etched crescent moon casting a guiding trail -->
+                                    <path d="M29.4 30.2A10.6 10.6 0 1 1 17.6 16.4a8.6 8.6 0 0 0 11.8 13.8z" stroke-width="1.5" opacity="0.95" />
+                                    <path d="M14.8 29.2c2.2 2.6 5.6 3.8 9.2 3.0" stroke-width="0.9" opacity="0.38" />
+                                    <path d="M13 37.8c6.2-2.2 15.8-2.2 22 0" stroke-width="1.1" opacity="0.48" />
+                                    <path d="M24.2 19.6c2.6-2.2 5.4-3.6 8.2-4.2" stroke-width="1.05" stroke-dasharray="1.8 2.6" opacity="0.58" />
+                                </g>
+                                <path d="M35.2 11.2l1.1 3.0 3.0 1.1-3.0 1.1-1.1 3.0-1.1-3.0-3.0-1.1 3.0-1.1z" fill="#e9c983" />
+                            </svg>
+                        </span>
+                        <span id="moon-menu-guide-label" class="lt-tile-label">Moon Guide</span>
                     </button>
-                    <button id="moon-menu-waterwalk" type="button"
-                        class="hair-btn flex items-center justify-center gap-1.5 cursor-pointer">
-                        <svg class="w-3.5 h-3.5 text-[#e9c983] shrink-0" viewBox="0 0 24 24" fill="none"
-                            stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
-                            aria-hidden="true">
-                            <path
-                                d="M3 7c1.5 0 1.5 1.5 3 1.5S7.5 7 9 7s1.5 1.5 3 1.5S13.5 7 15 7s1.5 1.5 3 1.5S19.5 7 21 7" />
-                            <path d="M12 11v8M8.5 15.5L12 19l3.5-3.5" />
-                        </svg>
-                        <span id="moon-menu-waterwalk-label">Tidewalk</span>
-                    </button>
-                    <button id="moon-menu-glide" type="button"
-                        class="hair-btn col-span-2 flex items-center justify-center gap-1.5 cursor-pointer">
-                        <svg class="w-3.5 h-3.5 text-[#e9c983] shrink-0" viewBox="0 0 24 24" fill="none"
-                            stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
-                            aria-hidden="true">
-                            <path d="M3 14c4-5 10-5 18-7-3 5-7 8-13 9" />
-                            <path d="M7 18c3-1 6-1 10-3" />
-                        </svg>
-                        <span id="moon-menu-glide-label">Lunar Glide</span>
-                    </button>
-                </div>
-                <div id="moon-menu-recharge" class="hidden pt-3 mt-1 border-t border-white/8 space-y-2">
-                    <div class="flex items-center justify-between gap-2">
-                        <span id="moon-menu-recharge-title" class="text-[11.5px] font-medium text-white/75">Reset Cooldown</span>
-                        <span class="text-[11px] text-white/45">Offer light to the Moon</span>
+
+                    <div class="lt-skill-slot relative">
+                        <button id="moon-menu-tide" type="button" class="lt-glyph-tile w-full" title="Tide Shift">
+                            <span class="lt-tile-frame" aria-hidden="true"></span>
+                            <span class="lt-tile-art">
+                                <svg class="lt-glyph-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                                    <g stroke="#fcf8ee" stroke-linecap="round" stroke-linejoin="round">
+                                        <!-- Etched crescent moon pulling flowing ocean tides -->
+                                        <path d="M36.6 17.2A6.6 6.6 0 1 1 29.0 9.6a5.8 5.8 0 0 0 7.6 7.6z" stroke-width="1.45" opacity="0.95" />
+                                        <path d="M8.5 28.6c4.6-4.2 9.2-4.2 13.8 0s9.2 4.2 13.8 0c1.4-1.3 2.8-2.0 4.0-2.1" stroke-width="1.55" opacity="0.95" />
+                                        <path d="M10.0 35.4c4.4-3.2 8.8-3.2 13.2 0s8.8 3.2 13.2 0c1.2-.9 2.2-1.3 3.2-1.4" stroke-width="1.3" opacity="0.68" />
+                                        <path d="M15.5 40.4c3.4-1.6 6.8-1.6 10.2 0s6.8 1.6 10.2 0" stroke-width="0.95" opacity="0.38" />
+                                        <path d="M19.2 21.8c1.4-2.0 3.2-3.2 5.4-3.8" stroke-width="1.0" stroke-dasharray="1.6 2.4" opacity="0.52" />
+                                    </g>
+                                    <!-- Rising tidal-pull droplets -->
+                                    <circle cx="17.2" cy="19.6" r="1.65" fill="#89b8ff" />
+                                    <circle cx="21.4" cy="21.6" r="1.1" fill="#e9c983" opacity="0.85" />
+                                </svg>
+                            </span>
+                            <span id="moon-menu-tide-label" class="lt-tile-label">Tide Shift</span>
+                        </button>
+                        <div class="lt-tile-reset-overlay hidden" data-moon-reset="tide" role="group"
+                            aria-label="Reset Tide Shift cooldown">
+                            <span class="lt-reset-cd tabular-nums" data-moon-reset-label="tide">Tide Shift</span>
+                            <div class="flex items-center justify-center gap-1.5 w-full">
+                                <button type="button" class="lt-reset-chip" data-reset-ability="tide"
+                                    data-reset-kind="sunmotes" aria-label="Reset Tide Shift with 3 Sunmotes">
+                                    <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                                        <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
+                                        <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
+                                    </svg>
+                                    <span>3</span>
+                                </button>
+                                <button type="button" class="lt-reset-chip" data-reset-ability="tide"
+                                    data-reset-kind="starlight" aria-label="Reset Tide Shift with 1 Starlight">
+                                    <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M12 1.8L15 9L22.2 12L15 15L12 22.2L9 15L1.8 12L9 9Z" fill="#547eff" />
+                                        <path d="M12 1.8L15 9L22.2 12L12 12Z" fill="#89b8ff" />
+                                    </svg>
+                                    <span>1</span>
+                                </button>
+                            </div>
+                        </div>
                     </div>
-                    <div id="moon-menu-recharge-targets" class="seg-track w-full hidden" role="group"
-                        aria-label="Choose ability cooldown to reset"></div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <button id="moon-menu-reset-sunmotes" type="button"
-                            class="hair-btn flex items-center justify-center gap-1.5 cursor-pointer"
-                            aria-label="Reset Moon cooldowns with 3 Sunmotes">
-                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                                <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
-                                <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
-                                <circle cx="12" cy="12" r="2.2" fill="#fffbe0" />
-                            </svg>
-                            <span>3 Sunmotes</span>
+
+                    <div class="lt-skill-slot relative">
+                        <button id="moon-menu-waterwalk" type="button" class="lt-glyph-tile w-full" title="Tidewalk">
+                            <span class="lt-tile-frame" aria-hidden="true"></span>
+                            <span class="lt-tile-art">
+                                <svg class="lt-glyph-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                                    <g stroke="#fcf8ee" stroke-linecap="round" stroke-linejoin="round">
+                                        <!-- Etched seafoam droplet hovering over concentric water-surface ripples -->
+                                        <path d="M24 10.2c4.4 5.5 7.2 9.4 7.2 13.0a7.2 7.2 0 1 1-14.4 0c0-3.6 2.8-7.5 7.2-13.0z" stroke-width="1.5" opacity="0.95" />
+                                        <ellipse cx="24" cy="34.2" rx="14.2" ry="4.5" stroke-width="1.35" opacity="0.78" />
+                                        <ellipse cx="24" cy="34.2" rx="8.0" ry="2.5" stroke-width="1.1" opacity="0.48" />
+                                    </g>
+                                    <path d="M24 20.4l.95 2.4 2.4.95-2.4.95-.95 2.4-.95-2.4-2.4-.95 2.4-.95z" fill="#7cf7e4" />
+                                </svg>
+                            </span>
+                            <span id="moon-menu-waterwalk-label" class="lt-tile-label">Tidewalk</span>
                         </button>
-                        <button id="moon-menu-reset-starlight" type="button"
-                            class="hair-btn flex items-center justify-center gap-1.5 cursor-pointer"
-                            aria-label="Reset Moon cooldowns with 1 Starlight">
-                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M12 1.5L15.1 8.9L22.5 12L15.1 15.1L12 22.5L8.9 15.1L1.5 12L8.9 8.9Z"
-                                    fill="#547eff" />
-                                <path d="M12 1.5L15.1 8.9L22.5 12L12 12Z" fill="#89b8ff" />
-                                <circle cx="12" cy="12" r="2" fill="#e6f2ff" />
-                            </svg>
-                            <span>1 Starlight</span>
+                        <div class="lt-tile-reset-overlay hidden" data-moon-reset="tidewalk" role="group"
+                            aria-label="Reset Tidewalk cooldown">
+                            <span class="lt-reset-cd tabular-nums" data-moon-reset-label="tidewalk">Tidewalk</span>
+                            <div class="flex items-center justify-center gap-1.5 w-full">
+                                <button type="button" class="lt-reset-chip" data-reset-ability="tidewalk"
+                                    data-reset-kind="sunmotes" aria-label="Reset Tidewalk with 3 Sunmotes">
+                                    <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                                        <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
+                                        <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
+                                    </svg>
+                                    <span>3</span>
+                                </button>
+                                <button type="button" class="lt-reset-chip" data-reset-ability="tidewalk"
+                                    data-reset-kind="starlight" aria-label="Reset Tidewalk with 1 Starlight">
+                                    <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M12 1.8L15 9L22.2 12L15 15L12 22.2L9 15L1.8 12L9 9Z" fill="#547eff" />
+                                        <path d="M12 1.8L15 9L22.2 12L12 12Z" fill="#89b8ff" />
+                                    </svg>
+                                    <span>1</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="lt-skill-slot relative">
+                        <button id="moon-menu-glide" type="button" class="lt-glyph-tile w-full" title="Lunar Glide">
+                            <span class="lt-tile-frame" aria-hidden="true"></span>
+                            <span class="lt-tile-art">
+                                <svg class="lt-glyph-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                                    <g stroke="#fcf8ee" stroke-linecap="round" stroke-linejoin="round">
+                                        <!-- Etched lunar anti-gravity: levitating moon inside tilted orbital halo -->
+                                        <g transform="rotate(-18 24 26.8)">
+                                            <path d="M8.5 26.8A15.5 5.0 0 0 1 39.5 26.8" stroke-width="1.15" opacity="0.46" />
+                                        </g>
+                                        <circle cx="24" cy="19.6" r="6.0" stroke-width="1.5" opacity="0.95" />
+                                        <path d="M21.4 15.8a4.2 4.2 0 0 0 0 7.6" stroke-width="0.95" opacity="0.42" />
+                                        <g transform="rotate(-18 24 26.8)">
+                                            <path d="M39.5 26.8A15.5 5.0 0 0 1 8.5 26.8" stroke-width="1.55" opacity="0.95" />
+                                        </g>
+                                        <!-- Upward anti-gravity lift trails -->
+                                        <path d="M24 39.2v-4.6M17.6 37.2v-3.2M30.4 36.2v-3.2" stroke-width="1.2" opacity="0.62" />
+                                    </g>
+                                    <path d="M35.0 10.6l.95 2.45 2.45.95-2.45.95-.95 2.45-.95-2.45-2.45-.95 2.45-.95z" fill="#89b8ff" />
+                                </svg>
+                            </span>
+                            <span id="moon-menu-glide-label" class="lt-tile-label">Lunar Glide</span>
                         </button>
+                        <div class="lt-tile-reset-overlay hidden" data-moon-reset="glide" role="group"
+                            aria-label="Reset Lunar Glide cooldown">
+                            <span class="lt-reset-cd tabular-nums" data-moon-reset-label="glide">Lunar Glide</span>
+                            <div class="flex items-center justify-center gap-1.5 w-full">
+                                <button type="button" class="lt-reset-chip" data-reset-ability="glide"
+                                    data-reset-kind="sunmotes" aria-label="Reset Lunar Glide with 3 Sunmotes">
+                                    <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                                        <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
+                                        <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
+                                    </svg>
+                                    <span>3</span>
+                                </button>
+                                <button type="button" class="lt-reset-chip" data-reset-ability="glide"
+                                    data-reset-kind="starlight" aria-label="Reset Lunar Glide with 1 Starlight">
+                                    <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M12 1.8L15 9L22.2 12L15 15L12 22.2L9 15L1.8 12L9 9Z" fill="#547eff" />
+                                        <path d="M12 1.8L15 9L22.2 12L12 12Z" fill="#89b8ff" />
+                                    </svg>
+                                    <span>1</span>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1149,22 +1392,20 @@
             </button>
         </div>
 
-        <div class="friend-balances flex items-center justify-between gap-3 mb-4 text-xs">
-            <span class="flex items-center gap-1.5 tabular-nums font-medium text-[#f6f3ea]">
-                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+        <div class="friend-balances flex items-center justify-center gap-5 mb-4 text-xs">
+            <span class="flex items-center gap-1.5 tabular-nums font-medium text-[#f6f3ea]" title="Sunmotes">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
                     <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
                 </svg>
-                <span class="text-white/60">Sunmotes</span>
                 <span id="shrine-sunmotes" class="text-[#ffe46b] font-semibold">0</span>
             </span>
-            <span class="w-px h-3 bg-white/12" aria-hidden="true"></span>
-            <span class="flex items-center gap-1.5 tabular-nums font-medium text-[#f6f3ea]">
-                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <span class="w-px h-3.5 bg-white/15" aria-hidden="true"></span>
+            <span class="flex items-center gap-1.5 tabular-nums font-medium text-[#f6f3ea]" title="Starlight">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2Z" fill="#72a8ff" />
                     <circle cx="12" cy="12" r="2.2" fill="#e6f2ff" />
                 </svg>
-                <span class="text-white/60">Starlight</span>
                 <span id="shrine-starlight" class="text-[#9bc4ff] font-semibold">0</span>
             </span>
         </div>
@@ -1380,221 +1621,327 @@
         </div>
     </aside>
 
-    <!-- Pocket Console Modal (Unlocked from Level 5 Sunken Valley Relic) -->
+    <!-- Pocket Console Modal (Neutral Apple Glass & Symbol-First UI) -->
     <aside id="pocket-console-modal" role="dialog" aria-modal="true" aria-labelledby="pocket-console-title"
-        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-0.75rem)] sm:w-[calc(100vw-2rem)] max-w-[560px] max-h-[calc(100dvh-0.75rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto cozy-scroll glass-drawer p-3 sm:p-5 panel-hidden">
-        <div id="console-modal-header" class="flex items-start justify-between gap-2 pb-2.5 sm:pb-3 mb-2.5 sm:mb-3 border-b border-white/8">
-            <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                    <h2 id="pocket-console-title" class="serif-title text-[21px] sm:text-[24px] font-medium text-[#fcfaf5] leading-tight">
-                        Pocket Console
-                    </h2>
-                    <span class="text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] px-2 py-0.5 rounded-full bg-[#7cf7e4]/14 border border-[#7cf7e4]/30 text-[#7cf7e4]">
-                        Tide Runner
+        class="console-shell fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-1rem)] sm:w-[calc(100vw-2rem)] max-w-[460px] max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto cozy-scroll p-4 sm:p-5 panel-hidden">
+
+        <!-- Header Chrome (Hidden in Expanded Play Mode) -->
+        <div id="console-modal-header" class="flex items-center justify-between gap-3 pb-3.5 mb-3.5 border-b border-white/8">
+            <div class="flex items-center gap-2.5 min-w-0 h-9">
+                <button id="btn-console-back" type="button" aria-label="Back" title="Back"
+                    class="hidden console-icon-btn w-9 h-9 shrink-0">
+                    <span class="w-[18px] h-[18px] block">
+                        <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="m15 18-6-6 6-6" />
+                        </svg>
                     </span>
+                </button>
+                <h2 id="pocket-console-title" class="serif-title text-[23px] sm:text-[25px] font-medium text-[#f5f5f7] leading-none tracking-[-0.02em] truncate">
+                    Pocket Console
+                </h2>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0 h-9">
+                <button id="btn-console-nav-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                    class="console-icon-btn w-9 h-9">
+                    <span class="w-[17px] h-[17px] block">
+                        <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                            <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                            <path d="M5 21h14" />
+                            <path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" />
+                            <path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" />
+                            <path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                        </svg>
+                    </span>
+                </button>
+                <button id="btn-close-pocket-console" type="button" aria-label="Close Pocket Console" title="Close"
+                    class="console-icon-btn w-9 h-9">
+                    <span class="w-[17px] h-[17px] block">
+                        <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                        </svg>
+                    </span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Screen 1: Cartridge Launcher -->
+        <div id="console-screen-home">
+            <div id="console-game-grid" class="space-y-2.5 mb-2.5">
+                <!-- Populated from CONSOLE_GAMES registry -->
+            </div>
+            <div class="rounded-2xl px-4 py-3 border border-white/8 bg-white/[0.025] flex items-center justify-between gap-3 text-white/35">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-4 h-4 block shrink-0 opacity-60">
+                        <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="4" y="3" width="16" height="18" rx="3" />
+                            <path d="M8 7h8" />
+                            <rect x="8" y="11" width="8" height="6" rx="1.2" />
+                        </svg>
+                    </span>
+                    <span class="text-[12.5px] font-normal truncate">02 · Empty Slot</span>
                 </div>
-                <p class="hidden sm:block text-[12px] text-white/55 mt-0.5">
-                    3-lane coastal boardwalk sprint · Sunken Valley cartridge
-                </p>
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-                <button id="btn-console-fullscreen" type="button" aria-label="Full Screen" title="Full Screen"
-                    class="menu-close-btn cursor-pointer shrink-0 flex items-center justify-center">
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
-                    </svg>
-                </button>
-                <button id="btn-close-pocket-console" type="button" aria-label="Close Pocket Console"
-                    class="menu-close-btn cursor-pointer shrink-0">
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round">
-                        <path d="M18 6L6 18M6 6l12 12" />
-                    </svg>
-                </button>
+                <span class="w-1.5 h-1.5 rounded-full bg-white/20 shrink-0"></span>
             </div>
         </div>
 
-        <!-- Console Mode Tabs -->
-        <div id="console-modal-tabs" role="tablist" aria-label="Pocket Console Views"
-            class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/30 border border-white/8 mb-2.5 sm:mb-3.5">
-            <button id="btn-console-tab-play" type="button" role="tab" aria-selected="true"
-                class="console-tab-btn is-active px-2.5 py-2 sm:py-1.5 rounded-lg text-[12px] font-medium transition cursor-pointer">
-                Play Tide Runner
-            </button>
-            <button id="btn-console-tab-board" type="button" role="tab" aria-selected="false"
-                class="console-tab-btn px-2.5 py-2 sm:py-1.5 rounded-lg text-[12px] font-medium transition cursor-pointer">
-                Friends Leaderboard
-            </button>
-        </div>
+        <!-- Screen 2: Pure Edge-to-Edge 3D Game Viewport (Zero Bottom Controls) -->
+        <div id="console-screen-play" class="hidden console-play-panel">
+            <div id="tide-runner-viewport"
+                class="console-viewport relative rounded-2xl overflow-hidden bg-[#79c2d4] border border-white/10 aspect-[4/3] sm:aspect-[16/10] w-full select-none touch-none">
+                <canvas id="tide-runner-canvas" class="block w-full h-full"></canvas>
 
-        <!-- Play Tab -->
-        <div id="console-panel-play" class="console-play-panel">
-            <div id="console-bezel" class="console-bezel rounded-2xl p-2 sm:p-3 bg-[#0e1a1c]/90 border border-[#7cf7e4]/22 shadow-inner mb-2.5 sm:mb-3">
-                <!-- 3D Game Screen -->
-                <div id="tide-runner-viewport"
-                    class="console-viewport relative rounded-xl overflow-hidden bg-[#0b151a] border border-white/12 aspect-[4/3] sm:aspect-[16/10] w-full select-none touch-none">
-                    <canvas id="tide-runner-canvas" class="block w-full h-full"></canvas>
-
-                    <!-- Floating Fullscreen Toggle inside Game Viewport -->
-                    <button id="btn-tide-runner-fullscreen" type="button" aria-label="Toggle Full Screen"
-                        class="absolute top-2.5 right-2.5 z-20 px-2.5 py-1.5 rounded-lg bg-black/55 hover:bg-black/75 active:scale-95 border border-white/18 backdrop-blur-sm text-[11px] font-medium text-[#fcfaf5] flex items-center gap-1.5 cursor-pointer transition">
-                        <svg id="icon-fs-expand" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
-                        </svg>
-                        <svg id="icon-fs-compress" class="hidden w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />
-                        </svg>
-                        <span id="label-tide-runner-fs">Full</span>
-                    </button>
-
-                    <!-- Live In-Run HUD -->
-                    <div id="tide-runner-hud"
-                        class="hidden pointer-events-none absolute inset-x-0 top-0 p-2 sm:p-2.5 pr-20 sm:pr-24 flex items-center justify-between gap-1.5 bg-gradient-to-b from-black/60 via-black/25 to-transparent">
-                        <div class="flex items-center gap-1.5 sm:gap-2">
-                            <div class="px-2 sm:px-2.5 py-1 rounded-lg bg-black/50 border border-white/12 backdrop-blur-sm">
-                                <div class="text-[8.5px] sm:text-[9px] uppercase tracking-[0.14em] text-white/55">Score</div>
-                                <div id="tide-runner-score" class="text-[14px] sm:text-[15px] font-semibold tabular-nums text-[#ffd83b] leading-tight">0</div>
-                            </div>
-                            <div class="px-2 py-1 rounded-lg bg-black/45 border border-white/10 backdrop-blur-sm">
-                                <div class="text-[8.5px] sm:text-[9px] uppercase tracking-[0.14em] text-white/55">Dist</div>
-                                <div id="tide-runner-distance" class="text-[12px] sm:text-[12.5px] font-medium tabular-nums text-[#fcfaf5] leading-tight">0m</div>
-                            </div>
+                <!-- Unified Top Bar: Left Telemetry & Right Action Icons Share Exact 36px Centerline -->
+                <div class="console-top-bar pointer-events-none absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2">
+                    <!-- Left: Event-Driven Symbol Telemetry Pill -->
+                    <div id="tide-runner-hud" class="hidden flex items-center gap-1.5 min-w-0">
+                        <div id="tide-runner-score-pill" class="console-hud-pill h-9 px-3.5 gap-3">
+                            <span class="inline-flex items-center gap-1.5 text-[#f5f5f7]">
+                                <span class="w-3.5 h-3.5 block opacity-80">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M12 3l2.3 5.7L20 11l-5.7 2.3L12 19l-2.3-5.7L4 11l5.7-2.3L12 3z" />
+                                    </svg>
+                                </span>
+                                <span id="tide-runner-score" class="text-[14px] font-semibold tabular-nums leading-none">0</span>
+                            </span>
+                            <span class="w-px h-3.5 bg-white/15"></span>
+                            <span class="inline-flex items-center gap-1.5 text-white/80">
+                                <span class="w-3.5 h-3.5 block opacity-75">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M4 19 10 5" />
+                                        <path d="M20 19 14 5" />
+                                        <path d="M12 8v2" />
+                                        <path d="M12 14v2" />
+                                    </svg>
+                                </span>
+                                <span id="tide-runner-distance" class="text-[13px] font-medium tabular-nums leading-none">0m</span>
+                            </span>
+                            <span class="w-px h-3.5 bg-white/15"></span>
+                            <span class="inline-flex items-center gap-1.5 text-white/90">
+                                <span class="w-2.5 h-2.5 rounded-full bg-[#f5c84c] shrink-0"></span>
+                                <span id="tide-runner-sunmotes" class="text-[13px] font-medium tabular-nums leading-none">0</span>
+                            </span>
+                            <span class="hidden sm:inline-block w-px h-3.5 bg-white/15"></span>
+                            <span class="hidden sm:inline-flex items-center gap-1 text-white/75">
+                                <span class="w-3.5 h-3.5 block opacity-75">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M13 2 4 14h7l-1 8 10-12h-7l0-8z" />
+                                    </svg>
+                                </span>
+                                <span id="tide-runner-speed" class="text-[12.5px] font-medium tabular-nums leading-none">1.0×</span>
+                            </span>
                         </div>
-                        <div class="flex items-center gap-1.5">
-                            <div class="px-2 py-1 rounded-lg bg-black/45 border border-[#ffd83b]/25 backdrop-blur-sm flex items-center gap-1">
-                                <span class="w-2 h-2 rounded-full bg-[#ffd83b] inline-block"></span>
-                                <span id="tide-runner-sunmotes" class="text-[11.5px] sm:text-[12px] font-semibold tabular-nums text-[#ffeb9e]">0</span>
-                            </div>
-                            <div id="tide-runner-speed"
-                                class="px-1.5 sm:px-2 py-1 rounded-lg bg-black/45 border border-[#7cf7e4]/25 text-[10.5px] sm:text-[11px] font-semibold tabular-nums text-[#7cf7e4]">
-                                1.0×
-                            </div>
+                        <div id="tide-runner-biome-pill" class="hidden md:inline-flex console-hud-pill h-9 px-3 gap-1.5 text-white/85">
+                            <span id="tide-runner-time-icon" class="w-3.5 h-3.5 block opacity-80"></span>
+                            <span id="tide-runner-biome-label" class="text-[12px] font-medium leading-none">Terrace Boardwalk</span>
                         </div>
                     </div>
 
-                    <!-- Ready / Title Overlay -->
-                    <div id="tide-runner-ready-overlay"
-                        class="absolute inset-0 z-10 flex flex-col items-center justify-center text-center px-4 sm:px-5 bg-[#09151c]/68 backdrop-blur-[2px]">
-                        <div class="text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.2em] text-[#7cf7e4]/90 mb-1">
-                            Pocket Cartridge · 01
+                    <!-- Right: Circular Glass Icon Controls (Exact 36px height) -->
+                    <div class="pointer-events-auto flex items-center gap-1.5 ml-auto shrink-0">
+                        <button id="btn-tide-runner-fullscreen" type="button" aria-label="Toggle Expanded View" title="Expand / Compact"
+                            class="console-glass-btn w-9 h-9">
+                            <span id="icon-fs-expand" class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+                                    <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+                                    <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+                                    <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                                </svg>
+                            </span>
+                            <span id="icon-fs-compress" class="hidden w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+                                    <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+                                    <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+                                    <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-tide-runner-exit-game" type="button" aria-label="Game Library" title="Game Library"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3.5" y="3.5" width="7" height="7" rx="1.8" />
+                                    <rect x="13.5" y="3.5" width="7" height="7" rx="1.8" />
+                                    <rect x="3.5" y="13.5" width="7" height="7" rx="1.8" />
+                                    <rect x="13.5" y="13.5" width="7" height="7" rx="1.8" />
+                                </svg>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- KM Milestone Neutral Glass Pill -->
+                <div id="tide-runner-milestone-toast"
+                    class="pointer-events-none absolute left-1/2 -translate-x-1/2 top-16 z-15 h-9 px-4 rounded-full console-hud-pill opacity-0 transition-all duration-300 scale-95 flex items-center gap-2 whitespace-nowrap">
+                    <span id="tide-runner-milestone-icon" class="w-3.5 h-3.5 block text-white/85 shrink-0"></span>
+                    <span id="tide-runner-milestone-title" class="text-[12.5px] font-medium text-[#f5f5f7] leading-none"></span>
+                </div>
+
+                <!-- Ready Overlay (Minimal Neutral Apple Glass Card) -->
+                <div id="tide-runner-ready-overlay"
+                    class="absolute inset-0 z-10 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[3px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-7 py-7 max-w-[280px] w-full">
+                        <div class="w-11 h-11 rounded-2xl bg-white/10 border border-white/12 text-[#f5f5f7] flex items-center justify-center mb-3.5">
+                            <span class="w-5 h-5 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M2 12c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0" />
+                                    <path d="M2 17c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0" />
+                                    <path d="M2 7c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0" />
+                                </svg>
+                            </span>
                         </div>
-                        <h3 class="serif-title text-[26px] sm:text-[32px] font-medium text-[#fcfaf5] leading-none mb-1.5">
+                        <h3 class="serif-title text-[32px] font-medium text-[#f5f5f7] leading-none tracking-[-0.025em] mb-3.5">
                             Tide Runner
                         </h3>
-                        <p id="tide-runner-ready-best" class="text-[12px] font-medium text-[#ffd83b] mb-3">
-                            No record yet
-                        </p>
-                        <button id="btn-tide-runner-start" type="button"
-                            class="menu-action-btn is-accent px-6 py-2.5 sm:py-2 text-[13px] cursor-pointer mb-2.5">
-                            Start Run
-                        </button>
-                        <p class="text-[11px] text-white/65 max-w-[290px] leading-relaxed">
-                            Swipe or use <span class="text-white/90">← →</span> lanes · <span class="text-white/90">↑ / Space</span> jump · <span class="text-white/90">↓</span> slide under arches
-                        </p>
-                    </div>
-
-                    <!-- Game Over Overlay -->
-                    <div id="tide-runner-gameover-overlay"
-                        class="hidden absolute inset-0 z-10 flex flex-col items-center justify-center text-center px-4 sm:px-5 bg-[#081218]/80 backdrop-blur-[3px]">
-                        <div id="tide-runner-over-best-badge"
-                            class="hidden text-[10px] font-semibold uppercase tracking-[0.18em] px-2.5 py-0.5 rounded-full bg-[#ffd83b]/18 border border-[#ffd83b]/45 text-[#ffd83b] mb-1.5">
-                            New Personal Best!
+                        <div id="tide-runner-ready-stats" class="flex items-center justify-center gap-2 mb-5">
+                            <!-- Populated with Best & Recent neutral pills -->
                         </div>
-                        <h3 class="serif-title text-[24px] sm:text-[26px] font-medium text-[#fcfaf5] leading-tight">
-                            Wiped Out
-                        </h3>
-                        <div class="grid grid-cols-3 gap-2 w-full max-w-[270px] my-2.5 sm:my-3">
-                            <div class="rounded-lg bg-white/6 border border-white/10 py-1.5 px-2">
-                                <div class="text-[9px] uppercase tracking-wider text-white/50">Score</div>
-                                <div id="tide-runner-over-score" class="text-[14.5px] sm:text-[15px] font-semibold tabular-nums text-[#ffd83b]">0</div>
-                            </div>
-                            <div class="rounded-lg bg-white/6 border border-white/10 py-1.5 px-2">
-                                <div class="text-[9px] uppercase tracking-wider text-white/50">Dist</div>
-                                <div id="tide-runner-over-distance" class="text-[13.5px] sm:text-[14px] font-medium tabular-nums text-[#fcfaf5]">0m</div>
-                            </div>
-                            <div class="rounded-lg bg-white/6 border border-white/10 py-1.5 px-2">
-                                <div class="text-[9px] uppercase tracking-wider text-white/50">Motes</div>
-                                <div id="tide-runner-over-sunmotes" class="text-[13.5px] sm:text-[14px] font-medium tabular-nums text-[#ffeb9e]">0</div>
-                            </div>
-                        </div>
-                        <p id="tide-runner-over-sync-note" class="text-[11px] text-[#7cf7e4]/80 mb-2.5 sm:mb-3 min-h-[16px]"></p>
-                        <div class="flex items-center gap-2">
-                            <button id="btn-tide-runner-retry" type="button"
-                                class="menu-action-btn is-accent px-4 py-2 sm:py-1.5 text-[12.5px] cursor-pointer">
-                                Run Again
+                        <div class="flex items-center justify-center gap-2.5">
+                            <button id="btn-tide-runner-start" type="button" aria-label="Start Run" title="Start Run"
+                                class="console-primary-pill h-11 px-7 flex items-center justify-center cursor-pointer">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24">
+                                        <polygon points="8.5 5 19.5 12 8.5 19 8.5 5" fill="currentColor" />
+                                    </svg>
+                                </span>
                             </button>
-                            <button id="btn-tide-runner-view-board" type="button"
-                                class="menu-action-btn px-3.5 py-2 sm:py-1.5 text-[12.5px] cursor-pointer">
-                                Leaderboard
+                            <button id="btn-tide-runner-ready-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                class="console-icon-btn w-11 h-11">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                                        <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                                        <path d="M5 21h14" />
+                                        <path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" />
+                                        <path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" />
+                                        <path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                    </svg>
+                                </span>
                             </button>
                         </div>
                     </div>
                 </div>
 
-                <!-- Interactive Handheld Console Controls -->
-                <div id="console-controls-bar" class="console-controls-bar flex items-center justify-between gap-2 px-1 sm:px-2 pt-2.5 sm:pt-3 select-none">
-                    <div class="flex items-center gap-1.5">
-                        <button id="btn-console-left" type="button" aria-label="Move Left"
-                            class="w-12 h-11 sm:w-10 sm:h-9 rounded-xl sm:rounded-lg border border-white/15 bg-white/8 hover:bg-white/14 active:scale-95 text-white/90 text-base sm:text-sm font-semibold cursor-pointer touch-none">
-                            ←
-                        </button>
-                        <div class="flex flex-col gap-1">
-                            <button id="btn-console-up" type="button" aria-label="Jump"
-                                class="w-11 h-7 sm:w-10 sm:h-7 rounded-lg sm:rounded-md border border-white/15 bg-white/8 hover:bg-white/14 active:scale-95 text-white/90 text-xs font-semibold cursor-pointer touch-none">
-                                ↑
+                <!-- Game Over Overlay (Neutral Apple Glass Stat Card) -->
+                <div id="tide-runner-gameover-overlay"
+                    class="hidden absolute inset-0 z-10 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[5px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-6 py-6 max-w-[300px] w-full">
+                        <div id="tide-runner-over-best-badge"
+                            class="hidden items-center gap-1.5 text-[11px] font-medium px-3 py-1 rounded-full bg-white/12 text-[#f5f5f7] mb-3">
+                            <span class="w-3.5 h-3.5 block text-[#f5c84c]">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                                    <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                                    <path d="M5 21h14" />
+                                    <path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                </svg>
+                            </span>
+                            <span>New Best</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 w-full mb-3.5">
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1.5">
+                                <span class="w-4 h-4 block text-white/75">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M12 3l2.3 5.7L20 11l-5.7 2.3L12 19l-2.3-5.7L4 11l5.7-2.3L12 3z" />
+                                    </svg>
+                                </span>
+                                <div id="tide-runner-over-score" class="text-[15px] font-semibold tabular-nums text-[#f5f5f7] leading-none">0</div>
+                            </div>
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1.5">
+                                <span class="w-4 h-4 block text-white/65">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M4 19 10 5" />
+                                        <path d="M20 19 14 5" />
+                                        <path d="M12 8v2" />
+                                        <path d="M12 14v2" />
+                                    </svg>
+                                </span>
+                                <div id="tide-runner-over-distance" class="text-[15px] font-medium tabular-nums text-white/90 leading-none">0m</div>
+                            </div>
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1.5">
+                                <span class="w-3 h-3 rounded-full bg-[#f5c84c] my-0.5"></span>
+                                <div id="tide-runner-over-sunmotes" class="text-[15px] font-medium tabular-nums text-white/90 leading-none">0</div>
+                            </div>
+                        </div>
+                        <p id="tide-runner-over-sync-note" class="text-[11px] text-white/50 mb-4 min-h-[15px] leading-none"></p>
+                        <div class="flex items-center justify-center gap-2.5">
+                            <button id="btn-tide-runner-retry" type="button" aria-label="Run Again" title="Run Again"
+                                class="console-primary-pill h-11 px-6 flex items-center justify-center cursor-pointer">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                                        <path d="M3 3v5h5" />
+                                    </svg>
+                                </span>
                             </button>
-                            <button id="btn-console-down" type="button" aria-label="Slide"
-                                class="w-11 h-7 sm:w-10 sm:h-7 rounded-lg sm:rounded-md border border-white/15 bg-white/8 hover:bg-white/14 active:scale-95 text-white/90 text-xs font-semibold cursor-pointer touch-none">
-                                ↓
+                            <button id="btn-tide-runner-view-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                class="console-icon-btn w-11 h-11">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                                        <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                                        <path d="M5 21h14" />
+                                        <path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" />
+                                        <path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" />
+                                        <path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                    </svg>
+                                </span>
                             </button>
                         </div>
-                        <button id="btn-console-right" type="button" aria-label="Move Right"
-                            class="w-12 h-11 sm:w-10 sm:h-9 rounded-xl sm:rounded-lg border border-white/15 bg-white/8 hover:bg-white/14 active:scale-95 text-white/90 text-base sm:text-sm font-semibold cursor-pointer touch-none">
-                            →
-                        </button>
-                    </div>
-                    <div class="hidden sm:block text-[10.5px] text-white/40 text-center">
-                        Jump boulders &amp; boats<br>Slide under bamboo arches
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <button id="btn-console-b" type="button" aria-label="Slide"
-                            class="w-12 h-12 sm:w-10 sm:h-10 rounded-full border border-[#72b6ff]/40 bg-[#547eff]/22 hover:bg-[#547eff]/32 active:scale-95 text-[#cfe4ff] text-[11px] font-semibold cursor-pointer touch-none">
-                            Slide
-                        </button>
-                        <button id="btn-console-a" type="button" aria-label="Jump"
-                            class="w-13 h-13 sm:w-11 sm:h-11 rounded-full border border-[#ffd83b]/50 bg-[#ffd83b]/22 hover:bg-[#ffd83b]/32 active:scale-95 text-[#ffeb9e] text-[11.5px] sm:text-[11px] font-semibold cursor-pointer touch-none">
-                            Jump
-                        </button>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- Friends Leaderboard Tab -->
-        <div id="console-panel-board" class="hidden">
-            <div class="rounded-2xl p-3 sm:p-3.5 bg-[#0e1a1c]/85 border border-[#7cf7e4]/20 mb-2.5 sm:mb-3">
-                <div class="flex items-center justify-between gap-2 mb-2.5">
-                    <div>
-                        <div class="text-[12.5px] font-semibold text-[#fcfaf5]">Tide Runner · Top Scores</div>
-                        <p id="console-leaderboard-status" class="text-[11px] text-white/55 mt-0.5">
-                            Loading friends’ top scores…
-                        </p>
+        <!-- Screen 3: Multi-Game Friends Leaderboard (Best + Most Recent Run) -->
+        <div id="console-screen-board" class="hidden">
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <div id="console-board-games" class="flex items-center gap-1.5 overflow-x-auto min-w-0"></div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <div class="flex items-center p-0.5 rounded-full bg-white/[0.06] border border-white/10">
+                        <button id="btn-board-sort-best" type="button" aria-label="Sort by Best Score" title="Best Score"
+                            class="console-seg-btn is-active w-8 h-8 flex items-center justify-center rounded-full cursor-pointer">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                                    <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                                    <path d="M5 21h14" />
+                                    <path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" />
+                                    <path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" />
+                                    <path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-board-sort-recent" type="button" aria-label="Sort by Most Recent Run" title="Most Recent Run"
+                            class="console-seg-btn w-8 h-8 flex items-center justify-center rounded-full cursor-pointer">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="9" />
+                                    <path d="M12 7.5V12l3 1.8" />
+                                </svg>
+                            </span>
+                        </button>
                     </div>
-                    <button id="btn-console-board-refresh" type="button"
-                        class="menu-action-btn text-[11.5px] px-2.5 py-1.5 sm:py-1 cursor-pointer shrink-0">
-                        Refresh
+                    <button id="btn-console-board-refresh" type="button" aria-label="Refresh Leaderboard" title="Refresh"
+                        class="console-icon-btn w-9 h-9">
+                        <span class="w-4 h-4 block">
+                            <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                                <path d="M3 3v5h5" />
+                                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                                <path d="M16 16h5v5" />
+                            </svg>
+                        </span>
                     </button>
                 </div>
-                <div id="console-leaderboard-list" class="space-y-1.5 max-h-[52dvh] sm:max-h-[300px] overflow-y-auto cozy-scroll pr-0.5">
-                </div>
             </div>
-        </div>
 
-        <div id="console-modal-footer" class="flex justify-end">
-            <button id="btn-done-pocket-console" type="button" class="menu-action-btn is-accent">
-                Close
-            </button>
+            <p id="console-leaderboard-status" class="text-[11.5px] text-white/45 mb-2.5 px-0.5"></p>
+            <div id="console-leaderboard-list" class="space-y-1.5 max-h-[54dvh] sm:max-h-[340px] overflow-y-auto cozy-scroll pr-0.5">
+            </div>
         </div>
     </aside>
 
@@ -1624,6 +1971,50 @@
             </button>
             <button id="btn-moon-guide-confirm" type="button" class="menu-action-btn is-accent">
                 Offer 1 Starlight
+            </button>
+        </div>
+    </aside>
+
+    <!-- Moon Skill Cooldown Reset Confirmation Modal -->
+    <aside id="moon-skill-reset-modal"
+        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-2rem)] max-w-[350px] glass-drawer p-5 sm:p-6 panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-3.5 mb-3.5 border-b border-white/8">
+            <div>
+                <h2 id="moon-skill-reset-title" class="serif-title text-[22px] font-medium text-[#fcfaf5] leading-tight">Reset Cooldown</h2>
+                <p id="moon-skill-reset-subtitle" class="text-[12.5px] text-white/55 mt-0.5 tabular-nums">Tide Shift · 10s left</p>
+            </div>
+            <button id="btn-close-moon-skill-reset" type="button" aria-label="Close Cooldown Reset"
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+        <p class="text-[13px] leading-relaxed text-[#f8f5ee]/85 mb-5">
+            Offer Sunmotes or Starlight to ready this blessing right away?
+        </p>
+        <div class="flex items-center justify-end gap-2 flex-wrap">
+            <button id="btn-moon-skill-reset-cancel" type="button" class="menu-action-btn">
+                Cancel
+            </button>
+            <button id="btn-moon-skill-reset-sunmotes" type="button"
+                class="menu-action-btn is-accent inline-flex items-center gap-1.5 tabular-nums"
+                aria-label="Reset cooldown with 3 Sunmotes">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
+                    <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
+                </svg>
+                <span id="moon-skill-reset-sunmotes-cost">3</span>
+            </button>
+            <button id="btn-moon-skill-reset-starlight" type="button"
+                class="menu-action-btn is-accent inline-flex items-center gap-1.5 tabular-nums"
+                aria-label="Reset cooldown with 1 Starlight">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 1.8L15 9L22.2 12L15 15L12 22.2L9 15L1.8 12L9 9Z" fill="#547eff" />
+                    <path d="M12 1.8L15 9L22.2 12L12 12Z" fill="#89b8ff" />
+                </svg>
+                <span id="moon-skill-reset-starlight-cost">1</span>
             </button>
         </div>
     </aside>
@@ -1751,62 +2142,52 @@
     <div id="entry-portal" class="entry-portal hidden" role="dialog" aria-modal="true"
         aria-labelledby="entry-hero-title">
         <!-- 1. Landing Page -->
-        <section id="entry-landing" class="w-full max-w-[540px] text-center px-4 py-6 flex flex-col items-center">
+        <section id="entry-landing" class="entry-landing w-full max-w-[460px] text-center px-5 py-6 flex flex-col items-center">
+            <!-- Delicate LowTide Celestial Crest (Sunmote · Moon · Starlight) -->
+            <div class="flex items-center justify-center gap-3.5 mb-4 sm:mb-5 opacity-95" aria-hidden="true">
+                <svg class="w-3.5 h-3.5 drop-shadow-[0_0_8px_rgba(255,216,59,0.55)]" viewBox="0 0 24 24">
+                    <polygon points="12,3 19,12 12,21 5,12" fill="#ffe14d" />
+                    <polygon points="12,3 19,12 12,12" fill="#fff6a8" />
+                </svg>
+                <span class="w-7 h-px bg-gradient-to-r from-transparent via-[#fcf8ee]/35 to-transparent"></span>
+                <svg class="w-6 h-6 drop-shadow-[0_2px_10px_rgba(6,14,18,0.55)]" viewBox="0 0 24 24" fill="none">
+                    <path d="M19.4 14.6A8.2 8.2 0 1 1 9.4 4.6a6.5 6.5 0 0 0 10 10z" fill="#e9c983" />
+                    <path d="M11.6 18.6a6.4 6.4 0 0 1-5.8-8.2 8.2 8.2 0 0 0 13.6 4.2 6.6 6.6 0 0 1-7.8 4z" fill="#fff3cf" opacity="0.75" />
+                    <path d="M17.2 4.4l.9 2.5 2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9z" fill="#89b8ff" />
+                </svg>
+                <span class="w-7 h-px bg-gradient-to-r from-transparent via-[#fcf8ee]/35 to-transparent"></span>
+                <svg class="w-4 h-4 drop-shadow-[0_0_8px_rgba(137,184,255,0.6)]" viewBox="0 0 24 24">
+                    <path d="M12 1.8L15 9L22.2 12L15 15L12 22.2L9 15L1.8 12L9 9Z" fill="#547eff" />
+                    <path d="M12 1.8L15 9L22.2 12L12 12Z" fill="#89b8ff" />
+                    <circle cx="12" cy="12" r="2.1" fill="#e6f2ff" />
+                </svg>
+            </div>
+
             <!-- Minimal Typographic LowTide Wordmark Logo -->
             <div class="flex flex-col items-center">
                 <h1 id="entry-hero-title"
-                    class="serif-title text-[3rem] sm:text-[4rem] font-medium text-[#fcfaf5] leading-none tracking-[0.28em] pl-[0.28em]">
+                    class="entry-hero-wordmark serif-title text-[2.75rem] sm:text-[4.25rem] font-medium text-[#fcfaf5] leading-none tracking-[0.28em] pl-[0.28em]">
                     LOWTIDE
                 </h1>
-                <svg class="mt-2.5 w-[140px] sm:w-[164px] h-[10px]" viewBox="0 0 164 10" fill="none" aria-hidden="true">
+                <svg class="mt-3 w-[148px] sm:w-[178px] h-[10px]" viewBox="0 0 164 10" fill="none" aria-hidden="true">
                     <path d="M2 5.5C22 1.5 41 1.5 61 5.5C81 9.5 101 9.5 121 5.5C136 2.5 150 2.5 162 5.5"
                         stroke="url(#lt-wordmark-wave)" stroke-width="1.35" stroke-linecap="round" />
                     <defs>
                         <linearGradient id="lt-wordmark-wave" x1="2" y1="5" x2="162" y2="5"
                             gradientUnits="userSpaceOnUse">
-                            <stop offset="0%" stop-color="#fcfaf5" stop-opacity="0.15" />
-                            <stop offset="50%" stop-color="#e9c983" stop-opacity="0.85" />
-                            <stop offset="100%" stop-color="#89b8ff" stop-opacity="0.25" />
+                            <stop offset="0%" stop-color="#fcfaf5" stop-opacity="0.12" />
+                            <stop offset="50%" stop-color="#e9c983" stop-opacity="0.88" />
+                            <stop offset="100%" stop-color="#89b8ff" stop-opacity="0.28" />
                         </linearGradient>
                     </defs>
                 </svg>
             </div>
-            <p class="subtitle-track text-[11px] sm:text-xs font-medium uppercase text-[#f4f1e8]/80 mt-2.5">
+            <p class="subtitle-track text-[10.5px] sm:text-xs font-medium uppercase text-[#f4f1e8]/85 mt-3">
                 Quiet Flooded Valley
             </p>
 
-            <p class="mt-5 max-w-[430px] text-sm sm:text-[15px] leading-relaxed text-[#f6f4ef]/85 font-light">
-                Wander a tranquil archipelago shaped by the tide. Gather Sunmotes and night Starlight, ring the wind
-                bell, and share the shoreline with up to six friends.
-            </p>
-
-            <div class="mt-6 flex flex-wrap items-center justify-center gap-2">
-                <span class="entry-feature-pill">
-                    <svg class="w-3.5 h-3.5 text-[#e9c983]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.8" aria-hidden="true">
-                        <path d="M2 12c2.2-1.8 4.4-1.8 6.6 0s4.4 1.8 6.6 0 4.4-1.8 6.6 0" />
-                    </svg>
-                    Tide-Shaped Paths
-                </span>
-                <span class="entry-feature-pill">
-                    <svg class="w-3.5 h-3.5 text-[#89b8ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.8" aria-hidden="true">
-                        <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z" />
-                    </svg>
-                    Up to 6 Wanderers
-                </span>
-                <span class="entry-feature-pill">
-                    <svg class="w-3.5 h-3.5 text-[#d96f49]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="1.8" aria-hidden="true">
-                        <path
-                            d="M12 21s-6.5-4.3-8.5-8.2C2 9.9 3.8 6.5 7.2 6.2c2-.2 3.7.9 4.8 2.4 1.1-1.5 2.8-2.6 4.8-2.4 3.4.3 5.2 3.7 3.7 6.6C18.5 16.7 12 21 12 21z" />
-                    </svg>
-                    Shrine Friendships
-                </span>
-            </div>
-
             <div
-                class="mt-8 w-full max-w-[400px] flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
+                class="entry-landing-actions mt-9 sm:mt-11 w-full max-w-[360px] flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
                 <button id="btn-landing-enter" type="button" class="entry-cta-primary flex-1 whitespace-nowrap">
                     Enter the Valley
                 </button>
@@ -1819,7 +2200,7 @@
                 class="hidden mt-3 max-w-[340px] rounded-xl px-3 py-2 text-xs leading-snug border"></div>
 
             <button id="btn-landing-offline" type="button"
-                class="entry-focus-ring mt-4 text-xs text-white/65 hover:text-[#fcfaf5] underline underline-offset-4 decoration-white/25 transition cursor-pointer py-2 px-3">
+                class="entry-focus-ring mt-3.5 text-[11.5px] tracking-wide text-[#f6f4ef]/70 hover:text-[#fff3cf] underline underline-offset-4 decoration-white/25 hover:decoration-[#e9c983]/60 transition cursor-pointer py-2 px-3">
                 Explore Solo Offline
             </button>
         </section>

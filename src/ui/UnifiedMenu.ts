@@ -15,13 +15,13 @@ interface SectionMeta {
 }
 
 const SECTION_META: Record<MenuSection, SectionMeta> = {
-    camera: { title: 'Camera', subtitle: 'Diorama perspective, follow mode and zoom' },
-    graphics: { title: 'Graphics', subtitle: 'Resolution, shadows, lighting and frame pacing' },
-    controls: { title: 'Controls', subtitle: 'Keyboard, touch and instrument shortcuts' },
-    audio: { title: 'Soundscape', subtitle: 'Balance music, tide, wind, chimes and foley' },
-    account: { title: 'Account', subtitle: 'Cloud wanderer profile and journey progress' },
-    inbox: { title: 'Inbox', subtitle: 'Keepsake letters & memories saved along the tides' },
-    moments: { title: 'Moments', subtitle: 'Quiet moments gathered across the valley' },
+    camera: { title: 'Camera', subtitle: 'Framing and zoom' },
+    graphics: { title: 'Graphics', subtitle: 'Visual detail and frame cap' },
+    controls: { title: 'Controls', subtitle: 'Shortcuts and touch inputs' },
+    audio: { title: 'Soundscape', subtitle: 'Mix levels' },
+    account: { title: 'Account', subtitle: 'Profile and saved progress' },
+    inbox: { title: 'Inbox', subtitle: 'Saved letters from the shore' },
+    moments: { title: 'Moments', subtitle: 'Quiet moments found in this area' },
 };
 
 const SECTION_ORDER: readonly MenuSection[] = [

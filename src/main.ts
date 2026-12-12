@@ -105,6 +105,11 @@ import { UnifiedMenu } from './ui/UnifiedMenu';
 import { JourneyDrawer } from './ui/JourneyDrawer';
 import { PocketConsoleModal } from './ui/PocketConsoleModal';
 import {
+    createEmptyMinigameRecord,
+    type ConsoleGameId,
+    type LocalMinigameRecord,
+} from './minigames/consoleGames';
+import {
     QuestSystem,
     findTransitionCentroid,
     getQuestTemplates,
@@ -231,6 +236,7 @@ interface LowtideSave {
     valleyArtifactsFound?: string[];
     pocketConsoleUnlocked?: boolean;
     tideRunnerBestScore?: number;
+    minigameRecords?: Record<string, LocalMinigameRecord>;
     lunarShardCollected?: boolean;
     moonTideCooldownUntilMs?: number;
     moonWaterWalkUntilMs?: number;
@@ -338,6 +344,7 @@ function loadSave(): LowtideSave {
         valleyArtifactsFound: [],
         pocketConsoleUnlocked: false,
         tideRunnerBestScore: 0,
+        minigameRecords: {},
         lunarShardCollected: false,
         moonTideCooldownUntilMs: 0,
         moonWaterWalkUntilMs: 0,
@@ -506,6 +513,12 @@ function loadSave(): LowtideSave {
                 typeof parsed.tideRunnerBestScore === 'number' && Number.isFinite(parsed.tideRunnerBestScore)
                     ? Math.max(0, Math.floor(parsed.tideRunnerBestScore))
                     : 0,
+            minigameRecords:
+                parsed.minigameRecords &&
+                typeof parsed.minigameRecords === 'object' &&
+                !Array.isArray(parsed.minigameRecords)
+                    ? (parsed.minigameRecords as Record<string, LocalMinigameRecord>)
+                    : {},
             lunarShardCollected:
                 typeof parsed.lunarShardCollected === 'boolean'
                     ? parsed.lunarShardCollected
@@ -848,6 +861,28 @@ const unlockedValleyBells = new Set<string>(saveData.unlockedValleyBells ?? []);
 const valleyArtifactsFound = new Set<string>(saveData.valleyArtifactsFound ?? []);
 let pocketConsoleUnlocked = Boolean(saveData.pocketConsoleUnlocked);
 let tideRunnerBestScore = Math.max(0, Math.floor(saveData.tideRunnerBestScore ?? 0));
+const minigameRecords: Record<string, LocalMinigameRecord> = {};
+function normalizeMinigameRecord(raw: unknown): LocalMinigameRecord {
+    const base = createEmptyMinigameRecord();
+    if (!raw || typeof raw !== 'object') return base;
+    const r = raw as Partial<LocalMinigameRecord>;
+    return {
+        bestScore: typeof r.bestScore === 'number' && Number.isFinite(r.bestScore) ? Math.max(0, Math.floor(r.bestScore)) : 0,
+        bestDistance: typeof r.bestDistance === 'number' && Number.isFinite(r.bestDistance) ? Math.max(0, Math.floor(r.bestDistance)) : 0,
+        bestSunmotes: typeof r.bestSunmotes === 'number' && Number.isFinite(r.bestSunmotes) ? Math.max(0, Math.floor(r.bestSunmotes)) : 0,
+        recentScore: typeof r.recentScore === 'number' && Number.isFinite(r.recentScore) ? Math.max(0, Math.floor(r.recentScore)) : 0,
+        recentDistance: typeof r.recentDistance === 'number' && Number.isFinite(r.recentDistance) ? Math.max(0, Math.floor(r.recentDistance)) : 0,
+        recentSunmotes: typeof r.recentSunmotes === 'number' && Number.isFinite(r.recentSunmotes) ? Math.max(0, Math.floor(r.recentSunmotes)) : 0,
+        recentPlayedAt: typeof r.recentPlayedAt === 'string' ? r.recentPlayedAt : null,
+    };
+}
+for (const [gid, rec] of Object.entries(saveData.minigameRecords ?? {})) {
+    minigameRecords[gid] = normalizeMinigameRecord(rec);
+}
+if (tideRunnerBestScore > (minigameRecords.tide_runner?.bestScore ?? 0)) {
+    const cur = minigameRecords.tide_runner ?? createEmptyMinigameRecord();
+    minigameRecords.tide_runner = { ...cur, bestScore: tideRunnerBestScore };
+}
 let moonLevel: 1 | 2 | 3 | 4 = saveData.moonLevel ?? 1;
 let moonTideCooldownUntilMs = saveData.moonTideCooldownUntilMs ?? 0;
 let moonWaterWalkUntilMs = saveData.moonWaterWalkUntilMs ?? 0;
@@ -1067,6 +1102,7 @@ function buildSavePayload(): LowtideSave {
         valleyArtifactsFound: Array.from(valleyArtifactsFound),
         pocketConsoleUnlocked,
         tideRunnerBestScore,
+        minigameRecords,
         lunarShardCollected: Boolean(saveData.lunarShardCollected),
         moonTideCooldownUntilMs,
         moonWaterWalkUntilMs,
@@ -1525,12 +1561,16 @@ const pocketConsoleModal = new PocketConsoleModal(audio, {
         userId: activeUserId,
         displayName: activeProfile?.displayName ?? 'Wanderer',
     }),
-    getLocalBestScore: () => tideRunnerBestScore,
-    onLocalBestUpdated: (newBest) => {
-        if (newBest > tideRunnerBestScore) {
-            tideRunnerBestScore = Math.floor(newBest);
-            persist();
+    getGameRecord: (gameId: ConsoleGameId) => {
+        const cur = minigameRecords[gameId];
+        return cur ? { ...cur } : createEmptyMinigameRecord();
+    },
+    onGameRecordUpdated: (gameId: ConsoleGameId, record: LocalMinigameRecord) => {
+        minigameRecords[gameId] = normalizeMinigameRecord(record);
+        if (gameId === 'tide_runner') {
+            tideRunnerBestScore = Math.max(tideRunnerBestScore, minigameRecords[gameId].bestScore);
         }
+        persist();
     },
 });
 const isPocketConsoleOpen = (): boolean => pocketConsoleModal.isOpen();
@@ -1561,6 +1601,40 @@ document
 document
     .getElementById('btn-moon-guide-cancel')
     ?.addEventListener('click', () => closeAllDrawers());
+
+const elMoonSkillResetModal = document.getElementById('moon-skill-reset-modal');
+const elMoonSkillResetSubtitle = document.getElementById('moon-skill-reset-subtitle');
+const elMoonSkillResetSunBtn = document.getElementById('btn-moon-skill-reset-sunmotes') as HTMLButtonElement | null;
+const elMoonSkillResetStarBtn = document.getElementById('btn-moon-skill-reset-starlight') as HTMLButtonElement | null;
+const elMoonSkillResetSunCost = document.getElementById('moon-skill-reset-sunmotes-cost');
+const elMoonSkillResetStarCost = document.getElementById('moon-skill-reset-starlight-cost');
+let pendingSkillCooldownReset: 'tide' | 'tidewalk' | 'glide' | null = null;
+const isMoonSkillResetOpen = (): boolean =>
+    elMoonSkillResetModal?.classList.contains('panel-visible') ?? false;
+const setMoonSkillResetOpen = (open: boolean): void => {
+    if (!elMoonSkillResetModal) return;
+    elMoonSkillResetModal.classList.toggle('panel-visible', open);
+    elMoonSkillResetModal.classList.toggle('panel-hidden', !open);
+    if (!open) pendingSkillCooldownReset = null;
+};
+document
+    .getElementById('btn-close-moon-skill-reset')
+    ?.addEventListener('click', () => closeAllDrawers());
+document
+    .getElementById('btn-moon-skill-reset-cancel')
+    ?.addEventListener('click', () => closeAllDrawers());
+elMoonSkillResetSunBtn?.addEventListener('click', () => {
+    const ability = pendingSkillCooldownReset;
+    if (!ability) return;
+    resetMoonCooldownWith(ability, 'sunmotes');
+    closeAllDrawers();
+});
+elMoonSkillResetStarBtn?.addEventListener('click', () => {
+    const ability = pendingSkillCooldownReset;
+    if (!ability) return;
+    resetMoonCooldownWith(ability, 'starlight');
+    closeAllDrawers();
+});
 
 // Paper Boat Compose & Read Modals
 const elPaperBoatComposeModal = document.getElementById('paper-boat-compose-modal');
@@ -1659,6 +1733,7 @@ const hasBlockingModalOpen = (): boolean =>
     isTeleportOpen() ||
     isScryingOpen() ||
     isMoonGuideConfirmOpen() ||
+    isMoonSkillResetOpen() ||
     isPaperBoatComposeOpen() ||
     isPaperBoatReadOpen() ||
     isPocketConsoleOpen();
@@ -1712,6 +1787,7 @@ const closeAllDrawers = () => {
     setTeleportOpen(false);
     setScryingOpen(false);
     setMoonGuideConfirmOpen(false);
+    setMoonSkillResetOpen(false);
     setPaperBoatComposeOpen(false);
     setPaperBoatReadOpen(false);
     setPocketConsoleOpen(false);
@@ -1873,6 +1949,9 @@ const hud = new HudController({
         audio.init();
         return wanderer.toggleSprint();
     },
+    onTriggerMoonTide: () => triggerMoonSkillOrResetPrompt('tide'),
+    onTriggerMoonTidewalk: () => triggerMoonSkillOrResetPrompt('tidewalk'),
+    onTriggerMoonGlide: () => triggerMoonSkillOrResetPrompt('glide'),
 });
 
 const settingsDrawer = new SettingsDrawer({
@@ -1990,6 +2069,7 @@ const settingsDrawer = new SettingsDrawer({
         valleyArtifactsFound.clear();
         pocketConsoleUnlocked = false;
         tideRunnerBestScore = 0;
+        for (const k of Object.keys(minigameRecords)) delete minigameRecords[k];
         wanderer.setWaterWalk(false);
         wanderer.setLunarGlide(false);
         unlockedMoments.clear();
@@ -2153,8 +2233,6 @@ const fieldJournal = new FieldJournal({
         hud.syncResources(resources.sunmotes, resources.starlight, 'sunmotes');
         shrineModal.syncBalances(resources.sunmotes, resources.starlight);
         syncMomentRewardsUi();
-        const found = zoneManager.getCurrent()?.moments.find((m) => m.id === momentId);
-        hud.showToast(found ? `Collected +1 Sunmote — ${found.title}` : 'Collected +1 Sunmote');
     },
     onClaimZoneStarlight: (zoneId) => {
         if (!pendingStarlightZones.has(zoneId) || completedMomentZones.has(zoneId)) return;
@@ -2167,7 +2245,6 @@ const fieldJournal = new FieldJournal({
         hud.syncResources(resources.sunmotes, resources.starlight, 'starlight');
         shrineModal.syncBalances(resources.sunmotes, resources.starlight);
         syncMomentRewardsUi();
-        hud.showToast('Area moments complete — Collected +1 Starlight');
     },
     onClaimOtherRewards: () => {
         const curZone = zoneManager.getCurrent();
@@ -2199,10 +2276,6 @@ const fieldJournal = new FieldJournal({
         );
         shrineModal.syncBalances(resources.sunmotes, resources.starlight);
         syncMomentRewardsUi(curZone);
-        const parts: string[] = [];
-        if (gainedSunmotes > 0) parts.push(`+${gainedSunmotes} Sunmote${gainedSunmotes === 1 ? '' : 's'}`);
-        if (gainedStarlight > 0) parts.push(`+${gainedStarlight} Starlight`);
-        hud.showToast(`Collected ${parts.join(' and ')}`);
     },
 });
 
@@ -2903,6 +2976,16 @@ function syncMoonDrawer(now = Date.now()): void {
         glideRemain,
         glideDurationMs,
     );
+    hud.syncMoonSkillsBar({
+        moonLevel,
+        tideCooldownMs: tideRemain,
+        walkRemainMs: walkRemain,
+        walkTotalMs: MOON_WATERWALK_DURATION_MS,
+        walkCooldownMs: walkCooldown,
+        glideRemainMs: glideRemain,
+        glideTotalMs: glideDurationMs,
+        glideCooldownMs: glideCooldown,
+    });
     const tideLabel = tideRemain > 0 ? `Tide ${formatMoonCooldown(tideRemain)}` : 'Tide Shift';
     const walkLabel =
         walkRemain > 0
@@ -3176,6 +3259,71 @@ function activateLunarGlide(): void {
             ? 'Lunar Glide — extended moonlight active (1m)'
             : 'Lunar Glide — low-gravity moonlight active (45s)',
     );
+}
+
+function getMoonSkillCooldownRemainingMs(ability: 'tide' | 'tidewalk' | 'glide', now: number): number {
+    if (ability === 'tide') return Math.max(0, moonTideCooldownUntilMs - now);
+    if (ability === 'tidewalk') {
+        if (isTimedWaterWalkActive(now)) return 0;
+        return Math.max(0, moonWaterWalkCooldownUntilMs - now);
+    }
+    if (moonLevel < 3 || isLunarGlideActive(now)) return 0;
+    return Math.max(0, moonGlideCooldownUntilMs - now);
+}
+
+function syncMoonSkillResetModal(now: number): void {
+    if (!pendingSkillCooldownReset || !isMoonSkillResetOpen()) return;
+    const remainMs = getMoonSkillCooldownRemainingMs(pendingSkillCooldownReset, now);
+    if (remainMs <= 0) {
+        closeAllDrawers();
+        return;
+    }
+    const label =
+        pendingSkillCooldownReset === 'tide'
+            ? 'Tide Shift'
+            : pendingSkillCooldownReset === 'tidewalk'
+              ? 'Tidewalk'
+              : 'Lunar Glide';
+    if (elMoonSkillResetSubtitle) {
+        elMoonSkillResetSubtitle.textContent = `${label} · ${formatMoonCooldown(remainMs)} left`;
+    }
+    if (elMoonSkillResetSunCost) elMoonSkillResetSunCost.textContent = String(MOON_REVIVE_COST_SUNMOTES);
+    if (elMoonSkillResetStarCost) elMoonSkillResetStarCost.textContent = String(MOON_REVIVE_COST_STARLIGHT);
+    if (elMoonSkillResetSunBtn) {
+        const can = resources.sunmotes >= MOON_REVIVE_COST_SUNMOTES;
+        elMoonSkillResetSunBtn.disabled = !can;
+        elMoonSkillResetSunBtn.classList.toggle('opacity-40', !can);
+        elMoonSkillResetSunBtn.classList.toggle('cursor-not-allowed', !can);
+    }
+    if (elMoonSkillResetStarBtn) {
+        const can = resources.starlight >= MOON_REVIVE_COST_STARLIGHT;
+        elMoonSkillResetStarBtn.disabled = !can;
+        elMoonSkillResetStarBtn.classList.toggle('opacity-40', !can);
+        elMoonSkillResetStarBtn.classList.toggle('cursor-not-allowed', !can);
+    }
+}
+
+function openMoonSkillResetModal(ability: 'tide' | 'tidewalk' | 'glide', now: number): void {
+    if (getMoonSkillCooldownRemainingMs(ability, now) <= 0) return;
+    closeAllDrawers();
+    pendingSkillCooldownReset = ability;
+    setMoonSkillResetOpen(true);
+    syncMoonSkillResetModal(now);
+    syncInterfaceChrome();
+    hud.revealMobileHud();
+}
+
+function triggerMoonSkillOrResetPrompt(ability: 'tide' | 'tidewalk' | 'glide'): void {
+    if (moonLevel < 2) return;
+    if (ability === 'glide' && moonLevel < 3) return;
+    const now = Date.now();
+    if (getMoonSkillCooldownRemainingMs(ability, now) > 0) {
+        openMoonSkillResetModal(ability, now);
+        return;
+    }
+    if (ability === 'tide') useMoonTide();
+    else if (ability === 'tidewalk') activateMoonTidewalk();
+    else activateLunarGlide();
 }
 
 function resetMoonCooldownWith(
@@ -3713,6 +3861,16 @@ function updateMoonFrame(dt: number): void {
         glideRemain,
         activeGlideDur,
     );
+    hud.syncMoonSkillsBar({
+        moonLevel,
+        tideCooldownMs: tideRemain,
+        walkRemainMs: walkRemain,
+        walkTotalMs: MOON_WATERWALK_DURATION_MS,
+        walkCooldownMs: walkCooldown,
+        glideRemainMs: glideRemain,
+        glideTotalMs: activeGlideDur,
+        glideCooldownMs: glideCooldown,
+    });
     const tideLabel = tideRemain > 0 ? `Tide ${formatMoonCooldown(tideRemain)}` : 'Tide Shift';
     const walkLabel =
         walkRemain > 0
@@ -3731,6 +3889,7 @@ function updateMoonFrame(dt: number): void {
         lastMoonHudKey = key;
         if (moonDrawer.isOpen()) syncMoonDrawer(now);
     }
+    if (isMoonSkillResetOpen()) syncMoonSkillResetModal(now);
 }
 
 document.getElementById('moon-revive-sunmotes')?.addEventListener('click', () => {
@@ -3895,6 +4054,28 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     }
     if (typeof raw.tideRunnerBestScore === 'number' && Number.isFinite(raw.tideRunnerBestScore)) {
         tideRunnerBestScore = Math.max(tideRunnerBestScore, Math.floor(raw.tideRunnerBestScore));
+    }
+    if (raw.minigameRecords && typeof raw.minigameRecords === 'object' && !Array.isArray(raw.minigameRecords)) {
+        for (const [gid, r] of Object.entries(raw.minigameRecords as Record<string, unknown>)) {
+            const incoming = normalizeMinigameRecord(r);
+            const cur = minigameRecords[gid] ?? createEmptyMinigameRecord();
+            const incomingTime = incoming.recentPlayedAt ? Date.parse(incoming.recentPlayedAt) : 0;
+            const curTime = cur.recentPlayedAt ? Date.parse(cur.recentPlayedAt) : 0;
+            const useIncomingRecent = incomingTime >= curTime;
+            minigameRecords[gid] = {
+                bestScore: Math.max(cur.bestScore, incoming.bestScore),
+                bestDistance: incoming.bestScore >= cur.bestScore ? Math.max(cur.bestDistance, incoming.bestDistance) : cur.bestDistance,
+                bestSunmotes: incoming.bestScore >= cur.bestScore ? Math.max(cur.bestSunmotes, incoming.bestSunmotes) : cur.bestSunmotes,
+                recentScore: useIncomingRecent ? incoming.recentScore : cur.recentScore,
+                recentDistance: useIncomingRecent ? incoming.recentDistance : cur.recentDistance,
+                recentSunmotes: useIncomingRecent ? incoming.recentSunmotes : cur.recentSunmotes,
+                recentPlayedAt: useIncomingRecent ? incoming.recentPlayedAt : cur.recentPlayedAt,
+            };
+        }
+    }
+    if (tideRunnerBestScore > (minigameRecords.tide_runner?.bestScore ?? 0)) {
+        const cur = minigameRecords.tide_runner ?? createEmptyMinigameRecord();
+        minigameRecords.tide_runner = { ...cur, bestScore: tideRunnerBestScore };
     }
     if (typeof raw.specialBoatStarted === 'boolean') {
         specialBoatStarted = raw.specialBoatStarted;
@@ -6568,22 +6749,6 @@ const zoneManager: ZoneManager = new ZoneManager({
             }
             syncMomentRewardsUi(currentZone);
             hud.revealMobileHud();
-            if (currentZone) {
-                const found = currentZone.moments.find((m) => m.id === momentId);
-                if (zoneReady) {
-                    hud.showToast(
-                        found
-                            ? `Moment Recorded: ${found.title} — Collect Sunmote & Starlight in Moments`
-                            : 'All area moments complete — Collect rewards in Moments',
-                    );
-                } else {
-                    hud.showToast(
-                        found
-                            ? `Moment Recorded: ${found.title} — Collect Sunmote in Moments`
-                            : 'Moment Recorded — Collect Sunmote in Moments',
-                    );
-                }
-            }
             return true;
         },
         toggleSit: (spot) => wanderer.toggleSit(spot),
@@ -6785,8 +6950,9 @@ const zoneManager: ZoneManager = new ZoneManager({
                             : variant === 'riceBowl'
                                 ? { lookY: 0.64, dist: 2.25 }
                                 : { lookY: 0.58, dist: 2.2 };
+            const cutsceneDurationSec = 5.8;
             cinematic.play({
-                duration: 5.8,
+                duration: cutsceneDurationSec,
                 peakTime: 0.32,
                 camera: {
                     anchor: memoryAnchor,
@@ -6802,7 +6968,11 @@ const zoneManager: ZoneManager = new ZoneManager({
                 },
                 onStart: () => {
                     hud.setCinematicMode(true);
-                    hud.showToast(msg, { priority: 'high' });
+                    hud.showToast(msg, {
+                        priority: 'high',
+                        durationMs: Math.round(cutsceneDurationSec * 1000),
+                        cinematic: true,
+                    });
                 },
                 onPeak: () => {
                     sparkBursts.spawn(x, y + 0.75, z, 0x7cf7e4);
@@ -7000,7 +7170,6 @@ const zoneManager: ZoneManager = new ZoneManager({
         syncZoomLimits(zone.worldSize);
         if (syncZonePendingStarlight(zone)) {
             persist();
-            hud.showToast(`All ${zone.moments.length} moments found — Collect Starlight in Moments`);
         }
         syncMomentRewardsUi(zone);
         refreshQuest();
@@ -7486,6 +7655,24 @@ window.addEventListener('keydown', (e) => {
         if (unifiedMenu.isOpen()) closeAllDrawers();
         audio.init();
         summonMoonGuide();
+    } else if (
+        (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') &&
+        !instrumentOverlay.isOpen() &&
+        !hasBlockingModalOpen()
+    ) {
+        if (e.code === 'Digit1' && moonLevel >= 2) {
+            e.preventDefault();
+            audio.init();
+            triggerMoonSkillOrResetPrompt('tide');
+        } else if (e.code === 'Digit2' && moonLevel >= 2) {
+            e.preventDefault();
+            audio.init();
+            triggerMoonSkillOrResetPrompt('tidewalk');
+        } else if (e.code === 'Digit3' && moonLevel >= 3) {
+            e.preventDefault();
+            audio.init();
+            triggerMoonSkillOrResetPrompt('glide');
+        }
     } else if (k === 'escape' && (hasBlockingModalOpen() || friendsChatOverlay.isOpen())) {
         if (hasBlockingModalOpen()) closeAllDrawers();
         else friendsChatOverlay.setOpen(false);

@@ -20,7 +20,8 @@ Before editing LowTide, identify every domain the task touches and read the corr
 | **Wiring Zone JSONs, Interactables, Resources, Shrines, Quests, Moon VFX** | `lowtide-world-prefabs` | `lowtide-biome-map-design`, `lowtide-threejs-perf` |
 | **FPS Drops, Draw Calls, Lights, Shaders, Mobile GPU, Fog/Water** | `lowtide-threejs-perf` | `lowtide-asset-ideation` |
 | **Scene Editor (`?editor=1`), Terrain Brushes, Prop Placement Endpoints** | `lowtide-scene-editor` | `lowtide-biome-map-design` |
-| **HUD, Drawers, Tailwind v4, Motion Springs, Coachmarks, Instruments, SFX** | `lowtide-ui-audio-style` | `ui-ux-pro-max`, `apple-design` |
+| **HUD, Symbol-First UI, Mobile Layout, Toasts, Drawers, Motion** | `lowtide-game-ui` | `lowtide-ui-audio-style`, `apple-design`, `game-ui-ux`, `design-motion-principles` |
+| **Instruments (`InstrumentOverlay`), Mobile Joystick, Procedural Web Audio** | `lowtide-ui-audio-style` | `lowtide-game-ui` |
 | **Supabase Saves, Friendships, Room Worker (`workers/room`), WebRTC, Tide/Prop Sync** | `lowtide-multiplayer-backend` | — |
 | **Updating `docs/GDD.md`, `ARCHITECTURE.md`, or `docs/features/*`** | `lowtide-sync-docs` | — |
 

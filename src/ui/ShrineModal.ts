@@ -4,10 +4,12 @@ import {
     SHRINE_CATALOG,
     STILL_MIRROR_BLESSING_ID,
     WOODS_FOG_CLEAR_BLESSING_ID,
+    type InstrumentId,
     type ShrineCategory,
     type ShrineKind,
     type UnlockableItemSpec,
 } from '../assets/palettes/cosmetics';
+import { CURRENCY_MINI_ICONS, INSTRUMENT_ICONS, PROP_ICONS } from './lowtideIcons';
 
 export interface ShrineModalCallbacks {
     readonly onPurchase: (item: UnlockableItemSpec) => boolean;
@@ -296,24 +298,53 @@ export class ShrineModal {
                 !isFogBlessing && !isStillMirror && !isPaperBoat && this.unlockedItems.has(item.id);
             const canAfford =
                 this.sunmotes >= item.costSunmotes && this.starlight >= item.costStarlight;
-            const costParts: string[] = [];
-            if (item.costSunmotes > 0) costParts.push(`${item.costSunmotes} Sunmotes`);
-            if (item.costStarlight > 0) costParts.push(`${item.costStarlight} Starlight`);
+            const costHtmlParts: string[] = [];
+            if (item.costSunmotes > 0) {
+                costHtmlParts.push(
+                    `<span class="inline-flex items-center gap-1 tabular-nums">${CURRENCY_MINI_ICONS.sunmote}<span>${item.costSunmotes}</span></span>`,
+                );
+            }
+            if (item.costStarlight > 0) {
+                costHtmlParts.push(
+                    `<span class="inline-flex items-center gap-1 tabular-nums">${CURRENCY_MINI_ICONS.starlight}<span>${item.costStarlight}</span></span>`,
+                );
+            }
+            const costHtml = costHtmlParts.join('<span class="opacity-40 mx-0.5">·</span>');
 
             const card = document.createElement('div');
             card.className =
                 'rounded-xl p-3 border border-white/10 bg-white/5 flex items-center justify-between gap-2.5';
 
+            const leftWrap = document.createElement('div');
+            leftWrap.className = 'flex items-center gap-2.5 min-w-0';
+
+            const iconHtml =
+                item.id in INSTRUMENT_ICONS
+                    ? INSTRUMENT_ICONS[item.id as InstrumentId]
+                    : item.id === PAPER_BOAT_ITEM_ID
+                      ? PROP_ICONS.paperBoat
+                      : item.id === 'scryingCrystal'
+                        ? PROP_ICONS.scryCrystal
+                        : null;
+            if (iconHtml) {
+                const thumb = document.createElement('span');
+                thumb.className =
+                    'w-10 h-10 shrink-0 rounded-lg border border-white/10 bg-white/5 flex items-center justify-center p-1';
+                thumb.innerHTML = iconHtml;
+                leftWrap.appendChild(thumb);
+            }
+
             const info = document.createElement('div');
             info.className = 'min-w-0';
             const ownedBadge = isPaperBoat
-                ? `<span class="ml-1.5 text-[10px] uppercase tracking-[0.12em] text-[#89b8ff]/90 tabular-nums">Owned: ${this.paperBoatCount}</span>`
+                ? `<span class="ml-1.5 text-[10px] uppercase tracking-[0.12em] text-[#89b8ff]/90 tabular-nums">&times;${this.paperBoatCount}</span>`
                 : '';
             info.innerHTML = `
                 <div class="text-xs font-medium text-[#f8f5ee]">${item.label}${ownedBadge}</div>
                 <div class="text-[11px] text-white/60 leading-snug mt-0.5">${item.description}</div>
             `;
-            card.appendChild(info);
+            leftWrap.appendChild(info);
+            card.appendChild(leftWrap);
 
             const btn = document.createElement('button');
             btn.type = 'button';
@@ -324,19 +355,19 @@ export class ShrineModal {
             } else if (blessingActive) {
                 btn.className = 'hair-btn opacity-75 cursor-default shrink-0 tabular-nums';
                 btn.disabled = true;
-                btn.textContent = `Active · ${formatCountdown(blessingRemainingMs)}`;
+                btn.textContent = formatCountdown(blessingRemainingMs);
             } else if (canAfford) {
-                btn.className = 'hair-btn selected shrink-0';
-                btn.textContent = costParts.join(' · ');
+                btn.className = 'hair-btn selected shrink-0 inline-flex items-center gap-1';
+                btn.innerHTML = costHtml;
                 btn.addEventListener('click', () => {
                     if (this.callbacks.onPurchase(item)) {
                         this.render();
                     }
                 });
             } else {
-                btn.className = 'hair-btn opacity-45 cursor-not-allowed shrink-0';
+                btn.className = 'hair-btn opacity-45 cursor-not-allowed shrink-0 inline-flex items-center gap-1';
                 btn.disabled = true;
-                btn.textContent = costParts.join(' · ');
+                btn.innerHTML = costHtml;
             }
             card.appendChild(btn);
 

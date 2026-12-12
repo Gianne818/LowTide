@@ -462,6 +462,21 @@ export class InstrumentOverlay {
             return Number.isInteger(idx) ? idx : null;
         };
 
+        this.elRoot?.addEventListener('contextmenu', (e) => e.preventDefault());
+        this.elRoot?.addEventListener('selectstart', (e) => e.preventDefault());
+        this.elGrid.addEventListener('contextmenu', (e) => e.preventDefault());
+        this.elGrid.addEventListener('selectstart', (e) => e.preventDefault());
+        this.elGrid.addEventListener('dragstart', (e) => e.preventDefault());
+        this.elGrid.addEventListener(
+            'touchstart',
+            (e) => {
+                if (e.target instanceof Element && e.target.closest('[data-pad-idx]')) {
+                    e.preventDefault();
+                }
+            },
+            { passive: false },
+        );
+
         this.elGrid.addEventListener('pointerdown', (e) => {
             const idx = readPadIdx(e.clientX, e.clientY);
             if (idx === null) return;
@@ -541,6 +556,7 @@ export class InstrumentOverlay {
     private createPadButton(pad: InstrumentPadSpec): HTMLButtonElement {
         const btn = document.createElement('button');
         btn.type = 'button';
+        btn.draggable = false;
         btn.className = pad.isAccidental ? 'inst-pad-acc' : `inst-pad inst-pad-${pad.shape}`;
         if (pad.isAccidental) {
             btn.style.left = `${(pad.gapCol / 7) * 100}%`;

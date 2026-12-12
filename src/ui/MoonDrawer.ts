@@ -1,11 +1,5 @@
 import type { MoonAbilityKind } from '../entities/MoonGuideWisp';
 
-const ABILITY_LABELS: Record<MoonAbilityKind, string> = {
-    tide: 'Tide Shift',
-    tidewalk: 'Tidewalk',
-    glide: 'Lunar Glide',
-};
-
 export interface MoonDrawerCallbacks {
     readonly onClose: () => void;
     readonly onSummonGuide: () => void;
@@ -50,23 +44,26 @@ export class MoonDrawer {
     private readonly elProgress = document.getElementById('moon-menu-progress');
     private readonly elHint = document.getElementById('moon-menu-hint');
     private readonly elGuideBtn = document.getElementById('moon-menu-guide') as HTMLButtonElement | null;
+    private readonly elGuideLabel = document.getElementById('moon-menu-guide-label');
     private readonly elTideBtn = document.getElementById('moon-menu-tide') as HTMLButtonElement | null;
     private readonly elTideLabel = document.getElementById('moon-menu-tide-label');
     private readonly elWalkBtn = document.getElementById('moon-menu-waterwalk') as HTMLButtonElement | null;
     private readonly elWalkLabel = document.getElementById('moon-menu-waterwalk-label');
     private readonly elGlideBtn = document.getElementById('moon-menu-glide') as HTMLButtonElement | null;
     private readonly elGlideLabel = document.getElementById('moon-menu-glide-label');
-    private readonly elRechargeWrap = document.getElementById('moon-menu-recharge');
-    private readonly elRechargeTitle = document.getElementById('moon-menu-recharge-title');
-    private readonly elRechargeTargets = document.getElementById('moon-menu-recharge-targets');
-    private readonly elResetSunmotesBtn = document.getElementById(
-        'moon-menu-reset-sunmotes',
-    ) as HTMLButtonElement | null;
-    private readonly elResetStarlightBtn = document.getElementById(
-        'moon-menu-reset-starlight',
-    ) as HTMLButtonElement | null;
-    private selectedResetAbility: MoonAbilityKind | null = null;
-    private lastRechargeKey = '';
+    private readonly resetOverlays: Record<MoonAbilityKind, HTMLElement | null> = {
+        tide: document.querySelector<HTMLElement>('[data-moon-reset="tide"]'),
+        tidewalk: document.querySelector<HTMLElement>('[data-moon-reset="tidewalk"]'),
+        glide: document.querySelector<HTMLElement>('[data-moon-reset="glide"]'),
+    };
+    private readonly resetLabels: Record<MoonAbilityKind, HTMLElement | null> = {
+        tide: document.querySelector<HTMLElement>('[data-moon-reset-label="tide"]'),
+        tidewalk: document.querySelector<HTMLElement>('[data-moon-reset-label="tidewalk"]'),
+        glide: document.querySelector<HTMLElement>('[data-moon-reset-label="glide"]'),
+    };
+    private readonly resetChips = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('#moon-modal [data-reset-ability][data-reset-kind]'),
+    );
 
     constructor(callbacks: MoonDrawerCallbacks) {
         document.getElementById('btn-close-moon')?.addEventListener('click', callbacks.onClose);
@@ -74,38 +71,30 @@ export class MoonDrawer {
             callbacks.onSummonGuide();
             callbacks.onClose();
         });
-        this.elTideBtn?.addEventListener('click', callbacks.onTideShift);
-        this.elWalkBtn?.addEventListener('click', callbacks.onTidewalk);
-        this.elGlideBtn?.addEventListener('click', callbacks.onLunarGlide);
-        this.elRechargeTargets?.addEventListener('click', (e) => {
-            const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-reset-ability]');
-            const ability = btn?.dataset.resetAbility as MoonAbilityKind | undefined;
-            if (!ability) return;
-            this.selectedResetAbility = ability;
-            this.syncRechargeSelection();
+        this.elTideBtn?.addEventListener('mousedown', (e) => e.preventDefault());
+        this.elWalkBtn?.addEventListener('mousedown', (e) => e.preventDefault());
+        this.elGlideBtn?.addEventListener('mousedown', (e) => e.preventDefault());
+        this.elTideBtn?.addEventListener('click', (e) => {
+            (e.currentTarget as HTMLButtonElement).blur();
+            callbacks.onTideShift();
         });
-        this.elResetSunmotesBtn?.addEventListener('click', () => {
-            if (!this.selectedResetAbility) return;
-            callbacks.onResetCooldown(this.selectedResetAbility, 'sunmotes');
-            callbacks.onClose();
+        this.elWalkBtn?.addEventListener('click', (e) => {
+            (e.currentTarget as HTMLButtonElement).blur();
+            callbacks.onTidewalk();
         });
-        this.elResetStarlightBtn?.addEventListener('click', () => {
-            if (!this.selectedResetAbility) return;
-            callbacks.onResetCooldown(this.selectedResetAbility, 'starlight');
-            callbacks.onClose();
+        this.elGlideBtn?.addEventListener('click', (e) => {
+            (e.currentTarget as HTMLButtonElement).blur();
+            callbacks.onLunarGlide();
         });
-    }
-
-    private syncRechargeSelection(): void {
-        if (this.elRechargeTitle && this.selectedResetAbility) {
-            this.elRechargeTitle.textContent = `Reset ${ABILITY_LABELS[this.selectedResetAbility]}`;
-        }
-        if (!this.elRechargeTargets) return;
-        const buttons = this.elRechargeTargets.querySelectorAll<HTMLButtonElement>('[data-reset-ability]');
-        for (const b of buttons) {
-            const active = b.dataset.resetAbility === this.selectedResetAbility;
-            b.classList.toggle('selected', active);
-            b.setAttribute('aria-pressed', String(active));
+        for (const chip of this.resetChips) {
+            chip.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const ability = chip.dataset.resetAbility as MoonAbilityKind | undefined;
+                const kind = chip.dataset.resetKind as 'sunmotes' | 'starlight' | undefined;
+                if (!ability || !kind || chip.disabled) return;
+                callbacks.onResetCooldown(ability, kind);
+                callbacks.onClose();
+            });
         }
     }
 
@@ -204,11 +193,18 @@ export class MoonDrawer {
         }
 
         if (this.elGuideBtn) {
-            this.elGuideBtn.classList.toggle('hidden', !view.canGuide);
+            this.elGuideBtn.classList.toggle('is-locked', !view.canGuide);
             this.elGuideBtn.disabled = !view.canGuide;
-            this.elGuideBtn.textContent = view.guideCostStarlight
-                ? `Summon Moon Guide (${view.guideCostStarlight} Starlight)`
-                : 'Summon Moon Guide (G)';
+            const guideText = view.guideCostStarlight
+                ? `Moon Guide · ${view.guideCostStarlight}★`
+                : 'Moon Guide';
+            if (this.elGuideLabel) this.elGuideLabel.textContent = guideText;
+            this.elGuideBtn.setAttribute(
+                'aria-label',
+                view.guideCostStarlight
+                    ? `Summon Moon Guide (${view.guideCostStarlight} Starlight)`
+                    : 'Summon Moon Guide (G)',
+            );
         }
 
         const lv2 = view.moonLevel >= 2;
@@ -216,19 +212,19 @@ export class MoonDrawer {
             const disabled = !lv2 || view.tideDisabled;
             this.elTideBtn.disabled = disabled;
             if (this.elTideLabel) this.elTideLabel.textContent = view.tideLabel;
-            this.elTideBtn.classList.toggle('opacity-45', disabled);
+            this.elTideBtn.classList.toggle('is-locked', disabled);
             this.elTideBtn.classList.toggle('cursor-not-allowed', disabled);
             this.elTideBtn.classList.toggle('cursor-pointer', !disabled);
-            this.elTideBtn.classList.toggle('selected', lv2 && !disabled);
+            this.elTideBtn.classList.toggle('is-active', false);
         }
         if (this.elWalkBtn) {
             const disabled = !lv2 || view.walkDisabled;
             this.elWalkBtn.disabled = disabled;
             if (this.elWalkLabel) this.elWalkLabel.textContent = view.walkLabel;
-            this.elWalkBtn.classList.toggle('opacity-45', disabled);
+            this.elWalkBtn.classList.toggle('is-locked', disabled);
             this.elWalkBtn.classList.toggle('cursor-not-allowed', disabled);
             this.elWalkBtn.classList.toggle('cursor-pointer', !disabled);
-            this.elWalkBtn.classList.toggle('selected', lv2 && (view.walkActive || !disabled));
+            this.elWalkBtn.classList.toggle('is-active', lv2 && view.walkActive);
         }
 
         const lv3 = view.moonLevel >= 3;
@@ -236,52 +232,32 @@ export class MoonDrawer {
             const disabled = !lv3 || view.glideDisabled;
             this.elGlideBtn.disabled = disabled;
             if (this.elGlideLabel) this.elGlideLabel.textContent = view.glideLabel;
-            this.elGlideBtn.classList.toggle('opacity-45', disabled);
+            this.elGlideBtn.classList.toggle('is-locked', disabled);
             this.elGlideBtn.classList.toggle('cursor-not-allowed', disabled);
             this.elGlideBtn.classList.toggle('cursor-pointer', !disabled);
-            this.elGlideBtn.classList.toggle('selected', lv3 && (view.glideActive || !disabled));
+            this.elGlideBtn.classList.toggle('is-active', lv3 && view.glideActive);
         }
 
-        const cooldowns = lv2 ? view.cooldownAbilities : [];
-        const showRecharge = cooldowns.length > 0;
-        this.elRechargeWrap?.classList.toggle('hidden', !showRecharge);
-        if (showRecharge) {
-            if (!this.selectedResetAbility || !cooldowns.includes(this.selectedResetAbility)) {
-                this.selectedResetAbility = cooldowns[0]!;
+        const cooldownSet = new Set<MoonAbilityKind>(lv2 ? view.cooldownAbilities : []);
+        const abilityLabels: Record<MoonAbilityKind, string> = {
+            tide: view.tideLabel,
+            tidewalk: view.walkLabel,
+            glide: view.glideLabel,
+        };
+        for (const ab of ['tide', 'tidewalk', 'glide'] as const) {
+            const overlay = this.resetOverlays[ab];
+            const onCd = cooldownSet.has(ab);
+            overlay?.classList.toggle('hidden', !onCd);
+            const labelEl = this.resetLabels[ab];
+            if (labelEl && onCd) {
+                labelEl.textContent = abilityLabels[ab];
             }
-            const key = cooldowns.join(',');
-            if (this.elRechargeTargets) {
-                const showPicker = cooldowns.length > 1;
-                this.elRechargeTargets.classList.toggle('hidden', !showPicker);
-                if (showPicker && key !== this.lastRechargeKey) {
-                    this.lastRechargeKey = key;
-                    this.elRechargeTargets.innerHTML = cooldowns
-                        .map(
-                            (ab) =>
-                                `<button type="button" class="seg-opt" data-reset-ability="${ab}">${ABILITY_LABELS[ab]}</button>`,
-                        )
-                        .join('');
-                }
-            }
-            this.syncRechargeSelection();
-        } else {
-            this.selectedResetAbility = null;
-            this.lastRechargeKey = '';
         }
-        if (this.elResetSunmotesBtn) {
-            const disabled = !view.canResetSunmotes;
-            this.elResetSunmotesBtn.disabled = disabled;
-            this.elResetSunmotesBtn.classList.toggle('opacity-45', disabled);
-            this.elResetSunmotesBtn.classList.toggle('cursor-not-allowed', disabled);
-            this.elResetSunmotesBtn.classList.toggle('cursor-pointer', !disabled);
-            this.elResetSunmotesBtn.classList.toggle('selected', !disabled);
-        }
-        if (this.elResetStarlightBtn) {
-            const disabled = !view.canResetStarlight;
-            this.elResetStarlightBtn.disabled = disabled;
-            this.elResetStarlightBtn.classList.toggle('opacity-45', disabled);
-            this.elResetStarlightBtn.classList.toggle('cursor-not-allowed', disabled);
-            this.elResetStarlightBtn.classList.toggle('cursor-pointer', !disabled);
+        for (const chip of this.resetChips) {
+            const kind = chip.dataset.resetKind;
+            const disabled = kind === 'sunmotes' ? !view.canResetSunmotes : !view.canResetStarlight;
+            chip.disabled = disabled;
+            chip.classList.toggle('is-disabled', disabled);
         }
     }
 }

@@ -36,11 +36,16 @@ export interface PlayerMailRecord {
 
 export interface MinigameLeaderboardEntry {
     readonly userId: string;
+    readonly gameId: string;
     readonly displayName: string;
     readonly cloakColor: string;
     readonly highScore: number;
     readonly bestDistance: number;
     readonly bestSunmotes: number;
+    readonly recentScore: number;
+    readonly recentDistance: number;
+    readonly recentSunmotes: number;
+    readonly recentPlayedAt: string | null;
     readonly updatedAt: string | null;
     readonly isSelf: boolean;
 }
@@ -475,7 +480,12 @@ export async function submitMinigameScore(
     score: number,
     distance: number,
     sunmotes: number,
-): Promise<{ highScore?: number; isNewBest?: boolean; error: string | null }> {
+): Promise<{
+    highScore?: number;
+    recentScore?: number;
+    isNewBest?: boolean;
+    error: string | null;
+}> {
     const sb = getSupabase();
     if (!sb) return { error: 'Sign in online to sync leaderboard scores.' };
     const cleanScore = Math.max(0, Math.min(10_000_000, Math.round(score)));
@@ -493,10 +503,12 @@ export async function submitMinigameScore(
         }
         const res = data as {
             high_score?: number;
+            recent_score?: number;
             is_new_best?: boolean;
         } | null;
         return {
             highScore: typeof res?.high_score === 'number' ? res.high_score : cleanScore,
+            recentScore: typeof res?.recent_score === 'number' ? res.recent_score : cleanScore,
             isNewBest: Boolean(res?.is_new_best),
             error: null,
         };
@@ -508,6 +520,7 @@ export async function submitMinigameScore(
 export async function fetchFriendsMinigameLeaderboard(
     selfUserId: string,
     gameId: string,
+    sortBy: 'best' | 'recent' = 'best',
 ): Promise<{ entries: MinigameLeaderboardEntry[]; error: string | null }> {
     const sb = getSupabase();
     if (!sb || !selfUserId) {
@@ -525,20 +538,43 @@ export async function fetchFriendsMinigameLeaderboard(
         const friendIds = (pairs ?? []).map((p) => (p.user_a === selfUserId ? p.user_b : p.user_a));
         const allUserIds = Array.from(new Set([selfUserId, ...friendIds]));
 
-        const [{ data: profs, error: profErr }, { data: scores, error: scoreErr }] = await Promise.all([
-            sb
-                .from('profiles')
-                .select('id, display_name, cloak_color')
-                .in('id', allUserIds),
-            sb
+        const profPromise = sb
+            .from('profiles')
+            .select('id, display_name, cloak_color')
+            .in('id', allUserIds);
+
+        // Try extended schema with recent_* columns first; gracefully fall back to 004 schema if needed
+        let scoreRows: Array<Record<string, unknown>> | null = null;
+        let scoreErrMsg: string | null = null;
+        const extRes = await sb
+            .from('minigame_scores')
+            .select(
+                'user_id, high_score, best_distance, best_sunmotes, recent_score, recent_distance, recent_sunmotes, recent_played_at, updated_at',
+            )
+            .eq('game_id', gameId)
+            .in('user_id', allUserIds);
+
+        if (extRes.error && /recent_/i.test(extRes.error.message)) {
+            const legacyRes = await sb
                 .from('minigame_scores')
                 .select('user_id, high_score, best_distance, best_sunmotes, updated_at')
                 .eq('game_id', gameId)
-                .in('user_id', allUserIds),
-        ]);
+                .in('user_id', allUserIds);
+            if (legacyRes.error) {
+                scoreErrMsg = legacyRes.error.message;
+            } else {
+                scoreRows = (legacyRes.data ?? []) as Array<Record<string, unknown>>;
+            }
+        } else if (extRes.error) {
+            scoreErrMsg = extRes.error.message;
+        } else {
+            scoreRows = (extRes.data ?? []) as Array<Record<string, unknown>>;
+        }
 
-        if (scoreErr) {
-            return { entries: [], error: scoreErr.message };
+        const { data: profs, error: profErr } = await profPromise;
+
+        if (scoreErrMsg) {
+            return { entries: [], error: scoreErrMsg };
         }
         if (profErr) {
             return { entries: [], error: profErr.message };
@@ -559,15 +595,40 @@ export async function fetchFriendsMinigameLeaderboard(
 
         const scoreMap = new Map<
             string,
-            { highScore: number; bestDistance: number; bestSunmotes: number; updatedAt: string | null }
+            {
+                highScore: number;
+                bestDistance: number;
+                bestSunmotes: number;
+                recentScore: number;
+                recentDistance: number;
+                recentSunmotes: number;
+                recentPlayedAt: string | null;
+                updatedAt: string | null;
+            }
         >();
-        for (const s of scores ?? []) {
+        for (const s of scoreRows ?? []) {
             if (typeof s.user_id === 'string') {
+                const highScore = typeof s.high_score === 'number' ? s.high_score : 0;
+                const bestDistance = typeof s.best_distance === 'number' ? s.best_distance : 0;
+                const bestSunmotes = typeof s.best_sunmotes === 'number' ? s.best_sunmotes : 0;
+                const recentScore = typeof s.recent_score === 'number' ? s.recent_score : highScore;
+                const recentDistance =
+                    typeof s.recent_distance === 'number' ? s.recent_distance : bestDistance;
+                const recentSunmotes =
+                    typeof s.recent_sunmotes === 'number' ? s.recent_sunmotes : bestSunmotes;
+                const updatedAt = typeof s.updated_at === 'string' ? s.updated_at : null;
+                const recentPlayedAt =
+                    typeof s.recent_played_at === 'string' ? s.recent_played_at : updatedAt;
+
                 scoreMap.set(s.user_id, {
-                    highScore: typeof s.high_score === 'number' ? s.high_score : 0,
-                    bestDistance: typeof s.best_distance === 'number' ? s.best_distance : 0,
-                    bestSunmotes: typeof s.best_sunmotes === 'number' ? s.best_sunmotes : 0,
-                    updatedAt: typeof s.updated_at === 'string' ? s.updated_at : null,
+                    highScore,
+                    bestDistance,
+                    bestSunmotes,
+                    recentScore,
+                    recentDistance,
+                    recentSunmotes,
+                    recentPlayedAt,
+                    updatedAt,
                 });
             }
         }
@@ -577,20 +638,30 @@ export async function fetchFriendsMinigameLeaderboard(
             const prof = profMap.get(uid);
             const sc = scoreMap.get(uid);
             const isSelf = uid === selfUserId;
-            // Always include self; include friends even with 0 so you can see all friends, sorted by score desc.
             entries.push({
                 userId: uid,
+                gameId,
                 displayName: prof?.displayName ?? (isSelf ? 'You' : 'Wanderer'),
                 cloakColor: prof?.cloakColor ?? 'terracotta',
                 highScore: sc?.highScore ?? 0,
                 bestDistance: sc?.bestDistance ?? 0,
                 bestSunmotes: sc?.bestSunmotes ?? 0,
+                recentScore: sc?.recentScore ?? 0,
+                recentDistance: sc?.recentDistance ?? 0,
+                recentSunmotes: sc?.recentSunmotes ?? 0,
+                recentPlayedAt: sc?.recentPlayedAt ?? null,
                 updatedAt: sc?.updatedAt ?? null,
                 isSelf,
             });
         }
 
         entries.sort((a, b) => {
+            if (sortBy === 'recent') {
+                const tA = a.recentPlayedAt ? Date.parse(a.recentPlayedAt) : 0;
+                const tB = b.recentPlayedAt ? Date.parse(b.recentPlayedAt) : 0;
+                if (tB !== tA) return tB - tA;
+                if (b.recentScore !== a.recentScore) return b.recentScore - a.recentScore;
+            }
             if (b.highScore !== a.highScore) return b.highScore - a.highScore;
             if (b.bestDistance !== a.bestDistance) return b.bestDistance - a.bestDistance;
             if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;

@@ -12,6 +12,7 @@ import {
     getHairStyleDefinition,
     isHairId,
 } from '../entities/wanderer/hair/HairStyle';
+import { INSTRUMENT_ICONS, PROP_ICONS, UTILITY_ICONS } from './lowtideIcons';
 
 export interface CustomizationDrawerCallbacks {
     readonly onClose?: () => void;
@@ -40,7 +41,9 @@ export class CustomizationDrawer {
     private readonly elHairOptions = document.getElementById('hair-options');
     private readonly elHairActiveLabel = document.getElementById('hair-active-label');
     private readonly elInstrumentList = document.getElementById('instrument-list');
+    private readonly elInstrumentHint = document.getElementById('instrument-locked-hint');
     private readonly elPropList = document.getElementById('prop-list');
+    private readonly elPropHint = document.getElementById('prop-locked-hint');
     private readonly elInstScaleSlider = document.getElementById('slider-inst-scale') as HTMLInputElement | null;
     private readonly elInstScaleVal = document.getElementById('inst-scale-val');
     private readonly hairBtns: HTMLButtonElement[] = [];
@@ -163,6 +166,17 @@ export class CustomizationDrawer {
         if (this.elInstScaleVal) this.elInstScaleVal.textContent = `${scale.toFixed(2)}x`;
     }
 
+    private showSectionHint(el: HTMLElement | null, message: string | null): void {
+        if (!el) return;
+        if (message) {
+            el.textContent = message;
+            el.classList.remove('hidden');
+        } else {
+            el.textContent = '';
+            el.classList.add('hidden');
+        }
+    }
+
     private renderInstruments(): void {
         if (!this.elInstrumentList) return;
         this.elInstrumentList.innerHTML = '';
@@ -172,40 +186,41 @@ export class CustomizationDrawer {
             const owned = this.unlocked.has(id);
             const isPlaying = this.activePlaying === id;
 
-            const card = document.createElement('div');
-            card.className =
-                'rounded-xl p-2.5 border border-white/12 bg-white/6 flex items-center justify-between gap-2.5';
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.className = `lt-glyph-tile${isPlaying ? ' is-active' : ''}${!owned ? ' is-locked' : ''}`;
+            tile.setAttribute('aria-pressed', String(isPlaying));
+            tile.setAttribute(
+                'aria-label',
+                owned
+                    ? `${spec.label}${isPlaying ? ' (Playing — tap to stop)' : ' — tap to play'}`
+                    : `${spec.label} (Locked — ${spec.lockedHint})`,
+            );
+            tile.title = owned ? spec.label : `${spec.label} · ${spec.lockedHint}`;
 
-            const info = document.createElement('div');
-            info.className = 'min-w-0';
-            info.innerHTML = `
-                <div class="text-xs font-medium text-[#f8f5ee] flex items-center gap-1.5">
-                    <span>${spec.label}</span>
-                </div>
-                <div class="text-[11px] text-white/55 leading-snug mt-0.5">${
-                    owned ? spec.description : spec.lockedHint
-                }</div>
+            const badgeHtml = !owned
+                ? `<span class="lt-tile-corner is-lock" aria-hidden="true">${UTILITY_ICONS.lock}</span>`
+                : isPlaying
+                  ? `<span class="lt-tile-corner is-playing" aria-hidden="true">${UTILITY_ICONS.playingWave}</span>`
+                  : '';
+
+            tile.innerHTML = `
+                <span class="lt-tile-frame" aria-hidden="true"></span>
+                ${badgeHtml}
+                <span class="lt-tile-art">${INSTRUMENT_ICONS[id]}</span>
+                <span class="lt-tile-label">${spec.label}</span>
             `;
-            card.appendChild(info);
 
-            const actionBtn = document.createElement('button');
-            actionBtn.type = 'button';
-            if (owned) {
-                actionBtn.className = isPlaying
-                    ? 'hair-btn selected shrink-0'
-                    : 'hair-btn shrink-0';
-                actionBtn.textContent = isPlaying ? 'Stop' : 'Play';
-                actionBtn.addEventListener('click', () => {
+            tile.addEventListener('click', () => {
+                if (owned) {
+                    this.showSectionHint(this.elInstrumentHint, null);
                     this.callbacks.onTogglePlayInstrument(id);
-                });
-            } else {
-                actionBtn.className = 'hair-btn opacity-45 cursor-not-allowed shrink-0';
-                actionBtn.disabled = true;
-                actionBtn.textContent = 'Locked';
-            }
-            card.appendChild(actionBtn);
+                } else {
+                    this.showSectionHint(this.elInstrumentHint, `${spec.label} — ${spec.lockedHint}`);
+                }
+            });
 
-            this.elInstrumentList.appendChild(card);
+            this.elInstrumentList.appendChild(tile);
         }
     }
 
@@ -214,135 +229,116 @@ export class CustomizationDrawer {
         this.elPropList.innerHTML = '';
 
         const { ownsScryCrystal, placedZoneLabel, isInCurrentZone } = this.propState;
-        const card = document.createElement('div');
-        card.className =
-            'rounded-xl p-2.5 border border-white/12 bg-white/6 flex items-center justify-between gap-2.5';
 
-        const info = document.createElement('div');
-        info.className = 'min-w-0';
-        const subtitle = !ownsScryCrystal
+        // 1. Scrying Glass tile
+        const scryWrap = document.createElement('div');
+        scryWrap.className = 'relative';
+
+        const scryTile = document.createElement('button');
+        scryTile.type = 'button';
+        const scryActive = Boolean(ownsScryCrystal && placedZoneLabel);
+        scryTile.className = `lt-glyph-tile w-full${scryActive ? ' is-active is-starlight' : ''}${!ownsScryCrystal ? ' is-locked' : ''}`;
+        const scryHint = !ownsScryCrystal
             ? 'Unlock at a Shrine for 20 Starlight'
             : placedZoneLabel
-              ? `Placed in ${placedZoneLabel}`
-              : 'Set down ahead of you & invite Level 3 friends';
-        info.innerHTML = `
-            <div class="text-xs font-medium text-[#f8f5ee]">Scrying Glass</div>
-            <div class="text-[11px] text-white/55 leading-snug mt-0.5">${subtitle}</div>
+              ? isInCurrentZone
+                  ? `Placed in ${placedZoneLabel} · Tap to open`
+                  : `Placed in ${placedZoneLabel} · Tap to move here`
+              : 'Tap to place ahead of you';
+        scryTile.title = `Scrying Glass · ${scryHint}`;
+        scryTile.setAttribute('aria-label', `Scrying Glass — ${scryHint}`);
+
+        const scryCorner = !ownsScryCrystal
+            ? `<span class="lt-tile-corner is-lock" aria-hidden="true">${UTILITY_ICONS.lock}</span>`
+            : '';
+
+        scryTile.innerHTML = `
+            <span class="lt-tile-frame" aria-hidden="true"></span>
+            ${scryCorner}
+            <span class="lt-tile-art">${PROP_ICONS.scryCrystal}</span>
+            <span class="lt-tile-label">Scrying Glass</span>
         `;
-        card.appendChild(info);
 
-        const actions = document.createElement('div');
-        actions.className = 'flex items-center gap-1.5 shrink-0';
-
-        if (!ownsScryCrystal) {
-            const lockBtn = document.createElement('button');
-            lockBtn.type = 'button';
-            lockBtn.className = 'hair-btn opacity-45 cursor-not-allowed shrink-0';
-            lockBtn.disabled = true;
-            lockBtn.textContent = 'Locked';
-            actions.appendChild(lockBtn);
-        } else if (placedZoneLabel) {
-            if (isInCurrentZone) {
-                const openBtn = document.createElement('button');
-                openBtn.type = 'button';
-                openBtn.className = 'hair-btn selected shrink-0';
-                openBtn.textContent = 'Open';
-                openBtn.addEventListener('click', () => {
-                    this.callbacks.onOpenScryProp?.();
-                });
-                actions.appendChild(openBtn);
-            } else {
-                const moveBtn = document.createElement('button');
-                moveBtn.type = 'button';
-                moveBtn.className = 'hair-btn selected shrink-0';
-                moveBtn.textContent = 'Move Here';
-                moveBtn.addEventListener('click', () => {
-                    this.callbacks.onPlaceScryProp?.();
-                });
-                actions.appendChild(moveBtn);
+        scryTile.addEventListener('click', () => {
+            if (!ownsScryCrystal) {
+                this.showSectionHint(this.elPropHint, 'Scrying Glass — Unlock at a Shrine for 20 Starlight');
+                return;
             }
-            const pickupBtn = document.createElement('button');
-            pickupBtn.type = 'button';
-            pickupBtn.className = 'hair-btn shrink-0';
-            pickupBtn.textContent = 'Pick Up';
-            pickupBtn.addEventListener('click', () => {
+            this.showSectionHint(this.elPropHint, null);
+            if (placedZoneLabel && isInCurrentZone) {
+                this.callbacks.onOpenScryProp?.();
+            } else {
+                this.callbacks.onPlaceScryProp?.();
+            }
+        });
+        scryWrap.appendChild(scryTile);
+
+        if (ownsScryCrystal && placedZoneLabel) {
+            const recallBtn = document.createElement('button');
+            recallBtn.type = 'button';
+            recallBtn.className = 'lt-tile-recall-btn';
+            recallBtn.title = 'Pick up Scrying Glass';
+            recallBtn.setAttribute('aria-label', 'Pick up Scrying Glass');
+            recallBtn.innerHTML = UTILITY_ICONS.recall;
+            recallBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.showSectionHint(this.elPropHint, null);
                 this.callbacks.onPickupScryProp?.();
             });
-            actions.appendChild(pickupBtn);
-        } else {
-            const placeBtn = document.createElement('button');
-            placeBtn.type = 'button';
-            placeBtn.className = 'hair-btn selected shrink-0';
-            placeBtn.textContent = 'Place';
-            placeBtn.addEventListener('click', () => {
-                this.callbacks.onPlaceScryProp?.();
-            });
-            actions.appendChild(placeBtn);
+            scryWrap.appendChild(recallBtn);
         }
+        this.elPropList.appendChild(scryWrap);
 
-        card.appendChild(actions);
-        this.elPropList.appendChild(card);
-
-        // Paper Boat placeable prop card
+        // 2. Paper Boat tile
         const boatCount = this.propState.paperBoatCount ?? 0;
-        const boatsHere = this.propState.placedPaperBoatsInZone ?? 0;
-        const boatCard = document.createElement('div');
-        boatCard.className =
-            'rounded-xl p-2.5 border border-white/12 bg-white/6 flex items-center justify-between gap-2.5';
-        const boatInfo = document.createElement('div');
-        boatInfo.className = 'min-w-0';
-        const boatSub =
-            boatCount > 0
-                ? boatsHere > 0
-                    ? `${boatCount} ready · ${boatsHere} afloat in this zone`
-                    : `${boatCount} ready · Fold a note & set afloat`
-                : 'Purchase at any Shrine for 1 Starlight';
-        boatInfo.innerHTML = `
-            <div class="text-xs font-medium text-[#f8f5ee] flex items-center gap-1.5">
-                <span>Paper Boat</span>
-                ${boatCount > 0 ? `<span class="text-[10px] uppercase tracking-[0.12em] text-[#89b8ff]/90 tabular-nums">×${boatCount}</span>` : ''}
-            </div>
-            <div class="text-[11px] text-white/55 leading-snug mt-0.5">${boatSub}</div>
+        const boatOwned = boatCount > 0;
+        const boatTile = document.createElement('button');
+        boatTile.type = 'button';
+        boatTile.className = `lt-glyph-tile${!boatOwned ? ' is-locked' : ''}`;
+        const boatHint = boatOwned
+            ? `${boatCount} ready · Tap to fold & float`
+            : 'Purchase at any Shrine for 1 Starlight';
+        boatTile.title = `Paper Boat · ${boatHint}`;
+        boatTile.setAttribute('aria-label', `Paper Boat — ${boatHint}`);
+
+        const boatBadge = boatOwned
+            ? `<span class="lt-tile-qty" aria-hidden="true">&times;${boatCount}</span>`
+            : `<span class="lt-tile-corner is-lock" aria-hidden="true">${UTILITY_ICONS.lock}</span>`;
+
+        boatTile.innerHTML = `
+            <span class="lt-tile-frame" aria-hidden="true"></span>
+            ${boatBadge}
+            <span class="lt-tile-art">${PROP_ICONS.paperBoat}</span>
+            <span class="lt-tile-label">Paper Boat</span>
         `;
-        boatCard.appendChild(boatInfo);
 
-        const boatBtn = document.createElement('button');
-        boatBtn.type = 'button';
-        if (boatCount > 0) {
-            boatBtn.className = 'hair-btn selected shrink-0';
-            boatBtn.textContent = 'Place';
-            boatBtn.addEventListener('click', () => {
-                this.callbacks.onOpenPaperBoatCompose?.();
-            });
-        } else {
-            boatBtn.className = 'hair-btn opacity-45 cursor-not-allowed shrink-0';
-            boatBtn.disabled = true;
-            boatBtn.textContent = '0 Owned';
-        }
-        boatCard.appendChild(boatBtn);
-        this.elPropList.appendChild(boatCard);
+        boatTile.addEventListener('click', () => {
+            if (!boatOwned) {
+                this.showSectionHint(this.elPropHint, 'Paper Boat — Purchase at any Shrine for 1 Starlight');
+                return;
+            }
+            this.showSectionHint(this.elPropHint, null);
+            this.callbacks.onOpenPaperBoatCompose?.();
+        });
+        this.elPropList.appendChild(boatTile);
 
+        // 3. Pocket Console tile (shown when owned)
         if (this.propState.ownsPocketConsole) {
-            const consoleCard = document.createElement('div');
-            consoleCard.className =
-                'rounded-xl p-2.5 border border-[#7cf7e4]/25 bg-[#7cf7e4]/8 flex items-center justify-between gap-2.5';
-            const consoleInfo = document.createElement('div');
-            consoleInfo.className = 'min-w-0';
-            consoleInfo.innerHTML = `
-                <div class="text-xs font-medium text-[#eafffb]">Pocket Console</div>
-                <div class="text-[11px] text-white/60 leading-snug mt-0.5">Tide Runner · Friends Leaderboard</div>
+            const consoleTile = document.createElement('button');
+            consoleTile.type = 'button';
+            consoleTile.className = 'lt-glyph-tile is-seafoam';
+            consoleTile.title = 'Pocket Console · Tide Runner';
+            consoleTile.setAttribute('aria-label', 'Pocket Console — Open Tide Runner');
+            consoleTile.innerHTML = `
+                <span class="lt-tile-frame" aria-hidden="true"></span>
+                <span class="lt-tile-art">${PROP_ICONS.pocketConsole}</span>
+                <span class="lt-tile-label">Pocket Console</span>
             `;
-            consoleCard.appendChild(consoleInfo);
-
-            const openConsoleBtn = document.createElement('button');
-            openConsoleBtn.type = 'button';
-            openConsoleBtn.className = 'hair-btn selected shrink-0';
-            openConsoleBtn.textContent = 'Open';
-            openConsoleBtn.addEventListener('click', () => {
+            consoleTile.addEventListener('click', () => {
+                this.showSectionHint(this.elPropHint, null);
                 this.callbacks.onOpenPocketConsole?.();
             });
-            consoleCard.appendChild(openConsoleBtn);
-            this.elPropList.appendChild(consoleCard);
+            this.elPropList.appendChild(consoleTile);
         }
     }
 
@@ -355,6 +351,8 @@ export class CustomizationDrawer {
         this.elDrawer.classList.toggle('panel-hidden', !open);
         this.elDrawer.setAttribute('aria-hidden', String(!open));
         if (open) {
+            this.showSectionHint(this.elInstrumentHint, null);
+            this.showSectionHint(this.elPropHint, null);
             this.refresh();
             this.elDrawer.scrollTop = 0;
         }

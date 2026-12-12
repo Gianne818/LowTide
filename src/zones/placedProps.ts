@@ -3095,6 +3095,9 @@ export function createPlacedProp(
                         nextLevel === 'deep'
                             ? 'The Watchtower Bell draws the deep tide away'
                             : 'The Watchtower Bell calls the tide back in',
+                        nextLevel === 'deep'
+                            ? { priority: 'high', durationMs: 5400, cinematic: true }
+                            : { durationMs: 2600 },
                     );
                 },
             });

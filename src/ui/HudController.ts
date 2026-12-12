@@ -3,37 +3,21 @@ import { TIME_CONFIGS, type TimeMode } from '../assets/palettes/timePalettes';
 import type { TideLevel } from '../environment/TideSystem';
 import { formatCountdown, type ResourceKind } from '../assets/palettes/cosmetics';
 import type { LanternProgress } from '../zones/ZoneTypes';
+import { HUD_AUDIO_ICONS, HUD_FULLSCREEN_ICONS, HUD_TIME_ICONS } from './lowtideIcons';
 
 const REDUCED_MOTION = () =>
     typeof window !== 'undefined' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const TIME_ICONS: Record<TimeMode, string> = {
-    morning:
-        '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
-    golden:
-        '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 10V3M4.93 10.93l1.41 1.41M2 18h2M20 18h2M19.07 10.93l-1.41 1.41M22 22H2M8 18a4 4 0 0 1 8 0"/></svg>',
-    dusk:
-        '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 18a5 5 0 0 0-10 0"/><line x1="12" y1="9" x2="12" y2="2"/><line x1="2" y1="18" x2="22" y2="18"/></svg>',
-    night:
-        '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
-    drizzle:
-        '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"/><line x1="8" y1="19" x2="8" y2="21"/><line x1="12" y1="17" x2="12" y2="19"/><line x1="16" y1="19" x2="16" y2="21"/></svg>',
-};
-
-const AUDIO_ICONS = {
-    on: '<svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
-    off: '<svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>',
-};
-
-const FULLSCREEN_ICONS = {
-    enter: '<svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>',
-    exit: '<svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>',
-};
+const TIME_ICONS = HUD_TIME_ICONS;
+const AUDIO_ICONS = HUD_AUDIO_ICONS;
+const FULLSCREEN_ICONS = HUD_FULLSCREEN_ICONS;
 
 export interface ToastOptions {
     readonly priority?: 'normal' | 'high';
     readonly clearOnZoneChange?: boolean;
+    readonly durationMs?: number;
+    readonly cinematic?: boolean;
 }
 
 export interface HudCallbacks {
@@ -48,6 +32,9 @@ export interface HudCallbacks {
     readonly onTriggerAction: () => void;
     readonly onTriggerJump?: () => void;
     readonly onToggleSprint: () => boolean;
+    readonly onTriggerMoonTide?: () => void;
+    readonly onTriggerMoonTidewalk?: () => void;
+    readonly onTriggerMoonGlide?: () => void;
 }
 
 const ZONE_BANNER_VISIBLE_MS = 2300;
@@ -57,6 +44,8 @@ const TOAST_VISIBLE_MS = 3000;
 interface ActiveToastItem {
     readonly text: string;
     readonly clearOnZoneChange: boolean;
+    readonly durationMs: number;
+    readonly cinematic: boolean;
     readonly el: HTMLDivElement;
     readonly startedAt: number;
     hideTimer: number | null;
@@ -128,6 +117,15 @@ export class HudController {
     private readonly elMoonRingTidewalkArc = document.getElementById('moon-ring-tidewalk-arc') as SVGCircleElement | null;
     private readonly elMoonRingGlide = document.getElementById('moon-ring-glide');
     private readonly elMoonRingGlideArc = document.getElementById('moon-ring-glide-arc') as SVGCircleElement | null;
+    private readonly elMoonSkillsBar = document.getElementById('hud-moon-skills');
+    private readonly elSkillTideBtn = document.getElementById('hud-skill-tide') as HTMLButtonElement | null;
+    private readonly elSkillTideCd = document.getElementById('hud-skill-tide-cd');
+    private readonly elSkillWalkBtn = document.getElementById('hud-skill-tidewalk') as HTMLButtonElement | null;
+    private readonly elSkillWalkArc = document.getElementById('hud-skill-tidewalk-arc') as SVGCircleElement | null;
+    private readonly elSkillWalkCd = document.getElementById('hud-skill-tidewalk-cd');
+    private readonly elSkillGlideBtn = document.getElementById('hud-skill-glide') as HTMLButtonElement | null;
+    private readonly elSkillGlideArc = document.getElementById('hud-skill-glide-arc') as SVGCircleElement | null;
+    private readonly elSkillGlideCd = document.getElementById('hud-skill-glide-cd');
     private readonly elWaterDrownHud = document.getElementById('water-drown-hud');
     private readonly elWaterDrownMoon = document.getElementById('water-drown-moon');
     private readonly elWaterDrownArc = document.getElementById('water-drown-arc') as SVGCircleElement | null;
@@ -147,7 +145,12 @@ export class HudController {
     private lastActionPrompt: string | null | undefined = undefined;
 
     private readonly activeToasts: ActiveToastItem[] = [];
-    private readonly pendingToasts: Array<{ readonly text: string; readonly clearOnZoneChange: boolean }> = [];
+    private readonly pendingToasts: Array<{
+        readonly text: string;
+        readonly clearOnZoneChange: boolean;
+        readonly durationMs: number;
+        readonly cinematic: boolean;
+    }> = [];
     private lanternHideTimeout: number | null = null;
     private lanternCleanupTimeout: number | null = null;
     private zoneBannerTimeout: number | null = null;
@@ -196,7 +199,23 @@ export class HudController {
             callbacks.onSummonGuide();
         });
         this.elPrompt?.addEventListener('click', callbacks.onTriggerAction);
-        this.elSprintBtn?.addEventListener('click', () => {
+        const noFocusOrContext = (btn: HTMLElement | null): void => {
+            if (!btn) return;
+            btn.addEventListener('mousedown', (e) => e.preventDefault());
+            btn.addEventListener('contextmenu', (e) => e.preventDefault());
+            btn.addEventListener('selectstart', (e) => e.preventDefault());
+            btn.addEventListener('dragstart', (e) => e.preventDefault());
+        };
+        noFocusOrContext(this.elSprintBtn);
+        noFocusOrContext(this.elMobileJumpBtn);
+        noFocusOrContext(this.elSkillTideBtn);
+        noFocusOrContext(this.elSkillWalkBtn);
+        noFocusOrContext(this.elSkillGlideBtn);
+        this.elMoonSkillsBar?.addEventListener('contextmenu', (e) => e.preventDefault());
+        this.elMoonSkillsBar?.addEventListener('selectstart', (e) => e.preventDefault());
+
+        this.elSprintBtn?.addEventListener('click', (e) => {
+            (e.currentTarget as HTMLButtonElement).blur();
             this.syncSprint(callbacks.onToggleSprint());
         });
         this.elMobileJumpBtn?.addEventListener('pointerdown', (e) => {
@@ -206,6 +225,21 @@ export class HudController {
                 navigator.vibrate?.(6);
             }
             callbacks.onTriggerJump?.();
+        });
+        this.elSkillTideBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            (e.currentTarget as HTMLButtonElement).blur();
+            callbacks.onTriggerMoonTide?.();
+        });
+        this.elSkillWalkBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            (e.currentTarget as HTMLButtonElement).blur();
+            callbacks.onTriggerMoonTidewalk?.();
+        });
+        this.elSkillGlideBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            (e.currentTarget as HTMLButtonElement).blur();
+            callbacks.onTriggerMoonGlide?.();
         });
 
         const bumpHud = (): void => this.revealMobileHud();
@@ -608,9 +642,15 @@ export class HudController {
             this.elPromptText.textContent = label;
             this.elPrompt.classList.remove('prompt-hidden');
             this.elPrompt.classList.add('prompt-visible');
+            if (this.elMoveHint && !this.hasMoved) {
+                this.elMoveHint.style.opacity = '0';
+            }
         } else {
             this.elPrompt.classList.remove('prompt-visible');
             this.elPrompt.classList.add('prompt-hidden');
+            if (this.elMoveHint && !this.hasMoved) {
+                this.elMoveHint.style.opacity = '';
+            }
         }
     }
 
@@ -626,7 +666,12 @@ export class HudController {
             const toast = this.activeToasts[i]!;
             if (toast.clearOnZoneChange) continue;
             if (now - toast.startedAt < 900) {
-                this.enqueuePendingToast(toast.text, toast.clearOnZoneChange);
+                this.enqueuePendingToast(
+                    toast.text,
+                    toast.clearOnZoneChange,
+                    toast.durationMs,
+                    toast.cinematic,
+                );
             }
             this.dismissToast(toast, true);
         }
@@ -652,6 +697,11 @@ export class HudController {
     public showToast(text: string, options?: ToastOptions): void {
         if (!this.elToast) return;
         const clearOnZoneChange = Boolean(options?.clearOnZoneChange);
+        const durationMs =
+            typeof options?.durationMs === 'number' && options.durationMs > 0
+                ? options.durationMs
+                : TOAST_VISIBLE_MS;
+        const cinematic = Boolean(options?.cinematic);
 
         if (options?.priority === 'high') {
             this.cancelQuestPopupForOverride();
@@ -659,16 +709,16 @@ export class HudController {
             this.hideLanternProgress();
             this.pendingToasts.length = 0;
             this.dismissAllToasts(true);
-            this.pushToast(text, clearOnZoneChange);
+            this.pushToast(text, clearOnZoneChange, durationMs, cinematic);
             return;
         }
 
         if (this.questPopupActive) {
-            this.enqueuePendingToast(text, clearOnZoneChange);
+            this.enqueuePendingToast(text, clearOnZoneChange, durationMs, cinematic);
             return;
         }
 
-        this.pushToast(text, clearOnZoneChange);
+        this.pushToast(text, clearOnZoneChange, durationMs, cinematic);
     }
 
     public onZoneChanged(): void {
@@ -685,18 +735,23 @@ export class HudController {
         }
     }
 
-    private enqueuePendingToast(text: string, clearOnZoneChange: boolean): void {
+    private enqueuePendingToast(
+        text: string,
+        clearOnZoneChange: boolean,
+        durationMs: number,
+        cinematic: boolean,
+    ): void {
         while (this.pendingToasts.length >= MAX_VISIBLE_TOASTS) {
             this.pendingToasts.shift();
         }
-        this.pendingToasts.push({ text, clearOnZoneChange });
+        this.pendingToasts.push({ text, clearOnZoneChange, durationMs, cinematic });
     }
 
     private flushPendingToasts(): void {
         if (this.questPopupActive || this.pendingToasts.length === 0) return;
         const items = this.pendingToasts.splice(0, this.pendingToasts.length);
         for (const item of items) {
-            this.pushToast(item.text, item.clearOnZoneChange);
+            this.pushToast(item.text, item.clearOnZoneChange, item.durationMs, item.cinematic);
         }
     }
 
@@ -706,7 +761,12 @@ export class HudController {
         }
     }
 
-    private pushToast(text: string, clearOnZoneChange: boolean): void {
+    private pushToast(
+        text: string,
+        clearOnZoneChange: boolean,
+        durationMs: number,
+        cinematic: boolean,
+    ): void {
         if (!this.elToast) return;
         while (this.activeToasts.length >= MAX_VISIBLE_TOASTS) {
             this.dismissToast(this.activeToasts[0]!, true);
@@ -714,9 +774,9 @@ export class HudController {
 
         const el = document.createElement('div');
         el.className =
-            'toast-item glass-pill rounded-full px-5 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm text-[#fcf8ee] toast-hidden';
+            'toast-item glass-pill rounded-2xl sm:rounded-full px-3.5 py-1.5 sm:px-4 sm:py-2 flex items-center gap-2 text-[11px] sm:text-xs leading-snug text-[#fcf8ee] max-w-[min(calc(100vw-2rem),320px)] sm:max-w-[460px] toast-hidden';
         const dot = document.createElement('span');
-        dot.className = 'w-2 h-2 shrink-0 rounded-full bg-[#e9c983] shadow-[0_0_8px_#e9c983]';
+        dot.className = 'w-1.5 h-1.5 shrink-0 rounded-full bg-[#e9c983] shadow-[0_0_8px_#e9c983]';
         const label = document.createElement('span');
         label.className = 'tracking-wide font-medium';
         label.textContent = text;
@@ -726,6 +786,8 @@ export class HudController {
         const toast: ActiveToastItem = {
             text,
             clearOnZoneChange,
+            durationMs,
+            cinematic,
             el,
             startedAt: performance.now(),
             hideTimer: null,
@@ -739,7 +801,7 @@ export class HudController {
 
         toast.hideTimer = window.setTimeout(() => {
             this.dismissToast(toast, false);
-        }, TOAST_VISIBLE_MS);
+        }, durationMs);
     }
 
     private dismissToast(toast: ActiveToastItem, immediate: boolean): void {
@@ -880,8 +942,17 @@ export class HudController {
         this.elMobileJumpBtn?.classList.toggle('hud-cinematic-hidden', active);
         this.elFriendsChatBtn?.classList.toggle('hud-cinematic-hidden', active);
         this.elMoonAbilityRings?.classList.toggle('hud-cinematic-hidden', active);
+        this.elMoonSkillsBar?.classList.toggle('hud-cinematic-hidden', active);
         this.elWaterDrownHud?.classList.toggle('hud-cinematic-hidden', active);
-        if (active) this.setActionPrompt(null);
+        if (active) {
+            this.setActionPrompt(null);
+        } else {
+            for (let i = this.activeToasts.length - 1; i >= 0; i--) {
+                if (this.activeToasts[i]!.cinematic) {
+                    this.dismissToast(this.activeToasts[i]!, false);
+                }
+            }
+        }
     }
 
     public setInterfaceOpen(open: boolean, hideJoystick = true): void {
@@ -896,7 +967,9 @@ export class HudController {
         this.elMobileJumpBtn?.classList.toggle('hud-interface-hidden', open);
         this.elFriendsChatBtn?.classList.toggle('hud-interface-hidden', open);
         this.elMoonAbilityRings?.classList.toggle('hud-interface-hidden', open);
+        this.elMoonSkillsBar?.classList.toggle('hud-interface-hidden', open);
         this.elWaterDrownHud?.classList.toggle('hud-interface-hidden', open);
+        this.elPrompt?.classList.toggle('hud-interface-hidden', open);
         if (open) this.setActionPrompt(null);
     }
 
@@ -1043,9 +1116,74 @@ export class HudController {
         }, 700);
     }
 
+    public syncMoonSkillsBar(state: {
+        readonly moonLevel: 1 | 2 | 3 | 4;
+        readonly tideCooldownMs: number;
+        readonly walkRemainMs: number;
+        readonly walkTotalMs: number;
+        readonly walkCooldownMs: number;
+        readonly glideRemainMs: number;
+        readonly glideTotalMs: number;
+        readonly glideCooldownMs: number;
+    }): void {
+        const showBar = state.moonLevel >= 2;
+        if (this.elMoonSkillsBar) {
+            this.elMoonSkillsBar.classList.toggle('hidden', !showBar);
+            this.elMoonSkillsBar.classList.toggle('flex', showBar);
+        }
+        if (!showBar) return;
+
+        const CIRC = 2 * Math.PI * 21; // ~131.95
+        const fmtSec = (ms: number): string => {
+            const s = Math.ceil(ms / 1000);
+            if (s >= 60) {
+                const m = Math.floor(s / 60);
+                const r = s % 60;
+                return `${m}:${r.toString().padStart(2, '0')}`;
+            }
+            return `${s}s`;
+        };
+
+        if (this.elSkillTideBtn && this.elSkillTideCd) {
+            const onCd = state.tideCooldownMs > 0;
+            this.elSkillTideBtn.classList.toggle('is-cooldown', onCd);
+            this.elSkillTideCd.classList.toggle('hidden', !onCd);
+            if (onCd) this.elSkillTideCd.textContent = fmtSec(state.tideCooldownMs);
+        }
+
+        if (this.elSkillWalkBtn && this.elSkillWalkCd) {
+            const active = state.walkRemainMs > 0 && state.walkTotalMs > 0;
+            const onCd = !active && state.walkCooldownMs > 0;
+            this.elSkillWalkBtn.classList.toggle('is-active', active);
+            this.elSkillWalkBtn.classList.toggle('is-cooldown', onCd);
+            this.elSkillWalkCd.classList.toggle('hidden', !onCd);
+            if (onCd) this.elSkillWalkCd.textContent = fmtSec(state.walkCooldownMs);
+            if (this.elSkillWalkArc) {
+                const frac = active ? Math.max(0, Math.min(1, state.walkRemainMs / state.walkTotalMs)) : 0;
+                this.elSkillWalkArc.setAttribute('stroke-dashoffset', (CIRC * (1 - frac)).toFixed(2));
+            }
+        }
+
+        const showGlide = state.moonLevel >= 3;
+        if (this.elSkillGlideBtn && this.elSkillGlideCd) {
+            this.elSkillGlideBtn.classList.toggle('hidden', !showGlide);
+            if (showGlide) {
+                const active = state.glideRemainMs > 0 && state.glideTotalMs > 0;
+                const onCd = !active && state.glideCooldownMs > 0;
+                this.elSkillGlideBtn.classList.toggle('is-active', active);
+                this.elSkillGlideBtn.classList.toggle('is-cooldown', onCd);
+                this.elSkillGlideCd.classList.toggle('hidden', !onCd);
+                if (onCd) this.elSkillGlideCd.textContent = fmtSec(state.glideCooldownMs);
+                if (this.elSkillGlideArc) {
+                    const frac = active ? Math.max(0, Math.min(1, state.glideRemainMs / state.glideTotalMs)) : 0;
+                    this.elSkillGlideArc.setAttribute('stroke-dashoffset', (CIRC * (1 - frac)).toFixed(2));
+                }
+            }
+        }
+    }
+
     public setMoonLevel(level: 1 | 2 | 3 | 4): void {
         this.moonLevel = level;
-        this.elMoonMenuBtn?.classList.toggle('hud-mobile-hidden', this.mobileHudHidden && level < 2);
         this.syncMobileDock();
     }
 
@@ -1078,16 +1216,8 @@ export class HudController {
             const shiftY = dockLeft ? this.elHudLeftPersistent.offsetTop : 0;
             this.elHudLeftPersistent.style.translate = shiftY > 0 ? `0 ${-shiftY}px` : '0 0';
         }
-        if (this.elMoonMenuBtn && this.elNav) {
-            const dockMoon = dockLeft && this.moonLevel >= 2;
-            const shiftX = dockMoon
-                ? Math.max(
-                      0,
-                      this.elNav.clientWidth -
-                          (this.elMoonMenuBtn.offsetLeft + this.elMoonMenuBtn.offsetWidth),
-                  )
-                : 0;
-            this.elMoonMenuBtn.style.translate = shiftX > 0 ? `${shiftX}px 0` : '0 0';
+        if (this.elMoonMenuBtn) {
+            this.elMoonMenuBtn.style.translate = '0 0';
         }
     }
 
@@ -1097,7 +1227,7 @@ export class HudController {
         for (const el of this.elAutoHideNavItems) {
             el?.classList.toggle('hud-mobile-hidden', hidden);
         }
-        this.elMoonMenuBtn?.classList.toggle('hud-mobile-hidden', hidden && this.moonLevel < 2);
+        this.elMoonMenuBtn?.classList.toggle('hud-mobile-hidden', hidden);
         this.elMobileStickRing?.classList.toggle('hud-mobile-hidden', hidden);
         this.syncMobileDock();
     }

@@ -1,0 +1,36 @@
+/**
+ * Optically balanced 24x24 SVG icons for Pocket Console & Tide Runner.
+ * Every icon uses `w-full h-full block` inside an explicitly sized wrapper
+ * or inherits its container's font-size cleanly without overflow.
+ */
+
+const BASE = 'fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"';
+
+export const CONSOLE_ICONS = {
+    // Optically shifted +1px right so the triangle sits dead-center visually
+    play: `<svg class="console-svg" viewBox="0 0 24 24"><polygon points="8.5 5 19.5 12 8.5 19 8.5 5" fill="currentColor"/></svg>`,
+    replay: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`,
+    trophy: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M5 21h14"/><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21"/><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21"/><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z"/></svg>`,
+    clock: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 1.8"/></svg>`,
+    grid: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>`,
+    expand: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/></svg>`,
+    compress: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/></svg>`,
+    close: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
+    back: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="m15 18-6-6 6-6"/></svg>`,
+    refresh: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`,
+    spark: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M12 3l2.3 5.7L20 11l-5.7 2.3L12 19l-2.3-5.7L4 11l5.7-2.3L12 3z"/></svg>`,
+    route: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M4 19 10 5"/><path d="M20 19 14 5"/><path d="M12 8v2"/><path d="M12 14v2"/></svg>`,
+    bolt: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M13 2 4 14h7l-1 8 10-12h-7l0-8z"/></svg>`,
+    wave: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M2 12c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0"/><path d="M2 17c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0"/><path d="M2 7c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0"/></svg>`,
+    sun: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2"/><path d="M12 19.5v2"/><path d="m5.3 5.3 1.4 1.4"/><path d="m17.3 17.3 1.4 1.4"/><path d="M2.5 12h2"/><path d="M19.5 12h2"/><path d="m5.3 18.7 1.4-1.4"/><path d="m17.3 6.7 1.4-1.4"/></svg>`,
+    sunset: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M12 10V3"/><path d="m5.3 10.9 1.4 1.4"/><path d="M2.5 18h2"/><path d="M19.5 18h2"/><path d="m18.7 10.9-1.4 1.4"/><path d="M21.5 21.5H2.5"/><path d="M16 18a4 4 0 0 0-8 0"/></svg>`,
+    moon: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
+    cartridge: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 7h8"/><rect x="8" y="11" width="8" height="6" rx="1.2"/></svg>`,
+} as const;
+
+export function getTimeIconSvg(timeLabel: string): string {
+    const low = timeLabel.toLowerCase();
+    if (low.includes('morning')) return CONSOLE_ICONS.sun;
+    if (low.includes('golden') || low.includes('dusk')) return CONSOLE_ICONS.sunset;
+    return CONSOLE_ICONS.moon;
+}
