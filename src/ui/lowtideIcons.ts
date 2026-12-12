@@ -1,7 +1,7 @@
 import type { InstrumentId } from '../assets/palettes/cosmetics';
 import type { TimeMode } from '../assets/palettes/timePalettes';
 
-export type PropIconId = 'scryCrystal' | 'paperBoat' | 'pocketConsole';
+export type PropIconId = 'scryCrystal' | 'paperBoat' | 'pocketConsole' | 'christmasTree';
 
 /**
  * LowTide bespoke etched coastal iconography — directly derived from the actual 3D prefabs:
@@ -192,6 +192,69 @@ export const PROP_ICONS: Record<PropIconId, string> = {
                 <!-- Subtle start/select ticks -->
                 <path d="M21.4 31.2 H23.0 M25.0 31.2 H26.6" stroke="#fcf8ee" stroke-width="1.05" opacity="0.48" />
             </g>
+        </svg>`,
+
+    // From ChristmasTreeProp.ts: 4 snow-dusted pine tiers, draped tree skirt base, warm gold star topper
+    christmasTree: `
+        <svg class="lt-glyph-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <g stroke="#fcf8ee" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M24 11.8 L18.2 19.2 H29.8 Z" stroke-width="1.4" opacity="0.95" />
+                <path d="M19.8 19.2 L14.8 26.2 H33.2 L28.2 19.2" stroke-width="1.45" opacity="0.95" />
+                <path d="M16.4 26.2 L11.8 33.4 H36.2 L31.6 26.2" stroke-width="1.45" opacity="0.95" />
+                <path d="M22.2 33.4 V37.2 M25.8 33.4 V37.2" stroke-width="1.35" opacity="0.85" />
+                <path d="M16.5 39.2 Q24 36.2 31.5 39.2" stroke-width="1.4" opacity="0.82" />
+                <path d="M18.6 22.8 Q24 25.0 29.4 22.8 M15.2 29.8 Q24 32.6 32.8 29.8" stroke-width="0.95" opacity="0.48" />
+            </g>
+            <path d="M24 5.8 L25.3 8.8 L28.2 10.0 L25.3 11.2 L24 14.0 L22.7 11.2 L19.8 10.0 L22.7 8.8 Z" fill="#e9c983" opacity="0.96" />
+        </svg>`,
+};
+
+export const ACCESSORY_ICONS: Record<string, string> = {
+    none: `
+        <svg class="lt-glyph-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <g stroke="#fcf8ee" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="24" cy="24" r="12" stroke-width="1.45" opacity="0.72" />
+                <path d="M15.6 32.4 L32.4 15.6" stroke-width="1.45" opacity="0.72" />
+            </g>
+        </svg>`,
+
+    hollyHeadband: `
+        <svg class="lt-glyph-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <g stroke="#fcf8ee" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11.5 34.5 C10.8 20.5 16.5 14.5 24 14.5 C31.5 14.5 37.2 20.5 36.5 34.5" stroke-width="1.55" opacity="0.92" />
+                <path d="M31.2 16.4 C27.8 13.0 25.0 16.0 29.2 18.2 C26.6 20.2 29.2 22.8 32.2 19.6" stroke-width="1.35" opacity="0.9" />
+                <path d="M32.4 16.6 C36.2 13.4 39.2 16.8 34.4 18.8 C37.2 21.0 34.6 23.4 31.8 19.8" stroke-width="1.35" opacity="0.9" />
+                <path d="M31.6 14.2 L33.8 10.0 L35.8 13.8 M28.6 14.6 L26.2 10.8 L29.8 12.6" stroke-width="1.15" opacity="0.62" />
+            </g>
+            <circle cx="31.8" cy="17.8" r="1.8" fill="#d96f49" opacity="0.95" />
+            <circle cx="34.2" cy="19.2" r="1.45" fill="#d96f49" opacity="0.9" />
+            <circle cx="30.0" cy="19.4" r="1.45" fill="#d96f49" opacity="0.9" />
+        </svg>`,
+
+    frostAntlers: `
+        <svg class="lt-glyph-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <g stroke="#fcf8ee" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13 38.5 C12.8 27.5 17.4 23.2 24 23.2 C30.6 23.2 35.2 27.5 35 38.5" stroke-width="1.5" opacity="0.9" />
+                <path d="M18.2 24.4 C15.2 20.0 13.2 14.8 14.4 9.5" stroke-width="1.5" opacity="0.96" />
+                <path d="M15.6 18.8 C17.6 16.8 19.2 15.0 19.8 12.6" stroke-width="1.3" opacity="0.88" />
+                <path d="M14.2 14.4 C11.6 13.2 10.2 11.4 9.8 9.2" stroke-width="1.25" opacity="0.85" />
+                <path d="M29.8 24.4 C32.8 20.0 34.8 14.8 33.6 9.5" stroke-width="1.5" opacity="0.96" />
+                <path d="M32.4 18.8 C30.4 16.8 28.8 15.0 28.2 12.6" stroke-width="1.3" opacity="0.88" />
+                <path d="M33.8 14.4 C36.4 13.2 37.8 11.4 38.2 9.2" stroke-width="1.25" opacity="0.85" />
+            </g>
+            <circle cx="18.2" cy="18.6" r="1.6" fill="#e9c983" opacity="0.95" />
+            <circle cx="29.8" cy="18.6" r="1.6" fill="#e9c983" opacity="0.95" />
+        </svg>`,
+
+    starlightBellClip: `
+        <svg class="lt-glyph-svg lt-glyph-luminous-blue" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <g stroke="#fcf8ee" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M24 9.5 L26.2 16.6 L33.5 19.0 L26.2 21.4 L24 28.5 L21.8 21.4 L14.5 19.0 L21.8 16.6 Z" stroke-width="1.45" opacity="0.96" />
+                <path d="M18.6 13.6 L21.6 16.6 M29.4 13.6 L26.4 16.6 M18.6 24.4 L21.6 21.4 M29.4 24.4 L26.4 21.4" stroke-width="1.15" opacity="0.65" />
+                <path d="M21.8 26.2 C19.8 31.4 18.6 35.6 17.6 39.2 M26.2 26.2 C27.8 30.8 28.4 34.4 27.6 37.8" stroke-width="1.25" opacity="0.72" />
+            </g>
+            <circle cx="24" cy="19.0" r="1.8" fill="#89b8ff" opacity="0.92" />
+            <circle cx="24" cy="31.8" r="2.6" fill="#e9c983" opacity="0.95" />
         </svg>`,
 };
 

@@ -1,4 +1,5 @@
 import { VALLEY_ARTIFACTS } from '../assets/palettes/cosmetics';
+import { CHRISTMAS_MOMENTS } from '../data/christmasMoments';
 import type { MomentEntry, ZoneId } from '../zones/ZoneTypes';
 
 export interface FieldJournalCallbacks {
@@ -143,6 +144,30 @@ export class FieldJournal {
         }
 
         if (this.elList) {
+            const winterFoundCount = CHRISTMAS_MOMENTS.filter((m) => unlockedIds.has(m.id)).length;
+            const winterSectionHtml = `
+                <div class="pt-3 mt-2 border-t border-white/10 space-y-2">
+                    <div class="flex items-center justify-between px-0.5">
+                        <span class="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#e9c983]/85">Winter Moments</span>
+                        <span class="text-[11px] text-white/55 tabular-nums">${winterFoundCount} / ${CHRISTMAS_MOMENTS.length}</span>
+                    </div>
+                    ${CHRISTMAS_MOMENTS.map((wm) => {
+                        const discovered = unlockedIds.has(wm.id);
+                        return `
+                    <div class="rounded-xl p-3 border ${discovered ? 'bg-[#e9c983]/10 border-[#e9c983]/35' : 'bg-white/5 border-white/10'}">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-medium ${discovered ? 'text-[#fff3cf]' : 'text-white/65'}">${discovered ? escapeHtml(wm.title) : 'Unrecorded Winter Moment'}</span>
+                            <span class="moment-dot ${discovered ? 'found' : ''}"></span>
+                        </div>
+                        <p class="text-[11px] leading-relaxed mt-1.5 ${discovered ? 'text-white/80 italic' : 'text-white/45'}">
+                            ${discovered ? escapeHtml(wm.journalEntry) : escapeHtml(wm.journalHint)}
+                        </p>
+                        ${discovered ? `<p class="text-[10.5px] text-[#e9c983]/80 mt-1.5">${escapeHtml(wm.reward.label)}</p>` : ''}
+                    </div>`;
+                    }).join('')}
+                </div>
+            `;
+
             if (moments.length === 0) {
                 this.elList.innerHTML = `
             <div class="rounded-xl p-3 border bg-white/5 border-white/10">
@@ -150,7 +175,7 @@ export class FieldJournal {
                 Open water stretches quietly toward the horizon. Return across the pier to revisit Terrace Meadow's moments.
               </p>
             </div>
-          `;
+          ` + winterSectionHtml;
                 return;
             }
             this.elList.innerHTML = moments
@@ -216,6 +241,7 @@ export class FieldJournal {
           `;
                 }
             }
+            this.elList.innerHTML += winterSectionHtml;
         }
     }
 }

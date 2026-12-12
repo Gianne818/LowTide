@@ -2,6 +2,7 @@ import './ui/styles/main.css';
 import * as THREE from 'three';
 import { type DiurnalPhase } from './assets/palettes/timePalettes';
 import {
+    CHRISTMAS_TREE_ITEM_ID,
     DEFAULT_HAIR_ID,
     DEFAULT_HEAD_ACCESSORY_ID,
     INSTRUMENTS,
@@ -2212,6 +2213,7 @@ const settingsDrawer = new SettingsDrawer({
         if (saveData.headAccessory) {
             saveData.headAccessory = DEFAULT_HEAD_ACCESSORY_ID;
             wanderer.setHeadAccessory(DEFAULT_HEAD_ACCESSORY_ID);
+            customizeDrawer.syncHeadAccessory(DEFAULT_HEAD_ACCESSORY_ID);
         }
         tide.setHighTide(true);
         tide.currentY = tide.targetY;
@@ -2257,6 +2259,13 @@ const customizeDrawer = new CustomizationDrawer({
         if (isAppearanceLocked(hair)) return;
         saveData.hairStyle = hair;
         wanderer.setHairStyle(hair);
+        persist();
+        sendCurrentOutfit();
+    },
+    onSelectHeadAccessory: (accessory) => {
+        if (accessory && isAppearanceLocked(accessory)) return;
+        saveData.headAccessory = accessory ?? null;
+        wanderer.setHeadAccessory(saveData.headAccessory);
         persist();
         sendCurrentOutfit();
     },
@@ -4082,9 +4091,11 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
     if (raw.headAccessory === null) {
         saveData.headAccessory = null;
         wanderer.setHeadAccessory(null);
+        customizeDrawer.syncHeadAccessory(null);
     } else if (isHeadAccessoryId(raw.headAccessory) && !isAppearanceLocked(raw.headAccessory)) {
         saveData.headAccessory = raw.headAccessory;
         wanderer.setHeadAccessory(raw.headAccessory);
+        customizeDrawer.syncHeadAccessory(raw.headAccessory);
     }
     if (raw.litLanterns && typeof raw.litLanterns === 'object' && !Array.isArray(raw.litLanterns)) {
         for (const [zk, ids] of Object.entries(raw.litLanterns as Record<string, unknown>)) {
@@ -4891,6 +4902,7 @@ function syncCustomizeProps(): void {
         paperBoatCount,
         placedPaperBoatsInZone,
         ownsPocketConsole: pocketConsoleUnlocked,
+        ownsChristmasTree: unlockedItems.has(CHRISTMAS_TREE_ITEM_ID),
     });
 }
 
@@ -7658,6 +7670,7 @@ settingsDrawer.syncFollow(followCamera);
 syncZoomLimits();
 customizeDrawer.syncCloak(saveData.cloakColor);
 customizeDrawer.syncHair(saveData.hairStyle);
+customizeDrawer.syncHeadAccessory(saveData.headAccessory ?? DEFAULT_HEAD_ACCESSORY_ID);
 customizeDrawer.syncUnlockedItems(unlockedItems);
 customizeDrawer.syncInstruments(unlockedInstruments, null);
 customizeDrawer.syncInstrumentScale(instrumentOverlay.getScale());

@@ -1,23 +1,38 @@
 import {
+    CLOAK_IDS,
+    CLOAK_PALETTES,
     INSTRUMENT_IDS,
     INSTRUMENTS,
+    SEASONAL_COSMETIC_IDS,
     SHRINE_APPEARANCE_IDS,
     isCloakId,
     type CloakId,
     type HairId,
+    type HeadAccessoryId,
     type InstrumentId,
 } from '../assets/palettes/cosmetics';
+import { getChristmasMomentByRewardId } from '../data/christmasMoments';
+import {
+    getAvailableHeadAccessories,
+    getHeadAccessoryDefinition,
+} from '../entities/wanderer/accessories/HeadAccessory';
 import {
     getAvailableHairStyles,
     getHairStyleDefinition,
     isHairId,
 } from '../entities/wanderer/hair/HairStyle';
-import { INSTRUMENT_ICONS, PROP_ICONS, UTILITY_ICONS } from './lowtideIcons';
+import {
+    ACCESSORY_ICONS,
+    INSTRUMENT_ICONS,
+    PROP_ICONS,
+    UTILITY_ICONS,
+} from './lowtideIcons';
 
 export interface CustomizationDrawerCallbacks {
     readonly onClose?: () => void;
     readonly onSelectCloak: (cloak: CloakId) => void;
     readonly onSelectHair: (hair: HairId) => void;
+    readonly onSelectHeadAccessory?: (accessory: HeadAccessoryId) => void;
     readonly onTogglePlayInstrument: (id: InstrumentId) => void;
     readonly onChangeInstrumentScale: (scale: number) => void;
     readonly onPlaceScryProp?: () => void;
@@ -25,6 +40,9 @@ export interface CustomizationDrawerCallbacks {
     readonly onOpenScryProp?: () => void;
     readonly onOpenPaperBoatCompose?: () => void;
     readonly onOpenPocketConsole?: () => void;
+    readonly onPlaceChristmasTree?: () => void;
+    readonly onPickupChristmasTree?: () => void;
+    readonly onDecorateChristmasTree?: () => void;
 }
 
 export interface PropDrawerState {
@@ -34,26 +52,60 @@ export interface PropDrawerState {
     readonly paperBoatCount?: number;
     readonly placedPaperBoatsInZone?: number;
     readonly ownsPocketConsole?: boolean;
+    readonly ownsChristmasTree?: boolean;
+    readonly christmasTreeZoneLabel?: string | null;
+    readonly christmasTreeInCurrentZone?: boolean;
+}
+
+type CustomizeTab = 'wardrobe' | 'accessories' | 'props';
+
+const CLOAK_SWATCH_STYLES: Partial<Record<CloakId, string>> = {
+    valleyWeave: 'linear-gradient(135deg,#c8aa6d 0%,#c8aa6d 45%,#4c6b5e 45%,#4c6b5e 100%)',
+    winterHearth: 'linear-gradient(135deg,#f4efe6 0%,#f4efe6 28%,#b83b3b 28%,#b83b3b 78%,#e6c36f 78%,#e6c36f 100%)',
+};
+
+function getLockedAppearanceHint(itemId: string): string {
+    const seasonal = getChristmasMomentByRewardId(itemId);
+    if (seasonal) {
+        return `Witness "${seasonal.title}" in ${seasonal.zoneDisplayName}`;
+    }
+    return 'Unlock at a regional Shrine';
 }
 
 export class CustomizationDrawer {
     private readonly elDrawer = document.getElementById('customize-drawer');
+    private readonly elCloakOptions = document.getElementById('cloak-options');
+    private readonly elCloakActiveLabel = document.getElementById('cloak-active-label');
+    private readonly elWardrobeHint = document.getElementById('wardrobe-locked-hint');
     private readonly elHairOptions = document.getElementById('hair-options');
     private readonly elHairActiveLabel = document.getElementById('hair-active-label');
+    private readonly elAccessoryOptions = document.getElementById('accessory-options');
+    private readonly elAccessoryActiveLabel = document.getElementById('accessory-active-label');
+    private readonly elAccessoryHint = document.getElementById('accessory-locked-hint');
     private readonly elInstrumentList = document.getElementById('instrument-list');
     private readonly elInstrumentHint = document.getElementById('instrument-locked-hint');
     private readonly elPropList = document.getElementById('prop-list');
     private readonly elPropHint = document.getElementById('prop-locked-hint');
     private readonly elInstScaleSlider = document.getElementById('slider-inst-scale') as HTMLInputElement | null;
     private readonly elInstScaleVal = document.getElementById('inst-scale-val');
-    private readonly hairBtns: HTMLButtonElement[] = [];
-    private readonly swatchBtns = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('#cloak-swatches .swatch-btn'),
+
+    private readonly tabBtns = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('[data-customize-tab]'),
     );
+    private readonly tabPanels = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-customize-panel]'),
+    );
+
+    private readonly cloakBtns: HTMLButtonElement[] = [];
+    private readonly hairBtns: HTMLButtonElement[] = [];
     private readonly callbacks: CustomizationDrawerCallbacks;
 
     private unlocked = new Set<InstrumentId>();
+    private unlockedItems = new Set<string>();
     private activePlaying: InstrumentId | null = null;
+    private activeCloak: CloakId = 'terracotta';
+    private activeAccessory: HeadAccessoryId = null;
+    private activeTab: CustomizeTab = 'wardrobe';
     private propState: PropDrawerState = {
         ownsScryCrystal: false,
         placedZoneLabel: null,
@@ -68,15 +120,43 @@ export class CustomizationDrawer {
             this.callbacks.onClose?.();
         });
 
-        for (const btn of this.swatchBtns) {
-            btn.dataset.baseTitle = btn.title;
-            btn.addEventListener('click', () => {
-                const key = btn.dataset.cloak;
-                if (isCloakId(key) && !btn.disabled) {
-                    callbacks.onSelectCloak(key);
-                    this.syncCloak(key);
-                }
+        for (const tabBtn of this.tabBtns) {
+            tabBtn.addEventListener('click', () => {
+                const tab = tabBtn.dataset.customizeTab as CustomizeTab | undefined;
+                if (tab) this.setTab(tab);
             });
+        }
+
+        // Unified Cloaks grid (dye cloaks + special 3D cloaks)
+        if (this.elCloakOptions) {
+            for (const cloakId of CLOAK_IDS) {
+                const pal = CLOAK_PALETTES[cloakId];
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'hair-btn flex items-center gap-2';
+                btn.dataset.cloak = cloakId;
+                const swatchBg = CLOAK_SWATCH_STYLES[cloakId] ?? pal.swatchHex;
+                btn.innerHTML = `
+                    <span class="w-3.5 h-3.5 rounded-full shrink-0 border border-white/25" style="background:${swatchBg}" aria-hidden="true"></span>
+                    <span class="truncate">${pal.label}</span>
+                `;
+                btn.title = pal.label;
+                btn.addEventListener('click', () => {
+                    if (!isCloakId(btn.dataset.cloak)) return;
+                    if (this.isItemLocked(cloakId)) {
+                        this.showSectionHint(
+                            this.elWardrobeHint,
+                            `${pal.label} — ${getLockedAppearanceHint(cloakId)}`,
+                        );
+                        return;
+                    }
+                    this.showSectionHint(this.elWardrobeHint, null);
+                    callbacks.onSelectCloak(cloakId);
+                    this.syncCloak(cloakId);
+                });
+                this.elCloakOptions.appendChild(btn);
+                this.cloakBtns.push(btn);
+            }
         }
 
         if (this.elHairOptions) {
@@ -89,15 +169,23 @@ export class CustomizationDrawer {
                 btn.textContent = meta.label;
                 btn.title = meta.description;
                 btn.addEventListener('click', () => {
-                    if (isHairId(btn.dataset.hair)) {
-                        callbacks.onSelectHair(btn.dataset.hair);
-                        this.syncHair(btn.dataset.hair);
+                    if (!isHairId(btn.dataset.hair)) return;
+                    if (this.isItemLocked(meta.id)) {
+                        this.showSectionHint(
+                            this.elWardrobeHint,
+                            `${meta.label} — ${getLockedAppearanceHint(meta.id)}`,
+                        );
+                        return;
                     }
+                    this.showSectionHint(this.elWardrobeHint, null);
+                    callbacks.onSelectHair(btn.dataset.hair);
+                    this.syncHair(btn.dataset.hair);
                 });
                 this.elHairOptions.appendChild(btn);
                 this.hairBtns.push(btn);
             }
         }
+
         this.syncUnlockedItems(new Set());
 
         this.elInstScaleSlider?.addEventListener('input', (e) => {
@@ -106,16 +194,40 @@ export class CustomizationDrawer {
             this.syncInstrumentScale(next);
         });
 
+        this.renderAccessories();
         this.renderInstruments();
+    }
+
+    private setTab(tab: CustomizeTab): void {
+        this.activeTab = tab;
+        for (const btn of this.tabBtns) {
+            const selected = btn.dataset.customizeTab === tab;
+            btn.classList.toggle('selected', selected);
+            btn.setAttribute('aria-selected', String(selected));
+        }
+        for (const panel of this.tabPanels) {
+            const visible = panel.dataset.customizePanel === tab;
+            panel.classList.toggle('hidden', !visible);
+        }
+    }
+
+    private isItemLocked(id: string): boolean {
+        return (SHRINE_APPEARANCE_IDS.has(id) || SEASONAL_COSMETIC_IDS.has(id)) && !this.unlockedItems.has(id);
     }
 
     public refresh(): void {
+        this.renderAccessories();
         this.renderInstruments();
+        this.renderProps();
     }
 
     public syncCloak(cloak: CloakId): void {
-        for (const b of this.swatchBtns) {
+        this.activeCloak = cloak;
+        for (const b of this.cloakBtns) {
             b.classList.toggle('selected', b.dataset.cloak === cloak);
+        }
+        if (this.elCloakActiveLabel) {
+            this.elCloakActiveLabel.textContent = CLOAK_PALETTES[cloak]?.label ?? cloak;
         }
     }
 
@@ -129,25 +241,35 @@ export class CustomizationDrawer {
         }
     }
 
+    public syncHeadAccessory(accessory: HeadAccessoryId): void {
+        this.activeAccessory = accessory ?? null;
+        if (this.elAccessoryActiveLabel) {
+            this.elAccessoryActiveLabel.textContent = this.activeAccessory
+                ? (getHeadAccessoryDefinition(this.activeAccessory)?.label ?? this.activeAccessory)
+                : 'None';
+        }
+        this.renderAccessories();
+    }
+
     public syncUnlockedItems(unlocked: ReadonlySet<string>): void {
-        for (const b of this.swatchBtns) {
+        this.unlockedItems = new Set(unlocked);
+        for (const b of this.cloakBtns) {
             const id = b.dataset.cloak ?? '';
-            const locked = SHRINE_APPEARANCE_IDS.has(id) && !unlocked.has(id);
-            b.disabled = locked;
-            b.classList.toggle('opacity-35', locked);
-            b.classList.toggle('cursor-not-allowed', locked);
-            const base = b.dataset.baseTitle ?? b.title;
-            b.title = locked ? `${base} (Unlock at Shrine)` : base;
+            const locked = this.isItemLocked(id);
+            b.classList.toggle('opacity-45', locked);
+            b.title = locked
+                ? `${CLOAK_PALETTES[id as CloakId]?.label ?? id} · ${getLockedAppearanceHint(id)}`
+                : (CLOAK_PALETTES[id as CloakId]?.label ?? id);
         }
         for (const b of this.hairBtns) {
             const id = b.dataset.hair ?? '';
-            const locked = SHRINE_APPEARANCE_IDS.has(id) && !unlocked.has(id);
-            b.disabled = locked;
+            const locked = this.isItemLocked(id);
             b.classList.toggle('opacity-45', locked);
-            b.classList.toggle('cursor-not-allowed', locked);
             const base = b.dataset.baseDescription ?? '';
-            b.title = locked ? `${base} (Unlock at Shrine)` : base;
+            b.title = locked ? `${base} · ${getLockedAppearanceHint(id)}` : base;
         }
+        this.syncCloak(this.activeCloak);
+        this.renderAccessories();
     }
 
     public syncInstruments(unlocked: ReadonlySet<InstrumentId>, playing: InstrumentId | null): void {
@@ -174,6 +296,66 @@ export class CustomizationDrawer {
         } else {
             el.textContent = '';
             el.classList.add('hidden');
+        }
+    }
+
+    private renderAccessories(): void {
+        if (!this.elAccessoryOptions) return;
+        this.elAccessoryOptions.innerHTML = '';
+
+        // 1. "None" tile
+        const noneTile = document.createElement('button');
+        noneTile.type = 'button';
+        const isNone = this.activeAccessory === null;
+        noneTile.className = `lt-glyph-tile${isNone ? ' is-active' : ''}`;
+        noneTile.setAttribute('aria-pressed', String(isNone));
+        noneTile.title = 'No Head Accessory';
+        noneTile.innerHTML = `
+            <span class="lt-tile-frame" aria-hidden="true"></span>
+            <span class="lt-tile-art">${ACCESSORY_ICONS.none}</span>
+            <span class="lt-tile-label">None</span>
+        `;
+        noneTile.addEventListener('click', () => {
+            this.showSectionHint(this.elAccessoryHint, null);
+            this.callbacks.onSelectHeadAccessory?.(null);
+            this.syncHeadAccessory(null);
+        });
+        this.elAccessoryOptions.appendChild(noneTile);
+
+        // 2. Discovered Head Accessory tiles
+        for (const def of getAvailableHeadAccessories()) {
+            const locked = this.isItemLocked(def.id);
+            const active = !locked && this.activeAccessory === def.id;
+            const hint = getLockedAppearanceHint(def.id);
+
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.className = `lt-glyph-tile${active ? ' is-active' : ''}${locked ? ' is-locked' : ''}`;
+            tile.setAttribute('aria-pressed', String(active));
+            tile.title = locked ? `${def.label} · ${hint}` : def.label;
+
+            const badge = locked
+                ? `<span class="lt-tile-corner is-lock" aria-hidden="true">${UTILITY_ICONS.lock}</span>`
+                : '';
+            const iconSvg = ACCESSORY_ICONS[def.id] ?? ACCESSORY_ICONS.none;
+
+            tile.innerHTML = `
+                <span class="lt-tile-frame" aria-hidden="true"></span>
+                ${badge}
+                <span class="lt-tile-art">${iconSvg}</span>
+                <span class="lt-tile-label">${def.label}</span>
+            `;
+
+            tile.addEventListener('click', () => {
+                if (locked) {
+                    this.showSectionHint(this.elAccessoryHint, `${def.label} — ${hint}`);
+                    return;
+                }
+                this.showSectionHint(this.elAccessoryHint, null);
+                this.callbacks.onSelectHeadAccessory?.(def.id);
+                this.syncHeadAccessory(def.id);
+            });
+            this.elAccessoryOptions.appendChild(tile);
         }
     }
 
@@ -322,7 +504,70 @@ export class CustomizationDrawer {
         });
         this.elPropList.appendChild(boatTile);
 
-        // 3. Pocket Console tile (shown when owned)
+        // 3. Christmas Tree tile (placeable co-op prop)
+        const ownsTree = Boolean(this.propState.ownsChristmasTree);
+        const treeZoneLabel = this.propState.christmasTreeZoneLabel ?? null;
+        const treeInZone = Boolean(this.propState.christmasTreeInCurrentZone);
+        const treeWrap = document.createElement('div');
+        treeWrap.className = 'relative';
+
+        const treeTile = document.createElement('button');
+        treeTile.type = 'button';
+        const treeActive = Boolean(ownsTree && treeZoneLabel);
+        treeTile.className = `lt-glyph-tile w-full${treeActive ? ' is-active' : ''}${!ownsTree ? ' is-locked' : ''}`;
+        const treeLockedHint = 'Witness "The Star Over the Shore" in Terrace Meadow';
+        const treeHint = !ownsTree
+            ? treeLockedHint
+            : treeZoneLabel
+              ? treeInZone
+                  ? `Placed in ${treeZoneLabel} · Tap to decorate`
+                  : `Placed in ${treeZoneLabel} · Tap to move here`
+              : 'Tap to place & decorate with friends';
+        treeTile.title = `Christmas Tree · ${treeHint}`;
+        treeTile.setAttribute('aria-label', `Christmas Tree — ${treeHint}`);
+
+        const treeCorner = !ownsTree
+            ? `<span class="lt-tile-corner is-lock" aria-hidden="true">${UTILITY_ICONS.lock}</span>`
+            : '';
+
+        treeTile.innerHTML = `
+            <span class="lt-tile-frame" aria-hidden="true"></span>
+            ${treeCorner}
+            <span class="lt-tile-art">${PROP_ICONS.christmasTree}</span>
+            <span class="lt-tile-label">Christmas Tree</span>
+        `;
+
+        treeTile.addEventListener('click', () => {
+            if (!ownsTree) {
+                this.showSectionHint(this.elPropHint, `Christmas Tree — ${treeLockedHint}`);
+                return;
+            }
+            this.showSectionHint(this.elPropHint, null);
+            if (treeZoneLabel && treeInZone) {
+                this.callbacks.onDecorateChristmasTree?.();
+            } else {
+                this.callbacks.onPlaceChristmasTree?.();
+            }
+        });
+        treeWrap.appendChild(treeTile);
+
+        if (ownsTree && treeZoneLabel) {
+            const recallBtn = document.createElement('button');
+            recallBtn.type = 'button';
+            recallBtn.className = 'lt-tile-recall-btn';
+            recallBtn.title = 'Pack up Christmas Tree';
+            recallBtn.setAttribute('aria-label', 'Pack up Christmas Tree');
+            recallBtn.innerHTML = UTILITY_ICONS.recall;
+            recallBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.showSectionHint(this.elPropHint, null);
+                this.callbacks.onPickupChristmasTree?.();
+            });
+            treeWrap.appendChild(recallBtn);
+        }
+        this.elPropList.appendChild(treeWrap);
+
+        // 4. Pocket Console tile (shown when owned)
         if (this.propState.ownsPocketConsole) {
             const consoleTile = document.createElement('button');
             consoleTile.type = 'button';
@@ -351,8 +596,11 @@ export class CustomizationDrawer {
         this.elDrawer.classList.toggle('panel-hidden', !open);
         this.elDrawer.setAttribute('aria-hidden', String(!open));
         if (open) {
+            this.showSectionHint(this.elWardrobeHint, null);
+            this.showSectionHint(this.elAccessoryHint, null);
             this.showSectionHint(this.elInstrumentHint, null);
             this.showSectionHint(this.elPropHint, null);
+            this.setTab(this.activeTab);
             this.refresh();
             this.elDrawer.scrollTop = 0;
         }
