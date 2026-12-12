@@ -1847,7 +1847,13 @@ const triggerActiveInteraction = () => {
 
 const triggerPlayerJump = () => {
     if (sceneEditor?.isActive || entryPortal.isOpen() || instrumentOverlay.isOpen()) return;
-    if (moonDrownTimer > 0 || moonReviveDeadlineMs > 0 || cinematic.isPlaying) return;
+    if (moonDrownTimer > 0 || moonReviveDeadlineMs > 0) return;
+    if (cinematic.isPlaying && !cinematic.isCameraDetached) {
+        if (cinematic.canJumpDetachCamera) {
+            cinematic.detachCamera();
+        }
+        return;
+    }
     audio.init();
     if (wanderer.sitting) {
         wanderer.standUp();
@@ -7647,8 +7653,11 @@ window.addEventListener('keydown', (e) => {
     }
     const k = e.key.toLowerCase();
     if (moonDrownTimer > 0 || moonReviveDeadlineMs > 0) return;
-    if (cinematic.isPlaying) {
-        if (e.code === 'Space' || k === 'escape') {
+    if (cinematic.isBlockingInput) {
+        if (e.code === 'Space' && cinematic.canJumpDetachCamera) {
+            e.preventDefault();
+            cinematic.detachCamera();
+        } else if ((e.code === 'Space' || k === 'escape') && cinematic.isSkippable) {
             e.preventDefault();
             cinematic.skip();
         }
@@ -7764,7 +7773,7 @@ function hitRemotePlayerAt(clientX: number, clientY: number): string | null {
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
 renderer.domElement.addEventListener('mousedown', (e) => {
-    if (sceneEditor?.isActive || cinematic.isPlaying) return;
+    if (sceneEditor?.isActive || cinematic.isBlockingInput) return;
     audio.init();
     longPressConsumed = false;
     clearLongPress();
@@ -7822,7 +7831,7 @@ window.addEventListener('mouseup', (e) => {
 renderer.domElement.addEventListener(
     'wheel',
     (e) => {
-        if (sceneEditor?.isActive || cinematic.isPlaying) return;
+        if (sceneEditor?.isActive || cinematic.isBlockingInput) return;
         e.preventDefault();
         setZoom(targetZoom + (e.deltaY > 0 ? -0.1 : 0.1));
     },
@@ -7839,8 +7848,10 @@ function handleGroundTap(clientX: number, clientY: number): void {
     ) {
         return;
     }
-    if (cinematic.isPlaying) {
-        cinematic.skip();
+    if (cinematic.isBlockingInput) {
+        if (cinematic.isSkippable) {
+            cinematic.skip();
+        }
         return;
     }
     audio.init();
@@ -8319,7 +8330,7 @@ function animate(now: number): void {
         camRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
         manualDir.set(0, 0, 0);
         if (
-            !cinematic.isPlaying &&
+            !cinematic.isBlockingInput &&
             !instrumentOverlay.isOpen() &&
             !entryPortal.isOpen() &&
             moonDrownTimer <= 0 &&
@@ -8525,7 +8536,7 @@ function animate(now: number): void {
             elapsedTime,
             wanderer.position,
             timeCfg,
-            !cinematic.isPlaying && !wanderer.sitting,
+            !cinematic.isBlockingInput && !wanderer.sitting,
             Math.floor(liveCycleSeconds / FULL_DAY_CYCLE_SECONDS),
             collectedSpotMap.get(zone.id),
         );
@@ -8533,7 +8544,7 @@ function animate(now: number): void {
             dt,
             elapsedTime,
             wanderer.position,
-            !cinematic.isPlaying && !wanderer.sitting,
+            !cinematic.isBlockingInput && !wanderer.sitting,
         );
         zone.update(dt, elapsedTime, tideY, timeCfg, wanderer.position);
         const resClear = resourceSystem.getFogClearPoints();
@@ -8555,7 +8566,7 @@ function animate(now: number): void {
             sampleWaterObstacleHeight(zone.navigation, x, z, tideY),
         );
 
-        if (cinematic.isPlaying || instrumentOverlay.isOpen()) {
+        if (cinematic.isBlockingInput || instrumentOverlay.isOpen()) {
             hud.setActionPrompt(null);
         } else if (wanderer.sitting) {
             hud.setActionPrompt('Stand up');
@@ -8568,7 +8579,7 @@ function animate(now: number): void {
 
         const showBenchFriends =
             wanderer.sitting &&
-            !cinematic.isPlaying &&
+            !cinematic.isBlockingInput &&
             !hasOpenInterface() &&
             Boolean(zone.getPavilionAnchor?.(wanderer.position.x, wanderer.position.z));
         if (showBenchFriends !== benchFriendsVisible && btnBenchFriends) {

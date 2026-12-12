@@ -156,6 +156,14 @@ export class HudController {
     private zoneBannerTimeout: number | null = null;
     private zoneBannerExitTimeout: number | null = null;
     private zoneBannerSeq = 0;
+    private bannerActive = false;
+    private activeBannerKind: 'zone' | 'event' | null = null;
+    private readonly pendingBanners: Array<{
+        readonly text: string;
+        readonly kind: 'zone' | 'event';
+        readonly durationMs: number;
+        readonly onComplete?: () => void;
+    }> = [];
     private questPopupTimeout: number | null = null;
     private questSequenceId = 0;
     private questPopupActive = false;
@@ -283,7 +291,7 @@ export class HudController {
         if (this.elSubtitle) this.elSubtitle.textContent = name.toUpperCase();
     }
 
-    public cancelZoneBanner(): void {
+    public cancelZoneBanner(clearEvents = false): void {
         this.zoneBannerSeq++;
         if (this.zoneBannerTimeout !== null) {
             window.clearTimeout(this.zoneBannerTimeout);
@@ -293,12 +301,29 @@ export class HudController {
             window.clearTimeout(this.zoneBannerExitTimeout);
             this.zoneBannerExitTimeout = null;
         }
+        this.bannerActive = false;
+        this.activeBannerKind = null;
+        if (clearEvents) {
+            this.pendingBanners.length = 0;
+        } else {
+            for (let i = this.pendingBanners.length - 1; i >= 0; i--) {
+                if (this.pendingBanners[i]!.kind === 'zone') {
+                    this.pendingBanners.splice(i, 1);
+                }
+            }
+        }
         this.elZoneBanner?.classList.remove('zone-banner-visible');
     }
 
-    public showZoneBanner(name: string, onComplete?: () => void): void {
+    private playBannerNow(item: {
+        readonly text: string;
+        readonly kind: 'zone' | 'event';
+        readonly durationMs: number;
+        readonly onComplete?: () => void;
+    }): void {
         if (!this.elZoneBanner) {
-            onComplete?.();
+            item.onComplete?.();
+            this.pumpNextBanner();
             return;
         }
         const seq = ++this.zoneBannerSeq;
@@ -310,21 +335,88 @@ export class HudController {
             window.clearTimeout(this.zoneBannerExitTimeout);
             this.zoneBannerExitTimeout = null;
         }
-        if (this.elZoneBannerText) this.elZoneBannerText.textContent = name;
+        this.bannerActive = true;
+        this.activeBannerKind = item.kind;
+        if (this.elZoneBannerText) this.elZoneBannerText.textContent = item.text;
         this.revealMobileHud();
         this.elZoneBanner.classList.remove('zone-banner-visible');
         void this.elZoneBanner.offsetWidth;
         this.elZoneBanner.classList.add('zone-banner-visible');
+
+        const exitWaitMs = REDUCED_MOTION() ? 20 : 560;
         this.zoneBannerTimeout = window.setTimeout(() => {
             if (seq !== this.zoneBannerSeq) return;
+            this.zoneBannerTimeout = null;
             this.elZoneBanner?.classList.remove('zone-banner-visible');
-            if (!onComplete) return;
-            const exitWaitMs = REDUCED_MOTION() ? 20 : 560;
             this.zoneBannerExitTimeout = window.setTimeout(() => {
                 if (seq !== this.zoneBannerSeq) return;
-                onComplete();
+                this.zoneBannerExitTimeout = null;
+                this.bannerActive = false;
+                this.activeBannerKind = null;
+                item.onComplete?.();
+                this.pumpNextBanner();
             }, exitWaitMs);
-        }, ZONE_BANNER_VISIBLE_MS);
+        }, item.durationMs);
+    }
+
+    private pumpNextBanner(): void {
+        if (this.bannerActive || this.pendingBanners.length === 0) return;
+        const next = this.pendingBanners.shift();
+        if (next) this.playBannerNow(next);
+    }
+
+    public showZoneBanner(name: string, onComplete?: () => void): void {
+        if (!this.elZoneBanner) {
+            onComplete?.();
+            return;
+        }
+        if (this.bannerActive && this.activeBannerKind === 'event') {
+            for (let i = this.pendingBanners.length - 1; i >= 0; i--) {
+                if (this.pendingBanners[i]!.kind === 'zone') {
+                    this.pendingBanners.splice(i, 1);
+                }
+            }
+            this.pendingBanners.push({
+                text: name,
+                kind: 'zone',
+                durationMs: ZONE_BANNER_VISIBLE_MS,
+                onComplete,
+            });
+            return;
+        }
+        this.playBannerNow({
+            text: name,
+            kind: 'zone',
+            durationMs: ZONE_BANNER_VISIBLE_MS,
+            onComplete,
+        });
+    }
+
+    public showEventBanner(text: string, onComplete?: () => void): void {
+        if (!this.elZoneBanner) {
+            onComplete?.();
+            return;
+        }
+        if (this.bannerActive) {
+            const alreadyQueued = this.pendingBanners.some(
+                (b) => b.kind === 'event' && b.text === text,
+            );
+            if (!alreadyQueued) {
+                this.pendingBanners.push({
+                    text,
+                    kind: 'event',
+                    durationMs: 4200,
+                    onComplete,
+                });
+            }
+            return;
+        }
+        this.playBannerNow({
+            text,
+            kind: 'event',
+            durationMs: 4200,
+            onComplete,
+        });
     }
 
     private clearQuestAnimations(): void {
@@ -930,7 +1022,7 @@ export class HudController {
         this.elSprintBtn.setAttribute('aria-pressed', String(active));
     }
 
-    public setCinematicMode(active: boolean): void {
+    public setCinematicMode(active: boolean, options?: { readonly keepJumpVisible?: boolean }): void {
         this.elHeader?.classList.toggle('hud-cinematic-hidden', active);
         this.elNav?.classList.toggle('hud-cinematic-hidden', active);
         this.elResourceTracker?.classList.toggle('hud-cinematic-hidden', active);
@@ -939,7 +1031,10 @@ export class HudController {
         this.elMoveHint?.classList.toggle('hud-cinematic-hidden', active);
         this.elMobileStick?.classList.toggle('hud-cinematic-hidden', active);
         this.elSprintBtn?.classList.toggle('hud-cinematic-hidden', active);
-        this.elMobileJumpBtn?.classList.toggle('hud-cinematic-hidden', active);
+        this.elMobileJumpBtn?.classList.toggle(
+            'hud-cinematic-hidden',
+            active && !options?.keepJumpVisible,
+        );
         this.elFriendsChatBtn?.classList.toggle('hud-cinematic-hidden', active);
         this.elMoonAbilityRings?.classList.toggle('hud-cinematic-hidden', active);
         this.elMoonSkillsBar?.classList.toggle('hud-cinematic-hidden', active);
