@@ -194,10 +194,45 @@ export interface RoomPaperBoat {
     createdAt: number;
 }
 
+interface RoomTreeOrnament {
+    slotIndex: number;
+    ornamentId: string;
+    placedByUserId: string;
+    placedByName: string;
+}
+
+interface RoomChristmasTree {
+    ownerUserId: string;
+    ownerName: string;
+    zoneId: string;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    topperId: string;
+    lightsStyle: 'warm' | 'starlight' | 'festive';
+    ornaments: RoomTreeOrnament[];
+    updatedAt: number;
+}
+
 interface StoredRoomWorldState {
     scryProps?: Record<string, RoomScryProp>;
     paperBoats?: Record<string, RoomPaperBoat>;
+    christmasTrees?: Record<string, RoomChristmasTree>;
 }
+
+const VALID_TREE_ORNAMENTS = new Set([
+    'redBauble',
+    'goldStar',
+    'frostCone',
+    'candyCane',
+    'snowLantern',
+    'starlightOrb',
+    'gingerbread',
+    'paperBoat',
+]);
+const VALID_TREE_LIGHTS = new Set(['warm', 'starlight', 'festive']);
+const VALID_TREE_TOPPERS = new Set(['goldStar', 'crescentMoon', 'snowflake', 'miniLantern']);
 
 const MAX_ROOM_PAPER_BOATS = 60;
 const VOICE_INVITE_TTL_MS = 60_000;
@@ -206,6 +241,7 @@ export class IslandRoom extends DurableObject<Env> {
     private worldLoaded = false;
     private readonly roomScryProps = new Map<string, RoomScryProp>();
     private readonly roomPaperBoats = new Map<string, RoomPaperBoat>();
+    private readonly roomChristmasTrees = new Map<string, RoomChristmasTree>();
     private readonly voiceRooms = new Map<string, Set<string>>();
     private readonly userVoiceRoom = new Map<string, string>();
     private readonly pendingVoiceInvites = new Map<
@@ -254,6 +290,22 @@ export class IslandRoom extends DurableObject<Env> {
                 }
             }
         }
+        if (stored.christmasTrees && typeof stored.christmasTrees === 'object') {
+            for (const [uid, t] of Object.entries(stored.christmasTrees)) {
+                if (
+                    t &&
+                    typeof t.ownerUserId === 'string' &&
+                    typeof t.zoneId === 'string' &&
+                    Number.isFinite(t.x) &&
+                    Number.isFinite(t.y) &&
+                    Number.isFinite(t.z) &&
+                    Number.isFinite(t.yaw) &&
+                    Array.isArray(t.ornaments)
+                ) {
+                    this.roomChristmasTrees.set(uid, t);
+                }
+            }
+        }
     }
 
     private async saveWorldState(): Promise<void> {
@@ -265,9 +317,14 @@ export class IslandRoom extends DurableObject<Env> {
         for (const [bid, b] of this.roomPaperBoats.entries()) {
             paperBoats[bid] = b;
         }
+        const christmasTrees: Record<string, RoomChristmasTree> = {};
+        for (const [uid, t] of this.roomChristmasTrees.entries()) {
+            christmasTrees[uid] = t;
+        }
         await this.ctx.storage.put('worldState', {
             scryProps,
             paperBoats,
+            christmasTrees,
         });
     }
 
@@ -425,6 +482,7 @@ export class IslandRoom extends DurableObject<Env> {
                 players,
                 scryProps: [...this.roomScryProps.values()],
                 paperBoats: [...this.roomPaperBoats.values()],
+                christmasTrees: [...this.roomChristmasTrees.values()],
             }),
         );
 
@@ -894,6 +952,119 @@ export class IslandRoom extends DurableObject<Env> {
                 if (this.roomScryProps.delete(session.userId)) {
                     await this.saveWorldState();
                     this.broadcast({ type: 'scry_prop_remove', ownerUserId: session.userId }, ws);
+                }
+                break;
+            }
+
+            case 'tree_place': {
+                if (
+                    typeof msg.zoneId !== 'string' ||
+                    typeof msg.x !== 'number' ||
+                    typeof msg.y !== 'number' ||
+                    typeof msg.z !== 'number' ||
+                    typeof msg.yaw !== 'number' ||
+                    !Number.isFinite(msg.x) ||
+                    !Number.isFinite(msg.y) ||
+                    !Number.isFinite(msg.z) ||
+                    !Number.isFinite(msg.yaw)
+                ) {
+                    return;
+                }
+                await this.ensureWorldState();
+                const prev = this.roomChristmasTrees.get(session.userId);
+                const topperId =
+                    typeof msg.topperId === 'string' && VALID_TREE_TOPPERS.has(msg.topperId)
+                        ? msg.topperId
+                        : (prev?.topperId ?? 'goldStar');
+                const lightsStyle: 'warm' | 'starlight' | 'festive' =
+                    typeof msg.lightsStyle === 'string' && VALID_TREE_LIGHTS.has(msg.lightsStyle)
+                        ? (msg.lightsStyle as 'warm' | 'starlight' | 'festive')
+                        : (prev?.lightsStyle ?? 'warm');
+                const rawOrns = Array.isArray(msg.ornaments) ? msg.ornaments : (prev?.ornaments ?? []);
+                const ornaments: RoomTreeOrnament[] = [];
+                for (const item of rawOrns) {
+                    if (!item || typeof item !== 'object') continue;
+                    const o = item as Partial<RoomTreeOrnament>;
+                    if (
+                        typeof o.slotIndex === 'number' &&
+                        Number.isInteger(o.slotIndex) &&
+                        o.slotIndex >= 0 &&
+                        o.slotIndex < 16 &&
+                        typeof o.ornamentId === 'string' &&
+                        VALID_TREE_ORNAMENTS.has(o.ornamentId)
+                    ) {
+                        ornaments.push({
+                            slotIndex: o.slotIndex,
+                            ornamentId: o.ornamentId,
+                            placedByUserId:
+                                typeof o.placedByUserId === 'string' ? o.placedByUserId.slice(0, 64) : session.userId,
+                            placedByName:
+                                typeof o.placedByName === 'string' ? o.placedByName.slice(0, 24) : session.displayName,
+                        });
+                    }
+                }
+                const tree: RoomChristmasTree = {
+                    ownerUserId: session.userId,
+                    ownerName: session.displayName,
+                    zoneId: msg.zoneId.slice(0, 48),
+                    x: Math.max(-256, Math.min(256, msg.x)),
+                    y: Math.max(-32, Math.min(64, msg.y)),
+                    z: Math.max(-256, Math.min(256, msg.z)),
+                    yaw: msg.yaw,
+                    topperId,
+                    lightsStyle,
+                    ornaments,
+                    updatedAt: Date.now(),
+                };
+                this.roomChristmasTrees.set(session.userId, tree);
+                await this.saveWorldState();
+                this.broadcast({ type: 'tree_place', tree }, ws);
+                break;
+            }
+
+            case 'tree_decorate': {
+                if (typeof msg.ownerUserId !== 'string') return;
+                await this.ensureWorldState();
+                const tree = this.roomChristmasTrees.get(msg.ownerUserId);
+                if (!tree) return;
+
+                let changedSlotIndex: number | null = null;
+                if (typeof msg.topperId === 'string' && VALID_TREE_TOPPERS.has(msg.topperId)) {
+                    tree.topperId = msg.topperId;
+                }
+                if (typeof msg.lightsStyle === 'string' && VALID_TREE_LIGHTS.has(msg.lightsStyle)) {
+                    tree.lightsStyle = msg.lightsStyle as 'warm' | 'starlight' | 'festive';
+                }
+                if (
+                    typeof msg.slotIndex === 'number' &&
+                    Number.isInteger(msg.slotIndex) &&
+                    msg.slotIndex >= 0 &&
+                    msg.slotIndex < 16
+                ) {
+                    const idx = msg.slotIndex;
+                    const filtered = tree.ornaments.filter((o) => o.slotIndex !== idx);
+                    if (typeof msg.ornamentId === 'string' && VALID_TREE_ORNAMENTS.has(msg.ornamentId)) {
+                        filtered.push({
+                            slotIndex: idx,
+                            ornamentId: msg.ornamentId,
+                            placedByUserId: session.userId,
+                            placedByName: session.displayName,
+                        });
+                    }
+                    tree.ornaments = filtered;
+                    changedSlotIndex = idx;
+                }
+                tree.updatedAt = Date.now();
+                await this.saveWorldState();
+                this.broadcast({ type: 'tree_decorate', tree, changedSlotIndex }, ws);
+                break;
+            }
+
+            case 'tree_remove': {
+                await this.ensureWorldState();
+                if (this.roomChristmasTrees.delete(session.userId)) {
+                    await this.saveWorldState();
+                    this.broadcast({ type: 'tree_remove', ownerUserId: session.userId }, ws);
                 }
                 break;
             }

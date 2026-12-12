@@ -5,6 +5,11 @@ import {
     type HeadAccessoryId,
     type InstrumentId,
 } from '../assets/palettes/cosmetics';
+import type {
+    TreeLightsStyle,
+    TreeOrnamentId,
+    TreeTopperId,
+} from '../assets/prefabs/ChristmasTreeProp';
 import { isTideLevel, type TideLevel } from '../environment/TideSystem';
 
 export interface RoomPlayerState {
@@ -55,6 +60,27 @@ export interface RoomPaperBoat {
     readonly createdAt: number;
 }
 
+export interface RoomTreeOrnament {
+    readonly slotIndex: number;
+    readonly ornamentId: TreeOrnamentId;
+    readonly placedByUserId: string;
+    readonly placedByName: string;
+}
+
+export interface RoomChristmasTree {
+    readonly ownerUserId: string;
+    readonly ownerName: string;
+    readonly zoneId: string;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly yaw: number;
+    readonly topperId: TreeTopperId;
+    readonly lightsStyle: TreeLightsStyle;
+    readonly ornaments: readonly RoomTreeOrnament[];
+    readonly updatedAt: number;
+}
+
 export interface RoomWorldState {
     readonly lanterns: Record<string, readonly string[]>;
     readonly woodsFogClearRemainingMs: number;
@@ -78,6 +104,7 @@ export interface RoomClientCallbacks {
         world?: RoomWorldState,
         scryProps?: readonly RoomScryProp[],
         paperBoats?: readonly RoomPaperBoat[],
+        christmasTrees?: readonly RoomChristmasTree[],
     ) => void;
     readonly onPlayerJoin?: (player: RoomPlayerState) => void;
     readonly onPlayerLeave?: (userId: string) => void;
@@ -122,6 +149,9 @@ export interface RoomClientCallbacks {
     readonly onScryPropRemove?: (ownerUserId: string) => void;
     readonly onPaperBoatPlace?: (boat: RoomPaperBoat) => void;
     readonly onPaperBoatRemove?: (boatId: string) => void;
+    readonly onChristmasTreePlace?: (tree: RoomChristmasTree) => void;
+    readonly onChristmasTreeDecorate?: (tree: RoomChristmasTree, changedSlotIndex: number | null) => void;
+    readonly onChristmasTreeRemove?: (ownerUserId: string) => void;
 }
 
 const RAW_WS_URL = (import.meta.env.VITE_ROOM_WS_URL ?? '').trim().replace(/\/+$/, '');
@@ -354,6 +384,26 @@ export class RoomClient {
         this.sendRaw({ type: 'paper_boat_remove', boatId });
     }
 
+    public sendChristmasTreePlace(
+        tree: Omit<RoomChristmasTree, 'ownerUserId' | 'ownerName' | 'updatedAt'>,
+    ): void {
+        this.sendRaw({ type: 'tree_place', ...tree });
+    }
+
+    public sendChristmasTreeDecorate(patch: {
+        readonly ownerUserId: string;
+        readonly slotIndex?: number;
+        readonly ornamentId?: TreeOrnamentId | null;
+        readonly topperId?: TreeTopperId;
+        readonly lightsStyle?: TreeLightsStyle;
+    }): void {
+        this.sendRaw({ type: 'tree_decorate', ...patch });
+    }
+
+    public sendChristmasTreeRemove(): void {
+        this.sendRaw({ type: 'tree_remove' });
+    }
+
     private setStatus(next: RoomConnectionStatus): void {
         if (this.status === next) return;
         this.status = next;
@@ -442,6 +492,9 @@ export class RoomClient {
                 const paperBoats = Array.isArray(msg.paperBoats)
                     ? (msg.paperBoats as RoomPaperBoat[])
                     : undefined;
+                const christmasTrees = Array.isArray(msg.christmasTrees)
+                    ? (msg.christmasTrees as RoomChristmasTree[])
+                    : undefined;
                 if (this.selfUserId) {
                     this.callbacks.onWelcome?.(
                         this.selfUserId,
@@ -450,6 +503,7 @@ export class RoomClient {
                         world,
                         scryProps,
                         paperBoats,
+                        christmasTrees,
                     );
                 }
                 break;
@@ -719,6 +773,36 @@ export class RoomClient {
             case 'scry_prop_remove': {
                 if (typeof msg.ownerUserId === 'string') {
                     this.callbacks.onScryPropRemove?.(msg.ownerUserId);
+                }
+                break;
+            }
+            case 'tree_place': {
+                const t = msg.tree as Partial<RoomChristmasTree> | undefined;
+                if (
+                    t &&
+                    typeof t.ownerUserId === 'string' &&
+                    typeof t.zoneId === 'string' &&
+                    typeof t.x === 'number' &&
+                    typeof t.y === 'number' &&
+                    typeof t.z === 'number' &&
+                    typeof t.yaw === 'number' &&
+                    Array.isArray(t.ornaments)
+                ) {
+                    this.callbacks.onChristmasTreePlace?.(t as RoomChristmasTree);
+                }
+                break;
+            }
+            case 'tree_decorate': {
+                const t = msg.tree as Partial<RoomChristmasTree> | undefined;
+                if (t && typeof t.ownerUserId === 'string' && Array.isArray(t.ornaments)) {
+                    const slot = typeof msg.changedSlotIndex === 'number' ? msg.changedSlotIndex : null;
+                    this.callbacks.onChristmasTreeDecorate?.(t as RoomChristmasTree, slot);
+                }
+                break;
+            }
+            case 'tree_remove': {
+                if (typeof msg.ownerUserId === 'string') {
+                    this.callbacks.onChristmasTreeRemove?.(msg.ownerUserId);
                 }
                 break;
             }

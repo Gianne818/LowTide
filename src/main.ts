@@ -47,6 +47,12 @@ import {
     updateFogClearLights,
     type FogClearPoint,
 } from './assets/prefabs/MistField';
+import {
+    ChristmasTreeProp,
+    type TreeLightsStyle,
+    type TreeOrnamentId,
+    type TreeTopperId,
+} from './assets/prefabs/ChristmasTreeProp';
 import { PaperBoat, type PaperBoatVariant } from './assets/prefabs/PaperBoat';
 import { ScryingCrystal } from './assets/prefabs/ScryingCrystal';
 import { ValleyMemoryApparition } from './assets/prefabs/ValleyMemoryApparition';
@@ -110,6 +116,7 @@ import { InboxPanel } from './ui/InboxPanel';
 import { UnifiedMenu } from './ui/UnifiedMenu';
 import { JourneyDrawer } from './ui/JourneyDrawer';
 import { PocketConsoleModal } from './ui/PocketConsoleModal';
+import { TreeDecoratorModal } from './ui/TreeDecoratorModal';
 import {
     createEmptyMinigameRecord,
     type ConsoleGameId,
@@ -154,6 +161,7 @@ import {
 import {
     isRoomConfigured,
     RoomClient,
+    type RoomChristmasTree,
     type RoomPaperBoat,
     type RoomScryProp,
 } from './net/roomClient';
@@ -257,6 +265,7 @@ interface LowtideSave {
     inboxCategories?: InboxCategoryEntry[];
     readSpecialBoatZones?: string[];
     readSpecialBoats?: string[];
+    localChristmasTree?: RoomChristmasTree | null;
 }
 
 const customZoneManifest = getCustomZoneManifest();
@@ -366,6 +375,7 @@ function loadSave(): LowtideSave {
         inboxCategories: [],
         readSpecialBoatZones: [],
         readSpecialBoats: [],
+        localChristmasTree: null,
     };
     try {
         const raw = localStorage.getItem(SAVE_KEY);
@@ -597,6 +607,10 @@ function loadSave(): LowtideSave {
             readSpecialBoats: Array.isArray(parsed.readSpecialBoats)
                 ? parsed.readSpecialBoats.filter((x): x is string => typeof x === 'string')
                 : [],
+            localChristmasTree:
+                parsed.localChristmasTree && typeof parsed.localChristmasTree === 'object'
+                    ? parsed.localChristmasTree
+                    : null,
         };
     } catch {
         return fallback;
@@ -1133,6 +1147,7 @@ function buildSavePayload(): LowtideSave {
         inboxCategories: [...inboxCategories],
         readSpecialBoatZones: [],
         readSpecialBoats: Array.from(readSpecialBoats),
+        localChristmasTree: saveData.localChristmasTree ?? null,
     };
 }
 
@@ -1812,7 +1827,8 @@ const hasBlockingModalOpen = (): boolean =>
     isMoonSkillResetOpen() ||
     isPaperBoatComposeOpen() ||
     isPaperBoatReadOpen() ||
-    isPocketConsoleOpen();
+    isPocketConsoleOpen() ||
+    treeDecoratorModal.isOpen();
 
 const hasOpenInterface = (): boolean =>
     hasBlockingModalOpen() ||
@@ -1867,6 +1883,7 @@ const closeAllDrawers = () => {
     setPaperBoatComposeOpen(false);
     setPaperBoatReadOpen(false);
     setPocketConsoleOpen(false);
+    treeDecoratorModal.close();
     instrumentOverlay.setOpen(false);
     wanderer.setPlayingInstrument(null);
     customizeDrawer.syncInstruments(unlockedInstruments, null);
@@ -2300,6 +2317,19 @@ const customizeDrawer = new CustomizationDrawer({
     onOpenPocketConsole: () => {
         audio.init();
         openPocketConsoleModal();
+    },
+    onPlaceChristmasTree: () => {
+        audio.init();
+        placeOwnChristmasTree();
+    },
+    onPickupChristmasTree: () => {
+        audio.init();
+        removeOwnChristmasTree(false);
+    },
+    onDecorateChristmasTree: () => {
+        audio.init();
+        const own = getOwnChristmasTree();
+        if (own) openTreeDecoratorFor(own);
     },
 });
 
@@ -4885,6 +4915,7 @@ function resolveScryingState(): { readonly texture: THREE.Texture | null; readon
 
 function syncCustomizeProps(): void {
     const ownProp = getOwnScryProp();
+    const ownTree = getOwnChristmasTree();
     const curZoneId = zoneManager.getCurrent()?.id ?? null;
     let placedPaperBoatsInZone = 0;
     if (curZoneId) {
@@ -4903,7 +4934,257 @@ function syncCustomizeProps(): void {
         placedPaperBoatsInZone,
         ownsPocketConsole: pocketConsoleUnlocked,
         ownsChristmasTree: unlockedItems.has(CHRISTMAS_TREE_ITEM_ID),
+        christmasTreeZoneLabel: ownTree ? getZoneDisplayName(ownTree.zoneId) : null,
+        christmasTreeInCurrentZone: Boolean(ownTree && curZoneId && ownTree.zoneId === curZoneId),
     });
+}
+
+// Player-placed Decoratable Christmas Trees (everyone sees; owner & Friends can decorate)
+const roomChristmasTrees = new Map<string, RoomChristmasTree>();
+if (saveData.localChristmasTree && typeof saveData.localChristmasTree.zoneId === 'string') {
+    roomChristmasTrees.set(saveData.localChristmasTree.ownerUserId || 'local', saveData.localChristmasTree);
+}
+const activeChristmasTreeVisuals = new Map<
+    string,
+    {
+        readonly ownerUserId: string;
+        readonly interactId: string;
+        readonly prop: ChristmasTreeProp;
+        data: RoomChristmasTree;
+    }
+>();
+
+const getOwnChristmasTree = (): RoomChristmasTree | null => {
+    const localKey = getLocalScryOwnerKey();
+    return roomChristmasTrees.get(localKey) ?? roomChristmasTrees.get('local') ?? null;
+};
+
+const canDecorateChristmasTree = (tree: RoomChristmasTree): boolean => {
+    const localKey = getLocalScryOwnerKey();
+    if (tree.ownerUserId === localKey || tree.ownerUserId === 'local') return true;
+    return friendUnlocksMap.has(tree.ownerUserId);
+};
+
+const treeDecoratorModal = new TreeDecoratorModal({
+    onClose: () => {
+        syncInterfaceChrome();
+    },
+    onPlaceOrnament: (ownerUserId, slotIndex, ornamentId) => {
+        applyTreeDecoration(ownerUserId, { slotIndex, ornamentId });
+    },
+    onSelectLights: (ownerUserId, lightsStyle) => {
+        applyTreeDecoration(ownerUserId, { lightsStyle });
+    },
+    onSelectTopper: (ownerUserId, topperId) => {
+        applyTreeDecoration(ownerUserId, { topperId });
+    },
+    onPackUpTree: () => {
+        removeOwnChristmasTree(false);
+    },
+});
+
+function openTreeDecoratorFor(tree: RoomChristmasTree): void {
+    if (!canDecorateChristmasTree(tree)) {
+        hud.showToast(`Only ${tree.ownerName} and their friends can decorate this tree`);
+        return;
+    }
+    closeAllDrawers();
+    wanderer.clearPath();
+    joystick.reset();
+    const localKey = getLocalScryOwnerKey();
+    const isOwner = tree.ownerUserId === localKey || tree.ownerUserId === 'local';
+    treeDecoratorModal.open(tree, isOwner, unlockedMoments);
+    syncInterfaceChrome();
+}
+
+function unmountChristmasTreeVisual(ownerUserId: string): void {
+    const existing = activeChristmasTreeVisuals.get(ownerUserId);
+    if (!existing) return;
+    scene.remove(existing.prop.group);
+    existing.prop.dispose();
+    interactables.remove(existing.interactId);
+    activeChristmasTreeVisuals.delete(ownerUserId);
+}
+
+function syncSceneChristmasTreesForZone(zone: ZoneInstance | null): void {
+    const zoneId = zone?.id ?? null;
+    for (const [ownerId, vis] of activeChristmasTreeVisuals.entries()) {
+        const latest = roomChristmasTrees.get(ownerId);
+        if (!latest || latest.zoneId !== zoneId) {
+            unmountChristmasTreeVisual(ownerId);
+        } else {
+            vis.data = latest;
+            vis.prop.group.position.set(latest.x, latest.y, latest.z);
+            vis.prop.group.rotation.y = latest.yaw;
+            vis.prop.setDecorationState({
+                topperId: latest.topperId,
+                lightsStyle: latest.lightsStyle,
+                ornaments: latest.ornaments.map((o) => ({
+                    slotIndex: o.slotIndex,
+                    ornamentId: o.ornamentId,
+                })),
+            });
+        }
+    }
+    if (!zone) return;
+    for (const [ownerId, tree] of roomChristmasTrees.entries()) {
+        if (tree.zoneId !== zone.id || activeChristmasTreeVisuals.has(ownerId)) continue;
+        const prop = new ChristmasTreeProp({
+            topperId: tree.topperId,
+            lightsStyle: tree.lightsStyle,
+            ornaments: tree.ornaments.map((o) => ({
+                slotIndex: o.slotIndex,
+                ornamentId: o.ornamentId,
+            })),
+        });
+        prop.group.position.set(tree.x, tree.y, tree.z);
+        prop.group.rotation.y = tree.yaw;
+        applyFogClearingToObject(prop.group, 0.42);
+        scene.add(prop.group);
+        const interactId = `xmas_tree_${ownerId}`;
+        interactables.add({
+            id: interactId,
+            x: tree.x,
+            z: tree.z,
+            radius: 2.35,
+            isAvailable: () => {
+                const latest = roomChristmasTrees.get(ownerId);
+                return Boolean(latest && canDecorateChristmasTree(latest));
+            },
+            getLabel: () => 'Decorate Tree',
+            action: () => {
+                const latest = roomChristmasTrees.get(ownerId);
+                if (latest) openTreeDecoratorFor(latest);
+            },
+        });
+        activeChristmasTreeVisuals.set(ownerId, {
+            ownerUserId: ownerId,
+            interactId,
+            prop,
+            data: tree,
+        });
+    }
+}
+
+function placeOwnChristmasTree(): void {
+    if (!unlockedItems.has(CHRISTMAS_TREE_ITEM_ID)) return;
+    const zone = zoneManager.getCurrent();
+    if (!zone) return;
+    const distAhead = 2.2;
+    let px = wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
+    let pz = wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
+    const limit = zone.worldSize * 0.46;
+    px = Math.max(-limit, Math.min(limit, px));
+    pz = Math.max(-limit, Math.min(limit, pz));
+    const py = Math.max(0.02, zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y));
+    const localKey = getLocalScryOwnerKey();
+    const prev = getOwnChristmasTree();
+    if (prev && prev.ownerUserId !== localKey) {
+        roomChristmasTrees.delete(prev.ownerUserId);
+        unmountChristmasTreeVisual(prev.ownerUserId);
+    }
+    const nextTree: RoomChristmasTree = {
+        ownerUserId: localKey,
+        ownerName: activeProfile?.displayName ?? 'You',
+        zoneId: zone.id,
+        x: px,
+        y: py,
+        z: pz,
+        yaw: wanderer.facing + Math.PI,
+        topperId: prev?.topperId ?? 'goldStar',
+        lightsStyle: prev?.lightsStyle ?? 'warm',
+        ornaments: prev?.ornaments ?? [],
+        updatedAt: Date.now(),
+    };
+    roomChristmasTrees.set(localKey, nextTree);
+    saveData.localChristmasTree = nextTree;
+    persist();
+    roomClient.sendChristmasTreePlace({
+        zoneId: nextTree.zoneId,
+        x: nextTree.x,
+        y: nextTree.y,
+        z: nextTree.z,
+        yaw: nextTree.yaw,
+        topperId: nextTree.topperId,
+        lightsStyle: nextTree.lightsStyle,
+        ornaments: nextTree.ornaments,
+    });
+    closeAllDrawers();
+    syncSceneChristmasTreesForZone(zone);
+    syncCustomizeProps();
+    sparkBursts.spawn(px, py + 1.4, pz, 0xffe4a8);
+    audio.playOrnamentClink(px, pz);
+    hud.showToast('Christmas Tree placed — friends can decorate it with you');
+}
+
+function removeOwnChristmasTree(silent: boolean): void {
+    const own = getOwnChristmasTree();
+    if (!own) return;
+    roomChristmasTrees.delete(own.ownerUserId);
+    unmountChristmasTreeVisual(own.ownerUserId);
+    saveData.localChristmasTree = null;
+    persist();
+    roomClient.sendChristmasTreeRemove();
+    if (treeDecoratorModal.getActiveOwnerId() === own.ownerUserId) {
+        treeDecoratorModal.close();
+    }
+    syncCustomizeProps();
+    if (!silent) {
+        audio.playWindChime(0.16, 1);
+        hud.showToast('Packed up your Christmas Tree');
+    }
+}
+
+function applyTreeDecoration(
+    ownerUserId: string,
+    patch: {
+        readonly slotIndex?: number;
+        readonly ornamentId?: TreeOrnamentId | null;
+        readonly topperId?: TreeTopperId;
+        readonly lightsStyle?: TreeLightsStyle;
+    },
+): void {
+    const existing = roomChristmasTrees.get(ownerUserId);
+    if (!existing || !canDecorateChristmasTree(existing)) return;
+    const localKey = getLocalScryOwnerKey();
+    const localName = activeProfile?.displayName ?? 'You';
+
+    let nextOrnaments = [...existing.ornaments];
+    if (typeof patch.slotIndex === 'number') {
+        nextOrnaments = nextOrnaments.filter((o) => o.slotIndex !== patch.slotIndex);
+        if (patch.ornamentId) {
+            nextOrnaments.push({
+                slotIndex: patch.slotIndex,
+                ornamentId: patch.ornamentId,
+                placedByUserId: localKey,
+                placedByName: localName,
+            });
+        }
+    }
+    const updated: RoomChristmasTree = {
+        ...existing,
+        topperId: patch.topperId ?? existing.topperId,
+        lightsStyle: patch.lightsStyle ?? existing.lightsStyle,
+        ornaments: nextOrnaments,
+        updatedAt: Date.now(),
+    };
+    roomChristmasTrees.set(ownerUserId, updated);
+    if (ownerUserId === localKey || ownerUserId === 'local') {
+        saveData.localChristmasTree = updated;
+        persist();
+    }
+    roomClient.sendChristmasTreeDecorate({
+        ownerUserId,
+        ...patch,
+    });
+    syncSceneChristmasTreesForZone(zoneManager.getCurrent());
+    const vis = activeChristmasTreeVisuals.get(ownerUserId);
+    if (vis && typeof patch.slotIndex === 'number') {
+        vis.prop.triggerSlotSparkle(patch.slotIndex);
+    }
+    audio.init();
+    audio.playOrnamentClink(updated.x, updated.z);
+    treeDecoratorModal.syncTree(updated, unlockedMoments);
 }
 
 // Player-placed Paper Boats (room-synced + visibility filtered)
@@ -5937,7 +6218,7 @@ const roomClient = new RoomClient({
             syncVoicePill();
         }
     },
-    onWelcome: (_selfId, players, serverNow, _world, scryProps, paperBoats) => {
+    onWelcome: (_selfId, players, serverNow, _world, scryProps, paperBoats, christmasTrees) => {
         if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {
             serverClockOffsetMs = serverNow - Date.now();
             cycleElapsed = getSyncedCycleSeconds();
@@ -5971,6 +6252,32 @@ const roomClient = new RoomClient({
             });
         }
         syncSceneScryPropsForZone(zoneManager.getCurrent());
+        const ownTreeExisting = getOwnChristmasTree();
+        roomChristmasTrees.clear();
+        if (christmasTrees) {
+            for (const t of christmasTrees) {
+                roomChristmasTrees.set(t.ownerUserId, t);
+            }
+        }
+        if (ownTreeExisting && activeUserId) {
+            const migratedTree: RoomChristmasTree = {
+                ...ownTreeExisting,
+                ownerUserId: activeUserId,
+                ownerName: activeProfile?.displayName ?? ownTreeExisting.ownerName,
+            };
+            roomChristmasTrees.set(activeUserId, migratedTree);
+            roomClient.sendChristmasTreePlace({
+                zoneId: migratedTree.zoneId,
+                x: migratedTree.x,
+                y: migratedTree.y,
+                z: migratedTree.z,
+                yaw: migratedTree.yaw,
+                topperId: migratedTree.topperId,
+                lightsStyle: migratedTree.lightsStyle,
+                ornaments: migratedTree.ornaments,
+            });
+        }
+        syncSceneChristmasTreesForZone(zoneManager.getCurrent());
         if (paperBoats) {
             for (const b of paperBoats) {
                 roomPaperBoats.set(b.id, b);
@@ -6070,6 +6377,30 @@ const roomClient = new RoomClient({
     onPaperBoatRemove: (boatId) => {
         if (roomPaperBoats.delete(boatId)) {
             syncScenePaperBoatsForZone(zoneManager.getCurrent());
+            syncCustomizeProps();
+        }
+    },
+    onChristmasTreePlace: (tree) => {
+        roomChristmasTrees.set(tree.ownerUserId, tree);
+        syncSceneChristmasTreesForZone(zoneManager.getCurrent());
+        syncCustomizeProps();
+    },
+    onChristmasTreeDecorate: (tree, changedSlotIndex) => {
+        roomChristmasTrees.set(tree.ownerUserId, tree);
+        syncSceneChristmasTreesForZone(zoneManager.getCurrent());
+        const vis = activeChristmasTreeVisuals.get(tree.ownerUserId);
+        if (vis && changedSlotIndex !== null) {
+            vis.prop.triggerSlotSparkle(changedSlotIndex);
+            audio.playOrnamentClink(tree.x, tree.z);
+        }
+        treeDecoratorModal.syncTree(tree, unlockedMoments);
+    },
+    onChristmasTreeRemove: (ownerUserId) => {
+        if (roomChristmasTrees.delete(ownerUserId)) {
+            unmountChristmasTreeVisual(ownerUserId);
+            if (treeDecoratorModal.getActiveOwnerId() === ownerUserId) {
+                treeDecoratorModal.close();
+            }
             syncCustomizeProps();
         }
     },
@@ -6456,6 +6787,7 @@ const entryPortal = new EntryPortal({
         specialMusic.stop();
         syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
         syncSceneScryPropsForZone(zoneManager.getCurrent());
+        syncSceneChristmasTreesForZone(zoneManager.getCurrent());
         syncScenePaperBoatsForZone(zoneManager.getCurrent());
         syncCustomizeProps();
         settingsDrawer.syncAccount(null);
@@ -7302,6 +7634,7 @@ const zoneManager: ZoneManager = new ZoneManager({
         syncZoneWisps(zone);
         rareMomentSystem.onZoneUnload();
         syncSceneScryPropsForZone(zone);
+        syncSceneChristmasTreesForZone(zone);
         syncScenePaperBoatsForZone(zone);
         syncZoneSpecialBoatVisibility(zone);
         syncCustomizeProps();
@@ -8627,6 +8960,9 @@ function animate(now: number): void {
                 moonDrownTimer <= 0 &&
                 moonReviveDeadlineMs <= 0,
         );
+        for (const vis of activeChristmasTreeVisuals.values()) {
+            vis.prop.update(dt, elapsedTime);
+        }
         zone.update(dt, elapsedTime, tideY, timeCfg, wanderer.position);
         const resClear = resourceSystem.getFogClearPoints();
         const wispClear = forestWispSystem.getFogClearPoints();
