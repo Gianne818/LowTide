@@ -1733,10 +1733,6 @@ const elPaperBoatComposeSubtitle = document.getElementById('paper-boat-compose-s
 const elPaperBoatComposeForm = document.getElementById('paper-boat-compose-form') as HTMLFormElement | null;
 const elPaperBoatComposeInput = document.getElementById('paper-boat-compose-input') as HTMLTextAreaElement | null;
 const elPaperBoatCharCount = document.getElementById('paper-boat-char-count');
-const elPaperBoatVisHint = document.getElementById('paper-boat-vis-hint');
-const paperBoatVisBtns = Array.from(
-    document.querySelectorAll<HTMLButtonElement>('#paper-boat-visibility-toggle button[data-boat-vis]'),
-);
 const paperBoatVariantBtns = Array.from(
     document.querySelectorAll<HTMLButtonElement>('#paper-boat-variant-toggle button[data-boat-variant]'),
 );
@@ -1747,7 +1743,6 @@ const elPaperBoatReadMeta = document.getElementById('paper-boat-read-meta');
 const elPaperBoatReadMessage = document.getElementById('paper-boat-read-message');
 const btnPickupPaperBoat = document.getElementById('btn-pickup-paper-boat') as HTMLButtonElement | null;
 
-let composeBoatVisibility: 'public' | 'friends' = 'public';
 let composeBoatVariant: PaperBoatVariant = 'Parchment';
 let activeReadBoatId: string | null = null;
 let headphonesHintShown = false;
@@ -1783,24 +1778,6 @@ elPaperBoatComposeInput?.addEventListener('input', () => {
     const len = elPaperBoatComposeInput.value.length;
     if (elPaperBoatCharCount) elPaperBoatCharCount.textContent = `${len} / 200`;
 });
-
-for (const btn of paperBoatVisBtns) {
-    btn.addEventListener('click', () => {
-        const vis = btn.dataset.boatVis === 'friends' ? 'friends' : 'public';
-        composeBoatVisibility = vis;
-        for (const b of paperBoatVisBtns) {
-            const active = b.dataset.boatVis === vis;
-            b.classList.toggle('selected', active);
-            b.setAttribute('aria-pressed', String(active));
-        }
-        if (elPaperBoatVisHint) {
-            elPaperBoatVisHint.textContent =
-                vis === 'friends'
-                    ? 'Only you and your friends in this room can see and read this boat.'
-                    : 'Everyone in this room can see and read this boat.';
-        }
-    });
-}
 
 for (const btn of paperBoatVariantBtns) {
     btn.addEventListener('click', () => {
@@ -2132,6 +2109,11 @@ const settingsDrawer = new SettingsDrawer({
                 syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
                 activeAccessToken = null;
                 friendUnlocksMap.clear();
+                confirmedFriendIds.clear();
+                for (const [id, b] of [...roomPaperBoats.entries()]) {
+                    if (b.ownerUserId !== 'local') roomPaperBoats.delete(id);
+                }
+                syncScenePaperBoatsForZone(zoneManager.getCurrent());
                 clearLocalSocialSession();
                 screenShare.resetAll();
                 youtubeWatch.resetAll();
@@ -4286,6 +4268,9 @@ let activeRoomId =
     new URLSearchParams(window.location.search).get('room')?.trim() || 'valley';
 let activeAccessToken: string | null = null;
 const friendUnlocksMap = new Map<string, Set<string>>();
+const confirmedFriendIds = new Set<string>();
+const isFriendWith = (userId: string): boolean =>
+    confirmedFriendIds.has(userId) || (friendUnlocksMap.get(userId)?.size ?? 0) > 0;
 
 interface OutgoingCoopOffer {
     readonly offerId: string;
@@ -4767,7 +4752,9 @@ const commitFriendshipUnlock = async (
     if (typeof res.starlight === 'number') resources.starlight = res.starlight;
     const unlocked = res.unlockedNodes ?? [];
     friendUnlocksMap.set(targetUserId, new Set(unlocked));
+    if (unlocked.length > 0) confirmedFriendIds.add(targetUserId);
     syncFriendsChatAvailability();
+    syncScenePaperBoatsForZone(zoneManager.getCurrent());
 
     writeSave(buildSavePayload());
     hud.syncResources(resources.sunmotes, resources.starlight);
@@ -5187,8 +5174,10 @@ function applyTreeDecoration(
     treeDecoratorModal.syncTree(updated, unlockedMoments);
 }
 
-// Player-placed Paper Boats (room-synced + visibility filtered)
+// Player-placed Paper Boats (room-synced, friends-only, 24-hour expiration)
+const PAPER_BOAT_TTL_MS = 24 * 60 * 60 * 1000;
 const roomPaperBoats = new Map<string, RoomPaperBoat>();
+let lastPaperBoatExpiryCheckAt = 0;
 const activePaperBoatVisuals = new Map<
     string,
     {
@@ -5199,11 +5188,26 @@ const activePaperBoatVisuals = new Map<
     }
 >();
 
-function canSeeRoomPaperBoat(boat: RoomPaperBoat): boolean {
-    if (boat.visibility === 'public') return true;
+function isPaperBoatExpired(boat: RoomPaperBoat, nowMs = Date.now() + serverClockOffsetMs): boolean {
+    return !Number.isFinite(boat.createdAt) || nowMs - boat.createdAt >= PAPER_BOAT_TTL_MS;
+}
+
+function pruneExpiredRoomPaperBoats(nowMs = Date.now() + serverClockOffsetMs): boolean {
+    let removed = false;
+    for (const [id, boat] of [...roomPaperBoats.entries()]) {
+        if (isPaperBoatExpired(boat, nowMs)) {
+            roomPaperBoats.delete(id);
+            removed = true;
+        }
+    }
+    return removed;
+}
+
+function canSeeRoomPaperBoat(boat: RoomPaperBoat, nowMs = Date.now() + serverClockOffsetMs): boolean {
+    if (isPaperBoatExpired(boat, nowMs)) return false;
     const localKey = getLocalScryOwnerKey();
     if (boat.ownerUserId === localKey || boat.ownerUserId === 'local') return true;
-    return friendUnlocksMap.has(boat.ownerUserId);
+    return isFriendWith(boat.ownerUserId);
 }
 
 function unmountPaperBoatVisual(id: string): void {
@@ -5356,11 +5360,13 @@ function syncScenePaperBoatsForZone(
     animateBoatId?: string,
 ): void {
     clearActivePaperBoatVisuals();
+    const nowMs = Date.now() + serverClockOffsetMs;
+    pruneExpiredRoomPaperBoats(nowMs);
     if (!zone) return;
     const localKey = getLocalScryOwnerKey();
     for (const boatData of roomPaperBoats.values()) {
         if (boatData.zoneId !== zone.id) continue;
-        if (!canSeeRoomPaperBoat(boatData)) continue;
+        if (!canSeeRoomPaperBoat(boatData, nowMs)) continue;
         const boat = new PaperBoat({ variant: boatData.variant, special: false });
         boat.group.position.set(boatData.x, boatData.y, boatData.z);
         boat.group.rotation.y = boatData.yaw;
@@ -5381,10 +5387,14 @@ function syncScenePaperBoatsForZone(
             getLabel: () =>
                 isOwn ? 'Read Your Paper Boat' : `Read ${boatData.ownerName}'s Paper Boat`,
             action: () => {
-                const visLabel = boatData.visibility === 'friends' ? 'Friends Only' : 'Public';
+                const remainingMs = Math.max(
+                    0,
+                    PAPER_BOAT_TTL_MS - (Date.now() + serverClockOffsetMs - boatData.createdAt),
+                );
+                const remainingHrs = Math.max(1, Math.ceil(remainingMs / (60 * 60 * 1000)));
                 openPaperBoatReadModal({
                     title: isOwn ? 'Your Paper Boat' : `${boatData.ownerName}'s Paper Boat`,
-                    meta: `${visLabel} · ${getZoneDisplayName(boatData.zoneId)}`,
+                    meta: `Friends Only · ${getZoneDisplayName(boatData.zoneId)} · ${remainingHrs}h left`,
                     message: boatData.message,
                     ownBoatId: isOwn ? boatData.id : null,
                 });
@@ -5420,7 +5430,6 @@ function openPaperBoatComposeModal(): void {
 
 function placePaperBoatWithMessage(
     rawMessage: string,
-    visibility: 'public' | 'friends',
     variant: PaperBoatVariant,
 ): boolean {
     if (paperBoatCount <= 0) {
@@ -5457,9 +5466,9 @@ function placePaperBoatWithMessage(
         z: pz,
         yaw: wanderer.facing,
         message,
-        visibility,
+        visibility: 'friends',
         variant,
-        createdAt: Date.now(),
+        createdAt: Date.now() + serverClockOffsetMs,
     };
 
     paperBoatCount = Math.max(0, paperBoatCount - 1);
@@ -5488,11 +5497,7 @@ function placePaperBoatWithMessage(
     audio.init();
     audio.playWaterPlop(1.08, 0.45, px, pz);
     audio.playWindChime(0.24, 2, px, pz);
-    hud.showToast(
-        visibility === 'friends'
-            ? 'Paper boat set afloat (Friends Only)'
-            : 'Paper boat set afloat on the tide',
-    );
+    hud.showToast('Paper boat set afloat (Friends Only · 24h)');
     return true;
 }
 
@@ -5500,7 +5505,6 @@ elPaperBoatComposeForm?.addEventListener('submit', (e) => {
     e.preventDefault();
     placePaperBoatWithMessage(
         elPaperBoatComposeInput?.value ?? '',
-        composeBoatVisibility,
         composeBoatVariant,
     );
 });
@@ -6145,9 +6149,11 @@ const openFriendsList = async (): Promise<void> => {
     if (activeUserId) {
         const list = await fetchFriendsList(activeUserId);
         for (const f of list) {
+            confirmedFriendIds.add(f.userId);
             friendUnlocksMap.set(f.userId, new Set(f.unlockedNodes));
         }
         syncFriendsChatAvailability();
+        syncScenePaperBoatsForZone(zoneManager.getCurrent());
         if (friendsDrawer.isOpen()) {
             friendsDrawer.render(activeRoomId, list, onlineIds, true);
         }
@@ -6279,8 +6285,11 @@ const roomClient = new RoomClient({
         }
         syncSceneChristmasTreesForZone(zoneManager.getCurrent());
         if (paperBoats) {
+            const nowMs = Date.now() + serverClockOffsetMs;
             for (const b of paperBoats) {
-                roomPaperBoats.set(b.id, b);
+                if (!isPaperBoatExpired(b, nowMs)) {
+                    roomPaperBoats.set(b.id, b);
+                }
             }
         }
         syncScenePaperBoatsForZone(zoneManager.getCurrent());
@@ -6370,9 +6379,11 @@ const roomClient = new RoomClient({
         }
     },
     onPaperBoatPlace: (boat) => {
-        roomPaperBoats.set(boat.id, boat);
-        syncScenePaperBoatsForZone(zoneManager.getCurrent(), boat.id);
-        syncCustomizeProps();
+        if (!isPaperBoatExpired(boat)) {
+            roomPaperBoats.set(boat.id, boat);
+            syncScenePaperBoatsForZone(zoneManager.getCurrent(), boat.id);
+            syncCustomizeProps();
+        }
     },
     onPaperBoatRemove: (boatId) => {
         if (roomPaperBoats.delete(boatId)) {
@@ -6678,7 +6689,9 @@ const roomClient = new RoomClient({
         if (activeUserId) {
             void fetchFriendshipUnlocks(activeUserId, fromUserId).then((nodes) => {
                 friendUnlocksMap.set(fromUserId, new Set(nodes));
+                if (nodes.length > 0) confirmedFriendIds.add(fromUserId);
                 syncFriendsChatAvailability();
+                syncScenePaperBoatsForZone(zoneManager.getCurrent());
                 friendshipModal.syncUnlocksFor(fromUserId, nodes);
             });
         }
@@ -6699,6 +6712,7 @@ const entryPortal = new EntryPortal({
     onEnterWithSession: async (session) => {
         clearLocalSocialSession();
         friendUnlocksMap.clear();
+        confirmedFriendIds.clear();
         activeUserId = session.user.id;
         activeUserEmail = session.user.email ?? null;
         activeAccessToken = session.access_token;
@@ -6750,6 +6764,7 @@ const entryPortal = new EntryPortal({
         void withTimeout(fetchFriendsList(session.user.id), 5000, []).then((list) => {
             if (activeUserId !== session.user.id) return;
             for (const f of list) {
+                confirmedFriendIds.add(f.userId);
                 friendUnlocksMap.set(f.userId, new Set(f.unlockedNodes));
             }
             syncFriendsChatAvailability();
@@ -6768,6 +6783,7 @@ const entryPortal = new EntryPortal({
         activeProfile = null;
         activeAccessToken = null;
         friendUnlocksMap.clear();
+        confirmedFriendIds.clear();
         clearLocalSocialSession();
         screenShare.resetAll();
         youtubeWatch.resetAll();
@@ -8660,6 +8676,15 @@ function animate(now: number): void {
                 vis.crystal.setScreenTexture(tex);
             }
             vis.crystal.update(dt, elapsedTime, scrySt.active);
+        }
+    }
+    if (roomPaperBoats.size > 0) {
+        const nowReal = Date.now();
+        if (nowReal - lastPaperBoatExpiryCheckAt >= 30_000) {
+            lastPaperBoatExpiryCheckAt = nowReal;
+            if (pruneExpiredRoomPaperBoats(nowReal + serverClockOffsetMs)) {
+                syncScenePaperBoatsForZone(zoneManager.getCurrent());
+            }
         }
     }
     if (activePaperBoatVisuals.size > 0) {

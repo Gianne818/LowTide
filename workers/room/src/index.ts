@@ -235,6 +235,7 @@ const VALID_TREE_LIGHTS = new Set(['warm', 'starlight', 'festive']);
 const VALID_TREE_TOPPERS = new Set(['goldStar', 'crescentMoon', 'snowflake', 'miniLantern']);
 
 const MAX_ROOM_PAPER_BOATS = 60;
+const PAPER_BOAT_TTL_MS = 24 * 60 * 60 * 1000; // 1 day
 const VOICE_INVITE_TTL_MS = 60_000;
 
 export class IslandRoom extends DurableObject<Env> {
@@ -273,6 +274,8 @@ export class IslandRoom extends DurableObject<Env> {
                 }
             }
         }
+        let prunedExpiredBoats = false;
+        const now = Date.now();
         if (stored.paperBoats && typeof stored.paperBoats === 'object') {
             for (const [bid, b] of Object.entries(stored.paperBoats)) {
                 if (
@@ -286,7 +289,11 @@ export class IslandRoom extends DurableObject<Env> {
                     Number.isFinite(b.z) &&
                     Number.isFinite(b.yaw)
                 ) {
-                    this.roomPaperBoats.set(bid, b);
+                    if (!Number.isFinite(b.createdAt) || now - b.createdAt >= PAPER_BOAT_TTL_MS) {
+                        prunedExpiredBoats = true;
+                        continue;
+                    }
+                    this.roomPaperBoats.set(bid, { ...b, visibility: 'friends' });
                 }
             }
         }
@@ -306,6 +313,23 @@ export class IslandRoom extends DurableObject<Env> {
                 }
             }
         }
+        if (prunedExpiredBoats) {
+            await this.saveWorldState();
+        }
+    }
+
+    private pruneExpiredPaperBoats(now: number, broadcastRemovals: boolean): boolean {
+        let pruned = false;
+        for (const [bid, b] of [...this.roomPaperBoats.entries()]) {
+            if (!Number.isFinite(b.createdAt) || now - b.createdAt >= PAPER_BOAT_TTL_MS) {
+                this.roomPaperBoats.delete(bid);
+                pruned = true;
+                if (broadcastRemovals) {
+                    this.broadcast({ type: 'paper_boat_remove', boatId: bid });
+                }
+            }
+        }
+        return pruned;
     }
 
     private async saveWorldState(): Promise<void> {
@@ -467,11 +491,12 @@ export class IslandRoom extends DurableObject<Env> {
                 prunedProps = true;
             }
         }
-        if (prunedProps) {
+        const now = Date.now();
+        const prunedBoats = this.pruneExpiredPaperBoats(now, false);
+        if (prunedProps || prunedBoats) {
             await this.saveWorldState();
         }
 
-        const now = Date.now();
         server.send(
             JSON.stringify({
                 type: 'welcome',
@@ -1086,9 +1111,10 @@ export class IslandRoom extends DurableObject<Env> {
                     return;
                 }
                 await this.ensureWorldState();
+                const now = Date.now();
+                this.pruneExpiredPaperBoats(now, true);
                 const boatId = msg.id.slice(0, 64);
-                const visibility: 'public' | 'friends' =
-                    msg.visibility === 'friends' ? 'friends' : 'public';
+                const visibility: 'friends' = 'friends';
                 const variant: 'Parchment' | 'Starlight' | 'Blush' =
                     msg.variant === 'Starlight' || msg.variant === 'Blush' ? msg.variant : 'Parchment';
                 const boat: RoomPaperBoat = {
@@ -1103,7 +1129,7 @@ export class IslandRoom extends DurableObject<Env> {
                     message: msg.message.trim().slice(0, 200),
                     visibility,
                     variant,
-                    createdAt: Date.now(),
+                    createdAt: now,
                 };
                 if (this.roomPaperBoats.size >= MAX_ROOM_PAPER_BOATS && !this.roomPaperBoats.has(boatId)) {
                     const oldestKey = this.roomPaperBoats.keys().next().value;
@@ -1177,6 +1203,10 @@ export class IslandRoom extends DurableObject<Env> {
             } else {
                 remaining++;
             }
+        }
+        await this.ensureWorldState();
+        if (this.pruneExpiredPaperBoats(now, true)) {
+            await this.saveWorldState();
         }
         if (remaining > 0) {
             await this.ctx.storage.setAlarm(now + ALARM_INTERVAL_MS);
