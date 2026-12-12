@@ -11,6 +11,7 @@ import type { ZoneId } from '../zones/ZoneTypes';
 
 export interface RareMomentCallbacks {
     readonly isRewardOwned: (rewardId: string) => boolean;
+    readonly onTeleportViewer: (x: number, z: number, facing: number) => void;
     readonly onLeadIn: (moment: ChristmasMomentSpec, isInTargetZone: boolean) => void;
     readonly onMomentStarted: (moment: ChristmasMomentSpec) => void;
     readonly onMomentRecorded: (moment: ChristmasMomentSpec) => void;
@@ -34,10 +35,311 @@ interface ActiveDropState {
     collected: boolean;
 }
 
+function buildBespokeShots(
+    moment: ChristmasMomentSpec,
+    wx: number,
+    wy: number,
+    wz: number,
+    ax: number,
+    ay: number,
+    az: number,
+    dropX: number,
+    dropY: number,
+    dropZ: number,
+    shouldSpawnDrop: boolean,
+): CinematicShotSpec[] {
+    const trackDrop = (startHeight: number): ((shotT: number, out: THREE.Vector3) => void) | undefined =>
+        shouldSpawnDrop
+            ? (shotT, out) => {
+                  out.set(dropX, THREE.MathUtils.lerp(dropY + startHeight, dropY + 0.65, shotT), dropZ);
+              }
+            : undefined;
+
+    switch (moment.spectacleKind) {
+        case 'winterStarAurora':
+            // Glass Flats Basin: Ultra-wide mirror shot -> upward aurora-lit face close-up -> grand high-sky aurora sweep -> tilt down to drop
+            return [
+                {
+                    startNorm: 0.0,
+                    endNorm: 0.24,
+                    fromPos: new THREE.Vector3(wx + 2.2, wy + 1.05, wz + 5.4),
+                    toPos: new THREE.Vector3(wx - 1.6, wy + 1.35, wz + 4.4),
+                    fromLook: new THREE.Vector3(ax, ay + 6.5, az - 10.0),
+                    toLook: new THREE.Vector3(ax, ay + 12.2, az - 12.0),
+                    fov: 54,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.24,
+                    endNorm: 0.45,
+                    fromPos: new THREE.Vector3(wx - 1.35, wy + 0.92, wz - 1.75),
+                    toPos: new THREE.Vector3(wx + 0.95, wy + 1.18, wz - 1.85),
+                    fromLook: new THREE.Vector3(wx, wy + 1.1, wz),
+                    toLook: new THREE.Vector3(wx, wy + 1.28, wz),
+                    fov: 34,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.45,
+                    endNorm: 0.75,
+                    fromPos: new THREE.Vector3(ax - 7.5, ay + 3.2, az + 6.8),
+                    toPos: new THREE.Vector3(ax + 7.5, ay + 4.8, az + 5.2),
+                    fromLook: new THREE.Vector3(ax - 3.5, ay + 13.8, az - 13.5),
+                    toLook: new THREE.Vector3(ax + 3.5, ay + 15.2, az - 13.5),
+                    fov: 52,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.75,
+                    endNorm: 1.0,
+                    fromPos: new THREE.Vector3(dropX + 3.4, dropY + 2.6, dropZ + 4.6),
+                    toPos: new THREE.Vector3(dropX + 2.4, dropY + 1.65, dropZ + 3.6),
+                    fromLook: new THREE.Vector3(dropX, dropY + 9.5, dropZ - 4.0),
+                    toLook: new THREE.Vector3(dropX, dropY + 0.65, dropZ),
+                    fov: 44,
+                    ease: 'easeOut',
+                    getDynamicLook: trackDrop(7.2),
+                },
+            ];
+
+        case 'yuletideWreaths':
+            // Open Shallows: Skimming ultra-low water glide -> warm candlelit shore close-up -> wide orbital sweep of the 5 wreaths -> shore drop track
+            return [
+                {
+                    startNorm: 0.0,
+                    endNorm: 0.24,
+                    fromPos: new THREE.Vector3(ax + 4.8, ay + 0.55, az + 4.2),
+                    toPos: new THREE.Vector3(ax + 2.2, ay + 0.75, az + 2.6),
+                    fromLook: new THREE.Vector3(ax, ay + 0.35, az),
+                    toLook: new THREE.Vector3(ax - 0.8, ay + 0.42, az - 0.5),
+                    fov: 40,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.24,
+                    endNorm: 0.46,
+                    fromPos: new THREE.Vector3(wx + 1.9, wy + 1.05, wz + 1.6),
+                    toPos: new THREE.Vector3(wx + 2.2, wy + 1.32, wz + 0.6),
+                    fromLook: new THREE.Vector3(wx, wy + 1.02, wz),
+                    toLook: new THREE.Vector3(wx, wy + 1.2, wz),
+                    fov: 35,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.46,
+                    endNorm: 0.75,
+                    fromPos: new THREE.Vector3(ax - 5.2, ay + 2.8, az + 4.8),
+                    toPos: new THREE.Vector3(ax + 5.6, ay + 3.2, az - 3.6),
+                    fromLook: new THREE.Vector3(ax, ay + 0.35, az),
+                    toLook: new THREE.Vector3(ax, ay + 0.45, az),
+                    fov: 44,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.75,
+                    endNorm: 1.0,
+                    fromPos: new THREE.Vector3(dropX + 3.6, dropY + 2.8, dropZ + 3.8),
+                    toPos: new THREE.Vector3(dropX + 2.5, dropY + 1.85, dropZ + 2.9),
+                    fromLook: new THREE.Vector3(dropX, dropY + 4.8, dropZ),
+                    toLook: new THREE.Vector3(dropX, dropY + 0.65, dropZ),
+                    fov: 42,
+                    ease: 'easeOut',
+                    getDynamicLook: trackDrop(5.4),
+                },
+            ];
+
+        case 'starOverShore':
+            // Terrace Meadow Night: Pier silhouette -> side-profile Wanderer gazing up -> dramatic water-to-sky tilt up to towering Star -> shore drop
+            return [
+                {
+                    startNorm: 0.0,
+                    endNorm: 0.24,
+                    fromPos: new THREE.Vector3(wx - 4.4, wy + 1.15, wz - 3.6),
+                    toPos: new THREE.Vector3(wx - 2.6, wy + 1.45, wz - 1.8),
+                    fromLook: new THREE.Vector3(ax, ay + 2.2, az),
+                    toLook: new THREE.Vector3(ax, ay + 4.8, az),
+                    fov: 46,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.24,
+                    endNorm: 0.45,
+                    fromPos: new THREE.Vector3(wx - 1.85, wy + 0.98, wz + 1.35),
+                    toPos: new THREE.Vector3(wx - 1.4, wy + 1.32, wz + 1.95),
+                    fromLook: new THREE.Vector3(wx, wy + 1.08, wz),
+                    toLook: new THREE.Vector3(wx + 0.2, wy + 1.45, wz + 0.4),
+                    fov: 34,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.45,
+                    endNorm: 0.75,
+                    fromPos: new THREE.Vector3(ax - 5.4, ay + 1.1, az + 5.8),
+                    toPos: new THREE.Vector3(ax + 3.6, ay + 3.4, az + 6.4),
+                    fromLook: new THREE.Vector3(ax, ay + 1.2, az),
+                    toLook: new THREE.Vector3(ax, ay + 8.4, az),
+                    fov: 48,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.75,
+                    endNorm: 1.0,
+                    fromPos: new THREE.Vector3(dropX - 3.4, dropY + 3.6, dropZ + 4.2),
+                    toPos: new THREE.Vector3(dropX - 2.4, dropY + 1.9, dropZ + 3.4),
+                    fromLook: new THREE.Vector3(dropX, dropY + 5.8, dropZ),
+                    toLook: new THREE.Vector3(dropX, dropY + 0.65, dropZ),
+                    fov: 42,
+                    ease: 'easeOut',
+                    getDynamicLook: trackDrop(6.0),
+                },
+            ];
+
+        case 'hearthGlowPine':
+            // Terrace Meadow Golden: Low warm meadow dolly -> over-the-shoulder Wanderer facing pavilion -> spiraling upward fairy-light crane -> drop
+            return [
+                {
+                    startNorm: 0.0,
+                    endNorm: 0.24,
+                    fromPos: new THREE.Vector3(wx + 4.6, wy + 0.95, wz + 4.8),
+                    toPos: new THREE.Vector3(wx + 2.1, wy + 1.55, wz + 2.4),
+                    fromLook: new THREE.Vector3(ax, ay + 1.4, az),
+                    toLook: new THREE.Vector3(ax, ay + 2.8, az),
+                    fov: 42,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.24,
+                    endNorm: 0.46,
+                    fromPos: new THREE.Vector3(wx + 1.5, wy + 1.15, wz + 1.85),
+                    toPos: new THREE.Vector3(wx + 0.85, wy + 1.38, wz + 1.55),
+                    fromLook: new THREE.Vector3(wx - 0.3, wy + 1.15, wz - 0.8),
+                    toLook: new THREE.Vector3(ax, ay + 2.4, az),
+                    fov: 37,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.46,
+                    endNorm: 0.75,
+                    fromPos: new THREE.Vector3(ax + 4.8, ay + 1.4, az + 4.4),
+                    toPos: new THREE.Vector3(ax - 4.6, ay + 5.6, az + 3.2),
+                    fromLook: new THREE.Vector3(ax, ay + 1.8, az),
+                    toLook: new THREE.Vector3(ax, ay + 4.2, az),
+                    fov: 45,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.75,
+                    endNorm: 1.0,
+                    fromPos: new THREE.Vector3(dropX + 3.5, dropY + 2.5, dropZ + 3.9),
+                    toPos: new THREE.Vector3(dropX + 2.6, dropY + 1.75, dropZ + 3.1),
+                    fromLook: new THREE.Vector3(dropX, dropY + 4.6, dropZ),
+                    toLook: new THREE.Vector3(dropX, dropY + 0.65, dropZ),
+                    fov: 41,
+                    ease: 'easeOut',
+                    getDynamicLook: trackDrop(5.2),
+                },
+            ];
+
+        case 'forestSnowfall':
+            // Coral Isle Woods Dusk: Low forest-floor glide -> front-3/4 snowy shoulder close-up -> high canopy crane-down onto glowing halo -> drop
+            return [
+                {
+                    startNorm: 0.0,
+                    endNorm: 0.24,
+                    fromPos: new THREE.Vector3(wx - 4.8, wy + 1.25, wz + 5.2),
+                    toPos: new THREE.Vector3(wx - 2.2, wy + 1.65, wz + 3.1),
+                    fromLook: new THREE.Vector3(ax, ay + 1.8, az),
+                    toLook: new THREE.Vector3(ax, ay + 2.4, az),
+                    fov: 44,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.24,
+                    endNorm: 0.46,
+                    fromPos: new THREE.Vector3(wx + 1.35, wy + 1.15, wz - 1.85),
+                    toPos: new THREE.Vector3(wx - 0.85, wy + 1.38, wz - 1.95),
+                    fromLook: new THREE.Vector3(wx, wy + 1.08, wz),
+                    toLook: new THREE.Vector3(wx, wy + 1.25, wz),
+                    fov: 35,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.46,
+                    endNorm: 0.75,
+                    fromPos: new THREE.Vector3(ax + 2.4, ay + 8.4, az + 4.8),
+                    toPos: new THREE.Vector3(ax - 2.8, ay + 4.2, az + 5.6),
+                    fromLook: new THREE.Vector3(ax, ay + 1.2, az),
+                    toLook: new THREE.Vector3(ax, ay + 1.6, az),
+                    fov: 46,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.75,
+                    endNorm: 1.0,
+                    fromPos: new THREE.Vector3(dropX - 3.2, dropY + 2.6, dropZ + 4.0),
+                    toPos: new THREE.Vector3(dropX - 2.3, dropY + 1.75, dropZ + 3.2),
+                    fromLook: new THREE.Vector3(dropX, dropY + 4.8, dropZ),
+                    toLook: new THREE.Vector3(dropX, dropY + 0.65, dropZ),
+                    fov: 42,
+                    ease: 'easeOut',
+                    getDynamicLook: trackDrop(5.4),
+                },
+            ];
+
+        case 'silentNightBells':
+        default:
+            // Old Schoolyard Dusk: Quiet courtyard approach -> warm listening close-up -> rising bell-tower pull-out over roofs -> return pan to drop
+            return [
+                {
+                    startNorm: 0.0,
+                    endNorm: 0.24,
+                    fromPos: new THREE.Vector3(wx + 5.6, wy + 2.6, wz + 5.2),
+                    toPos: new THREE.Vector3(wx + 2.6, wy + 1.85, wz + 3.4),
+                    fromLook: new THREE.Vector3(ax, ay + 1.6, az),
+                    toLook: new THREE.Vector3(ax, ay + 2.2, az),
+                    fov: 43,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.24,
+                    endNorm: 0.46,
+                    fromPos: new THREE.Vector3(wx - 1.5, wy + 1.08, wz - 1.7),
+                    toPos: new THREE.Vector3(wx + 1.1, wy + 1.28, wz - 1.85),
+                    fromLook: new THREE.Vector3(wx, wy + 1.08, wz),
+                    toLook: new THREE.Vector3(wx, wy + 1.26, wz),
+                    fov: 35,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.46,
+                    endNorm: 0.75,
+                    fromPos: new THREE.Vector3(ax - 3.2, ay + 2.4, az + 4.4),
+                    toPos: new THREE.Vector3(ax + 4.8, ay + 7.2, az + 7.8),
+                    fromLook: new THREE.Vector3(ax, ay + 1.4, az),
+                    toLook: new THREE.Vector3(ax, ay + 2.2, az),
+                    fov: 48,
+                    ease: 'smooth',
+                },
+                {
+                    startNorm: 0.75,
+                    endNorm: 1.0,
+                    fromPos: new THREE.Vector3(dropX + 3.4, dropY + 3.1, dropZ + 4.2),
+                    toPos: new THREE.Vector3(dropX + 2.5, dropY + 1.9, dropZ + 3.3),
+                    fromLook: new THREE.Vector3(dropX, dropY + 5.0, dropZ),
+                    toLook: new THREE.Vector3(dropX, dropY + 0.65, dropZ),
+                    fov: 42,
+                    ease: 'easeOut',
+                    getDynamicLook: trackDrop(5.4),
+                },
+            ];
+    }
+}
+
 /**
  * Orchestrates synced Christmas Rare Moments across all islands:
  * - 30-second lead-in banner via deterministic UTC-synced diurnal schedule
- * - 18–19s 4-shot cinematic montage (no skip button; Jump detaches camera only)
+ * - Teleports the Wanderer to a verified scenic viewerSpot facing the spectacle
+ * - 18–19s bespoke 4-shot cinematic montage (no skip button; Jump detaches camera only)
  * - Procedural Christmas spectacle + reusable white glittering CosmeticSkyDrop (first time only)
  */
 export class RareMomentSystem {
@@ -103,7 +405,6 @@ export class RareMomentSystem {
         sampleGroundY: (x: number, z: number) => number,
         canTriggerCinematic: boolean,
     ): void {
-        // 1. Evaluate deterministic UTC-synced Christmas schedule
         const scheduled = evaluateChristmasSchedule(cycleSeconds);
         if (scheduled) {
             if (scheduled.state === 'leadIn' && !this.announcedKeys.has(scheduled.key)) {
@@ -121,7 +422,6 @@ export class RareMomentSystem {
             }
         }
 
-        // 2. Update active Christmas spectacle (fades in smoothly and lingers 4s after cutscene)
         if (this.activeSpectacle) {
             const sp = this.activeSpectacle;
             sp.elapsed += dt;
@@ -134,7 +434,6 @@ export class RareMomentSystem {
             }
         }
 
-        // 3. Update active white glittering sky-drop & auto-collect on close walk-in
         if (this.activeDrop) {
             const ad = this.activeDrop;
             ad.drop.update(dt, elapsedTime);
@@ -157,9 +456,22 @@ export class RareMomentSystem {
     ): void {
         this.clearSpectacle();
 
+        // Teleport the Wanderer to the verified scenic viewing spot facing the spectacle
+        this.callbacks.onTeleportViewer(
+            moment.viewerSpot.x,
+            moment.viewerSpot.z,
+            moment.viewerSpot.facing,
+        );
+
+        const wx = moment.viewerSpot.x;
+        const wz = moment.viewerSpot.z;
+        const wy = Math.max(0.02, sampleGroundY(wx, wz));
+        // Keep wandererPos synced for immediate frame-0 camera framing
+        wandererPos.set(wx, wy, wz);
+
         const ax = moment.anchor.x;
         const az = moment.anchor.z;
-        const ay = Math.max(0, sampleGroundY(ax, az));
+        const ay = moment.spectacleKind === 'yuletideWreaths' ? 0.0 : Math.max(0, sampleGroundY(ax, az));
 
         const rig = new ChristmasSpectacle({
             kind: moment.spectacleKind,
@@ -175,79 +487,29 @@ export class RareMomentSystem {
             totalDuration: moment.durationSec + 5.5,
         };
 
-        // Pick a clear drop landing spot ~2.0m toward the anchor from the Wanderer
-        const dx = ax - wandererPos.x;
-        const dz = az - wandererPos.z;
-        const dLen = Math.hypot(dx, dz);
-        const dropX =
-            dLen > 0.25 ? wandererPos.x + (dx / dLen) * Math.min(2.1, dLen * 0.5) : wandererPos.x + 1.6;
-        const dropZ =
-            dLen > 0.25 ? wandererPos.z + (dz / dLen) * Math.min(2.1, dLen * 0.5) : wandererPos.z + 1.1;
+        // Place sky-drop ~1.8m in front of the viewerSpot (guaranteed dry & reachable)
+        const dirX = Math.sin(moment.viewerSpot.facing);
+        const dirZ = Math.cos(moment.viewerSpot.facing);
+        const dropX = wx + dirX * 1.85;
+        const dropZ = wz + dirZ * 1.85;
         const dropGroundY = Math.max(0.05, sampleGroundY(dropX, dropZ));
 
         const shouldSpawnDrop = !this.callbacks.isRewardOwned(moment.reward.id);
         let dropSpawned = false;
 
-        const wx = wandererPos.x;
-        const wy = wandererPos.y;
-        const wz = wandererPos.z;
-
-        const shots: CinematicShotSpec[] = [
-            // Shot 1 (0.00–0.24): Slow establishing pan across the island toward the anchor
-            {
-                startNorm: 0.0,
-                endNorm: 0.24,
-                fromPos: new THREE.Vector3(ax - 7.8, ay + 4.4, az + 8.6),
-                toPos: new THREE.Vector3(ax - 4.2, ay + 3.6, az + 7.2),
-                fromLook: new THREE.Vector3(ax, ay + 1.4, az),
-                toLook: new THREE.Vector3(ax, ay + 2.2, az),
-                fov: 44,
-                ease: 'smooth',
-            },
-            // Shot 2 (0.24–0.46): Intimate close-up on the Wanderer looking up in wonder
-            {
-                startNorm: 0.24,
-                endNorm: 0.46,
-                fromPos: new THREE.Vector3(wx + 2.1, wy + 1.18, wz + 2.35),
-                toPos: new THREE.Vector3(wx + 1.45, wy + 1.48, wz + 2.55),
-                fromLook: new THREE.Vector3(wx, wy + 1.05, wz),
-                toLook: new THREE.Vector3(wx, wy + 1.38, wz),
-                fov: 36,
-                ease: 'smooth',
-            },
-            // Shot 3 (0.46–0.74): Sweeping pan & upward tilt across the Christmas spectacle
-            {
-                startNorm: 0.46,
-                endNorm: 0.74,
-                fromPos: new THREE.Vector3(ax + 6.4, ay + 2.2, az + 5.8),
-                toPos: new THREE.Vector3(ax - 5.2, ay + 3.9, az + 6.2),
-                fromLook: new THREE.Vector3(ax, ay + 2.6, az),
-                toLook: new THREE.Vector3(ax, ay + 3.6, az),
-                fov: 46,
-                ease: 'smooth',
-            },
-            // Shot 4 (0.74–1.00): Track the white glittering sky-drop landing (or twilight pull-back if owned)
-            {
-                startNorm: 0.74,
-                endNorm: 1.0,
-                fromPos: new THREE.Vector3(dropX + 3.8, dropGroundY + 3.4, dropZ + 4.8),
-                toPos: new THREE.Vector3(dropX + 2.8, dropGroundY + 2.1, dropZ + 4.2),
-                fromLook: new THREE.Vector3(dropX, dropGroundY + 4.6, dropZ),
-                toLook: new THREE.Vector3(dropX, dropGroundY + 0.65, dropZ),
-                fov: 42,
-                ease: 'easeOut',
-                getDynamicLook: shouldSpawnDrop
-                    ? (shotT, out) => {
-                          const trackY = THREE.MathUtils.lerp(
-                              dropGroundY + 5.4,
-                              dropGroundY + 0.65,
-                              shotT,
-                          );
-                          out.set(dropX, trackY, dropZ);
-                      }
-                    : undefined,
-            },
-        ];
+        const shots = buildBespokeShots(
+            moment,
+            wx,
+            wy,
+            wz,
+            ax,
+            ay,
+            az,
+            dropX,
+            dropGroundY,
+            dropZ,
+            shouldSpawnDrop,
+        );
 
         this.callbacks.onMomentStarted(moment);
         this.callbacks.onMomentRecorded(moment);

@@ -48,6 +48,8 @@ export interface ChristmasMomentSpec {
     readonly journalHint: string;
     readonly journalEntry: string;
     readonly anchor: { readonly x: number; readonly z: number };
+    /** Verified scenic dry vantage point where the Wanderer is placed to view the cutscene. */
+    readonly viewerSpot: { readonly x: number; readonly z: number; readonly facing: number };
     readonly spectacleKind: ChristmasSpectacleKind;
     readonly durationSec: number;
     readonly reward: ChristmasMomentReward;
@@ -72,6 +74,7 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         journalEntry:
             'Amber fairy-lights spiraled up the meadow pines while golden snow-motes drifted silently past the tea pavilion.',
         anchor: { x: -0.9, z: -4.5 },
+        viewerSpot: { x: 0.6, z: -0.6, facing: Math.atan2(-1.5, -3.9) },
         spectacleKind: 'hearthGlowPine',
         durationSec: 18,
         reward: {
@@ -99,7 +102,8 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         journalHint: 'Watch the Terrace Meadow pier when Night settles over the bay.',
         journalEntry:
             'A bright winter star rose above the pier, casting soft snowfall across the water and leaving a small evergreen keepsake behind.',
-        anchor: { x: 2.2, z: 3.4 },
+        anchor: { x: 2.8, z: 4.8 },
+        viewerSpot: { x: 1.1, z: 2.2, facing: Math.atan2(1.7, 2.6) },
         spectacleKind: 'starOverShore',
         durationSec: 18,
         reward: {
@@ -127,7 +131,8 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         journalHint: 'Linger in Coral Isle Woods as Dusk settles beneath the canopy.',
         journalEntry:
             'Silent, luminous snowflakes drifted through the coastal pines and gathered in a quiet halo around the forest shrine.',
-        anchor: { x: 0.4, z: -1.6 },
+        anchor: { x: 0.0, z: -3.2 },
+        viewerSpot: { x: 0.0, z: 0.2, facing: Math.PI },
         spectacleKind: 'forestSnowfall',
         durationSec: 18,
         reward: {
@@ -155,7 +160,8 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         journalHint: 'Cross into Open Shallows as Night falls across the reef.',
         journalEntry:
             'Evergreen wreaths cradling warm candle flames floated in a slow ring across the starlit tide.',
-        anchor: { x: 0.0, z: 0.5 },
+        anchor: { x: -2.2, z: -2.0 },
+        viewerSpot: { x: -8.6, z: -6.8, facing: Math.atan2(6.4, 4.8) },
         spectacleKind: 'yuletideWreaths',
         durationSec: 18,
         reward: {
@@ -183,7 +189,8 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         journalHint: 'Listen in the Sunken Valley’s Old Schoolyard as Dusk arrives.',
         journalEntry:
             'Soft snow-motes drifted over the cedar eaves while warm, distant winter bells echoed through the quiet orchard.',
-        anchor: { x: 0.0, z: -1.0 },
+        anchor: { x: 0.2, z: -1.5 },
+        viewerSpot: { x: 0.2, z: 3.4, facing: Math.PI },
         spectacleKind: 'silentNightBells',
         durationSec: 18,
         reward: {
@@ -211,7 +218,8 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         journalHint: 'Stand upon Glass Flats Basin when Night illuminates the salt mirror.',
         journalEntry:
             'Ribbons of frosted cyan and warm gold unfolded above the salt flats, mirroring a single winter star beneath our feet.',
-        anchor: { x: 0.0, z: -1.2 },
+        anchor: { x: 0.0, z: -2.5 },
+        viewerSpot: { x: 0.0, z: 5.6, facing: Math.PI },
         spectacleKind: 'winterStarAurora',
         durationSec: 19,
         reward: {

@@ -1456,6 +1456,20 @@ const forestWispSystem = new ForestWispSystem(scene, (wispId) => {
 
 const rareMomentSystem = new RareMomentSystem(scene, cinematic, {
     isRewardOwned: (rewardId) => unlockedItems.has(rewardId),
+    onTeleportViewer: (x, z, facing) => {
+        const curZone = zoneManager.getCurrent();
+        if (!curZone) return;
+        wanderer.clearPath();
+        wanderer.standUp();
+        wanderer.stopPraying();
+        wanderer.onPier = false;
+        const y = Math.max(0.02, curZone.navigation.getSurfaceHeight(x, z, false, 0));
+        wanderer.position.set(x, y, z);
+        wanderer.facing = facing;
+        wanderer.group.position.copy(wanderer.position);
+        wanderer.group.rotation.y = facing;
+        pushLocalRoomState(true);
+    },
     onLeadIn: (moment, isInTargetZone) => {
         hud.showEventBanner(isInTargetZone ? moment.leadInInside : moment.leadInOutside);
     },
