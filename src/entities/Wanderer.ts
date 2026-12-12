@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import type { FootstepSurface } from '../environment/AudioEngine';
 import type { ActiveCinematicPose } from '../core/CinematicDirector';
-import { type CloakId, type HairId, type InstrumentId } from '../assets/palettes/cosmetics';
+import {
+    type CloakId,
+    type HairId,
+    type HeadAccessoryId,
+    type InstrumentId,
+} from '../assets/palettes/cosmetics';
 import type { CircleCollider } from '../assets/prefabs/WeepingWillow';
 import type { PierMath } from '../assets/prefabs/WoodenPier';
 import { STEPPING_STONE_MAX_TIDE_Y } from '../environment/TideSystem';
@@ -157,9 +162,10 @@ export class Wanderer {
         initialCloak: CloakId = 'terracotta',
         wearHat = true,
         initialHair: HairId = 'sweptCrop',
+        initialHeadAccessory: HeadAccessoryId = null,
     ) {
         this.scene = scene;
-        this.rig = new WandererRig(initialCloak, wearHat, initialHair);
+        this.rig = new WandererRig(initialCloak, wearHat, initialHair, initialHeadAccessory);
         this.group = this.rig.root;
         this.effects = new WandererEffects(scene, this.group);
         this.bubble = new FloatingBubble(this.group, 2.26);
@@ -343,6 +349,10 @@ export class Wanderer {
 
     public setHairStyle(hairId: HairId): void {
         this.rig.setHairStyle(hairId);
+    }
+
+    public setHeadAccessory(accessoryId: HeadAccessoryId): void {
+        this.rig.setHeadAccessory(accessoryId);
     }
 
     public get hasActivePath(): boolean {

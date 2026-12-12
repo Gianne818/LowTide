@@ -5,9 +5,11 @@ import {
     isInstrumentId,
     type CloakId,
     type HairId,
+    type HeadAccessoryId,
     type InstrumentId,
 } from '../assets/palettes/cosmetics';
 import { applyFogClearingToObject } from '../assets/prefabs/MistField';
+import { isHeadAccessoryId } from './wanderer/accessories/HeadAccessory';
 import { isHairId } from './wanderer/hair/HairStyle';
 import { FloatingBubble } from './wanderer/SocialVisuals';
 import { WandererRig } from './wanderer/WandererRig';
@@ -43,6 +45,7 @@ interface RemoteWandererEntry {
     walkPhase: number;
     cloakColor: CloakId;
     hairStyle: HairId;
+    headAccessory: HeadAccessoryId;
     wearHat: boolean;
     hasInitialPos: boolean;
 }
@@ -113,7 +116,10 @@ export class RemoteWandererManager {
 
         const cloak: CloakId = isCloakId(player.cloakColor) ? player.cloakColor : 'terracotta';
         const hair: HairId = isHairId(player.hairStyle) ? player.hairStyle : DEFAULT_HAIR_ID;
-        const rig = new WandererRig(cloak, Boolean(player.wearHat), hair);
+        const headAccessory: HeadAccessoryId = isHeadAccessoryId(player.headAccessory)
+            ? player.headAccessory
+            : null;
+        const rig = new WandererRig(cloak, Boolean(player.wearHat), hair, headAccessory);
         rig.root.userData.remoteUserId = player.userId;
         rig.root.traverse((obj) => {
             obj.userData.remoteUserId = player.userId;
@@ -173,6 +179,7 @@ export class RemoteWandererManager {
             walkPhase: 0,
             cloakColor: cloak,
             hairStyle: hair,
+            headAccessory,
             wearHat: Boolean(player.wearHat),
             hasInitialPos: true,
         });
@@ -218,6 +225,7 @@ export class RemoteWandererManager {
         readonly displayName?: string;
         readonly cloakColor?: CloakId;
         readonly hairStyle?: HairId;
+        readonly headAccessory?: HeadAccessoryId;
         readonly wearHat?: boolean;
     }): void {
         const entry = this.entries.get(patch.userId);
@@ -232,11 +240,22 @@ export class RemoteWandererManager {
         if (isCloakId(patch.cloakColor) && patch.cloakColor !== entry.cloakColor) {
             entry.cloakColor = patch.cloakColor;
             entry.rig.setCloak(patch.cloakColor);
+            applyFogClearingToObject(entry.rig.root, 0.42);
         }
         if (isHairId(patch.hairStyle) && patch.hairStyle !== entry.hairStyle) {
             entry.hairStyle = patch.hairStyle;
             entry.rig.setHairStyle(patch.hairStyle);
             applyFogClearingToObject(entry.rig.root, 0.42);
+        }
+        if (patch.headAccessory !== undefined) {
+            const nextAcc: HeadAccessoryId = isHeadAccessoryId(patch.headAccessory)
+                ? patch.headAccessory
+                : null;
+            if (nextAcc !== entry.headAccessory) {
+                entry.headAccessory = nextAcc;
+                entry.rig.setHeadAccessory(nextAcc);
+                applyFogClearingToObject(entry.rig.root, 0.42);
+            }
         }
         if (typeof patch.wearHat === 'boolean' && patch.wearHat !== entry.wearHat) {
             entry.wearHat = patch.wearHat;

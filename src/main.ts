@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { type DiurnalPhase } from './assets/palettes/timePalettes';
 import {
     DEFAULT_HAIR_ID,
+    DEFAULT_HEAD_ACCESSORY_ID,
     INSTRUMENTS,
     MOON_GLIDE_COOLDOWN_MS,
     MOON_GLIDE_DURATION_MS,
@@ -23,6 +24,7 @@ import {
     MOON_WATERWALK_DURATION_MS,
     PAPER_BOAT_ITEM_ID,
     SCRYING_CRYSTAL_ITEM_ID,
+    SEASONAL_COSMETIC_IDS,
     SHRINE_APPEARANCE_IDS,
     STILL_MIRROR_BLESSING_ID,
     STILL_MIRROR_DURATION_MS,
@@ -33,8 +35,10 @@ import {
     isInstrumentId,
     type CloakId,
     type HairId,
+    type HeadAccessoryId,
     type InstrumentId,
 } from './assets/palettes/cosmetics';
+import { isHeadAccessoryId } from './entities/wanderer/accessories/HeadAccessory';
 import { isHairId } from './entities/wanderer/hair/HairStyle';
 import {
     applyFogClearingToObject,
@@ -205,6 +209,7 @@ interface LowtideSave {
     cloakColor: CloakId;
     wearHat: boolean;
     hairStyle: HairId;
+    headAccessory?: HeadAccessoryId;
     waterWalkUnlocked: boolean;
     coralTeleportUnlocked?: boolean;
     glassFlatsTeleportUnlocked?: boolean;
@@ -312,6 +317,7 @@ function loadSave(): LowtideSave {
         cloakColor: 'terracotta',
         wearHat: true,
         hairStyle: DEFAULT_HAIR_ID,
+        headAccessory: DEFAULT_HEAD_ACCESSORY_ID,
         waterWalkUnlocked: false,
         coralTeleportUnlocked: false,
         glassFlatsTeleportUnlocked: false,
@@ -406,6 +412,9 @@ function loadSave(): LowtideSave {
             cloakColor: isCloakId(parsed.cloakColor) ? parsed.cloakColor : fallback.cloakColor,
             wearHat: typeof parsed.wearHat === 'boolean' ? parsed.wearHat : fallback.wearHat,
             hairStyle: isHairId(parsed.hairStyle) ? parsed.hairStyle : fallback.hairStyle,
+            headAccessory: isHeadAccessoryId(parsed.headAccessory)
+                ? parsed.headAccessory
+                : DEFAULT_HEAD_ACCESSORY_ID,
             waterWalkUnlocked:
                 typeof parsed.waterWalkUnlocked === 'boolean'
                     ? parsed.waterWalkUnlocked
@@ -515,8 +524,8 @@ function loadSave(): LowtideSave {
                     : 0,
             minigameRecords:
                 parsed.minigameRecords &&
-                typeof parsed.minigameRecords === 'object' &&
-                !Array.isArray(parsed.minigameRecords)
+                    typeof parsed.minigameRecords === 'object' &&
+                    !Array.isArray(parsed.minigameRecords)
                     ? (parsed.minigameRecords as Record<string, LocalMinigameRecord>)
                     : {},
             lunarShardCollected:
@@ -842,11 +851,16 @@ const resources = {
     starlight: saveData.resources?.starlight ?? 0,
 };
 const unlockedItems = new Set<string>(saveData.unlockedItems ?? []);
-if (SHRINE_APPEARANCE_IDS.has(saveData.hairStyle) && !unlockedItems.has(saveData.hairStyle)) {
+const isAppearanceLocked = (id: string): boolean =>
+    (SHRINE_APPEARANCE_IDS.has(id) || SEASONAL_COSMETIC_IDS.has(id)) && !unlockedItems.has(id);
+if (isAppearanceLocked(saveData.hairStyle)) {
     saveData.hairStyle = DEFAULT_HAIR_ID;
 }
-if (SHRINE_APPEARANCE_IDS.has(saveData.cloakColor) && !unlockedItems.has(saveData.cloakColor)) {
+if (isAppearanceLocked(saveData.cloakColor)) {
     saveData.cloakColor = 'terracotta';
+}
+if (saveData.headAccessory && isAppearanceLocked(saveData.headAccessory)) {
+    saveData.headAccessory = DEFAULT_HEAD_ACCESSORY_ID;
 }
 const unlockedInstruments = new Set<InstrumentId>(saveData.unlockedInstruments ?? []);
 let woodsFogClearUntilMs = saveData.woodsFogClearUntilMs ?? 0;
@@ -1072,6 +1086,7 @@ function buildSavePayload(): LowtideSave {
         cloakColor: saveData.cloakColor,
         wearHat: saveData.wearHat,
         hairStyle: saveData.hairStyle,
+        headAccessory: saveData.headAccessory ?? DEFAULT_HEAD_ACCESSORY_ID,
         waterWalkUnlocked: saveData.waterWalkUnlocked,
         coralTeleportUnlocked: saveData.coralTeleportUnlocked,
         glassFlatsTeleportUnlocked: saveData.glassFlatsTeleportUnlocked,
@@ -1378,7 +1393,13 @@ function updateWaveProximitySample(
 const projectiles = new ProjectileSystem(scene);
 const interactables = new InteractableManager();
 const cinematic = new CinematicDirector();
-const wanderer = new Wanderer(scene, saveData.cloakColor, saveData.wearHat, saveData.hairStyle);
+const wanderer = new Wanderer(
+    scene,
+    saveData.cloakColor,
+    saveData.wearHat,
+    saveData.hairStyle,
+    saveData.headAccessory ?? DEFAULT_HEAD_ACCESSORY_ID,
+);
 applyFogClearingToObject(wanderer.group, 0.42);
 wanderer.setWaterWalk(saveData.waterWalkUnlocked);
 const remoteWanderers = new RemoteWandererManager(scene);
@@ -2118,15 +2139,19 @@ const settingsDrawer = new SettingsDrawer({
         removeOwnScryProp(true);
         shouldShowMoonGuideHint = true;
         localStorage.removeItem(MOON_GUIDE_HINT_KEY);
-        if (SHRINE_APPEARANCE_IDS.has(saveData.hairStyle)) {
+        if (SHRINE_APPEARANCE_IDS.has(saveData.hairStyle) || SEASONAL_COSMETIC_IDS.has(saveData.hairStyle)) {
             saveData.hairStyle = DEFAULT_HAIR_ID;
             wanderer.setHairStyle(DEFAULT_HAIR_ID);
             customizeDrawer.syncHair(DEFAULT_HAIR_ID);
         }
-        if (SHRINE_APPEARANCE_IDS.has(saveData.cloakColor)) {
+        if (SHRINE_APPEARANCE_IDS.has(saveData.cloakColor) || SEASONAL_COSMETIC_IDS.has(saveData.cloakColor)) {
             saveData.cloakColor = 'terracotta';
             wanderer.setCloak('terracotta');
             customizeDrawer.syncCloak('terracotta');
+        }
+        if (saveData.headAccessory) {
+            saveData.headAccessory = DEFAULT_HEAD_ACCESSORY_ID;
+            wanderer.setHeadAccessory(DEFAULT_HEAD_ACCESSORY_ID);
         }
         tide.setHighTide(true);
         tide.currentY = tide.targetY;
@@ -2154,6 +2179,7 @@ const sendCurrentOutfit = (): void => {
         displayName: activeProfile?.displayName,
         cloakColor: saveData.cloakColor,
         hairStyle: saveData.hairStyle,
+        headAccessory: saveData.headAccessory ?? DEFAULT_HEAD_ACCESSORY_ID,
         wearHat: saveData.wearHat,
     });
 };
@@ -2161,14 +2187,14 @@ const sendCurrentOutfit = (): void => {
 const customizeDrawer = new CustomizationDrawer({
     onClose: () => closeAllDrawers(),
     onSelectCloak: (cloak) => {
-        if (SHRINE_APPEARANCE_IDS.has(cloak) && !unlockedItems.has(cloak)) return;
+        if (isAppearanceLocked(cloak)) return;
         saveData.cloakColor = cloak;
         wanderer.setCloak(cloak);
         persist();
         sendCurrentOutfit();
     },
     onSelectHair: (hair) => {
-        if (SHRINE_APPEARANCE_IDS.has(hair) && !unlockedItems.has(hair)) return;
+        if (isAppearanceLocked(hair)) return;
         saveData.hairStyle = hair;
         wanderer.setHairStyle(hair);
         persist();
@@ -2611,20 +2637,20 @@ function resolveNearestWispTarget(): { readonly x: number; readonly y?: number; 
         moonLevel >= 3
             ? SUNKEN_VALLEY_ZONES
             : moonLevel >= 2
-              ? GLASS_FLATS_ZONES
-              : CORAL_WOODS_ZONES;
+                ? GLASS_FLATS_ZONES
+                : CORAL_WOODS_ZONES;
     const wispIdsByZone =
         moonLevel >= 3
             ? SUNKEN_VALLEY_WISP_IDS
             : moonLevel >= 2
-              ? GLASS_FLATS_WISP_IDS
-              : CORAL_WOODS_WISP_IDS;
+                ? GLASS_FLATS_WISP_IDS
+                : CORAL_WOODS_WISP_IDS;
     const hubZone =
         moonLevel >= 3
             ? 'sunken_paddies'
             : moonLevel >= 2
-              ? 'glass_flats_basin'
-              : 'coral_isle_woods';
+                ? 'glass_flats_basin'
+                : 'coral_isle_woods';
     const pointAtTransition = (targetId: ZoneId) => {
         const pt = findTransitionCentroid(currentZone.terrain, currentZone.worldSize, targetId);
         if (!pt) return null;
@@ -3282,8 +3308,8 @@ function syncMoonSkillResetModal(now: number): void {
         pendingSkillCooldownReset === 'tide'
             ? 'Tide Shift'
             : pendingSkillCooldownReset === 'tidewalk'
-              ? 'Tidewalk'
-              : 'Lunar Glide';
+                ? 'Tidewalk'
+                : 'Lunar Glide';
     if (elMoonSkillResetSubtitle) {
         elMoonSkillResetSubtitle.textContent = `${label} · ${formatMoonCooldown(remainMs)} left`;
     }
@@ -3983,10 +4009,22 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
         }
         customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
     }
-    if (isHairId(raw.hairStyle) && (!SHRINE_APPEARANCE_IDS.has(raw.hairStyle) || unlockedItems.has(raw.hairStyle))) {
+    if (isCloakId(raw.cloakColor) && !isAppearanceLocked(raw.cloakColor)) {
+        saveData.cloakColor = raw.cloakColor;
+        wanderer.setCloak(raw.cloakColor);
+        customizeDrawer.syncCloak(raw.cloakColor);
+    }
+    if (isHairId(raw.hairStyle) && !isAppearanceLocked(raw.hairStyle)) {
         saveData.hairStyle = raw.hairStyle;
         wanderer.setHairStyle(raw.hairStyle);
         customizeDrawer.syncHair(raw.hairStyle);
+    }
+    if (raw.headAccessory === null) {
+        saveData.headAccessory = null;
+        wanderer.setHeadAccessory(null);
+    } else if (isHeadAccessoryId(raw.headAccessory) && !isAppearanceLocked(raw.headAccessory)) {
+        saveData.headAccessory = raw.headAccessory;
+        wanderer.setHeadAccessory(raw.headAccessory);
     }
     if (raw.litLanterns && typeof raw.litLanterns === 'object' && !Array.isArray(raw.litLanterns)) {
         for (const [zk, ids] of Object.entries(raw.litLanterns as Record<string, unknown>)) {
@@ -4401,8 +4439,8 @@ const syncVoicePill = (): void => {
             connState === 'connected'
                 ? 'w-2 h-2 rounded-full bg-emerald-300 shadow-[0_0_8px_#6ee7b7] shrink-0'
                 : connState === 'failed'
-                  ? 'w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185] shrink-0'
-                  : 'w-2 h-2 rounded-full bg-amber-300 shadow-[0_0_8px_#fcd34d] animate-pulse shrink-0';
+                    ? 'w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185] shrink-0'
+                    : 'w-2 h-2 rounded-full bg-amber-300 shadow-[0_0_8px_#fcd34d] animate-pulse shrink-0';
     }
     elVoicePillMembers.innerHTML = '';
     for (const m of members) {
@@ -4410,17 +4448,17 @@ const syncVoicePill = (): void => {
         chip.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap border transition-colors ${m.speaking
             ? 'bg-emerald-400/20 text-[#fcfaf5] border-emerald-300/60 shadow-[0_0_8px_rgba(110,231,183,0.45)]'
             : m.connectionState === 'failed'
-              ? 'bg-rose-500/15 text-rose-200 border-rose-300/35'
-              : 'bg-white/8 text-white/80 border-white/12'
+                ? 'bg-rose-500/15 text-rose-200 border-rose-300/35'
+                : 'bg-white/8 text-white/80 border-white/12'
             }`;
         const suffix =
             m.userId === activeUserId
                 ? ' (You)'
                 : m.connectionState === 'connecting'
-                  ? ' · connecting…'
-                  : m.connectionState === 'failed'
-                    ? ' · blocked'
-                    : '';
+                    ? ' · connecting…'
+                    : m.connectionState === 'failed'
+                        ? ' · blocked'
+                        : '';
         chip.textContent = `${m.displayName}${suffix}`;
         elVoicePillMembers.appendChild(chip);
     }

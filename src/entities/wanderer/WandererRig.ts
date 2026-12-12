@@ -3,6 +3,7 @@ import {
     CLOAK_PALETTES,
     type CloakId,
     type HairId,
+    type HeadAccessoryId,
     type InstrumentId,
 } from '../../assets/palettes/cosmetics';
 import { buildCoastalOcarina, type CoastalOcarinaBuild } from '../../assets/prefabs/CoastalOcarina';
@@ -15,9 +16,10 @@ import { buildSunStarUkulele, type SunStarUkuleleBuild } from '../../assets/pref
 import {
     buildCloakFabricTexture,
     buildSpiritFaceTexture,
-    buildValleyWeaveCloakTexture,
     createPleatedCloakGeometry,
 } from './wandererAssets';
+import { getCustomCloakStyle, type CloakExtrasBuildResult } from './cloaks/CloakStyle';
+import { buildHeadAccessory, type HeadAccessoryBuildResult } from './accessories/HeadAccessory';
 import { buildHairStyle, type HairStyleBuildResult } from './hair/HairStyle';
 
 let sharedPlayerGlowTex: THREE.CanvasTexture | null = null;
@@ -50,6 +52,7 @@ export class WandererRig {
     private readonly torsoGroup = new THREE.Group();
     private readonly headPivot = new THREE.Group();
     private readonly hairGroup = new THREE.Group();
+    private readonly headAccessoryGroup = new THREE.Group();
 
     // Articulated limbs
     private readonly leftHipPivot = new THREE.Group();
@@ -74,12 +77,17 @@ export class WandererRig {
 
     // Cloth & keepsakes
     private readonly cloakPivot = new THREE.Group();
-    private readonly valleyCloakExtras = new THREE.Group();
+    private readonly cloakExtrasMount = new THREE.Group();
+    private activeCloakExtras: CloakExtrasBuildResult | null = null;
+    private activeCustomCloakTex: THREE.CanvasTexture | null = null;
+    private currentCloakId: CloakId | null = null;
     private readonly cloakMat: THREE.MeshStandardMaterial;
     private readonly cloakLiningMat: THREE.MeshStandardMaterial;
     private readonly hairMat: THREE.MeshStandardMaterial;
     private activeHair: HairStyleBuildResult | null = null;
     private currentHairId: HairId | null = null;
+    private activeHeadAccessory: HeadAccessoryBuildResult | null = null;
+    private currentHeadAccessoryId: HeadAccessoryId = null;
     private readonly scarfTailL = new THREE.Group();
     private readonly scarfTailR = new THREE.Group();
     private heldUkulele: SunStarUkuleleBuild | null = null;
@@ -90,7 +98,6 @@ export class WandererRig {
     private readonly heldStarlight = new THREE.Group();
 
     private readonly fabricTex: THREE.CanvasTexture;
-    private readonly valleyWeaveTex: THREE.CanvasTexture;
     private readonly faceTex: THREE.CanvasTexture;
 
     private readonly geos: THREE.BufferGeometry[] = [];
@@ -100,6 +107,7 @@ export class WandererRig {
         initialCloak: CloakId = 'terracotta',
         _wearHat = false,
         initialHair: HairId = 'sweptCrop',
+        initialHeadAccessory: HeadAccessoryId = null,
     ) {
         this.root.add(this.bodyGroup);
 
@@ -136,7 +144,6 @@ export class WandererRig {
 
         // Textures & materials
         this.fabricTex = buildCloakFabricTexture();
-        this.valleyWeaveTex = buildValleyWeaveCloakTexture();
         this.faceTex = buildSpiritFaceTexture();
 
         const spiritLimbMat = new THREE.MeshStandardMaterial({ color: 0x2c282e, roughness: 0.92 });
@@ -188,7 +195,7 @@ export class WandererRig {
 
         const pal = CLOAK_PALETTES[initialCloak];
         this.cloakMat = new THREE.MeshStandardMaterial({
-            map: initialCloak === 'valleyWeave' ? this.valleyWeaveTex : this.fabricTex,
+            map: this.fabricTex,
             color: pal.main,
             roughness: 0.84,
             side: THREE.DoubleSide,
@@ -484,94 +491,9 @@ export class WandererRig {
         shoulderTrim.position.y = -0.015;
         this.cloakPivot.add(shoulderTrim);
 
-        // Unique Sunken Valley Reed-Weave Rain Cloak 3D mantle, cedar clasp & glowing lantern charm
-        const reedUpperMat = new THREE.MeshStandardMaterial({
-            color: 0xc8aa6d,
-            roughness: 0.86,
-            side: THREE.DoubleSide,
-        });
-        const reedLowerMat = new THREE.MeshStandardMaterial({
-            color: 0xab8b52,
-            roughness: 0.88,
-            side: THREE.DoubleSide,
-        });
-        const valleyCordMat = new THREE.MeshStandardMaterial({
-            color: 0x4b382c,
-            roughness: 0.88,
-        });
-        const valleyTasselMat = new THREE.MeshStandardMaterial({
-            color: 0xc9523d,
-            roughness: 0.78,
-        });
-        const valleyLanternMat = new THREE.MeshStandardMaterial({
-            color: 0xffe4a0,
-            emissive: 0xffa838,
-            emissiveIntensity: 1.05,
-            roughness: 0.24,
-        });
-        this.mats.push(reedUpperMat, reedLowerMat, valleyCordMat, valleyTasselMat, valleyLanternMat);
-
-        const reedTierUpperGeo = createPleatedCloakGeometry(
-            0.242,
-            0.286,
-            0.145,
-            -Math.PI * 0.56,
-            Math.PI * 1.12,
-            0.016,
-        );
-        const reedTierLowerGeo = createPleatedCloakGeometry(
-            0.268,
-            0.314,
-            0.14,
-            -Math.PI * 0.56,
-            Math.PI * 1.12,
-            0.018,
-        );
-        const reedCollarGeo = new THREE.TorusGeometry(0.198, 0.016, 8, 22);
-        const claspPinGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.085, 8);
-        claspPinGeo.rotateZ(Math.PI / 2);
-        const charmBeadGeo = new THREE.OctahedronGeometry(0.024, 1);
-        const charmTasselGeo = new THREE.CylinderGeometry(0.005, 0.014, 0.075, 8);
-        this.geos.push(
-            reedTierUpperGeo,
-            reedTierLowerGeo,
-            reedCollarGeo,
-            claspPinGeo,
-            charmBeadGeo,
-            charmTasselGeo,
-        );
-
-        const reedUpper = new THREE.Mesh(reedTierUpperGeo, reedUpperMat);
-        reedUpper.position.set(0, -0.078, -0.025);
-        reedUpper.rotation.y = Math.PI;
-        reedUpper.castShadow = true;
-        this.valleyCloakExtras.add(reedUpper);
-
-        const reedLower = new THREE.Mesh(reedTierLowerGeo, reedLowerMat);
-        reedLower.position.set(0, -0.158, -0.025);
-        reedLower.rotation.y = Math.PI;
-        reedLower.castShadow = true;
-        this.valleyCloakExtras.add(reedLower);
-
-        const reedCollar = new THREE.Mesh(reedCollarGeo, valleyCordMat);
-        reedCollar.rotation.x = Math.PI / 2;
-        reedCollar.position.set(0, -0.008, -0.004);
-        this.valleyCloakExtras.add(reedCollar);
-
-        const claspPin = new THREE.Mesh(claspPinGeo, brassMat);
-        claspPin.position.set(0, -0.018, 0.205);
-        this.valleyCloakExtras.add(claspPin);
-
-        // Dangling glowing amber lantern-charm & vermilion tassel on back-right shoulder
-        const charmBead = new THREE.Mesh(charmBeadGeo, valleyLanternMat);
-        charmBead.position.set(0.185, -0.255, -0.255);
-        charmBead.scale.set(0.95, 1.22, 0.95);
-        const charmTassel = new THREE.Mesh(charmTasselGeo, valleyTasselMat);
-        charmTassel.position.set(0.185, -0.315, -0.26);
-        this.valleyCloakExtras.add(charmBead, charmTassel);
-
-        this.valleyCloakExtras.visible = initialCloak === 'valleyWeave';
-        this.cloakPivot.add(this.valleyCloakExtras);
+        // Custom 3D cloak extras mount (valleyWeave, winterHearth, etc. via cloaks/CloakStyle.ts)
+        this.cloakPivot.add(this.cloakExtrasMount);
+        this.setCloak(initialCloak);
 
         const cowlDrapeProfile = [
             new THREE.Vector2(0.195, -0.055),
@@ -661,10 +583,12 @@ export class WandererRig {
         buildEye(1, this.rightEyeGroup);
 
         // -----------------------------------------------------------------------
-        // 6. Customizable Hair Mount (built via HairStyle registry)
+        // 6. Customizable Hair & Head Accessory Mounts
         // -----------------------------------------------------------------------
         this.headPivot.add(this.hairGroup);
+        this.headPivot.add(this.headAccessoryGroup);
         this.setHairStyle(initialHair);
+        this.setHeadAccessory(initialHeadAccessory);
 
         this.geos.push(
             shadowGeo,
@@ -708,17 +632,56 @@ export class WandererRig {
         this.currentHairId = hairId;
     }
 
+    public setHeadAccessory(accessoryId: HeadAccessoryId): void {
+        const normalized: HeadAccessoryId = accessoryId ?? null;
+        if (this.currentHeadAccessoryId === normalized) return;
+        if (this.activeHeadAccessory) {
+            this.headAccessoryGroup.remove(this.activeHeadAccessory.group);
+            this.activeHeadAccessory.dispose();
+            this.activeHeadAccessory = null;
+        }
+        this.currentHeadAccessoryId = normalized;
+        if (!normalized) return;
+        const nextAccessory = buildHeadAccessory(normalized);
+        if (nextAccessory) {
+            this.headAccessoryGroup.add(nextAccessory.group);
+            this.activeHeadAccessory = nextAccessory;
+        }
+    }
+
     public setCloak(cloakId: CloakId): void {
         const pal = CLOAK_PALETTES[cloakId];
         this.cloakMat.color.setHex(pal.main);
         this.cloakLiningMat.color.setHex(pal.lining);
-        const isValleyWeave = cloakId === 'valleyWeave';
-        const nextMap = isValleyWeave ? this.valleyWeaveTex : this.fabricTex;
+
+        if (this.currentCloakId === cloakId) return;
+        this.currentCloakId = cloakId;
+
+        // Clean up previous custom cloak extras & texture
+        if (this.activeCloakExtras) {
+            this.cloakExtrasMount.remove(this.activeCloakExtras.group);
+            this.activeCloakExtras.dispose();
+            this.activeCloakExtras = null;
+        }
+        if (this.activeCustomCloakTex) {
+            this.activeCustomCloakTex.dispose();
+            this.activeCustomCloakTex = null;
+        }
+
+        const customStyle = getCustomCloakStyle(cloakId);
+        let nextMap: THREE.CanvasTexture = this.fabricTex;
+        if (customStyle?.buildTexture) {
+            this.activeCustomCloakTex = customStyle.buildTexture();
+            nextMap = this.activeCustomCloakTex;
+        }
         if (this.cloakMat.map !== nextMap) {
             this.cloakMat.map = nextMap;
             this.cloakMat.needsUpdate = true;
         }
-        this.valleyCloakExtras.visible = isValleyWeave;
+        if (customStyle?.buildExtras) {
+            this.activeCloakExtras = customStyle.buildExtras();
+            this.cloakExtrasMount.add(this.activeCloakExtras.group);
+        }
     }
 
     public setWearHat(_wearHat: boolean): void { }
@@ -1611,8 +1574,13 @@ export class WandererRig {
         this.heldBambooFlute = null;
         this.activeHair?.dispose();
         this.activeHair = null;
+        this.activeHeadAccessory?.dispose();
+        this.activeHeadAccessory = null;
+        this.activeCloakExtras?.dispose();
+        this.activeCloakExtras = null;
+        this.activeCustomCloakTex?.dispose();
+        this.activeCustomCloakTex = null;
         this.fabricTex.dispose();
-        this.valleyWeaveTex.dispose();
         this.faceTex.dispose();
         for (const g of this.geos) g.dispose();
         for (const m of this.mats) m.dispose();

@@ -1,4 +1,10 @@
-import { isInstrumentId, type CloakId, type HairId, type InstrumentId } from '../assets/palettes/cosmetics';
+import {
+    isInstrumentId,
+    type CloakId,
+    type HairId,
+    type HeadAccessoryId,
+    type InstrumentId,
+} from '../assets/palettes/cosmetics';
 import { isTideLevel, type TideLevel } from '../environment/TideSystem';
 
 export interface RoomPlayerState {
@@ -18,6 +24,7 @@ export interface RoomPlayerState {
     playingInstrument: InstrumentId | null;
     cloakColor: CloakId;
     hairStyle: HairId;
+    headAccessory?: HeadAccessoryId;
     wearHat: boolean;
 }
 
@@ -80,6 +87,7 @@ export interface RoomClientCallbacks {
         readonly displayName: string;
         readonly cloakColor: CloakId;
         readonly hairStyle: HairId;
+        readonly headAccessory: HeadAccessoryId;
         readonly wearHat: boolean;
     }) => void;
     readonly onPlayerUkulele?: (
@@ -190,7 +198,10 @@ export class RoomClient {
     }
 
     public sendState(
-        state: Omit<RoomPlayerState, 'userId' | 'displayName' | 'cloakColor' | 'hairStyle' | 'wearHat'>,
+        state: Omit<
+            RoomPlayerState,
+            'userId' | 'displayName' | 'cloakColor' | 'hairStyle' | 'headAccessory' | 'wearHat'
+        >,
         force = false,
     ): void {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
@@ -223,6 +234,7 @@ export class RoomClient {
         readonly displayName?: string;
         readonly cloakColor: CloakId;
         readonly hairStyle: HairId;
+        readonly headAccessory?: HeadAccessoryId;
         readonly wearHat: boolean;
     }): void {
         this.sendRaw({ type: 'outfit', ...outfit });
@@ -469,6 +481,10 @@ export class RoomClient {
                         displayName: typeof msg.displayName === 'string' ? msg.displayName : 'Wanderer',
                         cloakColor: msg.cloakColor as CloakId,
                         hairStyle: msg.hairStyle as HairId,
+                        headAccessory:
+                            typeof msg.headAccessory === 'string' && msg.headAccessory
+                                ? msg.headAccessory
+                                : null,
                         wearHat: Boolean(msg.wearHat),
                     });
                 }

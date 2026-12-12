@@ -32,6 +32,7 @@ interface PlayerSession {
     playingInstrument: string | null;
     cloakColor: string;
     hairStyle: string;
+    headAccessory: string | null;
     wearHat: boolean;
     lastSeenAt: number;
 }
@@ -382,6 +383,7 @@ export class IslandRoom extends DurableObject<Env> {
             playingInstrument: null,
             cloakColor: 'terracotta',
             hairStyle: 'twoBlockCurtain',
+            headAccessory: null,
             wearHat: true,
             lastSeenAt: Date.now(),
         };
@@ -494,6 +496,11 @@ export class IslandRoom extends DurableObject<Env> {
             case 'outfit': {
                 if (typeof msg.cloakColor === 'string') session.cloakColor = msg.cloakColor.slice(0, 24);
                 if (typeof msg.hairStyle === 'string') session.hairStyle = msg.hairStyle.slice(0, 32);
+                if (msg.headAccessory === null) {
+                    session.headAccessory = null;
+                } else if (typeof msg.headAccessory === 'string') {
+                    session.headAccessory = msg.headAccessory.slice(0, 32) || null;
+                }
                 if (typeof msg.wearHat === 'boolean') session.wearHat = msg.wearHat;
                 if (typeof msg.displayName === 'string' && msg.displayName.trim()) {
                     session.displayName = msg.displayName.trim().slice(0, 24);
@@ -507,6 +514,7 @@ export class IslandRoom extends DurableObject<Env> {
                         displayName: session.displayName,
                         cloakColor: session.cloakColor,
                         hairStyle: session.hairStyle,
+                        headAccessory: session.headAccessory ?? null,
                         wearHat: session.wearHat,
                     },
                     ws,

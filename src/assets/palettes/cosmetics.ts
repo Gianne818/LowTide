@@ -1,6 +1,25 @@
-export const CLOAK_IDS = ['terracotta', 'sage', 'indigo', 'ochre', 'saltFrost', 'valleyWeave'] as const;
+export const CLOAK_IDS = [
+    'terracotta',
+    'sage',
+    'indigo',
+    'ochre',
+    'saltFrost',
+    'valleyWeave',
+    'winterHearth',
+] as const;
 
 export type CloakId = (typeof CLOAK_IDS)[number];
+
+export const CHRISTMAS_TREE_ITEM_ID = 'christmasTree';
+
+export const SEASONAL_COSMETIC_IDS: ReadonlySet<string> = new Set([
+    'winterHearth',
+    'winterSnowBraid',
+    'hollyHeadband',
+    'frostAntlers',
+    'starlightBellClip',
+    CHRISTMAS_TREE_ITEM_ID,
+]);
 
 export type ResourceKind = 'sunmotes' | 'starlight';
 
@@ -427,22 +446,33 @@ export const CLOAK_PALETTES = {
         main: 0x7b9b8e,
         lining: 0xd9a85b,
     },
+    winterHearth: {
+        id: 'winterHearth',
+        label: 'Winter Hearth',
+        swatchHex: '#b83b3b',
+        main: 0xffffff,
+        lining: 0xf4efe6,
+    },
 } as const satisfies Record<CloakId, CloakPalette>;
 
 export type HairId = string;
+export type HeadAccessoryId = string | null;
 
 export const DEFAULT_HAIR_ID: HairId = 'sweptCrop';
+export const DEFAULT_HEAD_ACCESSORY_ID: HeadAccessoryId = null;
 
 export interface KeepsakeLoadout {
     cloakColor: CloakId;
     wearHat: boolean;
     hairStyle: HairId;
+    headAccessory: HeadAccessoryId;
 }
 
 export const DEFAULT_KEEPSAKES: Readonly<KeepsakeLoadout> = {
     cloakColor: 'terracotta',
     wearHat: true,
     hairStyle: DEFAULT_HAIR_ID,
+    headAccessory: DEFAULT_HEAD_ACCESSORY_ID,
 };
 
 export function isCloakId(value: unknown): value is CloakId {
