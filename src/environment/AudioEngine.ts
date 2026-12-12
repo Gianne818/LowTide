@@ -1134,6 +1134,97 @@ export class AudioEngine {
         this.trackOneShot(2.0);
     }
 
+    /** Delicate winter celesta & bell arpeggio for synced Christmas Rare Moment cutscenes. */
+    public playChristmasMomentChime(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const notes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51];
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 32, 0.55);
+
+        notes.forEach((f, idx) => {
+            const t = now + idx * 0.16;
+            const osc = ctx.createOscillator();
+            const overtone = ctx.createOscillator();
+            const g = ctx.createGain();
+            const og = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, t);
+            overtone.type = 'triangle';
+            overtone.frequency.setValueAtTime(f * 2.0, t);
+
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.exponentialRampToValueAtTime(0.095, t + 0.018);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 2.1);
+
+            og.gain.setValueAtTime(0.0001, t);
+            og.gain.exponentialRampToValueAtTime(0.028, t + 0.01);
+            og.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+
+            osc.connect(g);
+            g.connect(out);
+            overtone.connect(og);
+            og.connect(out);
+
+            osc.start(t);
+            osc.stop(t + 2.15);
+            overtone.start(t);
+            overtone.stop(t + 0.6);
+        });
+        this.trackOneShot(3.2);
+    }
+
+    /** Sparkling descending celesta cascade when a white glittering sky-drop falls or is collected. */
+    public playSkyDropChime(collected = false, x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const notes = collected
+            ? [783.99, 1046.5, 1318.51, 1567.98]
+            : [1567.98, 1318.51, 1174.66, 987.77, 1318.51];
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.48);
+
+        notes.forEach((f, idx) => {
+            const t = now + idx * (collected ? 0.075 : 0.12);
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.exponentialRampToValueAtTime(collected ? 0.11 : 0.075, t + 0.012);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + (collected ? 1.4 : 1.15));
+            osc.connect(g);
+            g.connect(out);
+            osc.start(t);
+            osc.stop(t + 1.5);
+        });
+        this.trackOneShot(2.1);
+    }
+
+    /** Crisp glass-bauble clink when placing an ornament or changing a Christmas Tree topper/lights. */
+    public playOrnamentClink(x?: number, z?: number): void {
+        if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 22, 0.35);
+        const freqs = [1174.66, 1760.0];
+        freqs.forEach((f, i) => {
+            const t = now + i * 0.038;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.exponentialRampToValueAtTime(i === 0 ? 0.08 : 0.05, t + 0.006);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+            osc.connect(g);
+            g.connect(out);
+            osc.start(t);
+            osc.stop(t + 0.45);
+        });
+        this.trackOneShot(0.6);
+    }
+
     /** Backwards-compatible alias kept for any external callers; uses milestone cue. */
     public playMomentChime(): void {
         this.playMilestoneCue();

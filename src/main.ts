@@ -65,6 +65,7 @@ import {
 } from './environment/AudioEngine';
 import { FULL_DAY_CYCLE_SECONDS, ResourceSystem } from './environment/ResourceSystem';
 import { ForestWispSystem } from './environment/ForestWispSystem';
+import { RareMomentSystem } from './systems/RareMomentSystem';
 import { isTideLevel, TideSystem, type TideLevel } from './environment/TideSystem';
 import { WaterSystem } from './environment/WaterSystem';
 import { WeatherParticles } from './environment/WeatherParticles';
@@ -1436,6 +1437,59 @@ const forestWispSystem = new ForestWispSystem(scene, (wispId) => {
     audio.playWindChime(0.14, 1);
     hud.showToast(`Forest wisp gathered (${getCarriedForestWisps()} carried)`);
 });
+
+const rareMomentSystem = new RareMomentSystem(scene, cinematic, {
+    isRewardOwned: (rewardId) => unlockedItems.has(rewardId),
+    onLeadIn: (moment, isInTargetZone) => {
+        hud.showEventBanner(isInTargetZone ? moment.leadInInside : moment.leadInOutside);
+    },
+    onMomentStarted: (moment) => {
+        audio.init();
+        audio.playChristmasMomentChime(moment.anchor.x, moment.anchor.z);
+    },
+    onMomentRecorded: (moment) => {
+        if (!unlockedMoments.has(moment.id)) {
+            unlockedMoments.add(moment.id);
+            persist();
+            syncMomentRewardsUi(zoneManager.getCurrent());
+        }
+    },
+    onSkyDropSpawned: (_moment, x, z) => {
+        audio.init();
+        audio.playSkyDropChime(false, x, z);
+    },
+    onRewardCollected: (moment) => {
+        unlockedItems.add(moment.reward.id);
+        persist();
+        audio.init();
+        audio.playSkyDropChime(true, wanderer.position.x, wanderer.position.z);
+        customizeDrawer.syncUnlockedItems(unlockedItems);
+        syncCustomizeProps();
+        hud.showToast(`Received ${moment.reward.label}`);
+    },
+    onCinematicStart: () => {
+        closeAllDrawers();
+        hud.setCinematicMode(true, { keepJumpVisible: true });
+    },
+    onCinematicCameraDetach: () => {
+        hud.setCinematicMode(false);
+    },
+    onCinematicEnd: () => {
+        hud.setCinematicMode(false);
+    },
+});
+
+if (import.meta.env.DEV) {
+    (window as unknown as { __triggerChristmasMoment?: (id: string) => boolean }).__triggerChristmasMoment = (
+        id: string,
+    ) => {
+        const curZone = zoneManager.getCurrent();
+        if (!curZone) return false;
+        return rareMomentSystem.triggerNowById(id, wanderer.position, (x, z) =>
+            curZone.navigation.getTerrainHeight(x, z),
+        );
+    };
+}
 
 function areSunkenValleyWispsUnlocked(): boolean {
     return moonLevel >= 3 && completedQuestsSet.has('sunken');
@@ -7234,6 +7288,7 @@ const zoneManager: ZoneManager = new ZoneManager({
             atmosphere.isRaining(),
         );
         syncZoneWisps(zone);
+        rareMomentSystem.onZoneUnload();
         syncSceneScryPropsForZone(zone);
         syncScenePaperBoatsForZone(zone);
         syncZoneSpecialBoatVisibility(zone);
@@ -8545,6 +8600,19 @@ function animate(now: number): void {
             elapsedTime,
             wanderer.position,
             !cinematic.isBlockingInput && !wanderer.sitting,
+        );
+        rareMomentSystem.update(
+            dt,
+            elapsedTime,
+            liveCycleSeconds,
+            zone.id,
+            wanderer.position,
+            (x, z) => zone.navigation.getTerrainHeight(x, z),
+            !cinematic.isPlaying &&
+                !entryPortal.isOpen() &&
+                !sceneEditor?.isActive &&
+                moonDrownTimer <= 0 &&
+                moonReviveDeadlineMs <= 0,
         );
         zone.update(dt, elapsedTime, tideY, timeCfg, wanderer.position);
         const resClear = resourceSystem.getFogClearPoints();
