@@ -1466,8 +1466,8 @@
             <video id="scrying-video" playsinline muted autoplay class="w-full h-full object-contain hidden"></video>
             <div id="scrying-youtube-wrap" class="w-full h-full hidden"></div>
             <div id="scrying-placeholder" class="text-center px-5 py-6">
-                <p class="text-[13px] text-[#f4f1e8]/80">Cast your screen or watch YouTube together for Level 3 friends.</p>
-                <p class="text-xs text-white/45 mt-1">Paste a YouTube link below, or share a screen from desktop.</p>
+                <p class="text-[13px] text-[#f4f1e8]/80">Watch YouTube together with everyone in the room, or share your screen with Level 3 friends.</p>
+                <p class="text-xs text-white/45 mt-1">Minimize this window while playing to watch live on your placed Scrying Glass.</p>
             </div>
         </div>
         <form id="scrying-yt-form" class="friend-composer flex items-center gap-2 mb-3 hidden">
@@ -1509,6 +1509,11 @@
             </div>
         </div>
     </aside>
+
+    <!-- Persistent YouTube Player Stage (positions over modal when open, or projects onto 3D Scrying Glass when minimized) -->
+    <div id="scrying-youtube-stage"
+        class="fixed top-0 left-0 overflow-hidden bg-black hidden"
+        style="transform-origin: 0 0; will-change: transform;"></div>
 
     <!-- Paper Boat Compose Modal (Placeable Note Boat) -->
     <aside id="paper-boat-compose-modal" role="dialog" aria-modal="true" aria-labelledby="paper-boat-compose-title"

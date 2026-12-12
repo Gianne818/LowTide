@@ -1637,6 +1637,7 @@ const elScryingModal = document.getElementById('scrying-modal');
 const elScryingStatus = document.getElementById('scrying-status');
 const elScryingVideo = document.getElementById('scrying-video') as HTMLVideoElement | null;
 const elScryingYoutubeWrap = document.getElementById('scrying-youtube-wrap');
+const elScryingYoutubeStage = document.getElementById('scrying-youtube-stage');
 const elScryingPlaceholder = document.getElementById('scrying-placeholder');
 const elScryingYtForm = document.getElementById('scrying-yt-form') as HTMLFormElement | null;
 const elScryingYtInput = document.getElementById('scrying-yt-input') as HTMLInputElement | null;
@@ -1654,7 +1655,17 @@ const setScryingOpen = (open: boolean): void => {
     elScryingModal.classList.toggle('panel-visible', open);
     elScryingModal.classList.toggle('panel-hidden', !open);
 };
-document.getElementById('btn-close-scrying')?.addEventListener('click', () => closeAllDrawers());
+document.getElementById('btn-close-scrying')?.addEventListener('click', () => {
+    const playingYt = youtubeWatch.isActive() && !screenShare.isActive();
+    closeAllDrawers();
+    if (playingYt) {
+        hud.showToast(
+            activeScryVisuals.size > 0
+                ? 'Minimized — playing live on Scrying Glass'
+                : 'Minimized — place your Scrying Glass to watch in the world',
+        );
+    }
+});
 
 const pocketConsoleModal = new PocketConsoleModal(audio, {
     onClose: () => closeAllDrawers(),
@@ -4878,9 +4889,9 @@ const voiceChat = new VoiceChatManager({
 
 const screenShare = new ScreenShareManager((toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal));
 const youtubeWatch = new YouTubeWatchManager(
-    elScryingYoutubeWrap,
+    elScryingYoutubeStage ?? elScryingYoutubeWrap,
     (toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal),
-    () => getOnlineFriendIdsWithScry(),
+    () => remoteWanderers.getAllPlayerIds(),
 );
 youtubeWatch.onError = (msg) => hud.showToast(msg);
 
@@ -4905,13 +4916,197 @@ function resolveScryingState(): { readonly texture: THREE.Texture | null; readon
     if (screenVisible && screenShare.isActive()) {
         return { texture: screenShare.getTexture(), active: true };
     }
-    const localYt = youtubeWatch.isLocalHosting();
-    const ytPresenterId = youtubeWatch.getRemotePresenterId();
-    const ytVisible = localYt || (ytPresenterId !== null && hasScryFriendship(ytPresenterId));
-    if (ytVisible && youtubeWatch.isActive()) {
+    if (youtubeWatch.isActive()) {
         return { texture: youtubeWatch.getTexture(), active: true };
     }
     return { texture: null, active: false };
+}
+
+const SCRY_STAGE_W = 512;
+const SCRY_STAGE_H = 288;
+const _scryCornerTL = new THREE.Vector3();
+const _scryCornerTR = new THREE.Vector3();
+const _scryCornerBL = new THREE.Vector3();
+const _scryCornerBR = new THREE.Vector3();
+const _scryWorldNormal = new THREE.Vector3();
+const _scryWorldCenter = new THREE.Vector3();
+const _scryToCam = new THREE.Vector3();
+const _scryNormalMat = new THREE.Matrix3();
+
+function solveHomographyMatrix3d(
+    srcW: number,
+    srcH: number,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    x3: number,
+    y3: number,
+): string | null {
+    // Map (0,0)->(x0,y0), (srcW,0)->(x1,y1), (0,srcH)->(x2,y2), (srcW,srcH)->(x3,y3)
+    const A: number[][] = [
+        [0, 0, 1, 0, 0, 0, 0, 0, x0],
+        [0, 0, 0, 0, 0, 1, 0, 0, y0],
+        [srcW, 0, 1, 0, 0, 0, -srcW * x1, 0, x1],
+        [0, 0, 0, srcW, 0, 1, -srcW * y1, 0, y1],
+        [0, srcH, 1, 0, 0, 0, 0, -srcH * x2, x2],
+        [0, 0, 0, 0, srcH, 1, 0, -srcH * y2, y2],
+        [srcW, srcH, 1, 0, 0, 0, -srcW * x3, -srcH * x3, x3],
+        [0, 0, 0, srcW, srcH, 1, -srcW * y3, -srcH * y3, y3],
+    ];
+    for (let col = 0; col < 8; col++) {
+        let pivot = col;
+        for (let row = col + 1; row < 8; row++) {
+            if (Math.abs(A[row]![col]!) > Math.abs(A[pivot]![col]!)) pivot = row;
+        }
+        if (Math.abs(A[pivot]![col]!) < 1e-9) return null;
+        if (pivot !== col) {
+            const tmp = A[col]!;
+            A[col] = A[pivot]!;
+            A[pivot] = tmp;
+        }
+        const div = A[col]![col]!;
+        for (let j = col; j <= 8; j++) A[col]![j]! /= div;
+        for (let row = 0; row < 8; row++) {
+            if (row === col) continue;
+            const factor = A[row]![col]!;
+            if (factor === 0) continue;
+            for (let j = col; j <= 8; j++) A[row]![j]! -= factor * A[col]![j]!;
+        }
+    }
+    const h0 = A[0]![8]!;
+    const h1 = A[1]![8]!;
+    const h2 = A[2]![8]!;
+    const h3 = A[3]![8]!;
+    const h4 = A[4]![8]!;
+    const h5 = A[5]![8]!;
+    const h6 = A[6]![8]!;
+    const h7 = A[7]![8]!;
+    return `matrix3d(${h0},${h3},0,${h6},${h1},${h4},0,${h7},0,0,1,0,${h2},${h5},0,1)`;
+}
+
+function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
+    if (!elScryingYoutubeStage) return;
+    const isYtActive = youtubeWatch.isActive() && !screenShare.isActive();
+    if (!isYtActive) {
+        elScryingYoutubeStage.classList.add('hidden');
+        return;
+    }
+
+    elScryingYoutubeStage.classList.remove('hidden');
+
+    // Case 1: Scrying modal is open -> dock directly over the modal's 16:9 slot with full controls
+    if (isScryingOpen() && elScryingYoutubeWrap) {
+        const rect = elScryingYoutubeWrap.getBoundingClientRect();
+        if (rect.width > 4 && rect.height > 4) {
+            elScryingYoutubeStage.style.width = `${rect.width}px`;
+            elScryingYoutubeStage.style.height = `${rect.height}px`;
+            elScryingYoutubeStage.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0)`;
+            elScryingYoutubeStage.style.zIndex = '41';
+            elScryingYoutubeStage.style.pointerEvents = 'auto';
+            elScryingYoutubeStage.style.opacity = '1';
+            elScryingYoutubeStage.style.borderRadius = '11px';
+            return;
+        }
+    }
+
+    // Case 2: Minimized -> project live YouTube iframe directly onto the 3D Scrying Glass screen
+    if (!hasBlockingModalOpen() && activeScryVisuals.size > 0) {
+        const presenterKey = youtubeWatch.isLocalHosting()
+            ? getLocalScryOwnerKey()
+            : youtubeWatch.getRemotePresenterId();
+        let chosen: ActiveScryPropVisual | undefined =
+            (presenterKey ? activeScryVisuals.get(presenterKey) : undefined) ??
+            activeScryVisuals.get('local');
+        if (!chosen) {
+            let bestDist = Infinity;
+            for (const vis of activeScryVisuals.values()) {
+                const d = vis.crystal.group.position.distanceToSquared(wanderer.position);
+                if (d < bestDist) {
+                    bestDist = d;
+                    chosen = vis;
+                }
+            }
+        }
+
+        if (chosen) {
+            const grp = chosen.crystal.group;
+            grp.updateMatrixWorld(true);
+            // Check front-face orientation toward camera (screen faces local +Z)
+            _scryWorldCenter.set(0, 1.28, 0.022).applyMatrix4(grp.matrixWorld);
+            _scryNormalMat.getNormalMatrix(grp.matrixWorld);
+            _scryWorldNormal.set(0, 0, 1).applyMatrix3(_scryNormalMat).normalize();
+            _scryToCam.copy(cam.position).sub(_scryWorldCenter).normalize();
+
+            if (_scryWorldNormal.dot(_scryToCam) > 0.05) {
+                // ScryingCrystal screen plane is 2.16 x 1.22 centered at (0, 1.28, 0.022)
+                _scryCornerTL.set(-1.08, 1.89, 0.022).applyMatrix4(grp.matrixWorld).project(cam);
+                _scryCornerTR.set(1.08, 1.89, 0.022).applyMatrix4(grp.matrixWorld).project(cam);
+                _scryCornerBL.set(-1.08, 0.67, 0.022).applyMatrix4(grp.matrixWorld).project(cam);
+                _scryCornerBR.set(1.08, 0.67, 0.022).applyMatrix4(grp.matrixWorld).project(cam);
+
+                const allInFront =
+                    _scryCornerTL.z <= 1 &&
+                    _scryCornerTR.z <= 1 &&
+                    _scryCornerBL.z <= 1 &&
+                    _scryCornerBR.z <= 1;
+                if (allInFront) {
+                    const vw = window.innerWidth;
+                    const vh = window.innerHeight;
+                    const x0 = (_scryCornerTL.x * 0.5 + 0.5) * vw;
+                    const y0 = (-_scryCornerTL.y * 0.5 + 0.5) * vh;
+                    const x1 = (_scryCornerTR.x * 0.5 + 0.5) * vw;
+                    const y1 = (-_scryCornerTR.y * 0.5 + 0.5) * vh;
+                    const x2 = (_scryCornerBL.x * 0.5 + 0.5) * vw;
+                    const y2 = (-_scryCornerBL.y * 0.5 + 0.5) * vh;
+                    const x3 = (_scryCornerBR.x * 0.5 + 0.5) * vw;
+                    const y3 = (-_scryCornerBR.y * 0.5 + 0.5) * vh;
+
+                    const minX = Math.min(x0, x1, x2, x3);
+                    const maxX = Math.max(x0, x1, x2, x3);
+                    const minY = Math.min(y0, y1, y2, y3);
+                    const maxY = Math.max(y0, y1, y2, y3);
+                    const onScreen = maxX > 0 && minX < vw && maxY > 0 && minY < vh;
+                    const spanW = Math.hypot(x1 - x0, y1 - y0);
+
+                    if (onScreen && spanW >= 18) {
+                        const mat3d = solveHomographyMatrix3d(
+                            SCRY_STAGE_W,
+                            SCRY_STAGE_H,
+                            x0,
+                            y0,
+                            x1,
+                            y1,
+                            x2,
+                            y2,
+                            x3,
+                            y3,
+                        );
+                        if (mat3d) {
+                            elScryingYoutubeStage.style.width = `${SCRY_STAGE_W}px`;
+                            elScryingYoutubeStage.style.height = `${SCRY_STAGE_H}px`;
+                            elScryingYoutubeStage.style.transform = mat3d;
+                            elScryingYoutubeStage.style.zIndex = '8';
+                            elScryingYoutubeStage.style.pointerEvents = 'none';
+                            elScryingYoutubeStage.style.opacity = '1';
+                            elScryingYoutubeStage.style.borderRadius = '4px';
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Keep iframe mounted off-screen (never display:none) so audio/video keeps playing smoothly
+    elScryingYoutubeStage.style.width = `${SCRY_STAGE_W}px`;
+    elScryingYoutubeStage.style.height = `${SCRY_STAGE_H}px`;
+    elScryingYoutubeStage.style.transform = 'translate3d(-9999px, -9999px, 0)';
+    elScryingYoutubeStage.style.zIndex = '8';
+    elScryingYoutubeStage.style.pointerEvents = 'none';
+    elScryingYoutubeStage.style.opacity = '0';
 }
 
 function syncCustomizeProps(): void {
@@ -5714,8 +5909,7 @@ const syncScryingModal = (): void => {
 
     const localYoutube = youtubeWatch.isLocalHosting();
     const ytPresenterId = youtubeWatch.getRemotePresenterId();
-    const canViewRemoteYt = ytPresenterId !== null && hasScryFriendship(ytPresenterId);
-    const activeYoutube = !activeStream && (localYoutube || (canViewRemoteYt && youtubeWatch.isActive()));
+    const activeYoutube = !activeStream && youtubeWatch.isActive();
 
     const activePresenterId = activeStream ? presenterId : activeYoutube ? ytPresenterId : null;
     const presenterName = activePresenterId
@@ -5840,16 +6034,17 @@ elScryingYtForm?.addEventListener('submit', (e) => {
     }
     const rawLink = elScryingYtInput?.value ?? '';
     const scryPeers = getOnlineFriendIdsWithScry();
+    const allRoomPeers = remoteWanderers.getAllPlayerIds();
     if (screenShare.isLocalSharing()) {
         screenShare.stopSharing(scryPeers);
     }
     screenShare.stopRemoteViewer();
-    void youtubeWatch.startHosting(rawLink, scryPeers).then((started) => {
+    void youtubeWatch.startHosting(rawLink, allRoomPeers).then((started) => {
         if (started) {
             hud.showToast(
-                scryPeers.length > 0
-                    ? 'YouTube watch-along started for Level 3 friends'
-                    : 'YouTube watch-along started (visible to Level 3 friends)',
+                allRoomPeers.length > 0
+                    ? 'YouTube watch-along synced for everyone in the room'
+                    : 'YouTube watch-along started — minimize to play on Scrying Glass',
             );
         }
         syncScryingModal();
@@ -5874,7 +6069,7 @@ btnScryingShare?.addEventListener('click', () => {
     void screenShare.startSharing(scryPeers).then((started) => {
         if (started) {
             if (youtubeWatch.isLocalHosting()) {
-                youtubeWatch.stopWatching(scryPeers);
+                youtubeWatch.stopWatching(remoteWanderers.getAllPlayerIds());
             } else {
                 youtubeWatch.stopRemoteViewer();
             }
@@ -5895,14 +6090,14 @@ btnScryingStop?.addEventListener('click', () => {
         screenShare.stopSharing(scryPeers);
     }
     if (stoppedYt) {
-        youtubeWatch.stopWatching(scryPeers);
+        youtubeWatch.stopWatching(remoteWanderers.getAllPlayerIds());
     }
     syncScryingModal();
     hud.showToast(stoppedYt ? 'YouTube watch-along ended' : 'Crystal projection ended');
 });
 btnScryingFullscreen?.addEventListener('click', () => {
     if (youtubeWatch.isActive() && !screenShare.isLocalSharing() && !screenShare.getRemotePresenterId()) {
-        void elScryingYoutubeWrap?.requestFullscreen?.().catch(() => { });
+        void (elScryingYoutubeStage ?? elScryingYoutubeWrap)?.requestFullscreen?.().catch(() => { });
         return;
     }
     void elScryingVideo?.requestFullscreen?.().catch(() => { });
@@ -6434,8 +6629,8 @@ const roomClient = new RoomClient({
         syncFriendsChatAvailability();
         if (hasScryFriendship(player.userId)) {
             void screenShare.connectLatePeer(player.userId);
-            youtubeWatch.connectLatePeer(player.userId);
         }
+        youtubeWatch.connectLatePeer(player.userId);
         hud.showToast(`${player.displayName} arrived on the island`);
     },
     onPlayerLeave: (userId) => {
@@ -6605,7 +6800,16 @@ const roomClient = new RoomClient({
             handleMoonLinkSignal(fromUserId, signal);
             return;
         }
-        if (isScreenSignal(signal) || isYouTubeSignal(signal)) {
+        if (isYouTubeSignal(signal)) {
+            void (async () => {
+                if (signal.type === 'load' || signal.type === 'sync') {
+                    screenShare.stopRemoteViewer();
+                }
+                await youtubeWatch.handleSignal(fromUserId, signal);
+            })();
+            return;
+        }
+        if (isScreenSignal(signal)) {
             void (async () => {
                 let allowed = hasScryFriendship(fromUserId);
                 if (!allowed && activeUserId) {
@@ -6615,13 +6819,8 @@ const roomClient = new RoomClient({
                     allowed = nodes.includes('friend_scry');
                 }
                 if (!allowed) return;
-                if (isScreenSignal(signal)) {
-                    if (signal.type === 'offer') youtubeWatch.stopRemoteViewer();
-                    await screenShare.handleSignal(fromUserId, signal);
-                } else {
-                    if (signal.type === 'load' || signal.type === 'sync') screenShare.stopRemoteViewer();
-                    await youtubeWatch.handleSignal(fromUserId, signal);
-                }
+                if (signal.type === 'offer') youtubeWatch.stopRemoteViewer();
+                await screenShare.handleSignal(fromUserId, signal);
             })();
             return;
         }
@@ -8994,10 +9193,10 @@ function animate(now: number): void {
             wanderer.position,
             (x, z) => zone.navigation.getTerrainHeight(x, z),
             !cinematic.isPlaying &&
-                !entryPortal.isOpen() &&
-                !sceneEditor?.isActive &&
-                moonDrownTimer <= 0 &&
-                moonReviveDeadlineMs <= 0,
+            !entryPortal.isOpen() &&
+            !sceneEditor?.isActive &&
+            moonDrownTimer <= 0 &&
+            moonReviveDeadlineMs <= 0,
         );
         for (const vis of activeChristmasTreeVisuals.values()) {
             vis.prop.update(dt, elapsedTime);
@@ -9349,6 +9548,7 @@ function animate(now: number): void {
         );
     }
     renderer.render(scene, activeCamera);
+    updateScryingYoutubeOverlay(activeCamera);
     perfOverlay?.update(dt, now, renderer, scene, activeQuality);
 
     if (!initialRenderDone) {
