@@ -1,4 +1,25 @@
 import * as THREE from 'three';
+import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
+
+function bakeMountainPropPart(
+    raw: THREE.BufferGeometry,
+    colorHex: number,
+    matrix: THREE.Matrix4,
+    disposeSource: boolean,
+): MergePartSpec {
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    if (disposeSource) raw.dispose();
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const c = new THREE.Color(colorHex);
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return { geo: g, matrix: matrix.clone(), disposeSource: true };
+}
 
 export type PlaceholderIslandVariant = 'Small' | 'Medium' | 'Large';
 
@@ -151,17 +172,15 @@ export function createPlaceholderIsland(options: PlaceholderIslandOptions = {}):
         flatShading: true,
     });
     const land = new THREE.Mesh(landGeo, landMat);
-    land.castShadow = true;
+    land.castShadow = false;
     land.receiveShadow = true;
     group.add(land);
     geos.push(landGeo);
     mats.push(landMat);
 
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4837, roughness: 0.95, flatShading: true });
-    const foliageLowerMat = new THREE.MeshStandardMaterial({ color: 0x5f754b, roughness: 0.88, flatShading: true });
-    const foliageUpperMat = new THREE.MeshStandardMaterial({ color: 0x728c5a, roughness: 0.88, flatShading: true });
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d8078, roughness: 0.94, flatShading: true });
-    mats.push(trunkMat, foliageLowerMat, foliageUpperMat, rockMat);
+    // Batch all horizon island trees and shoreline boulders into 1 flat-shaded vertex-colored mesh
+    const propParts: MergePartSpec[] = [];
+    const partObj = new THREE.Object3D();
 
     const treeHeight = Math.max(0.9, preset.peak * 0.7);
     for (let i = 0; i < preset.trees; i++) {
@@ -177,32 +196,29 @@ export function createPlaceholderIsland(options: PlaceholderIslandOptions = {}):
         const leanZ = (hash(seed + i * 7.3) - 0.5) * 0.12;
 
         const trunkGeo = new THREE.CylinderGeometry(h * 0.045, h * 0.08, h * 0.45, 5);
-        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-        trunk.position.set(x, baseY + h * 0.22, z);
-        trunk.rotation.set(leanX, hash(seed + i) * Math.PI, leanZ);
-        trunk.castShadow = true;
-        group.add(trunk);
-        geos.push(trunkGeo);
+        partObj.position.set(x, baseY + h * 0.22, z);
+        partObj.rotation.set(leanX, hash(seed + i) * Math.PI, leanZ);
+        partObj.scale.set(1, 1, 1);
+        partObj.updateMatrix();
+        propParts.push(bakeMountainPropPart(trunkGeo, 0x5a4837, partObj.matrix, true));
 
         // Lower foliage cone
         const f1H = h * 0.55;
         const f1Geo = new THREE.ConeGeometry(h * 0.34, f1H, 6);
-        const f1 = new THREE.Mesh(f1Geo, foliageLowerMat);
-        f1.position.set(x + leanX * h * 0.4, baseY + h * 0.38, z + leanZ * h * 0.4);
-        f1.rotation.y = hash(seed + i * 5.1) * Math.PI;
-        f1.castShadow = true;
-        group.add(f1);
-        geos.push(f1Geo);
+        partObj.position.set(x + leanX * h * 0.4, baseY + h * 0.38, z + leanZ * h * 0.4);
+        partObj.rotation.set(0, hash(seed + i * 5.1) * Math.PI, 0);
+        partObj.scale.set(1, 1, 1);
+        partObj.updateMatrix();
+        propParts.push(bakeMountainPropPart(f1Geo, 0x5f754b, partObj.matrix, true));
 
         // Upper foliage cone
         const f2H = h * 0.48;
         const f2Geo = new THREE.ConeGeometry(h * 0.26, f2H, 6);
-        const f2 = new THREE.Mesh(f2Geo, foliageUpperMat);
-        f2.position.set(x + leanX * h * 0.65, baseY + h * 0.62, z + leanZ * h * 0.65);
-        f2.rotation.y = hash(seed + i * 9.3) * Math.PI;
-        f2.castShadow = true;
-        group.add(f2);
-        geos.push(f2Geo);
+        partObj.position.set(x + leanX * h * 0.65, baseY + h * 0.62, z + leanZ * h * 0.65);
+        partObj.rotation.set(0, hash(seed + i * 9.3) * Math.PI, 0);
+        partObj.scale.set(1, 1, 1);
+        partObj.updateMatrix();
+        propParts.push(bakeMountainPropPart(f2Geo, 0x728c5a, partObj.matrix, true));
     }
 
     for (let i = 0; i < preset.rocks; i++) {
@@ -215,18 +231,30 @@ export function createPlaceholderIsland(options: PlaceholderIslandOptions = {}):
         const size = 0.3 + 0.28 * hash(seed + i * 8.1);
 
         const rockGeo = new THREE.DodecahedronGeometry(size, 0);
-        const rock = new THREE.Mesh(rockGeo, rockMat);
-        rock.position.set(x, baseY + size * 0.32, z);
-        rock.rotation.set(
+        partObj.position.set(x, baseY + size * 0.32, z);
+        partObj.rotation.set(
             hash(seed + i * 1.5) * 0.8,
             hash(seed + i * 4.9) * Math.PI,
             hash(seed + i * 2.3) * 0.8,
         );
-        rock.scale.set(1.25, 0.75, 1.1);
-        rock.castShadow = true;
-        rock.receiveShadow = true;
-        group.add(rock);
-        geos.push(rockGeo);
+        partObj.scale.set(1.25, 0.75, 1.1);
+        partObj.updateMatrix();
+        propParts.push(bakeMountainPropPart(rockGeo, 0x7d8078, partObj.matrix, true));
+    }
+
+    if (propParts.length > 0) {
+        const propsGeo = mergeGeometryParts(propParts);
+        const propsMat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.91,
+            flatShading: true,
+        });
+        const propsMesh = new THREE.Mesh(propsGeo, propsMat);
+        propsMesh.castShadow = false;
+        propsMesh.receiveShadow = true;
+        group.add(propsMesh);
+        geos.push(propsGeo);
+        mats.push(propsMat);
     }
 
     return {

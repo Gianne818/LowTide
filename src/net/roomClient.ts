@@ -183,7 +183,19 @@ export class RoomClient {
     private reconnectAttempt = 0;
     private manualClose = false;
     private lastStateSentAt = 0;
-    private lastStateSignature = '';
+    private hasSentState = false;
+    private lastSentZoneId = '';
+    private lastSentX = 0;
+    private lastSentY = 0;
+    private lastSentZ = 0;
+    private lastSentFacing = 0;
+    private lastSentMoving = false;
+    private lastSentSprinting = false;
+    private lastSentOnPier = false;
+    private lastSentWaterWalk = false;
+    private lastSentSitting = false;
+    private lastSentPraying = false;
+    private lastSentInstrument: InstrumentId | null = null;
 
     constructor(callbacks: RoomClientCallbacks) {
         this.callbacks = callbacks;
@@ -191,6 +203,10 @@ export class RoomClient {
 
     public getStatus(): RoomConnectionStatus {
         return this.status;
+    }
+
+    public isConnected(): boolean {
+        return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
     }
 
     public getRoomId(): string | null {
@@ -233,7 +249,7 @@ export class RoomClient {
             this.ws = null;
         }
         this.selfUserId = null;
-        this.lastStateSignature = '';
+        this.hasSentState = false;
         this.setStatus('disconnected');
     }
 
@@ -245,27 +261,56 @@ export class RoomClient {
         force = false,
     ): void {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-        const sig = [
-            state.zoneId,
-            state.x.toFixed(2),
-            state.y.toFixed(2),
-            state.z.toFixed(2),
-            state.facing.toFixed(2),
-            state.moving ? 1 : 0,
-            state.sprinting ? 1 : 0,
-            state.onPier ? 1 : 0,
-            state.waterWalk ? 1 : 0,
-            state.sitting ? 1 : 0,
-            state.praying ? 1 : 0,
-            state.playingInstrument ?? '',
-        ].join('|');
-
-        if (!force && sig === this.lastStateSignature) return;
 
         const now = performance.now();
-        if (!force && state.moving && now - this.lastStateSentAt < STATE_SEND_INTERVAL_MS) return;
+        if (!force) {
+            const discreteChanged =
+                !this.hasSentState ||
+                state.zoneId !== this.lastSentZoneId ||
+                state.moving !== this.lastSentMoving ||
+                state.sprinting !== this.lastSentSprinting ||
+                state.onPier !== this.lastSentOnPier ||
+                state.waterWalk !== this.lastSentWaterWalk ||
+                state.sitting !== this.lastSentSitting ||
+                state.praying !== this.lastSentPraying ||
+                state.playingInstrument !== this.lastSentInstrument;
 
-        this.lastStateSignature = sig;
+            if (!discreteChanged) {
+                if (state.moving && now - this.lastStateSentAt < STATE_SEND_INTERVAL_MS) return;
+                if (
+                    Math.abs(state.x - this.lastSentX) < 0.005 &&
+                    Math.abs(state.y - this.lastSentY) < 0.005 &&
+                    Math.abs(state.z - this.lastSentZ) < 0.005 &&
+                    Math.abs(state.facing - this.lastSentFacing) < 0.005
+                ) {
+                    return;
+                }
+            } else if (state.moving && this.hasSentState && now - this.lastStateSentAt < STATE_SEND_INTERVAL_MS) {
+                // Only throttle continuous movement jitter; send immediately when zone/sit/pray/instrument changes
+                if (
+                    state.zoneId === this.lastSentZoneId &&
+                    state.sitting === this.lastSentSitting &&
+                    state.praying === this.lastSentPraying &&
+                    state.playingInstrument === this.lastSentInstrument
+                ) {
+                    return;
+                }
+            }
+        }
+
+        this.hasSentState = true;
+        this.lastSentZoneId = state.zoneId;
+        this.lastSentX = state.x;
+        this.lastSentY = state.y;
+        this.lastSentZ = state.z;
+        this.lastSentFacing = state.facing;
+        this.lastSentMoving = state.moving;
+        this.lastSentSprinting = state.sprinting;
+        this.lastSentOnPier = state.onPier;
+        this.lastSentWaterWalk = state.waterWalk;
+        this.lastSentSitting = state.sitting;
+        this.lastSentPraying = state.praying;
+        this.lastSentInstrument = state.playingInstrument;
         this.lastStateSentAt = now;
         this.sendRaw({ type: 'state', ...state });
     }
@@ -439,7 +484,7 @@ export class RoomClient {
         ws.addEventListener('open', () => {
             if (this.ws !== ws) return;
             this.reconnectAttempt = 0;
-            this.lastStateSignature = '';
+            this.hasSentState = false;
             if (this.heartbeatTimer !== null) window.clearInterval(this.heartbeatTimer);
             this.heartbeatTimer = window.setInterval(() => {
                 if (this.ws === ws && ws.readyState === WebSocket.OPEN) {

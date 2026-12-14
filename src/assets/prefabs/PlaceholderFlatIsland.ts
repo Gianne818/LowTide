@@ -1,4 +1,25 @@
 import * as THREE from 'three';
+import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
+
+function bakeIslandPropPart(
+    raw: THREE.BufferGeometry,
+    colorHex: number,
+    matrix: THREE.Matrix4,
+    disposeSource: boolean,
+): MergePartSpec {
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    if (disposeSource) raw.dispose();
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const c = new THREE.Color(colorHex);
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return { geo: g, matrix: matrix.clone(), disposeSource: true };
+}
 
 export type PlaceholderFlatIslandVariant = 'Small' | 'Medium' | 'Large';
 
@@ -178,25 +199,21 @@ export function createPlaceholderFlatIsland(
         flatShading: false,
     });
     const land = new THREE.Mesh(landGeo, landMat);
-    land.castShadow = true;
+    land.castShadow = false;
     land.receiveShadow = true;
     group.add(land);
     geos.push(landGeo);
     mats.push(landMat);
 
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b5641, roughness: 0.94, flatShading: true });
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0x67854d, roughness: 0.88, flatShading: true });
-    const canopyLightMat = new THREE.MeshStandardMaterial({ color: 0x7b9b5c, roughness: 0.88, flatShading: true });
-    const shrubMat = new THREE.MeshStandardMaterial({ color: 0x759254, roughness: 0.92, flatShading: true });
-    const coastalRockMat = new THREE.MeshStandardMaterial({ color: 0x86887f, roughness: 0.95, flatShading: true });
-    const driftwoodMat = new THREE.MeshStandardMaterial({ color: 0xa29580, roughness: 0.96, flatShading: true });
-    mats.push(trunkMat, canopyMat, canopyLightMat, shrubMat, coastalRockMat, driftwoodMat);
-
-    // Shared reusable geometries
+    // Batch all flat-shaded horizon props (trees, canopies, shrubs, rocks, driftwood) into 1 draw call
+    const propParts: MergePartSpec[] = [];
     const canopyGeo = new THREE.IcosahedronGeometry(1, 0);
     const shrubGeo = new THREE.DodecahedronGeometry(0.28, 0);
     const rockGeo = new THREE.DodecahedronGeometry(1, 0);
-    geos.push(canopyGeo, shrubGeo, rockGeo);
+
+    const treeObj = new THREE.Object3D();
+    const partObj = new THREE.Object3D();
+    const combinedMat4 = new THREE.Matrix4();
 
     // Generic low-poly broadleaf trees
     for (let i = 0; i < preset.trees; i++) {
@@ -209,43 +226,41 @@ export function createPlaceholderFlatIsland(
         const leanX = (hash(seed + i * 4.1) - 0.5) * 0.14;
         const leanZ = (hash(seed + i * 7.3) - 0.5) * 0.14;
 
-        const treeGroup = new THREE.Group();
-        treeGroup.position.set(x, baseY - 0.04, z);
-        treeGroup.rotation.set(leanX, hash(seed + i * 5.9) * Math.PI * 2, leanZ);
-        group.add(treeGroup);
+        treeObj.position.set(x, baseY - 0.04, z);
+        treeObj.rotation.set(leanX, hash(seed + i * 5.9) * Math.PI * 2, leanZ);
+        treeObj.scale.set(1, 1, 1);
+        treeObj.updateMatrix();
 
         const trunkGeo = new THREE.CylinderGeometry(trunkH * 0.07, trunkH * 0.11, trunkH, 5);
-        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-        trunk.position.y = trunkH * 0.5;
-        trunk.castShadow = true;
-        trunk.receiveShadow = true;
-        treeGroup.add(trunk);
-        geos.push(trunkGeo);
+        partObj.position.set(0, trunkH * 0.5, 0);
+        partObj.rotation.set(0, 0, 0);
+        partObj.scale.set(1, 1, 1);
+        partObj.updateMatrix();
+        combinedMat4.multiplyMatrices(treeObj.matrix, partObj.matrix);
+        propParts.push(bakeIslandPropPart(trunkGeo, 0x6b5641, combinedMat4, true));
 
         const mainR = 0.42 + 0.2 * hash(seed + i * 6.3);
-        const mainPuff = new THREE.Mesh(canopyGeo, canopyMat);
-        mainPuff.position.set(0, trunkH + mainR * 0.55, 0);
-        mainPuff.scale.set(mainR * 1.08, mainR * 0.86, mainR * 1.02);
-        mainPuff.rotation.set(hash(seed + i) * 0.5, hash(seed + i * 2.7) * Math.PI, 0);
-        mainPuff.castShadow = true;
-        mainPuff.receiveShadow = true;
-        treeGroup.add(mainPuff);
+        partObj.position.set(0, trunkH + mainR * 0.55, 0);
+        partObj.scale.set(mainR * 1.08, mainR * 0.86, mainR * 1.02);
+        partObj.rotation.set(hash(seed + i) * 0.5, hash(seed + i * 2.7) * Math.PI, 0);
+        partObj.updateMatrix();
+        combinedMat4.multiplyMatrices(treeObj.matrix, partObj.matrix);
+        propParts.push(bakeIslandPropPart(canopyGeo, 0x67854d, combinedMat4, false));
 
         const puffCount = 3;
         for (let p = 0; p < puffCount; p++) {
             const pAngle = (p / puffCount) * Math.PI * 2 + hash(seed + i * 3.1 + p) * 0.8;
             const pR = mainR * (0.58 + 0.16 * hash(seed + i * 4.9 + p));
-            const puff = new THREE.Mesh(canopyGeo, p === 0 ? canopyLightMat : canopyMat);
-            puff.position.set(
+            partObj.position.set(
                 Math.cos(pAngle) * mainR * 0.58,
                 trunkH + mainR * (p === 0 ? 0.92 : 0.42),
                 Math.sin(pAngle) * mainR * 0.58,
             );
-            puff.scale.set(pR * 1.05, pR * 0.82, pR);
-            puff.rotation.set(hash(seed + p * 2.3), hash(seed + p * 7.1), 0);
-            puff.castShadow = true;
-            puff.receiveShadow = true;
-            treeGroup.add(puff);
+            partObj.scale.set(pR * 1.05, pR * 0.82, pR);
+            partObj.rotation.set(hash(seed + p * 2.3), hash(seed + p * 7.1), 0);
+            partObj.updateMatrix();
+            combinedMat4.multiplyMatrices(treeObj.matrix, partObj.matrix);
+            propParts.push(bakeIslandPropPart(canopyGeo, p === 0 ? 0x7b9b5c : 0x67854d, combinedMat4, false));
         }
     }
 
@@ -264,13 +279,11 @@ export function createPlaceholderFlatIsland(
             const sy = 0.55 + 0.35 * hash(seed + i * 6.1 + k);
             const sz = 0.8 + 0.55 * hash(seed + i * 8.3 + k);
 
-            const shrub = new THREE.Mesh(shrubGeo, shrubMat);
-            shrub.position.set(x + Math.cos(offA) * offR, baseY + sy * 0.12, z + Math.sin(offA) * offR);
-            shrub.rotation.y = hash(seed + i * 3.3 + k) * Math.PI;
-            shrub.scale.set(sx, sy, sz);
-            shrub.castShadow = true;
-            shrub.receiveShadow = true;
-            group.add(shrub);
+            partObj.position.set(x + Math.cos(offA) * offR, baseY + sy * 0.12, z + Math.sin(offA) * offR);
+            partObj.rotation.set(0, hash(seed + i * 3.3 + k) * Math.PI, 0);
+            partObj.scale.set(sx, sy, sz);
+            partObj.updateMatrix();
+            propParts.push(bakeIslandPropPart(shrubGeo, 0x759254, partObj.matrix, false));
         }
     }
 
@@ -282,39 +295,36 @@ export function createPlaceholderFlatIsland(
         const baseY = flatProfile(t, preset.elevation, angle, seed);
 
         const mainSize = 0.32 + 0.28 * hash(seed + i * 4.4);
-        const mainRock = new THREE.Mesh(rockGeo, coastalRockMat);
-        mainRock.position.set(x, baseY + mainSize * 0.14, z);
-        mainRock.rotation.set(
+        partObj.position.set(x, baseY + mainSize * 0.14, z);
+        partObj.rotation.set(
             hash(seed + i * 1.7) * 0.35,
             hash(seed + i * 8.2) * Math.PI,
             hash(seed + i * 2.9) * 0.35,
         );
-        mainRock.scale.set(mainSize * 1.45, mainSize * 0.44, mainSize * 1.25);
-        mainRock.castShadow = true;
-        mainRock.receiveShadow = true;
-        group.add(mainRock);
+        partObj.scale.set(mainSize * 1.45, mainSize * 0.44, mainSize * 1.25);
+        partObj.updateMatrix();
+        propParts.push(bakeIslandPropPart(rockGeo, 0x86887f, partObj.matrix, false));
 
         const subAngle = angle + 0.9 + hash(seed + i * 7.1) * 1.4;
         const subDist = mainSize * 1.35;
         const subSize = mainSize * (0.45 + 0.25 * hash(seed + i * 6.5));
-        const subRock = new THREE.Mesh(rockGeo, coastalRockMat);
-        subRock.position.set(
+        partObj.position.set(
             x + Math.cos(subAngle) * subDist,
             baseY + subSize * 0.1,
             z + Math.sin(subAngle) * subDist,
         );
-        subRock.rotation.set(
+        partObj.rotation.set(
             hash(seed + i * 3.9) * 0.4,
             hash(seed + i * 2.1) * Math.PI,
             hash(seed + i * 5.3) * 0.4,
         );
-        subRock.scale.set(subSize * 1.3, subSize * 0.5, subSize * 1.1);
-        subRock.castShadow = true;
-        subRock.receiveShadow = true;
-        group.add(subRock);
+        partObj.scale.set(subSize * 1.3, subSize * 0.5, subSize * 1.1);
+        partObj.updateMatrix();
+        propParts.push(bakeIslandPropPart(rockGeo, 0x86887f, partObj.matrix, false));
     }
 
     // Weathered driftwood along the upper beach
+    partObj.rotation.order = 'YXZ';
     for (let i = 0; i < preset.driftwood; i++) {
         const angle = hash(seed + i * 12.7 + 1.5) * Math.PI * 2;
         const t = 0.54 + 0.1 * hash(seed + i * 4.9);
@@ -323,14 +333,30 @@ export function createPlaceholderFlatIsland(
 
         const len = 0.75 + 0.45 * hash(seed + i * 8.9);
         const logGeo = new THREE.CylinderGeometry(0.055, 0.085, len, 5);
-        const log = new THREE.Mesh(logGeo, driftwoodMat);
-        log.position.set(x, baseY + 0.04, z);
-        log.rotation.order = 'YXZ';
-        log.rotation.set(Math.PI * 0.5 + (hash(seed + i * 2.2) - 0.5) * 0.12, angle + Math.PI * 0.5, 0);
-        log.castShadow = true;
-        log.receiveShadow = true;
-        group.add(log);
-        geos.push(logGeo);
+        partObj.position.set(x, baseY + 0.04, z);
+        partObj.rotation.set(Math.PI * 0.5 + (hash(seed + i * 2.2) - 0.5) * 0.12, angle + Math.PI * 0.5, 0);
+        partObj.scale.set(1, 1, 1);
+        partObj.updateMatrix();
+        propParts.push(bakeIslandPropPart(logGeo, 0xa29580, partObj.matrix, true));
+    }
+
+    canopyGeo.dispose();
+    shrubGeo.dispose();
+    rockGeo.dispose();
+
+    if (propParts.length > 0) {
+        const propsGeo = mergeGeometryParts(propParts);
+        const propsMat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.91,
+            flatShading: true,
+        });
+        const propsMesh = new THREE.Mesh(propsGeo, propsMat);
+        propsMesh.castShadow = false;
+        propsMesh.receiveShadow = true;
+        group.add(propsMesh);
+        geos.push(propsGeo);
+        mats.push(propsMat);
     }
 
     return {

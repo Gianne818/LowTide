@@ -49,6 +49,22 @@ function getPlayerGlowTexture(): THREE.CanvasTexture {
     return tex;
 }
 
+let sharedCloakFabricTex: THREE.CanvasTexture | null = null;
+function getSharedCloakFabricTexture(): THREE.CanvasTexture {
+    if (!sharedCloakFabricTex) {
+        sharedCloakFabricTex = buildCloakFabricTexture();
+    }
+    return sharedCloakFabricTex;
+}
+
+let sharedSpiritFaceTex: THREE.CanvasTexture | null = null;
+function getSharedSpiritFaceTexture(): THREE.CanvasTexture {
+    if (!sharedSpiritFaceTex) {
+        sharedSpiritFaceTex = buildSpiritFaceTexture();
+    }
+    return sharedSpiritFaceTex;
+}
+
 const LONG_BACK_HAIR_IDS: ReadonlySet<string> = new Set([
     'highPonytail',
     'orchardHime',
@@ -169,9 +185,9 @@ export class WandererRig {
         this.geos.push(groundGlowGeo);
         this.mats.push(groundGlowMat);
 
-        // Textures & materials
-        this.fabricTex = buildCloakFabricTexture();
-        this.faceTex = buildSpiritFaceTexture();
+        // Shared cached textures & per-rig materials
+        this.fabricTex = getSharedCloakFabricTexture();
+        this.faceTex = getSharedSpiritFaceTexture();
 
         const spiritLimbMat = new THREE.MeshStandardMaterial({ color: 0x2c282e, roughness: 0.92 });
         const bootMat = new THREE.MeshStandardMaterial({ color: 0x3b333a, roughness: 0.88 });
@@ -1688,8 +1704,7 @@ export class WandererRig {
         this.activeOutfitExtras = null;
         this.activeCustomOutfitTex?.dispose();
         this.activeCustomOutfitTex = null;
-        this.fabricTex.dispose();
-        this.faceTex.dispose();
+        // fabricTex & faceTex are shared module-level textures reused across local & remote wanderers
         for (const g of this.geos) g.dispose();
         for (const m of this.mats) m.dispose();
     }

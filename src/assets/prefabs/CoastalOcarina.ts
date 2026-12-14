@@ -42,20 +42,20 @@ export function buildCoastalOcarina(): CoastalOcarinaBuild {
     // Egg/teardrop resonance body held sideways across mouth
     const chamber = new THREE.Mesh(chamberGeo, ceramicMat);
     chamber.scale.set(1.22, 0.72, 0.88);
-    chamber.castShadow = true;
+    chamber.castShadow = false;
     group.add(chamber);
 
     const tail = new THREE.Mesh(tailGeo, ceramicMat);
     tail.rotation.z = -Math.PI / 2;
     tail.position.set(0.11, -0.005, 0);
     tail.scale.set(0.75, 1, 0.85);
-    tail.castShadow = true;
+    tail.castShadow = false;
     group.add(tail);
 
     const mouthpiece = new THREE.Mesh(mouthGeo, ceramicMat);
     mouthpiece.position.set(-0.025, 0.004, -0.075);
     mouthpiece.rotation.y = 0.28;
-    mouthpiece.castShadow = true;
+    mouthpiece.castShadow = false;
     group.add(mouthpiece);
 
     const collar = new THREE.Mesh(bandGeo, collarMat);

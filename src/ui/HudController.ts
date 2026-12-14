@@ -40,6 +40,16 @@ export interface HudCallbacks {
 const ZONE_BANNER_VISIBLE_MS = 2300;
 const MAX_VISIBLE_TOASTS = 2;
 const TOAST_VISIBLE_MS = 3000;
+const MOON_SKILL_CIRC = 2 * Math.PI * 21; // ~131.95
+
+function fmtMoonSkillSec(seconds: number): string {
+    if (seconds >= 60) {
+        const m = Math.floor(seconds / 60);
+        const r = seconds % 60;
+        return `${m}:${r.toString().padStart(2, '0')}`;
+    }
+    return `${seconds}s`;
+}
 
 interface ActiveToastItem {
     readonly text: string;
@@ -142,6 +152,18 @@ export class HudController {
     private lastShowGlide = false;
     private lastWalkDash = -1;
     private lastGlideDash = -1;
+    private lastMoonSkillsVisible: boolean | null = null;
+    private lastSkillTideOnCd: boolean | null = null;
+    private lastSkillTideCdSec = -1;
+    private lastSkillWalkActive: boolean | null = null;
+    private lastSkillWalkOnCd: boolean | null = null;
+    private lastSkillWalkCdSec = -1;
+    private lastSkillWalkDash = -1;
+    private lastSkillGlideVisible: boolean | null = null;
+    private lastSkillGlideActive: boolean | null = null;
+    private lastSkillGlideOnCd: boolean | null = null;
+    private lastSkillGlideCdSec = -1;
+    private lastSkillGlideDash = -1;
     private lastActionPrompt: string | null | undefined = undefined;
 
     private readonly activeToasts: ActiveToastItem[] = [];
@@ -1222,56 +1244,95 @@ export class HudController {
         readonly glideCooldownMs: number;
     }): void {
         const showBar = state.moonLevel >= 2;
-        if (this.elMoonSkillsBar) {
-            this.elMoonSkillsBar.classList.toggle('hidden', !showBar);
-            this.elMoonSkillsBar.classList.toggle('flex', showBar);
+        if (showBar !== this.lastMoonSkillsVisible) {
+            this.lastMoonSkillsVisible = showBar;
+            if (this.elMoonSkillsBar) {
+                this.elMoonSkillsBar.classList.toggle('hidden', !showBar);
+                this.elMoonSkillsBar.classList.toggle('flex', showBar);
+            }
         }
         if (!showBar) return;
 
-        const CIRC = 2 * Math.PI * 21; // ~131.95
-        const fmtSec = (ms: number): string => {
-            const s = Math.ceil(ms / 1000);
-            if (s >= 60) {
-                const m = Math.floor(s / 60);
-                const r = s % 60;
-                return `${m}:${r.toString().padStart(2, '0')}`;
-            }
-            return `${s}s`;
-        };
-
         if (this.elSkillTideBtn && this.elSkillTideCd) {
             const onCd = state.tideCooldownMs > 0;
-            this.elSkillTideBtn.classList.toggle('is-cooldown', onCd);
-            this.elSkillTideCd.classList.toggle('hidden', !onCd);
-            if (onCd) this.elSkillTideCd.textContent = fmtSec(state.tideCooldownMs);
+            if (onCd !== this.lastSkillTideOnCd) {
+                this.lastSkillTideOnCd = onCd;
+                this.elSkillTideBtn.classList.toggle('is-cooldown', onCd);
+                this.elSkillTideCd.classList.toggle('hidden', !onCd);
+                if (!onCd) this.lastSkillTideCdSec = -1;
+            }
+            if (onCd) {
+                const sec = Math.ceil(state.tideCooldownMs / 1000);
+                if (sec !== this.lastSkillTideCdSec) {
+                    this.lastSkillTideCdSec = sec;
+                    this.elSkillTideCd.textContent = fmtMoonSkillSec(sec);
+                }
+            }
         }
 
         if (this.elSkillWalkBtn && this.elSkillWalkCd) {
             const active = state.walkRemainMs > 0 && state.walkTotalMs > 0;
             const onCd = !active && state.walkCooldownMs > 0;
-            this.elSkillWalkBtn.classList.toggle('is-active', active);
-            this.elSkillWalkBtn.classList.toggle('is-cooldown', onCd);
-            this.elSkillWalkCd.classList.toggle('hidden', !onCd);
-            if (onCd) this.elSkillWalkCd.textContent = fmtSec(state.walkCooldownMs);
+            if (active !== this.lastSkillWalkActive) {
+                this.lastSkillWalkActive = active;
+                this.elSkillWalkBtn.classList.toggle('is-active', active);
+            }
+            if (onCd !== this.lastSkillWalkOnCd) {
+                this.lastSkillWalkOnCd = onCd;
+                this.elSkillWalkBtn.classList.toggle('is-cooldown', onCd);
+                this.elSkillWalkCd.classList.toggle('hidden', !onCd);
+                if (!onCd) this.lastSkillWalkCdSec = -1;
+            }
+            if (onCd) {
+                const sec = Math.ceil(state.walkCooldownMs / 1000);
+                if (sec !== this.lastSkillWalkCdSec) {
+                    this.lastSkillWalkCdSec = sec;
+                    this.elSkillWalkCd.textContent = fmtMoonSkillSec(sec);
+                }
+            }
             if (this.elSkillWalkArc) {
                 const frac = active ? Math.max(0, Math.min(1, state.walkRemainMs / state.walkTotalMs)) : 0;
-                this.elSkillWalkArc.setAttribute('stroke-dashoffset', (CIRC * (1 - frac)).toFixed(2));
+                const dash = Math.round(MOON_SKILL_CIRC * (1 - frac) * 100) / 100;
+                if (dash !== this.lastSkillWalkDash) {
+                    this.lastSkillWalkDash = dash;
+                    this.elSkillWalkArc.setAttribute('stroke-dashoffset', dash.toFixed(2));
+                }
             }
         }
 
         const showGlide = state.moonLevel >= 3;
         if (this.elSkillGlideBtn && this.elSkillGlideCd) {
-            this.elSkillGlideBtn.classList.toggle('hidden', !showGlide);
+            if (showGlide !== this.lastSkillGlideVisible) {
+                this.lastSkillGlideVisible = showGlide;
+                this.elSkillGlideBtn.classList.toggle('hidden', !showGlide);
+            }
             if (showGlide) {
                 const active = state.glideRemainMs > 0 && state.glideTotalMs > 0;
                 const onCd = !active && state.glideCooldownMs > 0;
-                this.elSkillGlideBtn.classList.toggle('is-active', active);
-                this.elSkillGlideBtn.classList.toggle('is-cooldown', onCd);
-                this.elSkillGlideCd.classList.toggle('hidden', !onCd);
-                if (onCd) this.elSkillGlideCd.textContent = fmtSec(state.glideCooldownMs);
+                if (active !== this.lastSkillGlideActive) {
+                    this.lastSkillGlideActive = active;
+                    this.elSkillGlideBtn.classList.toggle('is-active', active);
+                }
+                if (onCd !== this.lastSkillGlideOnCd) {
+                    this.lastSkillGlideOnCd = onCd;
+                    this.elSkillGlideBtn.classList.toggle('is-cooldown', onCd);
+                    this.elSkillGlideCd.classList.toggle('hidden', !onCd);
+                    if (!onCd) this.lastSkillGlideCdSec = -1;
+                }
+                if (onCd) {
+                    const sec = Math.ceil(state.glideCooldownMs / 1000);
+                    if (sec !== this.lastSkillGlideCdSec) {
+                        this.lastSkillGlideCdSec = sec;
+                        this.elSkillGlideCd.textContent = fmtMoonSkillSec(sec);
+                    }
+                }
                 if (this.elSkillGlideArc) {
                     const frac = active ? Math.max(0, Math.min(1, state.glideRemainMs / state.glideTotalMs)) : 0;
-                    this.elSkillGlideArc.setAttribute('stroke-dashoffset', (CIRC * (1 - frac)).toFixed(2));
+                    const dash = Math.round(MOON_SKILL_CIRC * (1 - frac) * 100) / 100;
+                    if (dash !== this.lastSkillGlideDash) {
+                        this.lastSkillGlideDash = dash;
+                        this.elSkillGlideArc.setAttribute('stroke-dashoffset', dash.toFixed(2));
+                    }
                 }
             }
         }

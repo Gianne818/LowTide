@@ -21,22 +21,6 @@ export interface TerrainPaintOptions {
     readonly getPaddyPaint?: (x: number, z: number) => number;
 }
 
-function applySeabedDarken(
-    r: number,
-    g: number,
-    b: number,
-    isSaltPalette: boolean,
-    sandbarMask: number,
-    wetDarken: number,
-): [number, number, number] {
-    const wetBlend = wetDarken * (1.0 - sandbarMask * 0.88);
-    return [
-        THREE.MathUtils.lerp(r, isSaltPalette ? 120 : 126, wetBlend * 0.72),
-        THREE.MathUtils.lerp(g, isSaltPalette ? 153 : 146, wetBlend * 0.66),
-        THREE.MathUtils.lerp(b, isSaltPalette ? 176 : 134, wetBlend * 0.56),
-    ];
-}
-
 export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasTexture {
     const size = options.resolution ?? 512;
     const {
@@ -76,6 +60,10 @@ export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasT
             const autoSand = Math.max(shoreBlend, sandbarMask * 0.96, pathF * smoothstep(-0.08, 0.38, h));
             const paint = getSurfacePaint ? getSurfacePaint(wx, wz) : 0;
             const wetDarken = smoothstep(-0.08, -0.48, h);
+            const wetBlend = wetDarken * (1.0 - sandbarMask * 0.88);
+            const wetR = wetBlend * 0.72;
+            const wetG = wetBlend * 0.66;
+            const wetB = wetBlend * 0.56;
 
             // Warm sandy beach & winding desert sand (#ddd0ad)
             const warmSandR = 222 - grain * 9;
@@ -108,7 +96,12 @@ export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasT
                     b = THREE.MathUtils.lerp(b, warmSandB, warmAmt);
                 }
 
-                [r, g, b] = applySeabedDarken(r, g, b, paint <= 0.25, sandbarMask, wetDarken);
+                if (wetBlend > 0) {
+                    const isSaltPalette = paint <= 0.25;
+                    r += ((isSaltPalette ? 120 : 126) - r) * wetR;
+                    g += ((isSaltPalette ? 153 : 146) - g) * wetG;
+                    b += ((isSaltPalette ? 176 : 134) - b) * wetB;
+                }
             } else if (isValley) {
                 // Sun-washed countryside moss-grass, warm clay footpaths, and bright river-stone sunken terraces
                 const mossR = 136 + patch * 20 + grain * 9 - shadowMask * 14;
@@ -161,32 +154,26 @@ export function buildTerrainTexture(options: TerrainPaintOptions): THREE.CanvasT
                 r = THREE.MathUtils.lerp(grassR, warmSandR, totalSand);
                 g = THREE.MathUtils.lerp(grassG, warmSandG, totalSand);
                 b = THREE.MathUtils.lerp(grassB, warmSandB, totalSand);
-                [r, g, b] = applySeabedDarken(r, g, b, false, sandbarMask, wetDarken);
+                if (wetBlend > 0) {
+                    r += (126 - r) * wetR;
+                    g += (146 - g) * wetG;
+                    b += (134 - b) * wetB;
+                }
             }
 
             // Explicit Salt Flat (> 0) / Salt Sand (< 0) brush layer on any theme
             const sp = getSaltPaint ? Math.max(-1, Math.min(1, getSaltPaint(wx, wz))) : 0;
             if (sp > 0.002) {
-                const [sr, sg, sb] = applySeabedDarken(
-                    saltCrustR,
-                    saltCrustG,
-                    saltCrustB,
-                    true,
-                    sandbarMask,
-                    wetDarken,
-                );
+                const sr = saltCrustR + (120 - saltCrustR) * wetR;
+                const sg = saltCrustG + (153 - saltCrustG) * wetG;
+                const sb = saltCrustB + (176 - saltCrustB) * wetB;
                 r = THREE.MathUtils.lerp(r, sr, sp);
                 g = THREE.MathUtils.lerp(g, sg, sp);
                 b = THREE.MathUtils.lerp(b, sb, sp);
             } else if (sp < -0.002) {
-                const [ssr, ssg, ssb] = applySeabedDarken(
-                    saltSandR,
-                    saltSandG,
-                    saltSandB,
-                    true,
-                    sandbarMask,
-                    wetDarken,
-                );
+                const ssr = saltSandR + (120 - saltSandR) * wetR;
+                const ssg = saltSandG + (153 - saltSandG) * wetG;
+                const ssb = saltSandB + (176 - saltSandB) * wetB;
                 const saltSandAmt = -sp;
                 r = THREE.MathUtils.lerp(r, ssr, saltSandAmt);
                 g = THREE.MathUtils.lerp(g, ssg, saltSandAmt);

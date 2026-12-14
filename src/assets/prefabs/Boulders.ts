@@ -89,7 +89,7 @@ export function createSkipPebbleCluster(
         peb.scale.set(1.25, 0.42, 1.05);
         peb.position.set(px, getTerrainHeight(px, pz) + 0.04, pz);
         peb.rotation.y = ox * 6;
-        peb.castShadow = true;
+        peb.castShadow = false;
         peb.receiveShadow = true;
         group.add(peb);
         geos.push(geo);

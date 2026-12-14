@@ -7,11 +7,11 @@ import {
     type ConsoleGameId,
     type LocalMinigameRecord,
 } from '../minigames/consoleGames';
-import {
+import type {
     TideRunnerGame,
-    type TideRunnerMilestone,
-    type TideRunnerState,
-    type TideRunnerStats,
+    TideRunnerMilestone,
+    TideRunnerState,
+    TideRunnerStats,
 } from '../minigames/TideRunnerGame';
 import {
     fetchFriendsMinigameLeaderboard,
@@ -106,6 +106,8 @@ export class PocketConsoleModal {
     private readonly prefersReducedMotion: boolean;
 
     private game: TideRunnerGame | null = null;
+    private gameLoadPromise: Promise<TideRunnerGame | null> | null = null;
+    private disposed = false;
     private screenStack: ConsoleScreen[] = ['home'];
     private activeGameId: ConsoleGameId = 'tide_runner';
     private boardGameId: ConsoleGameId = 'tide_runner';
@@ -296,26 +298,36 @@ export class PocketConsoleModal {
     }
 
     public dispose(): void {
+        this.disposed = true;
         window.removeEventListener('resize', this.handleResizeBound);
         window.clearTimeout(this.milestoneHideTimer);
         window.clearTimeout(this.scorePopTimer);
         this.game?.dispose();
         this.game = null;
+        this.gameLoadPromise = null;
     }
 
     private launchGame(gameId: ConsoleGameId): void {
         this.activeGameId = gameId;
         this.boardGameId = gameId;
-        this.ensureGameInitialized();
-        const { cloakId, hairId } = this.callbacks.getAppearance();
-        this.game?.setAppearance(cloakId, hairId);
         this.syncBestDisplays();
 
         this.pushScreen('play');
         this.setFullscreen(true);
-        requestAnimationFrame(() => {
-            this.game?.resize();
-            this.game?.setActive(this.open && this.currentScreen() === 'play');
+
+        void this.ensureGameInitialized().then((game) => {
+            if (!game || this.disposed) return;
+            const { cloakId, hairId } = this.callbacks.getAppearance();
+            game.setAppearance(cloakId, hairId);
+            if (!this.open || this.currentScreen() !== 'play') {
+                game.setActive(false);
+                return;
+            }
+            requestAnimationFrame(() => {
+                if (this.disposed) return;
+                game.resize();
+                game.setActive(this.open && this.currentScreen() === 'play');
+            });
         });
     }
 
@@ -463,22 +475,37 @@ export class PocketConsoleModal {
         });
     }
 
-    private ensureGameInitialized(): void {
-        if (this.game || !this.canvas) return;
-        const { cloakId, hairId } = this.callbacks.getAppearance();
-        this.game = new TideRunnerGame(
-            this.canvas,
-            this.audio,
-            {
-                onStats: (stats) => this.renderStats(stats),
-                onStateChange: (state) => this.renderState(state),
-                onGameOver: (result) => void this.handleGameOver(result),
-                onMilestone: (m) => this.showMilestoneToast(m),
-                onPickup: (kind) => this.pulseScorePill(kind),
-            },
-            cloakId,
-            hairId,
-        );
+    private ensureGameInitialized(): Promise<TideRunnerGame | null> {
+        if (this.game) return Promise.resolve(this.game);
+        if (!this.canvas || this.disposed) return Promise.resolve(null);
+        if (this.gameLoadPromise) return this.gameLoadPromise;
+
+        this.gameLoadPromise = import('../minigames/TideRunnerGame')
+            .then(({ TideRunnerGame: GameCtor }) => {
+                if (this.disposed || !this.canvas) return null;
+                if (!this.game) {
+                    const { cloakId, hairId } = this.callbacks.getAppearance();
+                    this.game = new GameCtor(
+                        this.canvas,
+                        this.audio,
+                        {
+                            onStats: (stats) => this.renderStats(stats),
+                            onStateChange: (state) => this.renderState(state),
+                            onGameOver: (result) => void this.handleGameOver(result),
+                            onMilestone: (m) => this.showMilestoneToast(m),
+                            onPickup: (kind) => this.pulseScorePill(kind),
+                        },
+                        cloakId,
+                        hairId,
+                    );
+                }
+                return this.game;
+            })
+            .catch(() => {
+                this.gameLoadPromise = null;
+                return null;
+            });
+        return this.gameLoadPromise;
     }
 
     private bindEvents(): void {
@@ -495,8 +522,10 @@ export class PocketConsoleModal {
         document.getElementById('btn-tide-runner-start')?.addEventListener('click', () => {
             navigator.vibrate?.(6);
             this.audio.init();
-            this.ensureGameInitialized();
-            this.game?.startRun();
+            void this.ensureGameInitialized().then((game) => {
+                if (!game || this.disposed || !this.open || this.currentScreen() !== 'play') return;
+                game.startRun();
+            });
         });
         document.getElementById('btn-tide-runner-retry')?.addEventListener('click', () => {
             navigator.vibrate?.(6);

@@ -207,13 +207,9 @@ function getSharedWillowAssets(): SharedWillowAssets {
 
     const barkMat = new THREE.MeshStandardMaterial({
         map: textures.bark,
-        color: 0xd4c3b0,
+        color: 0xffffff,
+        vertexColors: true,
         roughness: 0.92,
-    });
-
-    const paleTwigMat = new THREE.MeshStandardMaterial({
-        color: 0xaab592,
-        roughness: 0.85,
     });
 
     const domeMat = new THREE.MeshStandardMaterial({
@@ -226,6 +222,7 @@ function getSharedWillowAssets(): SharedWillowAssets {
         metalness: 0.0,
     });
 
+    domeMat.customProgramCacheKey = () => 'lt_willow_dome_wind_v1';
     domeMat.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = willowWindUniform.uTime;
         shader.vertexShader = `uniform float uTime;\n` + shader.vertexShader;
@@ -259,6 +256,23 @@ function getSharedWillowAssets(): SharedWillowAssets {
         metalness: 0.0,
     });
 
+    lockMat.customProgramCacheKey = () => 'lt_willow_lock_wind_v1';
+    lockMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = willowWindUniform.uTime;
+        shader.vertexShader = `uniform float uTime;\n` + shader.vertexShader;
+        shader.vertexShader = shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            `
+      #include <begin_vertex>
+      float hang = clamp(1.0 - uv.y, 0.0, 1.0);
+      float swayAmt = hang * (0.35 + 0.65 * hang) * 0.125;
+      vec4 wPos = modelMatrix * vec4(transformed, 1.0);
+      transformed.x += sin(uTime * 1.45 + wPos.x * 1.1 + wPos.z * 0.9) * swayAmt;
+      transformed.z += cos(uTime * 1.15 + wPos.z * 1.1 - wPos.x * 0.7) * swayAmt * 0.85;
+      `,
+        );
+    };
+
     const lockDepthMat = new THREE.MeshDepthMaterial({
         depthPacking: THREE.RGBADepthPacking,
         map: textures.lock,
@@ -274,7 +288,6 @@ function getSharedWillowAssets(): SharedWillowAssets {
 
     sharedAssets = {
         barkMat,
-        paleTwigMat,
         domeMat,
         domeDepthMat,
         lockMat,
@@ -287,7 +300,6 @@ function getSharedWillowAssets(): SharedWillowAssets {
 export function disposeSharedWillowAssets(): void {
     if (!sharedAssets) return;
     sharedAssets.barkMat.dispose();
-    sharedAssets.paleTwigMat.dispose();
     sharedAssets.domeMat.dispose();
     sharedAssets.domeDepthMat.dispose();
     sharedAssets.lockMat.dispose();
@@ -299,7 +311,6 @@ export function disposeSharedWillowAssets(): void {
 export class WeepingWillowGrove {
     public readonly group = new THREE.Group();
     public readonly colliders: CircleCollider[] = [];
-    private readonly tendrils: WillowTendril[] = [];
     private readonly uniqueGeos: THREE.BufferGeometry[] = [];
 
     public addWillow(
@@ -313,6 +324,8 @@ export class WeepingWillowGrove {
         const groundY = getTerrainHeight(x, z);
         tree.position.set(x, groundY - 0.12, z);
         tree.scale.setScalar(scale);
+
+        const barkParts: THREE.BufferGeometry[] = [];
 
         // 1. Gnarled, gently twisted curved trunk with fluted bark ridges
         const leanX = Math.sin(seed * 2.9) * 0.34;
@@ -344,12 +357,7 @@ export class WeepingWillowGrove {
             );
         }
         trunkGeo.computeVertexNormals();
-        this.uniqueGeos.push(trunkGeo);
-
-        const trunkMesh = new THREE.Mesh(trunkGeo, assets.barkMat);
-        trunkMesh.castShadow = true;
-        trunkMesh.receiveShadow = true;
-        tree.add(trunkMesh);
+        barkParts.push(paintSolidColor(trunkGeo, 0xd4c3b0));
 
         // 4 sculpted spreading root buttresses hugging the hillside
         for (let r = 0; r < 4; r++) {
@@ -360,11 +368,7 @@ export class WeepingWillowGrove {
                 new THREE.Vector3(Math.cos(rAng) * 0.7, -0.14, Math.sin(rAng) * 0.7),
             ]);
             const rootGeo = new THREE.TubeGeometry(rootCurve, 6, 0.075, 6, false);
-            this.uniqueGeos.push(rootGeo);
-            const rootMesh = new THREE.Mesh(rootGeo, assets.barkMat);
-            rootMesh.castShadow = true;
-            rootMesh.receiveShadow = true;
-            tree.add(rootMesh);
+            barkParts.push(paintSolidColor(rootGeo, 0xd4c3b0));
         }
 
         // 2. Gracefully arching primary boughs
@@ -395,10 +399,7 @@ export class WeepingWillowGrove {
                 new THREE.Vector3(leanX + Math.cos(ang) * reach, apexY - 0.16, leanZ + Math.sin(ang) * reach),
             ]);
             const boughGeo = new THREE.TubeGeometry(bCurve, 7, 0.072, 6, false);
-            this.uniqueGeos.push(boughGeo);
-            const boughMesh = new THREE.Mesh(boughGeo, assets.barkMat);
-            boughMesh.castShadow = true;
-            tree.add(boughMesh);
+            barkParts.push(paintSolidColor(boughGeo, 0xd4c3b0));
 
             const dx = leanX + Math.cos(ang) * (reach * 0.94);
             const dz = leanZ + Math.sin(ang) * (reach * 0.94);
@@ -430,10 +431,17 @@ export class WeepingWillowGrove {
                     ),
                 ]);
                 const twigGeo = new THREE.TubeGeometry(twigCurve, 8, 0.022, 5, false);
-                this.uniqueGeos.push(twigGeo);
-                tree.add(new THREE.Mesh(twigGeo, assets.paleTwigMat));
+                barkParts.push(paintSolidColor(twigGeo, 0xaab592));
             }
         }
+
+        // Merge trunk + roots + boughs + twigs into 1 single bark draw call
+        const mergedBarkGeo = mergeGeometryParts(barkParts);
+        this.uniqueGeos.push(mergedBarkGeo);
+        const barkMesh = new THREE.Mesh(mergedBarkGeo, assets.barkMat);
+        barkMesh.castShadow = true;
+        barkMesh.receiveShadow = true;
+        tree.add(barkMesh);
 
         // Trimmer central upper crown cascade unifying the boughs
         domeSpecs.push({
@@ -446,7 +454,12 @@ export class WeepingWillowGrove {
             isOuter: false,
         });
 
-        // Build each sculpted cascade dome + outer 3D hanging willow lock ribbons
+        // Batch all sculpted cascade domes into 1 mesh (preserving winterFoliage)
+        // and all outer 3D hanging willow lock ribbons into 1 GPU-swaying mesh!
+        const domeParts: MergePartSpec[] = [];
+        const lockParts: MergePartSpec[] = [];
+        const tmpObj = new THREE.Object3D();
+
         domeSpecs.forEach((ds, dIdx) => {
             const domeGeo = createCascadeDomeGeometry(
                 ds.r,
@@ -454,15 +467,11 @@ export class WeepingWillowGrove {
                 ds.isOuter ? 6 : 7,
                 seed * 2.1 + dIdx * 1.7,
             );
-            this.uniqueGeos.push(domeGeo);
-
-            const domeMesh = new THREE.Mesh(domeGeo, assets.domeMat);
-            domeMesh.userData.winterFoliage = true;
-            domeMesh.position.set(ds.x, ds.y, ds.z);
-            domeMesh.castShadow = true;
-            domeMesh.receiveShadow = true;
-            domeMesh.customDepthMaterial = assets.domeDepthMat;
-            tree.add(domeMesh);
+            domeParts.push({
+                geo: domeGeo,
+                matrix: new THREE.Matrix4().makeTranslation(ds.x, ds.y, ds.z),
+                disposeSource: true,
+            });
 
             const lockCount = ds.isOuter ? (fullness < 0.85 ? 2 : 3) : 4;
             for (let l = 0; l < lockCount; l++) {
@@ -476,36 +485,42 @@ export class WeepingWillowGrove {
                 const lz = ds.z + Math.sin(lAng) * attachR;
                 const ly = ds.y + (ds.isOuter ? 0.06 : 0.12);
 
-                const pivot = new THREE.Group();
-                pivot.position.set(lx, ly, lz);
-                pivot.rotation.y = Math.atan2(Math.cos(lAng), Math.sin(lAng));
-
-                const lockGeo = assets.lockGeos[(dIdx + l) % assets.lockGeos.length]!;
-                const lockMesh = new THREE.Mesh(lockGeo, assets.lockMat);
+                const baseRotX = -0.05;
+                const baseRotZ = Math.sin(l * 2.1 + seed) * 0.04;
                 const sc =
                     ((ds.isOuter ? 0.84 : 0.78) + ((l * 13 + dIdx * 7) % 5) * 0.04) *
                     (0.86 + 0.14 * fullness);
-                lockMesh.scale.set(sc, sc * (0.94 + (l % 2) * 0.1), sc);
-                lockMesh.castShadow = true;
-                lockMesh.receiveShadow = true;
-                lockMesh.customDepthMaterial = assets.lockDepthMat;
-                pivot.add(lockMesh);
 
-                const baseRotX = -0.05;
-                const baseRotZ = Math.sin(l * 2.1 + seed) * 0.04;
-                pivot.rotation.x = baseRotX;
-                pivot.rotation.z = baseRotZ;
+                tmpObj.position.set(lx, ly, lz);
+                tmpObj.rotation.set(baseRotX, Math.atan2(Math.cos(lAng), Math.sin(lAng)), baseRotZ);
+                tmpObj.scale.set(sc, sc * (0.94 + (l % 2) * 0.1), sc);
+                tmpObj.updateMatrix();
 
-                tree.add(pivot);
-                this.tendrils.push({
-                    pivot,
-                    baseRotX,
-                    baseRotZ,
-                    phase: seed * 1.9 + dIdx * 1.1 + l * 0.7,
-                    amp: 0.055 + (l % 3) * 0.018,
+                const lockGeo = assets.lockGeos[(dIdx + l) % assets.lockGeos.length]!;
+                lockParts.push({
+                    geo: lockGeo,
+                    matrix: tmpObj.matrix.clone(),
+                    disposeSource: false,
                 });
             }
         });
+
+        const mergedDomeGeo = mergeGeometryParts(domeParts);
+        this.uniqueGeos.push(mergedDomeGeo);
+        const domeMesh = new THREE.Mesh(mergedDomeGeo, assets.domeMat);
+        domeMesh.userData.winterFoliage = true;
+        domeMesh.castShadow = true;
+        domeMesh.receiveShadow = true;
+        domeMesh.customDepthMaterial = assets.domeDepthMat;
+        tree.add(domeMesh);
+
+        const mergedLockGeo = mergeGeometryParts(lockParts);
+        this.uniqueGeos.push(mergedLockGeo);
+        const lockMesh = new THREE.Mesh(mergedLockGeo, assets.lockMat);
+        lockMesh.castShadow = true;
+        lockMesh.receiveShadow = true;
+        lockMesh.customDepthMaterial = assets.lockDepthMat;
+        tree.add(lockMesh);
 
         this.group.add(tree);
         this.colliders.push({ x, z, r: 0.62 * scale });
@@ -513,11 +528,6 @@ export class WeepingWillowGrove {
 
     public update(elapsedTime: number): void {
         willowWindUniform.uTime.value = elapsedTime;
-        for (let i = 0; i < this.tendrils.length; i++) {
-            const wt = this.tendrils[i]!;
-            wt.pivot.rotation.z = wt.baseRotZ + Math.sin(elapsedTime * 1.45 + wt.phase) * wt.amp;
-            wt.pivot.rotation.x = wt.baseRotX + Math.cos(elapsedTime * 1.15 + wt.phase) * wt.amp * 0.65;
-        }
     }
 
     public dispose(): void {

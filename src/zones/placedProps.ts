@@ -898,6 +898,208 @@ const FLOWER_PALETTES: Record<string, readonly number[]> = {
     Cool: [0xc7d9ee, 0xd8e8f5, 0xd4c8f0, 0xf7f2e4],
 };
 
+const scratchEuler = new THREE.Euler();
+
+function bakePlacedPropPart(
+    raw: THREE.BufferGeometry,
+    colorHex: number,
+    matrix: THREE.Matrix4,
+    disposeSource: boolean,
+): MergePartSpec {
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    if (disposeSource) raw.dispose();
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const c = new THREE.Color(colorHex);
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return { geo: g, matrix: matrix.clone(), disposeSource: true };
+}
+
+let sharedStarfishMat: THREE.MeshStandardMaterial | null = null;
+const sharedStarfishGeos = new Map<string, THREE.BufferGeometry>();
+
+function getSharedStarfishAssets(variantKey: string, bodyHex: number): {
+    geo: THREE.BufferGeometry;
+    mat: THREE.MeshStandardMaterial;
+} {
+    if (!sharedStarfishMat) {
+        sharedStarfishMat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.78,
+            flatShading: true,
+        });
+    }
+    let geo = sharedStarfishGeos.get(variantKey);
+    if (!geo) {
+        const parts: MergePartSpec[] = [];
+        const tmpObj = new THREE.Object3D();
+
+        const centerGeo = new THREE.SphereGeometry(0.085, 8, 6);
+        centerGeo.scale(1, 0.42, 1);
+        tmpObj.position.set(0, 0.028, 0);
+        tmpObj.rotation.set(0, 0, 0);
+        tmpObj.scale.set(1, 1, 1);
+        tmpObj.updateMatrix();
+        parts.push(bakePlacedPropPart(centerGeo, bodyHex, tmpObj.matrix, true));
+
+        const armGeo = new THREE.CylinderGeometry(0.004, 0.056, 0.25, 5);
+        armGeo.rotateX(Math.PI / 2);
+        armGeo.scale(1, 0.42, 1);
+        const dotGeo = new THREE.SphereGeometry(0.014, 5, 4);
+
+        for (let i = 0; i < 5; i++) {
+            const ang = (i / 5) * Math.PI * 2;
+            tmpObj.position.set(Math.sin(ang) * 0.145, 0.025, Math.cos(ang) * 0.145);
+            tmpObj.rotation.set(0, ang, 0);
+            tmpObj.scale.set(1, 1, 1);
+            tmpObj.updateMatrix();
+            parts.push(bakePlacedPropPart(armGeo, bodyHex, tmpObj.matrix, false));
+
+            tmpObj.position.set(Math.sin(ang) * 0.095, 0.052, Math.cos(ang) * 0.095);
+            tmpObj.rotation.set(0, 0, 0);
+            tmpObj.updateMatrix();
+            parts.push(bakePlacedPropPart(dotGeo, 0xf7efe4, tmpObj.matrix, false));
+        }
+        armGeo.dispose();
+        dotGeo.dispose();
+
+        geo = mergeGeometryParts(parts);
+        sharedStarfishGeos.set(variantKey, geo);
+    }
+    return { geo, mat: sharedStarfishMat };
+}
+
+let sharedSeashellMat: THREE.MeshStandardMaterial | null = null;
+const sharedSeashellGeos = new Map<string, THREE.BufferGeometry>();
+
+function getSharedSeashellAssets(style: string): {
+    geo: THREE.BufferGeometry;
+    mat: THREE.MeshStandardMaterial;
+} {
+    if (!sharedSeashellMat) {
+        sharedSeashellMat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.72,
+            flatShading: true,
+        });
+    }
+    let geo = sharedSeashellGeos.get(style);
+    if (!geo) {
+        const parts: MergePartSpec[] = [];
+        const parentObj = new THREE.Object3D();
+        const childObj = new THREE.Object3D();
+        const combined = new THREE.Matrix4();
+
+        const addSpiral = (ox: number, oz: number, rotY: number, sc: number): void => {
+            parentObj.position.set(ox, 0.045 * sc, oz);
+            parentObj.rotation.set(0, rotY, 0);
+            parentObj.scale.setScalar(sc);
+            parentObj.updateMatrix();
+
+            const coneGeo = new THREE.CylinderGeometry(0.004, 0.085, 0.28, 7);
+            coneGeo.rotateZ(-Math.PI / 2);
+            parts.push(bakePlacedPropPart(coneGeo, 0xf3e7d8, parentObj.matrix, true));
+
+            const bulbGeo = new THREE.SphereGeometry(0.082, 7, 6);
+            bulbGeo.scale(1.15, 0.85, 0.9);
+            childObj.position.set(-0.07, 0, 0);
+            childObj.rotation.set(0, 0, 0);
+            childObj.scale.set(1, 1, 1);
+            childObj.updateMatrix();
+            combined.multiplyMatrices(parentObj.matrix, childObj.matrix);
+            parts.push(bakePlacedPropPart(bulbGeo, 0xe6bfb2, combined, true));
+        };
+
+        const addScallop = (ox: number, oz: number, rotY: number, sc: number): void => {
+            const fanGeo = new THREE.CylinderGeometry(0.15, 0.04, 0.035, 7, 1, false, -0.9, 1.8);
+            fanGeo.scale(1, 1, 1.1);
+            parentObj.position.set(ox, 0.022 * sc, oz);
+            parentObj.rotation.set(0, rotY, 0);
+            parentObj.scale.setScalar(sc);
+            parentObj.updateMatrix();
+            parts.push(bakePlacedPropPart(fanGeo, 0xe6bfb2, parentObj.matrix, true));
+        };
+
+        if (style === 'Scallop') {
+            addScallop(0, 0, 0, 1.15);
+        } else if (style === 'Cluster') {
+            addSpiral(-0.14, 0.06, 0.5, 0.85);
+            addScallop(0.12, -0.04, 2.2, 0.9);
+            addSpiral(0.04, 0.16, -1.1, 0.65);
+        } else {
+            addSpiral(0, 0, 0, 1.1);
+        }
+
+        geo = mergeGeometryParts(parts);
+        sharedSeashellGeos.set(style, geo);
+    }
+    return { geo, mat: sharedSeashellMat };
+}
+
+let sharedReedMat: THREE.MeshStandardMaterial | null = null;
+function getSharedReedMaterial(): THREE.MeshStandardMaterial {
+    if (!sharedReedMat) {
+        sharedReedMat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.9,
+        });
+    }
+    return sharedReedMat;
+}
+
+let sharedLilyPadMat: THREE.MeshStandardMaterial | null = null;
+let sharedLilyPetalMat: THREE.MeshStandardMaterial | null = null;
+let sharedLilyPadGeo: THREE.BufferGeometry | null = null;
+let sharedLilyBlossomGeo: THREE.BufferGeometry | null = null;
+
+function getSharedLilyPadAssets(): {
+    padGeo: THREE.BufferGeometry;
+    padMat: THREE.MeshStandardMaterial;
+    blossomGeo: THREE.BufferGeometry;
+    petalMat: THREE.MeshStandardMaterial;
+} {
+    if (!sharedLilyPadMat) {
+        sharedLilyPadMat = new THREE.MeshStandardMaterial({ color: 0x5c8a56, roughness: 0.72 });
+    }
+    if (!sharedLilyPetalMat) {
+        sharedLilyPetalMat = new THREE.MeshStandardMaterial({
+            color: 0xf7d6dc,
+            emissive: 0xe8a5b5,
+            emissiveIntensity: 0.18,
+            roughness: 0.6,
+        });
+    }
+    if (!sharedLilyPadGeo) {
+        sharedLilyPadGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.025, 16, 1, false, 0.25, Math.PI * 1.85);
+    }
+    if (!sharedLilyBlossomGeo) {
+        const petalGeo = new THREE.CylinderGeometry(0.004, 0.065, 0.14, 5);
+        const parts: MergePartSpec[] = [];
+        const tmpObj = new THREE.Object3D();
+        for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            tmpObj.position.set(Math.cos(a) * 0.06, 0.06, Math.sin(a) * 0.06);
+            tmpObj.rotation.set(Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55);
+            tmpObj.scale.set(1, 1, 1);
+            tmpObj.updateMatrix();
+            parts.push({ geo: petalGeo, matrix: tmpObj.matrix.clone(), disposeSource: false });
+        }
+        sharedLilyBlossomGeo = mergeGeometryParts(parts);
+        petalGeo.dispose();
+    }
+    return {
+        padGeo: sharedLilyPadGeo,
+        padMat: sharedLilyPadMat,
+        blossomGeo: sharedLilyBlossomGeo,
+        petalMat: sharedLilyPetalMat,
+    };
+}
+
 function makeSimpleProp(build: (g: THREE.Group, geos: THREE.BufferGeometry[], mats: THREE.Material[]) => void) {
     const group = new THREE.Group();
     const geos: THREE.BufferGeometry[] = [];
@@ -1072,43 +1274,15 @@ export function createPlacedProp(
                 Ochre: 0xdfa458,
                 Blush: 0xe6a4a4,
             };
-            const built = makeSimpleProp((g, geos, mats) => {
-                const bodyMat = new THREE.MeshStandardMaterial({
-                    color: colorMap[variant ?? 'Coral'] ?? 0xe07a5f,
-                    roughness: 0.78,
-                    flatShading: true,
-                });
-                const dotMat = new THREE.MeshStandardMaterial({ color: 0xf7efe4, roughness: 0.85 });
-                mats.push(bodyMat, dotMat);
-
-                const centerGeo = new THREE.SphereGeometry(0.085, 8, 6);
-                centerGeo.scale(1, 0.42, 1);
-                const center = new THREE.Mesh(centerGeo, bodyMat);
-                center.position.y = 0.028;
-                center.receiveShadow = true;
-                g.add(center);
-
-                const armGeo = new THREE.ConeGeometry(0.056, 0.25, 5);
-                armGeo.rotateX(Math.PI / 2);
-                armGeo.scale(1, 0.42, 1);
-                const dotGeo = new THREE.SphereGeometry(0.014, 5, 4);
-                geos.push(centerGeo, armGeo, dotGeo);
-
-                for (let i = 0; i < 5; i++) {
-                    const ang = (i / 5) * Math.PI * 2;
-                    const arm = new THREE.Mesh(armGeo, bodyMat);
-                    arm.position.set(Math.sin(ang) * 0.145, 0.025, Math.cos(ang) * 0.145);
-                    arm.rotation.y = ang;
-                    arm.receiveShadow = true;
-                    g.add(arm);
-
-                    const dot = new THREE.Mesh(dotGeo, dotMat);
-                    dot.position.set(Math.sin(ang) * 0.095, 0.052, Math.cos(ang) * 0.095);
-                    g.add(dot);
-                }
-            });
-            object = built.group;
-            dispose = built.dispose;
+            const key = variant ?? 'Coral';
+            const { geo, mat } = getSharedStarfishAssets(key, colorMap[key] ?? 0xe07a5f);
+            const g = new THREE.Group();
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.receiveShadow = true;
+            g.add(mesh);
+            object = g;
+            // Shared cached geometry & material are kept alive across all starfish instances
+            dispose = () => {};
             break;
         }
         case 'clamshell': {
@@ -1169,53 +1343,14 @@ export function createPlacedProp(
         }
         case 'seashell': {
             const style = variant ?? 'Spiral';
-            const built = makeSimpleProp((g, geos, mats) => {
-                const creamMat = new THREE.MeshStandardMaterial({ color: 0xf3e7d8, roughness: 0.72, flatShading: true });
-                const blushMat = new THREE.MeshStandardMaterial({ color: 0xe6bfb2, roughness: 0.72, flatShading: true });
-                mats.push(creamMat, blushMat);
-
-                const addSpiral = (ox: number, oz: number, rotY: number, sc: number): void => {
-                    const sg = new THREE.Group();
-                    sg.position.set(ox, 0.045 * sc, oz);
-                    sg.rotation.y = rotY;
-                    sg.scale.setScalar(sc);
-                    const coneGeo = new THREE.ConeGeometry(0.085, 0.28, 7);
-                    coneGeo.rotateZ(-Math.PI / 2);
-                    const cone = new THREE.Mesh(coneGeo, creamMat);
-                    sg.add(cone);
-                    const bulbGeo = new THREE.SphereGeometry(0.082, 7, 6);
-                    bulbGeo.scale(1.15, 0.85, 0.9);
-                    const bulb = new THREE.Mesh(bulbGeo, blushMat);
-                    bulb.position.x = -0.07;
-                    sg.add(bulb);
-                    geos.push(coneGeo, bulbGeo);
-                    g.add(sg);
-                };
-
-                const addScallop = (ox: number, oz: number, rotY: number, sc: number): void => {
-                    const fanGeo = new THREE.CylinderGeometry(0.15, 0.04, 0.035, 7, 1, false, -0.9, 1.8);
-                    fanGeo.scale(1, 1, 1.1);
-                    const fan = new THREE.Mesh(fanGeo, blushMat);
-                    fan.position.set(ox, 0.022 * sc, oz);
-                    fan.rotation.y = rotY;
-                    fan.scale.setScalar(sc);
-                    fan.receiveShadow = true;
-                    geos.push(fanGeo);
-                    g.add(fan);
-                };
-
-                if (style === 'Scallop') {
-                    addScallop(0, 0, 0, 1.15);
-                } else if (style === 'Cluster') {
-                    addSpiral(-0.14, 0.06, 0.5, 0.85);
-                    addScallop(0.12, -0.04, 2.2, 0.9);
-                    addSpiral(0.04, 0.16, -1.1, 0.65);
-                } else {
-                    addSpiral(0, 0, 0, 1.1);
-                }
-            });
-            object = built.group;
-            dispose = built.dispose;
+            const { geo, mat } = getSharedSeashellAssets(style);
+            const g = new THREE.Group();
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.receiveShadow = true;
+            g.add(mesh);
+            object = g;
+            // Shared cached geometry & material are kept alive across all seashell instances
+            dispose = () => {};
             break;
         }
         case 'steppingStone': {
@@ -1342,40 +1477,47 @@ export function createPlacedProp(
         }
         case 'reeds': {
             const tall = variant === 'Tall';
-            const stalks: { pivot: THREE.Group; baseX: number; baseZ: number; phase: number }[] = [];
-            const built = makeSimpleProp((g, geos, mats) => {
-                const stemMat = new THREE.MeshStandardMaterial({ color: 0x6b8550, roughness: 0.88 });
-                const headMat = new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.92 });
-                mats.push(stemMat, headMat);
-                const count = tall ? 9 : 7;
-                for (let i = 0; i < count; i++) {
-                    const ang = (i / count) * Math.PI * 2 + idSeed;
-                    const rad = 0.08 + (i % 3) * 0.11;
-                    const h = (tall ? 1.15 : 0.78) + (i % 3) * 0.16;
-                    const pivot = new THREE.Group();
-                    pivot.position.set(Math.cos(ang) * rad, 0, Math.sin(ang) * rad);
-                    const baseX = Math.sin(ang) * 0.1;
-                    const baseZ = Math.cos(ang) * 0.1;
-                    pivot.rotation.set(baseX, 0, baseZ);
+            const parts: MergePartSpec[] = [];
+            const pivotObj = new THREE.Object3D();
+            const childObj = new THREE.Object3D();
+            const combined = new THREE.Matrix4();
+            const count = tall ? 9 : 7;
 
-                    const sGeo = new THREE.CylinderGeometry(0.012, 0.022, h, 5);
-                    const stem = new THREE.Mesh(sGeo, stemMat);
-                    stem.position.y = h * 0.5;
-                    pivot.add(stem);
-                    geos.push(sGeo);
+            for (let i = 0; i < count; i++) {
+                const ang = (i / count) * Math.PI * 2 + idSeed;
+                const rad = 0.08 + (i % 3) * 0.11;
+                const h = (tall ? 1.15 : 0.78) + (i % 3) * 0.16;
+                const baseX = Math.sin(ang) * 0.1;
+                const baseZ = Math.cos(ang) * 0.1;
 
-                    if (i % 2 === 0) {
-                        const cGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.18, 6);
-                        const head = new THREE.Mesh(cGeo, headMat);
-                        head.position.y = h * 0.88;
-                        pivot.add(head);
-                        geos.push(cGeo);
-                    }
-                    g.add(pivot);
-                    stalks.push({ pivot, baseX, baseZ, phase: idSeed * 1.7 + i * 0.9 });
+                pivotObj.position.set(Math.cos(ang) * rad, 0, Math.sin(ang) * rad);
+                pivotObj.rotation.set(baseX, 0, baseZ);
+                pivotObj.scale.set(1, 1, 1);
+                pivotObj.updateMatrix();
+
+                const sGeo = new THREE.CylinderGeometry(0.012, 0.022, h, 5);
+                childObj.position.set(0, h * 0.5, 0);
+                childObj.rotation.set(0, 0, 0);
+                childObj.scale.set(1, 1, 1);
+                childObj.updateMatrix();
+                combined.multiplyMatrices(pivotObj.matrix, childObj.matrix);
+                parts.push(bakePlacedPropPart(sGeo, 0x6b8550, combined, true));
+
+                if (i % 2 === 0) {
+                    const cGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.18, 6);
+                    childObj.position.set(0, h * 0.88, 0);
+                    childObj.updateMatrix();
+                    combined.multiplyMatrices(pivotObj.matrix, childObj.matrix);
+                    parts.push(bakePlacedPropPart(cGeo, 0x6b4c35, combined, true));
                 }
-            });
-            object = built.group;
+            }
+
+            const reedGeo = mergeGeometryParts(parts);
+            const g = new THREE.Group();
+            const reedMesh = new THREE.Mesh(reedGeo, getSharedReedMaterial());
+            g.add(reedMesh);
+            object = g;
+            const swayPhase = idSeed * 1.7;
             let bendX = 0;
             let bendZ = 0;
             update = (dt, t, _tide, _cfg, playerPos) => {
@@ -1392,45 +1534,24 @@ export function createPlacedProp(
                 const lerp = Math.min(1, dt * 7);
                 bendX = THREE.MathUtils.lerp(bendX, targetX, lerp);
                 bendZ = THREE.MathUtils.lerp(bendZ, targetZ, lerp);
-                for (const s of stalks) {
-                    const sway = Math.sin(t * 1.65 + s.phase) * 0.075;
-                    s.pivot.rotation.x = s.baseX + sway + bendX;
-                    s.pivot.rotation.z = s.baseZ + sway * 0.6 + bendZ;
-                }
+                const sway = Math.sin(t * 1.65 + swayPhase) * 0.068;
+                reedMesh.rotation.x = sway + bendX;
+                reedMesh.rotation.z = sway * 0.6 + bendZ;
             };
-            dispose = built.dispose;
+            dispose = () => reedGeo.dispose();
             break;
         }
         case 'lilyPad': {
             const hasBlossom = variant !== 'Plain';
-            const built = makeSimpleProp((g, geos, mats) => {
-                const padMat = new THREE.MeshStandardMaterial({ color: 0x5c8a56, roughness: 0.72 });
-                mats.push(padMat);
-                const padGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.025, 16, 1, false, 0.25, Math.PI * 1.85);
-                const pad = new THREE.Mesh(padGeo, padMat);
-                pad.receiveShadow = true;
-                g.add(pad);
-                geos.push(padGeo);
-                if (hasBlossom) {
-                    const petalMat = new THREE.MeshStandardMaterial({
-                        color: 0xf7d6dc,
-                        emissive: 0xe8a5b5,
-                        emissiveIntensity: 0.18,
-                        roughness: 0.6,
-                    });
-                    mats.push(petalMat);
-                    const petalGeo = new THREE.ConeGeometry(0.065, 0.14, 5);
-                    for (let i = 0; i < 6; i++) {
-                        const a = (i / 6) * Math.PI * 2;
-                        const p = new THREE.Mesh(petalGeo, petalMat);
-                        p.position.set(Math.cos(a) * 0.06, 0.06, Math.sin(a) * 0.06);
-                        p.rotation.set(Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55);
-                        g.add(p);
-                    }
-                    geos.push(petalGeo);
-                }
-            });
-            object = built.group;
+            const { padGeo, padMat, blossomGeo, petalMat } = getSharedLilyPadAssets();
+            const g = new THREE.Group();
+            const pad = new THREE.Mesh(padGeo, padMat);
+            pad.receiveShadow = true;
+            g.add(pad);
+            if (hasBlossom) {
+                g.add(new THREE.Mesh(blossomGeo, petalMat));
+            }
+            object = g;
             defaultY = surfaceY + 0.02;
             let dip = 0;
             let rippleCooldown = 0;
@@ -1448,7 +1569,8 @@ export function createPlacedProp(
                 object.rotation.x = Math.sin(t * 1.1 + idSeed) * 0.04;
                 object.rotation.z = Math.cos(t * 0.9 + idSeed) * 0.04;
             };
-            dispose = built.dispose;
+            // Shared cached geometries & materials are kept alive across all lily pad instances
+            dispose = () => {};
             break;
         }
         case 'mooringPost': {
@@ -1911,7 +2033,7 @@ export function createPlacedProp(
             const localPlayer = new THREE.Vector3();
             update = (dt, t, tideY, _cfg, playerPos) => {
                 const s = spec.scale ?? 1;
-                const yaw = new THREE.Euler().setFromQuaternion(object.quaternion, 'YXZ').y;
+                const yaw = scratchEuler.setFromQuaternion(object.quaternion, 'YXZ').y;
                 const loc = worldToLocalXZ(x, z, yaw, s, playerPos.x, playerPos.z);
                 localPlayer.set(loc.x, playerPos.y, loc.z);
                 minnows.update(dt, t, tideY, localPlayer);

@@ -507,9 +507,10 @@ export class ChristmasSpectacle {
         this.mainLight.position.set(0, options.kind === 'winterStarAurora' ? 5.5 : 3.2, 0);
         this.group.add(this.mainLight);
 
-        // Start visuals hidden while dormant at opacity 0 (mainLight stays visible = true)
-        this.setVisualsVisible(false);
-        this.dormantCleared = true;
+        // Keep visuals visible = true at construction (with opacity = 0 and zero-scale instance matrices)
+        // so renderer.compile() during zone load pre-warms all aurora & spectacle shaders with zero
+        // first-wake stutter. The first dormant update() call hides non-light visuals for zero daytime cost.
+        this.dormantCleared = false;
     }
 
     private buildHeroForKind(kind: ChristmasSpectacleKind): void {

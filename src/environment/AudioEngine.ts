@@ -127,6 +127,8 @@ export class AudioEngine {
     private readonly activeVoiceEnds: number[] = [];
     private readonly ukuleleVoices: ActiveUkuleleVoice[] = [];
     private paramSyncCooldown = 0;
+    private muteGen = 0;
+    private suspendTimer: ReturnType<typeof setTimeout> | null = null;
 
     public get isStarted(): boolean {
         return this.started;
@@ -140,8 +142,38 @@ export class AudioEngine {
 
     public setEnabled(enabled: boolean): void {
         this.enabled = enabled;
-        if (enabled && this.ctx?.state === 'suspended') {
-            void this.ctx.resume();
+        this.muteGen++;
+        const gen = this.muteGen;
+        if (this.suspendTimer !== null) {
+            clearTimeout(this.suspendTimer);
+            this.suspendTimer = null;
+        }
+        const ctx = this.ctx;
+        const master = this.master;
+        if (!ctx) return;
+
+        if (enabled) {
+            if (ctx.state === 'suspended') {
+                void ctx.resume().catch(() => {});
+            }
+            if (master) {
+                const now = ctx.currentTime;
+                master.gain.cancelScheduledValues(now);
+                master.gain.setTargetAtTime(0.62, now, 0.045);
+            }
+        } else {
+            if (master) {
+                const now = ctx.currentTime;
+                master.gain.cancelScheduledValues(now);
+                master.gain.setTargetAtTime(0.0, now, 0.03);
+            }
+            this.suspendTimer = setTimeout(() => {
+                this.suspendTimer = null;
+                if (this.muteGen !== gen || this.enabled || !this.ctx) return;
+                if (this.ctx.state === 'running') {
+                    void this.ctx.suspend().catch(() => {});
+                }
+            }, 120);
         }
     }
 
@@ -431,6 +463,9 @@ export class AudioEngine {
             this.gains = { waves: waveGain, breeze: breezeGain, rain: rainGain, lanternCrackle };
             this.started = true;
             this.applyBusTargets(0.02);
+            if (!this.enabled && ctx.state === 'running') {
+                void ctx.suspend().catch(() => {});
+            }
         } catch {
             // Stay silent gracefully when AudioContext is blocked
         }
@@ -447,6 +482,7 @@ export class AudioEngine {
             this.listener = listener;
         }
         if (!this.started || !this.ctx || !this.master || !this.gains || !this.buses) return;
+        if (!this.enabled) return;
         const now = this.ctx.currentTime;
 
         const profile = AMBIENCE_PROFILES[timeMode];
@@ -458,8 +494,7 @@ export class AudioEngine {
         this.paramSyncCooldown -= dt;
         if (this.paramSyncCooldown <= 0) {
             this.paramSyncCooldown = 0.08;
-            const masterTarget = this.enabled ? 0.62 : 0.0;
-            this.master.gain.setTargetAtTime(masterTarget, now, 0.2);
+            this.master.gain.setTargetAtTime(0.62, now, 0.2);
 
             const tideBoost = highTide ? 1.24 : 1.0;
             const waveBedGain =
@@ -483,7 +518,7 @@ export class AudioEngine {
 
             // Nearest lit stone lantern proximity fire crackle (max hearing radius = 6.5m)
             const nearest = this.listener.nearestLitLantern;
-            if (this.enabled && nearest && nearest.distSq < 42.25) {
+            if (nearest && nearest.distSq < 42.25) {
                 const dist = Math.sqrt(nearest.distSq);
                 const falloff = Math.pow(Math.max(0, 1 - dist / 6.5), 1.65);
                 const pan = this.computePan(nearest.x, nearest.z);
@@ -493,8 +528,6 @@ export class AudioEngine {
                 this.gains.lanternCrackle.gain.setTargetAtTime(0.0, now, 0.18);
             }
         }
-
-        if (!this.enabled) return;
 
         // Organic rolling ocean wave swells & foamy surf crests
         if (this.mix.waves > 0.04) {
@@ -569,6 +602,7 @@ export class AudioEngine {
         const panner = ctx.createStereoPanner();
         panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
         panner.connect(this.buses.ambience);
+        const track = this.createCleanupGroup([panner]);
 
         // 1. Warm rolling ocean swell body ("woosh" roll)
         const swellSrc = ctx.createBufferSource();
@@ -592,6 +626,7 @@ export class AudioEngine {
         swellSrc.connect(swellFilter);
         swellFilter.connect(swellGain);
         swellGain.connect(panner);
+        track(swellSrc, [swellSrc, swellFilter, swellGain]);
         swellSrc.start(now, Math.random() * 2.5, totalT + 0.06);
 
         // 2. Soft surf wash crest (pink noise mid-band for warm ocean wash without harsh static hiss)
@@ -621,6 +656,7 @@ export class AudioEngine {
         foamSrc.connect(foamFilter);
         foamFilter.connect(foamGain);
         foamGain.connect(panner);
+        track(foamSrc, [foamSrc, foamFilter, foamGain]);
         foamSrc.start(foamStart, Math.random() * 2.5, foamDur + 0.06);
     }
 
@@ -637,6 +673,7 @@ export class AudioEngine {
         const panner = ctx.createStereoPanner();
         panner.pan.value = Math.max(-0.9, Math.min(0.9, pan));
         panner.connect(this.buses.ambience);
+        const track = this.createCleanupGroup([panner]);
 
         const dur = 0.48 + Math.random() * 0.38;
         const rise = dur * 0.36;
@@ -664,6 +701,7 @@ export class AudioEngine {
         src.connect(filter);
         filter.connect(gain);
         gain.connect(panner);
+        track(src, [src, filter, gain]);
         src.start(now, Math.random() * 2.5, dur + 0.04);
 
         // Subtle watery rock-slosh resonance (skipped on low audio quality)
@@ -682,6 +720,7 @@ export class AudioEngine {
 
             osc.connect(oscGain);
             oscGain.connect(panner);
+            track(osc, [osc, oscGain]);
             osc.start(now);
             osc.stop(now + 0.26);
         }
@@ -697,7 +736,9 @@ export class AudioEngine {
         const ctx = this.ctx;
         const now = ctx.currentTime;
         const pitchVar = 0.94 + Math.random() * 0.12;
-        const out = this.createSpatialSend(this.buses.sfx, x, z, 22, 0.22);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 22, 0.22, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         // 1. Sub-membrane "bw-" thump & upward elastic scoop -> "-oppp" settle wobble
         const bodyOsc = ctx.createOscillator();
@@ -738,6 +779,8 @@ export class AudioEngine {
         bodyFilter.connect(bodyGain);
         bodyGain.connect(out);
 
+        track(bodyOsc, [bodyOsc, bodyFilter, bodyGain]);
+        track(wobbleLfo, [wobbleLfo, wobbleDepth]);
         bodyOsc.start(now);
         wobbleLfo.start(now);
         bodyOsc.stop(now + 0.46);
@@ -757,6 +800,7 @@ export class AudioEngine {
 
         subOsc.connect(subGain);
         subGain.connect(out);
+        track(subOsc, [subOsc, subGain]);
         subOsc.start(now);
         subOsc.stop(now + 0.38);
 
@@ -778,6 +822,7 @@ export class AudioEngine {
             wet.connect(wetFilter);
             wetFilter.connect(wetGain);
             wetGain.connect(out);
+            track(wet, [wet, wetFilter, wetGain]);
             wet.start(now, Math.random() * 0.6, 0.22);
         }
 
@@ -791,7 +836,9 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.sfx, x, z, 20, 0.18);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 20, 0.18, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         if (lit) {
             // 1. Soft stone-spark click
@@ -809,6 +856,7 @@ export class AudioEngine {
                 spark.connect(sparkFilter);
                 sparkFilter.connect(sparkGain);
                 sparkGain.connect(out);
+                track(spark, [spark, sparkFilter, sparkGain]);
                 spark.start(now, Math.random() * 0.5, 0.04);
             }
 
@@ -831,11 +879,12 @@ export class AudioEngine {
                 flame.connect(flameFilter);
                 flameFilter.connect(flameGain);
                 flameGain.connect(out);
+                track(flame, [flame, flameFilter, flameGain]);
                 flame.start(now + 0.01, Math.random() * 2.0, 0.58);
             }
 
             // 3. Settling ember pops
-            this.spawnEmberPops(out, now + 0.11, 4, 0.095);
+            this.spawnEmberPops(out, now + 0.11, 4, 0.095, track);
             this.trackOneShot(0.65);
         } else {
             // Extinguishing: soft airy puff + brief ember hiss + dying ember tick
@@ -855,6 +904,7 @@ export class AudioEngine {
                 puff.connect(puffFilter);
                 puffFilter.connect(puffGain);
                 puffGain.connect(out);
+                track(puff, [puff, puffFilter, puffGain]);
                 puff.start(now, Math.random() * 2.0, 0.34);
             }
 
@@ -871,10 +921,11 @@ export class AudioEngine {
                 hiss.connect(hissFilter);
                 hissFilter.connect(hissGain);
                 hissGain.connect(out);
+                track(hiss, [hiss, hissFilter, hissGain]);
                 hiss.start(now + 0.02, Math.random() * 0.6, 0.26);
             }
 
-            this.spawnEmberPops(out, now + 0.08, 2, 0.05);
+            this.spawnEmberPops(out, now + 0.08, 2, 0.05, track);
             this.trackOneShot(0.36);
         }
     }
@@ -884,7 +935,9 @@ export class AudioEngine {
         const ctx = this.ctx;
         const scale = [587.33, 659.25, 783.99, 880.0, 987.77, 1174.66, 1318.51];
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.35);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.35, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         for (let i = 0; i < count; i++) {
             const start = now + i * (0.14 + Math.random() * 0.12);
@@ -909,6 +962,8 @@ export class AudioEngine {
             overGain.connect(gain);
             gain.connect(out);
 
+            track(osc, [osc, gain]);
+            track(overtone, [overtone, overGain]);
             osc.start(start);
             overtone.start(start);
             osc.stop(start + 2.4);
@@ -923,7 +978,9 @@ export class AudioEngine {
         const now = ctx.currentTime;
         const jitter = 0.93 + Math.random() * 0.14;
         const p = pitchMult * jitter;
-        const out = this.createSpatialSend(this.buses.sfx, x, z, 22, 0.16);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 22, 0.16, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         // Resonant bubble pitch chirp
         const osc = ctx.createOscillator();
@@ -936,6 +993,7 @@ export class AudioEngine {
         g.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
         osc.connect(g);
         g.connect(out);
+        track(osc, [osc, g]);
         osc.start(now);
         osc.stop(now + 0.19);
 
@@ -955,6 +1013,7 @@ export class AudioEngine {
             splash.connect(filter);
             filter.connect(sg);
             sg.connect(out);
+            track(splash, [splash, filter, sg]);
             splash.start(now, Math.random() * 0.8, 0.13);
         }
 
@@ -1012,6 +1071,7 @@ export class AudioEngine {
 
         thud.connect(thudGain);
         thudGain.connect(out);
+        this.cleanupOnEnded(thud, [thud, thudGain]);
         thud.start(now);
         thud.stop(now + 0.085);
 
@@ -1055,6 +1115,7 @@ export class AudioEngine {
             grit.connect(filter);
             filter.connect(g);
             g.connect(out);
+            this.cleanupOnEnded(grit, [grit, filter, g]);
             grit.start(now, Math.random() * 2.5, 0.11);
         }
 
@@ -1066,7 +1127,9 @@ export class AudioEngine {
         const ctx = this.ctx;
         const now = ctx.currentTime;
         const base = 1850 + Math.random() * 550;
-        const out = this.createSpatialSend(this.buses.ambience, x, z, 32, 0.35);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.ambience, x, z, 32, 0.35, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         [0, 0.16].forEach((offset, i) => {
             const t = now + offset;
@@ -1080,6 +1143,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 0.16);
         });
@@ -1090,7 +1154,9 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.ambience, x, z, 28, 0.25);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.ambience, x, z, 28, 0.25, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         for (let i = 0; i < 3; i++) {
             const t = now + i * 0.075;
@@ -1103,6 +1169,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 0.065);
         }
@@ -1115,7 +1182,9 @@ export class AudioEngine {
         const ctx = this.ctx;
         const notes = [587.33, 783.99, 987.77, 1174.66];
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, undefined, undefined, 30, 0.42);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, undefined, undefined, 30, 0.42, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         notes.forEach((f, idx) => {
             const t = now + idx * 0.11;
@@ -1128,6 +1197,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 1.65);
         });
@@ -1140,7 +1210,9 @@ export class AudioEngine {
         const ctx = this.ctx;
         const notes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51];
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, x, z, 32, 0.55);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 32, 0.55, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         notes.forEach((f, idx) => {
             const t = now + idx * 0.16;
@@ -1166,6 +1238,8 @@ export class AudioEngine {
             overtone.connect(og);
             og.connect(out);
 
+            track(osc, [osc, g]);
+            track(overtone, [overtone, og]);
             osc.start(t);
             osc.stop(t + 2.15);
             overtone.start(t);
@@ -1182,7 +1256,9 @@ export class AudioEngine {
             ? [783.99, 1046.5, 1318.51, 1567.98]
             : [1567.98, 1318.51, 1174.66, 987.77, 1318.51];
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.48);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.48, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         notes.forEach((f, idx) => {
             const t = now + idx * (collected ? 0.075 : 0.12);
@@ -1195,6 +1271,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + (collected ? 1.4 : 1.15));
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 1.5);
         });
@@ -1206,7 +1283,9 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, x, z, 22, 0.35);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 22, 0.35, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
         const freqs = [1174.66, 1760.0];
         freqs.forEach((f, i) => {
             const t = now + i * 0.038;
@@ -1219,6 +1298,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 0.45);
         });
@@ -1235,7 +1315,9 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, x, z, 24, 0.48);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 24, 0.48, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         [293.66, 440.0, 587.33].forEach((freq, idx) => {
             const t = now + idx * 0.09;
@@ -1248,6 +1330,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + 1.75);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 1.8);
         });
@@ -1259,8 +1342,10 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const sfxOut = this.createSpatialSend(this.buses.sfx, x, z, 28, 0.42);
-        const chimeOut = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.52);
+        const spatialNodes: AudioNode[] = [];
+        const sfxOut = this.createSpatialSend(this.buses.sfx, x, z, 28, 0.42, spatialNodes);
+        const chimeOut = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.52, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         if (this.pinkBuf) {
             const breeze = ctx.createBufferSource();
@@ -1278,6 +1363,7 @@ export class AudioEngine {
             breeze.connect(bp);
             bp.connect(g);
             g.connect(sfxOut);
+            track(breeze, [breeze, bp, g]);
             breeze.start(now, Math.random() * 1.5, 1.55);
         }
 
@@ -1300,6 +1386,8 @@ export class AudioEngine {
             harm.connect(harmGain);
             harmGain.connect(g);
             g.connect(chimeOut);
+            track(osc, [osc, g]);
+            track(harm, [harm, harmGain]);
             osc.start(t);
             harm.start(t);
             osc.stop(t + 1.3);
@@ -1313,7 +1401,9 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.48);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.48, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
         const partials = [2349.32, 2959.96, 3729.31, 4698.64];
 
         for (let shake = 0; shake < 3; shake++) {
@@ -1329,6 +1419,7 @@ export class AudioEngine {
                 g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
                 osc.connect(g);
                 g.connect(out);
+                track(osc, [osc, g]);
                 osc.start(t);
                 osc.stop(t + 0.36);
             }
@@ -1345,6 +1436,7 @@ export class AudioEngine {
                 shimmer.connect(hp);
                 hp.connect(sg);
                 sg.connect(out);
+                track(shimmer, [shimmer, hp, sg]);
                 shimmer.start(t, Math.random() * 0.4, 0.13);
             }
         }
@@ -1356,7 +1448,9 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, x, z, 34, 0.56);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 34, 0.56, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         // Deep resonant temple bell / singing-bowl fundamental (D3 + D4)
         [146.83, 293.66].forEach((freq, idx) => {
@@ -1369,6 +1463,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, now + 2.8);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(now);
             osc.stop(now + 2.85);
         });
@@ -1385,6 +1480,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 2.25);
         });
@@ -1404,6 +1500,7 @@ export class AudioEngine {
             bloom.connect(bp);
             bp.connect(bg);
             bg.connect(out);
+            track(bloom, [bloom, bp, bg]);
             bloom.start(now, Math.random() * 1.2, 1.5);
         }
         this.trackOneShot(2.9);
@@ -1414,7 +1511,9 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.45);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.45, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         [880.0, 783.99, 587.33].forEach((freq, idx) => {
             const t = now + idx * 0.14;
@@ -1427,6 +1526,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 1.35);
         });
@@ -1446,6 +1546,7 @@ export class AudioEngine {
             fadeBreeze.connect(bp);
             bp.connect(bg);
             bg.connect(out);
+            track(fadeBreeze, [fadeBreeze, bp, bg]);
             fadeBreeze.start(now, Math.random() * 1.2, 1.3);
         }
         this.trackOneShot(1.5);
@@ -1456,7 +1557,9 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.sfx, x, z, 24, 0.35);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 24, 0.35, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         [392.0, 261.63].forEach((freq, idx) => {
             const t = now + idx * 0.12;
@@ -1470,6 +1573,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 0.9);
         });
@@ -1481,7 +1585,9 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.45);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 28, 0.45, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         [659.25, 880.0, 1174.66].forEach((freq, idx) => {
             const t = now + idx * 0.075;
@@ -1494,6 +1600,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 1.0);
         });
@@ -1505,7 +1612,9 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, x, z, 24, 0.4);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 24, 0.4, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         [587.33, 880.0, 1318.51].forEach((freq, idx) => {
             const t = now + idx * 0.065;
@@ -1518,6 +1627,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 0.9);
         });
@@ -1529,7 +1639,9 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const out = this.createSpatialSend(this.buses.chimes, x, z, 34, 0.56);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.chimes, x, z, 34, 0.56, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         // Fundamental (G3 = 196 Hz) + bronze bell inharmonic partials
         const partials: ReadonlyArray<readonly [number, number, number]> = [
@@ -1549,6 +1661,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, now + decay);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(now);
             osc.stop(now + decay + 0.05);
         }
@@ -1567,6 +1680,7 @@ export class AudioEngine {
             strike.connect(bp);
             bp.connect(sg);
             sg.connect(out);
+            track(strike, [strike, bp, sg]);
             strike.start(now, Math.random() * 1.2, 0.1);
         }
         this.trackOneShot(3.2);
@@ -1578,7 +1692,9 @@ export class AudioEngine {
         const ctx = this.ctx;
         const now = ctx.currentTime;
         const pitchVar = 0.95 + Math.random() * 0.1;
-        const out = this.createSpatialSend(this.buses.sfx, x, z, 24, 0.34);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 24, 0.34, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         const body = ctx.createOscillator();
         const bodyFilter = ctx.createBiquadFilter();
@@ -1599,6 +1715,7 @@ export class AudioEngine {
         body.connect(bodyFilter);
         bodyFilter.connect(bodyGain);
         bodyGain.connect(out);
+        track(body, [body, bodyFilter, bodyGain]);
         body.start(now);
         body.stop(now + 0.34);
 
@@ -1617,6 +1734,7 @@ export class AudioEngine {
             rush.connect(hp);
             hp.connect(rg);
             rg.connect(out);
+            track(rush, [rush, hp, rg]);
             rush.start(now, Math.random() * 1.4, 0.36);
         }
         this.trackOneShot(0.45);
@@ -1644,6 +1762,7 @@ export class AudioEngine {
             wash.connect(lp);
             lp.connect(wg);
             wg.connect(out);
+            this.cleanupOnEnded(wash, [wash, lp, wg]);
             wash.start(now, Math.random() * 1.0, 2.7);
         }
 
@@ -1657,6 +1776,7 @@ export class AudioEngine {
         sg.gain.exponentialRampToValueAtTime(0.0001, now + 2.35);
         sub.connect(sg);
         sg.connect(out);
+        this.cleanupOnEnded(sub, [sub, sg]);
         sub.start(now);
         sub.stop(now + 2.4);
         this.trackOneShot(2.75);
@@ -1667,8 +1787,10 @@ export class AudioEngine {
         if (!this.canPlayOneShot() || !this.ctx || !this.buses) return;
         const ctx = this.ctx;
         const now = ctx.currentTime;
-        const sfxOut = this.createSpatialSend(this.buses.sfx, x, z, 26, 0.34);
-        const chimeOut = this.createSpatialSend(this.buses.chimes, x, z, 26, 0.44);
+        const spatialNodes: AudioNode[] = [];
+        const sfxOut = this.createSpatialSend(this.buses.sfx, x, z, 26, 0.34, spatialNodes);
+        const chimeOut = this.createSpatialSend(this.buses.chimes, x, z, 26, 0.44, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         if (this.pinkBuf) {
             const veil = ctx.createBufferSource();
@@ -1686,6 +1808,7 @@ export class AudioEngine {
             veil.connect(bp);
             bp.connect(g);
             g.connect(sfxOut);
+            track(veil, [veil, bp, g]);
             veil.start(now, Math.random() * 1.4, 1.35);
         }
 
@@ -1700,6 +1823,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
             osc.connect(g);
             g.connect(chimeOut);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + 1.25);
         });
@@ -1714,7 +1838,9 @@ export class AudioEngine {
         const freqs = kind === 'starlight' ? [1046.5 * jitter, 1567.98 * jitter] : [783.99 * jitter, 1174.66 * jitter];
         const peak = kind === 'starlight' ? 0.075 : 0.065;
         const tail = kind === 'starlight' ? 0.9 : 0.55;
-        const out = this.createSpatialSend(this.buses.sfx, x, z, 20, 0.28);
+        const spatialNodes: AudioNode[] = [];
+        const out = this.createSpatialSend(this.buses.sfx, x, z, 20, 0.28, spatialNodes);
+        const track = this.createCleanupGroup(spatialNodes);
 
         freqs.forEach((f, idx) => {
             const t = now + idx * 0.055;
@@ -1727,6 +1853,7 @@ export class AudioEngine {
             g.gain.exponentialRampToValueAtTime(0.0001, t + tail);
             osc.connect(g);
             g.connect(out);
+            track(osc, [osc, g]);
             osc.start(t);
             osc.stop(t + tail + 0.05);
         });
@@ -1779,6 +1906,7 @@ export class AudioEngine {
         targetBus: GainNode,
         x?: number,
         z?: number,
+        ownedNodes?: AudioNode[],
     ): void {
         if (!this.ctx) return;
         if (x !== undefined && z !== undefined) {
@@ -1796,6 +1924,7 @@ export class AudioEngine {
                 env.connect(gain);
                 gain.connect(panner);
                 panner.connect(targetBus);
+                ownedNodes?.push(gain, panner);
                 return;
             }
         }
@@ -1834,11 +1963,14 @@ export class AudioEngine {
         }
         osc.frequency.setValueAtTime(freq, now);
 
+        const sharedNodes: AudioNode[] = [];
         osc.connect(pluckFilter);
         pluckFilter.connect(env);
-        this.connectInstrumentOutput(env, this.buses.instrumentIn, x, z);
+        this.connectInstrumentOutput(env, this.buses.instrumentIn, x, z, sharedNodes);
+        const track = this.createCleanupGroup(sharedNodes);
 
         const endTime = now + decay + 0.04;
+        track(osc, [osc, pluckFilter, env]);
         osc.start(now);
         osc.stop(endTime);
         this.ukuleleVoices.push({ osc, env, endTime });
@@ -1858,6 +1990,7 @@ export class AudioEngine {
             pluckNoise.connect(pFilter);
             pFilter.connect(pg);
             pg.connect(pluckFilter);
+            track(pluckNoise, [pluckNoise, pFilter, pg]);
             pluckNoise.start(now, Math.random() * 0.5, 0.024);
         }
     }
@@ -1889,10 +2022,13 @@ export class AudioEngine {
         env.gain.exponentialRampToValueAtTime(0.14, now + 0.24);
         env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
 
+        const sharedNodes: AudioNode[] = [];
         osc.connect(env);
-        this.connectInstrumentOutput(env, this.buses.ocarinaIn, x, z);
+        this.connectInstrumentOutput(env, this.buses.ocarinaIn, x, z, sharedNodes);
+        const track = this.createCleanupGroup(sharedNodes);
 
         const endTime = now + decay + 0.04;
+        track(osc, [osc, env]);
         osc.start(now);
         osc.stop(endTime);
         this.ukuleleVoices.push({ osc, env, endTime });
@@ -1912,6 +2048,7 @@ export class AudioEngine {
             breath.connect(bFilter);
             bFilter.connect(bg);
             bg.connect(env);
+            track(breath, [breath, bFilter, bg]);
             breath.start(now, Math.random() * 0.5, 0.1);
         }
     }
@@ -1961,11 +2098,15 @@ export class AudioEngine {
         env.gain.exponentialRampToValueAtTime(0.14, now + 0.34);
         env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
 
+        const sharedNodes: AudioNode[] = [];
         osc.connect(bodyFilter);
         bodyFilter.connect(env);
-        this.connectInstrumentOutput(env, this.buses.ocarinaIn, x, z);
+        this.connectInstrumentOutput(env, this.buses.ocarinaIn, x, z, sharedNodes);
+        const track = this.createCleanupGroup(sharedNodes);
 
         const endTime = now + decay + 0.05;
+        track(osc, [osc, bodyFilter, env]);
+        track(vibOsc, [vibOsc, vibGain]);
         osc.start(now);
         osc.stop(endTime);
         vibOsc.start(now);
@@ -1988,6 +2129,7 @@ export class AudioEngine {
             breath.connect(bFilter);
             bFilter.connect(bg);
             bg.connect(env);
+            track(breath, [breath, bFilter, bg]);
             breath.start(now, Math.random() * 0.5, 0.42);
         }
     }
@@ -2036,10 +2178,13 @@ export class AudioEngine {
         tineGain.gain.exponentialRampToValueAtTime(0.0001, now + tineDecay);
 
         const voiceOut = ctx.createGain();
+        const sharedNodes: AudioNode[] = [voiceOut];
         osc.connect(env);
         env.connect(voiceOut);
         tineOsc.connect(tineGain);
         tineGain.connect(voiceOut);
+        this.connectInstrumentOutput(voiceOut, this.buses.ocarinaIn, x, z, sharedNodes);
+        const track = this.createCleanupGroup(sharedNodes);
 
         // 3. Under light load: add celesta-like octave shimmer (+0.6 Hz gentle beating) + high crystal tine mode (~5.404x)
         if (this.ukuleleVoices.length <= budget.pluckNoiseCutoff) {
@@ -2052,6 +2197,7 @@ export class AudioEngine {
             shimmerGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.min(0.65, decay * 0.45));
             shimmerOsc.connect(shimmerGain);
             shimmerGain.connect(voiceOut);
+            track(shimmerOsc, [shimmerOsc, shimmerGain]);
             shimmerOsc.start(now);
             shimmerOsc.stop(now + Math.min(0.7, decay * 0.48));
 
@@ -2065,13 +2211,15 @@ export class AudioEngine {
             crystalGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
             crystalOsc.connect(crystalGain);
             crystalGain.connect(voiceOut);
+            track(crystalOsc, [crystalOsc, crystalGain]);
             crystalOsc.start(now);
             crystalOsc.stop(now + 0.085);
         }
 
-        this.connectInstrumentOutput(voiceOut, this.buses.ocarinaIn, x, z);
-
         const endTime = now + decay + 0.04;
+        track(osc, [osc, env]);
+        track(fmMod, [fmMod, fmDepth]);
+        track(tineOsc, [tineOsc, tineGain]);
         osc.start(now);
         osc.stop(endTime);
         fmMod.start(now);
@@ -2082,6 +2230,11 @@ export class AudioEngine {
     }
 
     public dispose(): void {
+        this.muteGen++;
+        if (this.suspendTimer !== null) {
+            clearTimeout(this.suspendTimer);
+            this.suspendTimer = null;
+        }
         if (this.ctx) {
             void this.ctx.close();
             this.ctx = null;
@@ -2199,12 +2352,47 @@ export class AudioEngine {
         return Math.max(-0.82, Math.min(0.82, dot / 9.0));
     }
 
+    private disconnectNodes(nodes: readonly AudioNode[]): void {
+        for (let i = 0; i < nodes.length; i++) {
+            try {
+                nodes[i]!.disconnect();
+            } catch {
+                // Node may already be disconnected
+            }
+        }
+    }
+
+    private cleanupOnEnded(source: AudioScheduledSourceNode, nodes: readonly AudioNode[]): void {
+        source.onended = () => {
+            source.onended = null;
+            this.disconnectNodes(nodes);
+        };
+    }
+
+    private createCleanupGroup(
+        sharedNodes: readonly AudioNode[],
+    ): (source: AudioScheduledSourceNode, nodes: readonly AudioNode[]) => void {
+        let remaining = 0;
+        return (source, nodes) => {
+            remaining++;
+            source.onended = () => {
+                source.onended = null;
+                this.disconnectNodes(nodes);
+                remaining--;
+                if (remaining <= 0) {
+                    this.disconnectNodes(sharedNodes);
+                }
+            };
+        };
+    }
+
     private createSpatialSend(
         bus: GainNode,
         x: number | undefined,
         z: number | undefined,
         maxDist: number,
         reverbSendAmount: number,
+        ownedNodes?: AudioNode[],
     ): AudioNode {
         const ctx = this.ctx!;
         const target = bus;
@@ -2217,6 +2405,7 @@ export class AudioEngine {
                 rev.gain.value = reverbSendAmount;
                 split.connect(rev);
                 rev.connect(this.reverbBus);
+                ownedNodes?.push(split, rev);
                 return split;
             }
             return target;
@@ -2235,16 +2424,24 @@ export class AudioEngine {
 
         gain.connect(panner);
         panner.connect(target);
+        ownedNodes?.push(gain, panner);
         if (this.reverbBus && reverbSendAmount > 0) {
             const rev = ctx.createGain();
             rev.gain.value = reverbSendAmount;
             panner.connect(rev);
             rev.connect(this.reverbBus);
+            ownedNodes?.push(rev);
         }
         return gain;
     }
 
-    private spawnEmberPops(out: AudioNode, startTime: number, count: number, peakGain: number): void {
+    private spawnEmberPops(
+        out: AudioNode,
+        startTime: number,
+        count: number,
+        peakGain: number,
+        track?: (source: AudioScheduledSourceNode, nodes: readonly AudioNode[]) => void,
+    ): void {
         if (!this.ctx || !this.whiteBuf) return;
         const ctx = this.ctx;
         for (let i = 0; i < count; i++) {
@@ -2265,6 +2462,11 @@ export class AudioEngine {
             pop.connect(filter);
             filter.connect(g);
             g.connect(out);
+            if (track) {
+                track(pop, [pop, filter, g]);
+            } else {
+                this.cleanupOnEnded(pop, [pop, filter, g]);
+            }
             pop.start(t, Math.random() * 0.7, 0.028);
         }
     }

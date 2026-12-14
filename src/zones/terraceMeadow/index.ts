@@ -76,7 +76,7 @@ export const terraceMeadowZone: ZoneDefinition = {
         const pendingTimeouts: number[] = [];
 
         // 1. Sculpted terrain mesh
-        const terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 132, 132);
+        const terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 96, 96);
         terrainGeo.rotateX(-Math.PI / 2);
 
         const terrainMat = new THREE.MeshStandardMaterial({

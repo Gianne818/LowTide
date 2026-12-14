@@ -18,7 +18,7 @@ import { FloatingBubble } from './wanderer/SocialVisuals';
 import { WandererRig } from './wanderer/WandererRig';
 import type { RoomPlayerState } from '../net/roomClient';
 
-interface RemoteWandererEntry {
+export interface RemoteWandererEntry {
     readonly userId: string;
     displayName: string;
     readonly rig: WandererRig;
@@ -322,6 +322,14 @@ export class RemoteWandererManager {
 
     public getAllPlayerIds(): string[] {
         return Array.from(this.entries.keys());
+    }
+
+    public values(): IterableIterator<RemoteWandererEntry> {
+        return this.entries.values();
+    }
+
+    public getPlayerCount(): number {
+        return this.entries.size;
     }
 
     public getInteractableRoots(): THREE.Object3D[] {

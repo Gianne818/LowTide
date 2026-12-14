@@ -34,6 +34,10 @@ export interface TreeDecorationState {
     readonly ornaments: readonly TreeOrnamentPlacement[];
 }
 
+export interface ChristmasTreePropOptions {
+    readonly useOwnLight?: boolean;
+}
+
 function buildOrnamentSlots(): readonly TreeOrnamentSlotSpec[] {
     const slots: TreeOrnamentSlotSpec[] = [];
     const tiers: ReadonlyArray<{
@@ -306,7 +310,7 @@ export class ChristmasTreeProp {
     private readonly topperGroups: Record<TreeTopperId, THREE.Group>;
     private readonly garlandMesh: THREE.InstancedMesh;
     private readonly sparkleMesh: THREE.InstancedMesh;
-    private readonly treeLight: THREE.PointLight;
+    private readonly treeLight: THREE.PointLight | null;
     private readonly ornamentAssets: SharedOrnamentAssets;
 
     private readonly bulbPositions = new Float32Array(GARLAND_BULB_COUNT * 3);
@@ -327,8 +331,13 @@ export class ChristmasTreeProp {
 
     private currentLightsStyle: TreeLightsStyle = 'warm';
     private currentTopperId: TreeTopperId = 'goldStar';
+    private currentLightIntensity = 1.8;
+    private currentLightColorHex = 0xffdfb0;
 
-    public constructor(initialState?: Partial<TreeDecorationState>) {
+    public constructor(
+        initialState?: Partial<TreeDecorationState>,
+        options?: ChristmasTreePropOptions,
+    ) {
         this.group = new THREE.Group();
         this.group.name = 'ChristmasTreeProp';
 
@@ -437,10 +446,14 @@ export class ChristmasTreeProp {
         this.ownedGeometries.push(sparkleGeo);
         this.ownedMaterials.push(sparkleMat);
 
-        // 8. Permanent PointLight (visible = true always)
-        this.treeLight = new THREE.PointLight(0xffdfb0, 1.8, 6.5, 1.8);
-        this.treeLight.position.set(0, 1.55, 0);
-        this.group.add(this.treeLight);
+        // 8. Optional PointLight (always visible = true when created; omitted when pooled via warmLightPool)
+        if (options?.useOwnLight !== false) {
+            this.treeLight = new THREE.PointLight(0xffdfb0, 1.8, 6.5, 1.8);
+            this.treeLight.position.set(0, 1.55, 0);
+            this.group.add(this.treeLight);
+        } else {
+            this.treeLight = null;
+        }
 
         // Apply initial decoration state
         this.setDecorationState({
@@ -857,7 +870,18 @@ export class ChristmasTreeProp {
 
         const lightTint =
             style === 'starlight' ? 0xbce8fa : style === 'festive' ? 0xffd7a8 : 0xffdfb0;
-        this.treeLight.color.setHex(lightTint);
+        this.currentLightColorHex = lightTint;
+        if (this.treeLight) {
+            this.treeLight.color.setHex(lightTint);
+        }
+    }
+
+    public getLightIntensity(): number {
+        return this.currentLightIntensity;
+    }
+
+    public getLightColorHex(): number {
+        return this.currentLightColorHex;
     }
 
     public setDecorationState(state: TreeDecorationState): void {
@@ -917,7 +941,10 @@ export class ChristmasTreeProp {
 
         // 2. Subtle garland bulb scale twinkle + PointLight breathing
         const lightPulse = 0.92 + 0.08 * Math.sin(elapsedTime * 2.4);
-        this.treeLight.intensity = (this.currentLightsStyle === 'festive' ? 1.9 : 1.8) * lightPulse;
+        this.currentLightIntensity = (this.currentLightsStyle === 'festive' ? 1.9 : 1.8) * lightPulse;
+        if (this.treeLight) {
+            this.treeLight.intensity = this.currentLightIntensity;
+        }
 
         for (let i = 0; i < GARLAND_BULB_COUNT; i++) {
             const idx = i * 3;

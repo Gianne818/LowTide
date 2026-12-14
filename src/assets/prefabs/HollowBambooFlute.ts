@@ -55,7 +55,7 @@ export function buildHollowBambooFlute(): HollowBambooFluteBuild {
     tubeGeo.rotateZ(Math.PI / 2);
     geos.push(tubeGeo);
     const tube = new THREE.Mesh(tubeGeo, bambooMat);
-    tube.castShadow = true;
+    tube.castShadow = false;
     group.add(tube);
 
     // Slightly raised bamboo growth nodes

@@ -148,7 +148,7 @@ export function buildSaltFlora(options: SaltFloraOptions = {}): SaltFloraBuild {
         applyFogLightClearing(stalkMat, 0.42);
 
         const stalkMesh = new THREE.Mesh(mergedStalksGeo, stalkMat);
-        stalkMesh.castShadow = true;
+        stalkMesh.castShadow = false;
         swayPivot.add(stalkMesh);
         group.add(swayPivot);
         geos.push(mergedStalksGeo);
@@ -201,7 +201,7 @@ export function buildSaltFlora(options: SaltFloraOptions = {}): SaltFloraBuild {
         applyFogLightClearing(tuftMat, 0.42);
 
         const tuftMesh = new THREE.Mesh(mergedGeo, tuftMat);
-        tuftMesh.castShadow = true;
+        tuftMesh.castShadow = false;
         tuftMesh.receiveShadow = true;
         group.add(tuftMesh);
         geos.push(mergedGeo);
@@ -260,7 +260,7 @@ export function buildSaltFlora(options: SaltFloraOptions = {}): SaltFloraBuild {
     applyFogLightClearing(glassMat, 0.42);
 
     const glassMesh = new THREE.Mesh(mergedGlassGeo, glassMat);
-    glassMesh.castShadow = true;
+    glassMesh.castShadow = false;
     glassMesh.receiveShadow = true;
     group.add(glassMesh);
     geos.push(mergedGlassGeo);

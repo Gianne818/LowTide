@@ -109,7 +109,7 @@ export const openShallowsZone: ZoneDefinition = {
         const root = new THREE.Group();
 
         // 1. Sculptable submerged seabed beneath WaterSystem
-        const seabedGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 96, 96);
+        const seabedGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 64, 64);
         seabedGeo.rotateX(-Math.PI / 2);
         const seabedMat = new THREE.MeshStandardMaterial({
             color: 0x5c7570,

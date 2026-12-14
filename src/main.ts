@@ -113,7 +113,7 @@ import terracePlacedProps from './zones/terraceMeadow/placedProps.json';
 import type { PlacedPropSpec } from './zones/placedProps';
 import { HudController } from './ui/HudController';
 import { CustomizationDrawer } from './ui/CustomizationDrawer';
-import { InstrumentOverlay } from './ui/InstrumentOverlay';
+import type { InstrumentOverlay } from './ui/InstrumentOverlay';
 import {
     GRAPHICS_PRESET_SETTINGS,
     MOBILE_DEFAULT_GRAPHICS,
@@ -125,12 +125,12 @@ import {
     type ResolutionTier,
     type ShadowTier,
 } from './ui/SettingsDrawer';
-import { FieldJournal } from './ui/FieldJournal';
+import type { FieldJournal, FieldJournalView } from './ui/FieldJournal';
 import { InboxPanel } from './ui/InboxPanel';
 import { UnifiedMenu } from './ui/UnifiedMenu';
 import { JourneyDrawer } from './ui/JourneyDrawer';
-import { PocketConsoleModal } from './ui/PocketConsoleModal';
-import { TreeDecoratorModal } from './ui/TreeDecoratorModal';
+import type { PocketConsoleModal } from './ui/PocketConsoleModal';
+import type { TreeDecoratorModal } from './ui/TreeDecoratorModal';
 import {
     createEmptyMinigameRecord,
     type ConsoleGameId,
@@ -180,9 +180,54 @@ import {
     type RoomPaperBoat,
     type RoomScryProp,
 } from './net/roomClient';
-import { isVoiceSignal, VoiceChatManager } from './net/voiceChat';
-import { isScreenSignal, ScreenShareManager } from './net/screenShare';
-import { isYouTubeSignal, YouTubeWatchManager } from './net/youtubeWatch';
+import type { VoiceChatManager, VoiceSignal } from './net/voiceChat';
+import type { ScreenShareManager, ScreenSignal } from './net/screenShare';
+import type { YouTubeSignal, YouTubeWatchManager } from './net/youtubeWatch';
+
+function isVoiceSignal(signal: unknown): signal is VoiceSignal {
+    if (!signal || typeof signal !== 'object') return false;
+    const rec = signal as Record<string, unknown>;
+    if (rec.channel !== undefined && rec.channel !== 'voice') return false;
+    return (
+        rec.kind === 'offer' ||
+        rec.kind === 'answer' ||
+        rec.kind === 'ice' ||
+        rec.kind === 'hangup'
+    );
+}
+
+function isScreenSignal(signal: unknown): signal is ScreenSignal {
+    if (!signal || typeof signal !== 'object') return false;
+    const rec = signal as Record<string, unknown>;
+    return (
+        rec.channel === 'screen' &&
+        (rec.type === 'offer' || rec.type === 'answer' || rec.type === 'ice' || rec.type === 'stop')
+    );
+}
+
+function isYouTubeSignal(signal: unknown): signal is YouTubeSignal {
+    if (!signal || typeof signal !== 'object') return false;
+    const rec = signal as Record<string, unknown>;
+    return (
+        rec.channel === 'youtube' &&
+        (rec.type === 'load' || rec.type === 'sync' || rec.type === 'stop')
+    );
+}
+
+const isScreenCaptureSupported = (): boolean =>
+    typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+
+const reducedMotionMq =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+let prefersReducedMotion = reducedMotionMq?.matches ?? false;
+reducedMotionMq?.addEventListener?.('change', (e) => {
+    prefersReducedMotion = e.matches;
+});
+
+let viewportWidth = window.innerWidth;
+let viewportHeight = Math.max(1, window.innerHeight);
 
 const isTouchDevice = (): boolean =>
     window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -805,14 +850,14 @@ container.appendChild(renderer.domElement);
 
 // 2.5D Isometric Orthographic Camera
 function computeFrustumSize(): number {
-    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const aspect = viewportWidth / viewportHeight;
     if (aspect < 0.85) return 22.0;
     if (aspect < 1.25) return 18.0;
     return 15.6;
 }
 
 let frustumSize = computeFrustumSize();
-const aspect0 = window.innerWidth / Math.max(1, window.innerHeight);
+const aspect0 = viewportWidth / viewportHeight;
 const camera = new THREE.OrthographicCamera(
     (-frustumSize * aspect0) / 2,
     (frustumSize * aspect0) / 2,
@@ -1063,12 +1108,11 @@ function getStillMirrorRemainingMs(nowMs = Date.now()): number {
     return Math.max(0, stillMirrorUntilMs - nowMs);
 }
 
-const isPortraitViewport = (): boolean =>
-    window.innerWidth / Math.max(1, window.innerHeight) < 0.85;
+const isPortraitViewport = (): boolean => viewportWidth / viewportHeight < 0.85;
 
 const MAX_ZOOM = 2.2;
 function computeMinZoom(worldSize: number): number {
-    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const aspect = viewportWidth / viewportHeight;
     const camPitchSin = CAM_HEIGHT / Math.hypot(CAM_DIST, CAM_HEIGHT);
     const safeSpan = Math.max(20, worldSize - 10);
     const minW = (frustumSize * aspect) / safeSpan;
@@ -1295,9 +1339,12 @@ function applyGraphicsQuality(
     activeGraphicsSettings = { ...resolvedSettings };
 
     audio.setQuality(resolvedSettings.effects);
+    sky.setQuality(resolvedSettings.effects);
+    water.setQuality(resolvedSettings.effects);
+    document.body.classList.toggle('lt-low-fx', resolvedSettings.effects === 'low');
     maxPixelRatio = RESOLUTION_DPR[resolvedSettings.resolution];
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(viewportWidth, viewportHeight);
 
     const activeSlots = getWarmLightSlots(resolvedSettings.lights);
     let lightCountChanged = false;
@@ -1688,14 +1735,21 @@ const btnScryingResync = document.getElementById('btn-scrying-resync') as HTMLBu
 const btnScryingShare = document.getElementById('btn-scrying-share') as HTMLButtonElement | null;
 const btnScryingStop = document.getElementById('btn-scrying-stop') as HTMLButtonElement | null;
 const btnScryingFullscreen = document.getElementById('btn-scrying-fullscreen') as HTMLButtonElement | null;
+let cachedScryWrapRect: { left: number; top: number; width: number; height: number } | null = null;
+let scryWrapRectDirty = true;
+const invalidateScryWrapRect = (): void => {
+    scryWrapRectDirty = true;
+};
+
 const isScryingOpen = (): boolean => elScryingModal?.classList.contains('panel-visible') ?? false;
 const setScryingOpen = (open: boolean): void => {
     if (!elScryingModal) return;
     elScryingModal.classList.toggle('panel-visible', open);
     elScryingModal.classList.toggle('panel-hidden', !open);
+    invalidateScryWrapRect();
 };
 document.getElementById('btn-close-scrying')?.addEventListener('click', () => {
-    const playingYt = youtubeWatch.isActive() && !screenShare.isActive();
+    const playingYt = Boolean(youtubeWatch?.isActive() && !screenShare?.isActive());
     closeAllDrawers();
     if (playingYt) {
         hud.showToast(
@@ -1706,31 +1760,70 @@ document.getElementById('btn-close-scrying')?.addEventListener('click', () => {
     }
 });
 
-const pocketConsoleModal = new PocketConsoleModal(audio, {
-    onClose: () => closeAllDrawers(),
-    getAppearance: () => ({
-        cloakId: saveData.cloakColor,
-        hairId: saveData.hairStyle,
-    }),
-    getSessionUser: () => ({
-        userId: activeUserId,
-        displayName: activeProfile?.displayName ?? 'Wanderer',
-    }),
-    getGameRecord: (gameId: ConsoleGameId) => {
-        const cur = minigameRecords[gameId];
-        return cur ? { ...cur } : createEmptyMinigameRecord();
-    },
-    onGameRecordUpdated: (gameId: ConsoleGameId, record: LocalMinigameRecord) => {
-        minigameRecords[gameId] = normalizeMinigameRecord(record);
-        if (gameId === 'tide_runner') {
-            tideRunnerBestScore = Math.max(tideRunnerBestScore, minigameRecords[gameId].bestScore);
-        }
-        persist();
-    },
-});
-const isPocketConsoleOpen = (): boolean => pocketConsoleModal.isOpen();
+let pocketConsoleModal: PocketConsoleModal | null = null;
+let pocketConsoleLoadPromise: Promise<PocketConsoleModal> | null = null;
+let pocketConsoleWantOpen = false;
+const ensurePocketConsoleModal = (): Promise<PocketConsoleModal> => {
+    if (pocketConsoleModal) return Promise.resolve(pocketConsoleModal);
+    if (pocketConsoleLoadPromise) return pocketConsoleLoadPromise;
+    pocketConsoleLoadPromise = import('./ui/PocketConsoleModal')
+        .then(({ PocketConsoleModal: ModalCtor }) => {
+            if (!pocketConsoleModal) {
+                pocketConsoleModal = new ModalCtor(audio, {
+                    onClose: () => closeAllDrawers(),
+                    getAppearance: () => ({
+                        cloakId: saveData.cloakColor,
+                        hairId: saveData.hairStyle,
+                    }),
+                    getSessionUser: () => ({
+                        userId: activeUserId,
+                        displayName: activeProfile?.displayName ?? 'Wanderer',
+                    }),
+                    getGameRecord: (gameId: ConsoleGameId) => {
+                        const cur = minigameRecords[gameId];
+                        return cur ? { ...cur } : createEmptyMinigameRecord();
+                    },
+                    onGameRecordUpdated: (gameId: ConsoleGameId, record: LocalMinigameRecord) => {
+                        minigameRecords[gameId] = normalizeMinigameRecord(record);
+                        if (gameId === 'tide_runner') {
+                            tideRunnerBestScore = Math.max(
+                                tideRunnerBestScore,
+                                minigameRecords[gameId].bestScore,
+                            );
+                        }
+                        persist();
+                    },
+                });
+            }
+            return pocketConsoleModal;
+        })
+        .catch((err) => {
+            pocketConsoleLoadPromise = null;
+            throw err;
+        });
+    return pocketConsoleLoadPromise;
+};
+const isPocketConsoleOpen = (): boolean => pocketConsoleModal?.isOpen() ?? false;
 const setPocketConsoleOpen = (open: boolean): void => {
-    pocketConsoleModal.setOpen(open);
+    pocketConsoleWantOpen = open;
+    if (!open) {
+        pocketConsoleModal?.setOpen(false);
+        return;
+    }
+    if (pocketConsoleModal) {
+        pocketConsoleModal.setOpen(true);
+        return;
+    }
+    void ensurePocketConsoleModal()
+        .then((modal) => {
+            if (!pocketConsoleWantOpen) return;
+            modal.setOpen(true);
+            syncInterfaceChrome();
+            hud.revealMobileHud();
+        })
+        .catch(() => {
+            pocketConsoleWantOpen = false;
+        });
 };
 const openPocketConsoleModal = (): void => {
     closeAllDrawers();
@@ -1869,11 +1962,13 @@ const hasBlockingModalOpen = (): boolean =>
     isPaperBoatComposeOpen() ||
     isPaperBoatReadOpen() ||
     isPocketConsoleOpen() ||
-    treeDecoratorModal.isOpen();
+    (treeDecoratorModal?.isOpen() ?? false);
+
+const isInstrumentOpen = (): boolean => instrumentOverlay?.isOpen() ?? false;
 
 const hasOpenInterface = (): boolean =>
     hasBlockingModalOpen() ||
-    instrumentOverlay.isOpen() ||
+    isInstrumentOpen() ||
     moonDrownTimer > 0 ||
     moonReviveDeadlineMs > 0;
 
@@ -1885,10 +1980,12 @@ let lastInstrumentTapTime = 0;
 let lastInstrumentTapX = 0;
 let lastInstrumentTapY = 0;
 let instrumentExitTapGuardUntil = 0;
+let instrumentOpenSeq = 0;
 
 const closeInstrument = (): void => {
+    instrumentOpenSeq++;
     lastInstrumentTapTime = 0;
-    instrumentOverlay.setOpen(false);
+    instrumentOverlay?.setOpen(false);
     wanderer.setPlayingInstrument(null);
     customizeDrawer.syncInstruments(unlockedInstruments, null);
     syncInterfaceChrome();
@@ -1900,14 +1997,28 @@ const openInstrument = (id: InstrumentId): void => {
     joystick.reset();
     lastInstrumentTapTime = 0;
     wanderer.setPlayingInstrument(id);
-    instrumentOverlay.setTitle(INSTRUMENTS[id].label);
-    instrumentOverlay.setOpen(true);
     customizeDrawer.syncInstruments(unlockedInstruments, id);
-    syncInterfaceChrome();
-    hud.revealMobileHud();
+    const seq = ++instrumentOpenSeq;
+    const showOverlay = (overlay: InstrumentOverlay): void => {
+        if (seq !== instrumentOpenSeq || wanderer.playingInstrument !== id) return;
+        overlay.setScale(savedInstrumentScale, false);
+        overlay.setTitle(INSTRUMENTS[id].label);
+        overlay.setOpen(true);
+        syncInterfaceChrome();
+        hud.revealMobileHud();
+    };
+    if (instrumentOverlay) {
+        showOverlay(instrumentOverlay);
+    } else {
+        void ensureInstrumentOverlay()
+            .then(showOverlay)
+            .catch(() => { });
+    }
 };
 
 const closeAllDrawers = () => {
+    instrumentOpenSeq++;
+    treeDecoratorOpenSeq++;
     lastInstrumentTapTime = 0;
     unifiedMenu.close();
     customizeDrawer.setOpen(false);
@@ -1924,8 +2035,8 @@ const closeAllDrawers = () => {
     setPaperBoatComposeOpen(false);
     setPaperBoatReadOpen(false);
     setPocketConsoleOpen(false);
-    treeDecoratorModal.close();
-    instrumentOverlay.setOpen(false);
+    treeDecoratorModal?.close();
+    instrumentOverlay?.setOpen(false);
     wanderer.setPlayingInstrument(null);
     customizeDrawer.syncInstruments(unlockedInstruments, null);
     wanderer.stopPraying();
@@ -1959,7 +2070,7 @@ const triggerActiveInteraction = () => {
 };
 
 const triggerPlayerJump = () => {
-    if (sceneEditor?.isActive || entryPortal.isOpen() || instrumentOverlay.isOpen()) return;
+    if (sceneEditor?.isActive || entryPortal.isOpen() || isInstrumentOpen()) return;
     if (moonDrownTimer > 0 || moonReviveDeadlineMs > 0) return;
     if (cinematic.isPlaying && !cinematic.isCameraDetached) {
         if (cinematic.canJumpDetachCamera) {
@@ -2179,8 +2290,8 @@ const settingsDrawer = new SettingsDrawer({
                 }
                 syncScenePaperBoatsForZone(zoneManager.getCurrent());
                 clearLocalSocialSession();
-                screenShare.resetAll();
-                youtubeWatch.resetAll();
+                screenShare?.resetAll();
+                youtubeWatch?.resetAll();
                 roomClient.disconnect();
                 remoteWanderers.disposeAll();
                 settingsDrawer.syncAccount(null);
@@ -2348,14 +2459,23 @@ const customizeDrawer = new CustomizationDrawer({
     onTogglePlayInstrument: (id) => {
         audio.init();
         if (!unlockedInstruments.has(id)) return;
-        if (instrumentOverlay.isOpen() && wanderer.playingInstrument === id) {
+        if (isInstrumentOpen() && wanderer.playingInstrument === id) {
             closeInstrument();
         } else {
             openInstrument(id);
         }
     },
     onChangeInstrumentScale: (scale) => {
-        instrumentOverlay.setScale(scale, false);
+        savedInstrumentScale = Math.max(0.72, Math.min(1.45, scale));
+        if (instrumentOverlay) {
+            instrumentOverlay.setScale(savedInstrumentScale, false);
+        } else {
+            try {
+                localStorage.setItem('lowtide_inst_scale_v1', String(savedInstrumentScale));
+            } catch {
+                // Ignore storage access blocks
+            }
+        }
     },
     onPlaceScryProp: () => {
         audio.init();
@@ -2400,76 +2520,125 @@ const customizeDrawer = new CustomizationDrawer({
     },
 });
 
-const instrumentOverlay = new InstrumentOverlay({
-    onPlayNote: (midiNote) => {
-        const inst = wanderer.playingInstrument ?? 'ukulele';
-        audio.init();
-        audio.playInstrumentNote(inst, midiNote);
-        wanderer.triggerStrum();
-        roomClient.sendUkulele(midiNote, inst);
-    },
-    onScaleChange: (scale) => {
-        customizeDrawer.syncInstrumentScale(scale);
-    },
-    onClose: closeInstrument,
-});
+let savedInstrumentScale = 1.0;
+try {
+    const rawScale = parseFloat(localStorage.getItem('lowtide_inst_scale_v1') ?? '');
+    if (Number.isFinite(rawScale)) {
+        savedInstrumentScale = Math.max(0.72, Math.min(1.45, rawScale));
+    }
+} catch {
+    // Ignore storage access blocks
+}
 
-const fieldJournal = new FieldJournal({
-    onClaimMoment: (momentId) => {
-        if (!unlockedMoments.has(momentId) || claimedMoments.has(momentId)) return;
-        claimedMoments.add(momentId);
-        resources.sunmotes += 1;
-        persist();
-        audio.init();
-        audio.playResourceChime('sunmotes');
-        hud.syncResources(resources.sunmotes, resources.starlight, 'sunmotes');
-        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
-        syncMomentRewardsUi();
-    },
-    onClaimZoneStarlight: (zoneId) => {
-        if (!pendingStarlightZones.has(zoneId) || completedMomentZones.has(zoneId)) return;
-        pendingStarlightZones.delete(zoneId);
-        completedMomentZones.add(zoneId);
-        resources.starlight += 1;
-        persist();
-        audio.init();
-        audio.playResourceChime('starlight');
-        hud.syncResources(resources.sunmotes, resources.starlight, 'starlight');
-        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
-        syncMomentRewardsUi();
-    },
-    onClaimOtherRewards: () => {
-        const curZone = zoneManager.getCurrent();
-        const curIds = new Set(curZone?.moments.map((m) => m.id) ?? []);
-        let gainedSunmotes = 0;
-        let gainedStarlight = 0;
-        for (const id of unlockedMoments) {
-            if (!claimedMoments.has(id) && !curIds.has(id)) {
-                claimedMoments.add(id);
-                gainedSunmotes += 1;
+let instrumentOverlay: InstrumentOverlay | null = null;
+let instrumentOverlayLoadPromise: Promise<InstrumentOverlay> | null = null;
+const ensureInstrumentOverlay = (): Promise<InstrumentOverlay> => {
+    if (instrumentOverlay) return Promise.resolve(instrumentOverlay);
+    if (instrumentOverlayLoadPromise) return instrumentOverlayLoadPromise;
+    instrumentOverlayLoadPromise = import('./ui/InstrumentOverlay')
+        .then(({ InstrumentOverlay: OverlayCtor }) => {
+            if (!instrumentOverlay) {
+                instrumentOverlay = new OverlayCtor({
+                    onPlayNote: (midiNote) => {
+                        const inst = wanderer.playingInstrument ?? 'ukulele';
+                        audio.init();
+                        audio.playInstrumentNote(inst, midiNote);
+                        wanderer.triggerStrum();
+                        roomClient.sendUkulele(midiNote, inst);
+                    },
+                    onScaleChange: (scale) => {
+                        savedInstrumentScale = scale;
+                        customizeDrawer.syncInstrumentScale(scale);
+                    },
+                    onClose: closeInstrument,
+                });
             }
-        }
-        for (const zId of Array.from(pendingStarlightZones)) {
-            if (curZone && zId === curZone.id) continue;
-            pendingStarlightZones.delete(zId);
-            completedMomentZones.add(zId);
-            gainedStarlight += 1;
-        }
-        if (gainedSunmotes === 0 && gainedStarlight === 0) return;
-        resources.sunmotes += gainedSunmotes;
-        resources.starlight += gainedStarlight;
-        persist();
-        audio.init();
-        audio.playResourceChime(gainedStarlight > 0 ? 'starlight' : 'sunmotes');
-        hud.syncResources(
-            resources.sunmotes,
-            resources.starlight,
-            gainedStarlight > 0 ? 'starlight' : 'sunmotes',
-        );
-        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
-        syncMomentRewardsUi(curZone);
-    },
-});
+            return instrumentOverlay;
+        })
+        .catch((err) => {
+            instrumentOverlayLoadPromise = null;
+            throw err;
+        });
+    return instrumentOverlayLoadPromise;
+};
+
+let fieldJournal: FieldJournal | null = null;
+let fieldJournalLoadPromise: Promise<FieldJournal> | null = null;
+let latestFieldJournalView: FieldJournalView | null = null;
+const ensureFieldJournal = (): Promise<FieldJournal> => {
+    if (fieldJournal) return Promise.resolve(fieldJournal);
+    if (fieldJournalLoadPromise) return fieldJournalLoadPromise;
+    fieldJournalLoadPromise = import('./ui/FieldJournal')
+        .then(({ FieldJournal: JournalCtor }) => {
+            if (!fieldJournal) {
+                fieldJournal = new JournalCtor({
+                    onClaimMoment: (momentId) => {
+                        if (!unlockedMoments.has(momentId) || claimedMoments.has(momentId)) return;
+                        claimedMoments.add(momentId);
+                        resources.sunmotes += 1;
+                        persist();
+                        audio.init();
+                        audio.playResourceChime('sunmotes');
+                        hud.syncResources(resources.sunmotes, resources.starlight, 'sunmotes');
+                        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+                        syncMomentRewardsUi();
+                    },
+                    onClaimZoneStarlight: (zoneId) => {
+                        if (!pendingStarlightZones.has(zoneId) || completedMomentZones.has(zoneId)) return;
+                        pendingStarlightZones.delete(zoneId);
+                        completedMomentZones.add(zoneId);
+                        resources.starlight += 1;
+                        persist();
+                        audio.init();
+                        audio.playResourceChime('starlight');
+                        hud.syncResources(resources.sunmotes, resources.starlight, 'starlight');
+                        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+                        syncMomentRewardsUi();
+                    },
+                    onClaimOtherRewards: () => {
+                        const curZone = zoneManager.getCurrent();
+                        const curIds = new Set(curZone?.moments.map((m) => m.id) ?? []);
+                        let gainedSunmotes = 0;
+                        let gainedStarlight = 0;
+                        for (const id of unlockedMoments) {
+                            if (!claimedMoments.has(id) && !curIds.has(id)) {
+                                claimedMoments.add(id);
+                                gainedSunmotes += 1;
+                            }
+                        }
+                        for (const zId of Array.from(pendingStarlightZones)) {
+                            if (curZone && zId === curZone.id) continue;
+                            pendingStarlightZones.delete(zId);
+                            completedMomentZones.add(zId);
+                            gainedStarlight += 1;
+                        }
+                        if (gainedSunmotes === 0 && gainedStarlight === 0) return;
+                        resources.sunmotes += gainedSunmotes;
+                        resources.starlight += gainedStarlight;
+                        persist();
+                        audio.init();
+                        audio.playResourceChime(gainedStarlight > 0 ? 'starlight' : 'sunmotes');
+                        hud.syncResources(
+                            resources.sunmotes,
+                            resources.starlight,
+                            gainedStarlight > 0 ? 'starlight' : 'sunmotes',
+                        );
+                        shrineModal.syncBalances(resources.sunmotes, resources.starlight);
+                        syncMomentRewardsUi(curZone);
+                    },
+                });
+            }
+            if (latestFieldJournalView) {
+                fieldJournal.render(latestFieldJournalView);
+            }
+            return fieldJournal;
+        })
+        .catch((err) => {
+            fieldJournalLoadPromise = null;
+            throw err;
+        });
+    return fieldJournalLoadPromise;
+};
 
 // ---------------------------------------------------------------------------
 // Guidance: quest milestones, journey view & the Guiding Moon Wisp
@@ -3030,15 +3199,22 @@ const unifiedMenu = new UnifiedMenu({
         closeAllDrawers();
     },
     onClose: () => closeAllDrawers(),
-    onOpenChange: () => {
+    onOpenChange: (open) => {
         syncInterfaceChrome();
         hud.revealMobileHud();
+        if (open && unifiedMenu.getTab() === 'moments') {
+            void ensureFieldJournal().catch(() => { });
+        }
     },
-    onTabChange: () => {
-        // Settings and Moments are synced on change.
+    onTabChange: (tab) => {
+        if (tab === 'moments') {
+            void ensureFieldJournal().catch(() => { });
+        }
     },
     onSectionChange: (section) => {
-        if (section === 'inbox') {
+        if (section === 'moments') {
+            void ensureFieldJournal().catch(() => { });
+        } else if (section === 'inbox') {
             markInboxAsRead();
             if (activeUserId) {
                 void refreshPlayerMail().then(() => {
@@ -4539,9 +4715,9 @@ const syncFriendshipModalVoiceUi = (): void => {
     if (!friendshipModal.isOpen() || !targetId) return;
     friendshipModal.syncVoiceState(
         targetId,
-        voiceChat.isMember(targetId),
-        voiceChat.isMuted(),
-        voiceChat.isInVoiceRoom(),
+        voiceChat?.isMember(targetId) ?? false,
+        voiceChat?.isMuted() ?? false,
+        voiceChat?.isInVoiceRoom() ?? false,
         outgoingVoiceInvite?.targetUserId === targetId,
         incomingVoiceInvite?.fromUserId === targetId,
     );
@@ -4592,7 +4768,7 @@ const clearOutgoingVoiceInvite = (notifyRemote: boolean, releaseMic = true): voi
     }
     outgoingVoiceInvite = null;
     if (releaseMic) {
-        voiceChat.releaseUnusedMic();
+        voiceChat?.releaseUnusedMic();
     }
     syncActiveCoopBanner();
     syncFriendshipModalVoiceUi();
@@ -4614,10 +4790,10 @@ elVoicePill?.addEventListener('click', (e) => e.stopPropagation());
 
 const syncVoicePill = (): void => {
     if (!elVoicePill || !elVoicePillMembers || !btnVoicePillMute) return;
-    const active = voiceChat.isInVoiceRoom() && !entryPortal.isOpen();
+    const active = Boolean(voiceChat?.isInVoiceRoom()) && !entryPortal.isOpen();
     elVoicePill.classList.toggle('hidden', !active);
     elVoicePill.classList.toggle('flex', active);
-    if (!active) return;
+    if (!active || !voiceChat) return;
 
     const members = voiceChat.getMembers();
     const connState = voiceChat.getConnectionSummary();
@@ -4658,6 +4834,7 @@ const syncVoicePill = (): void => {
 
 btnVoicePillMute?.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (!voiceChat) return;
     void voiceChat.setMuted(!voiceChat.isMuted()).then(() => {
         syncVoicePill();
         syncFriendshipModalVoiceUi();
@@ -4667,7 +4844,7 @@ btnVoicePillMute?.addEventListener('click', (e) => {
 btnVoicePillLeave?.addEventListener('click', (e) => {
     e.stopPropagation();
     roomClient.sendVoiceLeave();
-    voiceChat.leaveRoom();
+    voiceChat?.leaveRoom();
     syncVoicePill();
     hud.showToast('Left voice room');
 });
@@ -4682,7 +4859,7 @@ const clearLocalSocialSession = (): void => {
     friendsDrawer.closeMailComposer();
     wanderer.clearChatBubble();
     syncFriendsChatAvailability();
-    voiceChat.leaveRoom();
+    voiceChat?.leaveRoom();
     syncVoicePill();
     playerMail = [];
     syncInboxUi();
@@ -4907,7 +5084,8 @@ const coopBanner = new CoopBanner({
 
         const voiceInv = incomingVoiceInvite;
         if (voiceInv) {
-            const micReady = await voiceChat.prepareMic();
+            const vc = await ensureVoiceChat();
+            const micReady = await vc.prepareMic();
             if (!micReady) {
                 clearIncomingVoiceInvite();
                 roomClient.sendVoiceResponse(voiceInv.fromUserId, voiceInv.inviteId, false);
@@ -4954,23 +5132,79 @@ const getVoiceTurnEndpointUrl = (): string | null => {
     }
 };
 
-const voiceChat = new VoiceChatManager({
-    onSendSignal: (toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal),
-    onRoomStateChange: () => {
-        syncVoicePill();
-        syncFriendshipModalVoiceUi();
-    },
-    onError: (msg) => hud.showToast(msg),
-    getTurnEndpointUrl: getVoiceTurnEndpointUrl,
-});
+let voiceChat: VoiceChatManager | null = null;
+let voiceChatLoadPromise: Promise<VoiceChatManager> | null = null;
+const ensureVoiceChat = (): Promise<VoiceChatManager> => {
+    if (voiceChat) return Promise.resolve(voiceChat);
+    if (voiceChatLoadPromise) return voiceChatLoadPromise;
+    voiceChatLoadPromise = import('./net/voiceChat')
+        .then(({ VoiceChatManager: VoiceCtor }) => {
+            if (!voiceChat) {
+                voiceChat = new VoiceCtor({
+                    onSendSignal: (toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal),
+                    onRoomStateChange: () => {
+                        syncVoicePill();
+                        syncFriendshipModalVoiceUi();
+                    },
+                    onError: (msg) => hud.showToast(msg),
+                    getTurnEndpointUrl: getVoiceTurnEndpointUrl,
+                });
+            }
+            return voiceChat;
+        })
+        .catch((err) => {
+            voiceChatLoadPromise = null;
+            throw err;
+        });
+    return voiceChatLoadPromise;
+};
 
-const screenShare = new ScreenShareManager((toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal));
-const youtubeWatch = new YouTubeWatchManager(
-    elScryingYoutubeStage ?? elScryingYoutubeWrap,
-    (toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal),
-    () => remoteWanderers.getAllPlayerIds(),
-);
-youtubeWatch.onError = (msg) => hud.showToast(msg);
+let screenShare: ScreenShareManager | null = null;
+let screenShareLoadPromise: Promise<ScreenShareManager> | null = null;
+const ensureScreenShare = (): Promise<ScreenShareManager> => {
+    if (screenShare) return Promise.resolve(screenShare);
+    if (screenShareLoadPromise) return screenShareLoadPromise;
+    screenShareLoadPromise = import('./net/screenShare')
+        .then(({ ScreenShareManager: ScreenCtor }) => {
+            if (!screenShare) {
+                screenShare = new ScreenCtor((toUserId, signal) =>
+                    roomClient.sendRtcSignal(toUserId, signal),
+                );
+                screenShare.onStateChange = syncScryingModal;
+            }
+            return screenShare;
+        })
+        .catch((err) => {
+            screenShareLoadPromise = null;
+            throw err;
+        });
+    return screenShareLoadPromise;
+};
+
+let youtubeWatch: YouTubeWatchManager | null = null;
+let youtubeWatchLoadPromise: Promise<YouTubeWatchManager> | null = null;
+const ensureYouTubeWatch = (): Promise<YouTubeWatchManager> => {
+    if (youtubeWatch) return Promise.resolve(youtubeWatch);
+    if (youtubeWatchLoadPromise) return youtubeWatchLoadPromise;
+    youtubeWatchLoadPromise = import('./net/youtubeWatch')
+        .then(({ YouTubeWatchManager: YtCtor }) => {
+            if (!youtubeWatch) {
+                youtubeWatch = new YtCtor(
+                    elScryingYoutubeStage ?? elScryingYoutubeWrap,
+                    (toUserId, signal) => roomClient.sendRtcSignal(toUserId, signal),
+                    () => remoteWanderers.getAllPlayerIds(),
+                );
+                youtubeWatch.onError = (msg) => hud.showToast(msg);
+                youtubeWatch.onStateChange = syncScryingModal;
+            }
+            return youtubeWatch;
+        })
+        .catch((err) => {
+            youtubeWatchLoadPromise = null;
+            throw err;
+        });
+    return youtubeWatchLoadPromise;
+};
 
 const roomScryProps = new Map<string, RoomScryProp>();
 interface ActiveScryPropVisual {
@@ -4991,25 +5225,29 @@ function resolveScryingStateForOwner(
 ): { readonly texture: THREE.Texture | null; readonly active: boolean } {
     const localKey = getLocalScryOwnerKey();
     const isOwn = ownerKey === localKey || ownerKey === 'local';
-    if (isOwn && screenShare.isLocalSharing() && screenShare.isActive()) {
-        return { texture: screenShare.getTexture(), active: true };
+    if (screenShare) {
+        if (isOwn && screenShare.isLocalSharing() && screenShare.isActive()) {
+            return { texture: screenShare.getTexture(), active: true };
+        }
+        const screenPresenterId = screenShare.getRemotePresenterId();
+        if (
+            !isOwn &&
+            screenPresenterId === ownerKey &&
+            hasScryFriendship(ownerKey) &&
+            screenShare.isActive()
+        ) {
+            return { texture: screenShare.getTexture(), active: true };
+        }
     }
-    const screenPresenterId = screenShare.getRemotePresenterId();
-    if (
-        !isOwn &&
-        screenPresenterId === ownerKey &&
-        hasScryFriendship(ownerKey) &&
-        screenShare.isActive()
-    ) {
-        return { texture: screenShare.getTexture(), active: true };
-    }
-    const ytSession =
-        youtubeWatch.getSession(ownerKey) ??
-        (isOwn && youtubeWatch.getLocalOwnerId()
-            ? youtubeWatch.getSession(youtubeWatch.getLocalOwnerId()!)
-            : null);
-    if (ytSession) {
-        return { texture: ytSession.texture, active: true };
+    if (youtubeWatch) {
+        const ytSession =
+            youtubeWatch.getSession(ownerKey) ??
+            (isOwn && youtubeWatch.getLocalOwnerId()
+                ? youtubeWatch.getSession(youtubeWatch.getLocalOwnerId()!)
+                : null);
+        if (ytSession) {
+            return { texture: ytSession.texture, active: true };
+        }
     }
     return { texture: null, active: false };
 }
@@ -5017,10 +5255,10 @@ function resolveScryingStateForOwner(
 function resolveScryingState(): { readonly texture: THREE.Texture | null; readonly active: boolean } {
     const own = resolveScryingStateForOwner(getLocalScryOwnerKey());
     if (own.active) return own;
-    const firstYt = youtubeWatch.getAllSessions()[0];
+    const firstYt = youtubeWatch?.getAllSessions()[0];
     if (firstYt) return { texture: firstYt.texture, active: true };
-    const screenPresenterId = screenShare.getRemotePresenterId();
-    if (screenPresenterId && hasScryFriendship(screenPresenterId) && screenShare.isActive()) {
+    const screenPresenterId = screenShare?.getRemotePresenterId() ?? null;
+    if (screenPresenterId && hasScryFriendship(screenPresenterId) && screenShare?.isActive()) {
         return { texture: screenShare.getTexture(), active: true };
     }
     return { texture: null, active: false };
@@ -5091,13 +5329,91 @@ function solveHomographyMatrix3d(
     return `matrix3d(${h0},${h3},0,${h6},${h1},${h4},0,${h7},0,0,1,0,${h2},${h5},0,1)`;
 }
 
+interface ScryStageStyleCache {
+    visible: boolean;
+    width: string;
+    height: string;
+    transform: string;
+    zIndex: string;
+    pointerEvents: string;
+    opacity: string;
+    borderRadius: string;
+}
+const scryStageStyleCache = new WeakMap<HTMLDivElement, ScryStageStyleCache>();
+
+function applyScryStageStyle(
+    stageEl: HTMLDivElement,
+    width: string,
+    height: string,
+    transform: string,
+    zIndex: string,
+    pointerEvents: string,
+    opacity: string,
+    borderRadius: string,
+): void {
+    let cache = scryStageStyleCache.get(stageEl);
+    if (!cache) {
+        cache = {
+            visible: false,
+            width: '',
+            height: '',
+            transform: '',
+            zIndex: '',
+            pointerEvents: '',
+            opacity: '',
+            borderRadius: '',
+        };
+        scryStageStyleCache.set(stageEl, cache);
+    }
+    if (!cache.visible) {
+        cache.visible = true;
+        stageEl.classList.remove('hidden');
+    }
+    if (cache.width !== width) {
+        cache.width = width;
+        stageEl.style.width = width;
+    }
+    if (cache.height !== height) {
+        cache.height = height;
+        stageEl.style.height = height;
+    }
+    if (cache.transform !== transform) {
+        cache.transform = transform;
+        stageEl.style.transform = transform;
+    }
+    if (cache.zIndex !== zIndex) {
+        cache.zIndex = zIndex;
+        stageEl.style.zIndex = zIndex;
+    }
+    if (cache.pointerEvents !== pointerEvents) {
+        cache.pointerEvents = pointerEvents;
+        stageEl.style.pointerEvents = pointerEvents;
+    }
+    if (cache.opacity !== opacity) {
+        cache.opacity = opacity;
+        stageEl.style.opacity = opacity;
+    }
+    if (cache.borderRadius !== borderRadius) {
+        cache.borderRadius = borderRadius;
+        stageEl.style.borderRadius = borderRadius;
+    }
+}
+
+const SCRY_STAGE_W_PX = `${SCRY_STAGE_W}px`;
+const SCRY_STAGE_H_PX = `${SCRY_STAGE_H}px`;
+const SCRY_OFFSCREEN_TRANSFORM = 'translate3d(-9999px, -9999px, 0)';
+
 function parkScryStageOffscreen(stageEl: HTMLDivElement): void {
-    stageEl.style.width = `${SCRY_STAGE_W}px`;
-    stageEl.style.height = `${SCRY_STAGE_H}px`;
-    stageEl.style.transform = 'translate3d(-9999px, -9999px, 0)';
-    stageEl.style.zIndex = '8';
-    stageEl.style.pointerEvents = 'none';
-    stageEl.style.opacity = '0';
+    applyScryStageStyle(
+        stageEl,
+        SCRY_STAGE_W_PX,
+        SCRY_STAGE_H_PX,
+        SCRY_OFFSCREEN_TRANSFORM,
+        '8',
+        'none',
+        '0',
+        '4px',
+    );
 }
 
 const SCRY_AUDIO_FULL_DIST = 3.5;
@@ -5180,12 +5496,24 @@ function computeScryOcclusionTargetAlpha(
     return minAlpha;
 }
 
+const _occSeenIds = new Set<string>();
+const _scrySessionVisuals = new Map<string, ActiveScryPropVisual | undefined>();
+const _scrySessionDists = new Map<string, number>();
+
 function updateSeatedScryOcclusion(cam: THREE.Camera, dt: number): void {
+    const canOcclude = wanderer.sitting && activeScryVisuals.size > 0;
+    if (!canOcclude && localScryOcclusionAlpha >= 0.999 && remoteScryOcclusionAlphas.size === 0) {
+        return;
+    }
+
     const lerpFactor = Math.min(1, dt * 11);
 
     // 1. Local seated wanderer
-    _occPlayerPos.set(wanderer.position.x, wanderer.position.y + 0.72, wanderer.position.z);
-    const targetLocal = computeScryOcclusionTargetAlpha(cam.position, _occPlayerPos);
+    let targetLocal = 1.0;
+    if (canOcclude) {
+        _occPlayerPos.set(wanderer.position.x, wanderer.position.y + 0.72, wanderer.position.z);
+        targetLocal = computeScryOcclusionTargetAlpha(cam.position, _occPlayerPos);
+    }
     const nextLocal = THREE.MathUtils.lerp(localScryOcclusionAlpha, targetLocal, lerpFactor);
     const snappedLocal = nextLocal < 0.015 ? 0 : nextLocal > 0.992 ? 1 : nextLocal;
     if (Math.abs(snappedLocal - localScryOcclusionAlpha) > 0.002) {
@@ -5194,39 +5522,56 @@ function updateSeatedScryOcclusion(cam: THREE.Camera, dt: number): void {
     }
 
     // 2. Remote players in the same zone who may also block the video while you sit
+    if (!canOcclude && remoteScryOcclusionAlphas.size === 0) return;
+
     const curZoneId = zoneManager.getCurrent()?.id;
-    const seenIds = new Set<string>();
-    for (const uid of remoteWanderers.getAllPlayerIds()) {
-        const entry = remoteWanderers.getPlayer(uid);
-        if (!entry || entry.zoneId !== curZoneId) continue;
-        seenIds.add(uid);
-        _occPlayerPos.set(entry.currentPos.x, entry.currentPos.y + 0.72, entry.currentPos.z);
-        const targetRemote = computeScryOcclusionTargetAlpha(cam.position, _occPlayerPos);
-        const prev = remoteScryOcclusionAlphas.get(uid) ?? 1.0;
-        const next = THREE.MathUtils.lerp(prev, targetRemote, lerpFactor);
-        const snapped = next < 0.015 ? 0 : next > 0.992 ? 1 : next;
-        if (Math.abs(snapped - prev) > 0.002) {
-            remoteScryOcclusionAlphas.set(uid, snapped);
-            applyObjectOcclusionAlpha(entry.rig.root, snapped);
+    _occSeenIds.clear();
+    if (remoteWanderers.getPlayerCount() > 0) {
+        for (const entry of remoteWanderers.values()) {
+            if (entry.zoneId !== curZoneId) continue;
+            const uid = entry.userId;
+            if (!canOcclude && !remoteScryOcclusionAlphas.has(uid)) continue;
+            _occSeenIds.add(uid);
+            let targetRemote = 1.0;
+            if (canOcclude) {
+                _occPlayerPos.set(entry.currentPos.x, entry.currentPos.y + 0.72, entry.currentPos.z);
+                targetRemote = computeScryOcclusionTargetAlpha(cam.position, _occPlayerPos);
+            }
+            const prev = remoteScryOcclusionAlphas.get(uid) ?? 1.0;
+            const next = THREE.MathUtils.lerp(prev, targetRemote, lerpFactor);
+            const snapped = next < 0.015 ? 0 : next > 0.992 ? 1 : next;
+            if (Math.abs(snapped - prev) > 0.002) {
+                if (snapped >= 0.999 && !canOcclude) {
+                    remoteScryOcclusionAlphas.delete(uid);
+                } else {
+                    remoteScryOcclusionAlphas.set(uid, snapped);
+                }
+                applyObjectOcclusionAlpha(entry.rig.root, snapped);
+            } else if (snapped >= 0.999 && !canOcclude) {
+                remoteScryOcclusionAlphas.delete(uid);
+            }
         }
     }
-    for (const uid of [...remoteScryOcclusionAlphas.keys()]) {
-        if (!seenIds.has(uid)) remoteScryOcclusionAlphas.delete(uid);
+    if (remoteScryOcclusionAlphas.size > 0) {
+        for (const uid of remoteScryOcclusionAlphas.keys()) {
+            if (!_occSeenIds.has(uid)) remoteScryOcclusionAlphas.delete(uid);
+        }
     }
 }
 
 function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
+    if (!youtubeWatch) return;
     const sessions = youtubeWatch.getAllSessions();
     if (sessions.length === 0) return;
 
     const modalOpen = isScryingOpen();
     const localKey = getLocalScryOwnerKey();
     const modalOwnerId = activeScryingTargetOwnerId ?? localKey;
-    const screenActive = screenShare.isActive();
+    const screenActive = screenShare?.isActive() ?? false;
 
     // Precompute distances to every active session's placed crystal in this zone for spatial audio
-    const sessionVisuals = new Map<string, ActiveScryPropVisual | undefined>();
-    const sessionDists = new Map<string, number>();
+    _scrySessionVisuals.clear();
+    _scrySessionDists.clear();
     let minAudibleDist = Infinity;
 
     for (const session of sessions) {
@@ -5234,26 +5579,39 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
         const vis =
             activeScryVisuals.get(session.ownerId) ??
             (isOwn ? activeScryVisuals.get(localKey) ?? activeScryVisuals.get('local') : undefined);
-        sessionVisuals.set(session.ownerId, vis);
+        _scrySessionVisuals.set(session.ownerId, vis);
         if (vis) {
             const d = Math.hypot(
                 wanderer.position.x - vis.crystal.group.position.x,
                 wanderer.position.z - vis.crystal.group.position.z,
             );
-            sessionDists.set(session.ownerId, d);
+            _scrySessionDists.set(session.ownerId, d);
             if (d < minAudibleDist) minAudibleDist = d;
         }
     }
 
-    const modalRect =
-        modalOpen && elScryingYoutubeWrap ? elScryingYoutubeWrap.getBoundingClientRect() : null;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    let modalRect: { left: number; top: number; width: number; height: number } | null = null;
+    if (modalOpen && elScryingYoutubeWrap) {
+        if (scryWrapRectDirty || !cachedScryWrapRect || cachedScryWrapRect.width <= 4) {
+            const r = elScryingYoutubeWrap.getBoundingClientRect();
+            cachedScryWrapRect = {
+                left: r.left,
+                top: r.top,
+                width: r.width,
+                height: r.height,
+            };
+            if (r.width > 4 && r.height > 4) {
+                scryWrapRectDirty = false;
+            }
+        }
+        modalRect = cachedScryWrapRect;
+    }
+    const vw = viewportWidth;
+    const vh = viewportHeight;
     const blockingModal = hasBlockingModalOpen();
 
     for (const session of sessions) {
         const stageEl = session.stageEl;
-        stageEl.classList.remove('hidden');
 
         const isOwn = session.isLocal || session.ownerId === localKey || session.ownerId === 'local';
         const isModalTarget =
@@ -5267,7 +5625,7 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
         if (modalOpen) {
             volume01 = isModalTarget ? 1.0 : 0.0;
         } else {
-            const dist = sessionDists.get(session.ownerId);
+            const dist = _scrySessionDists.get(session.ownerId);
             if (dist !== undefined) {
                 if (dist <= SCRY_AUDIO_FULL_DIST) {
                     volume01 = 1.0;
@@ -5293,17 +5651,20 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
 
         // 2. Position stage either docked in modal or projected onto this owner's 3D Scrying Glass
         if (isModalTarget && modalRect && modalRect.width > 4 && modalRect.height > 4) {
-            stageEl.style.width = `${modalRect.width}px`;
-            stageEl.style.height = `${modalRect.height}px`;
-            stageEl.style.transform = `translate3d(${modalRect.left}px, ${modalRect.top}px, 0)`;
-            stageEl.style.zIndex = '41';
-            stageEl.style.pointerEvents = 'auto';
-            stageEl.style.opacity = '1';
-            stageEl.style.borderRadius = '11px';
+            applyScryStageStyle(
+                stageEl,
+                `${modalRect.width}px`,
+                `${modalRect.height}px`,
+                `translate3d(${modalRect.left}px, ${modalRect.top}px, 0)`,
+                '41',
+                'auto',
+                '1',
+                '11px',
+            );
             continue;
         }
 
-        const vis = sessionVisuals.get(session.ownerId);
+        const vis = _scrySessionVisuals.get(session.ownerId);
         if (!blockingModal && vis) {
             const grp = vis.crystal.group;
             grp.updateMatrixWorld(true);
@@ -5354,13 +5715,16 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
                             y3,
                         );
                         if (mat3d) {
-                            stageEl.style.width = `${SCRY_STAGE_W}px`;
-                            stageEl.style.height = `${SCRY_STAGE_H}px`;
-                            stageEl.style.transform = mat3d;
-                            stageEl.style.zIndex = '8';
-                            stageEl.style.pointerEvents = 'none';
-                            stageEl.style.opacity = '1';
-                            stageEl.style.borderRadius = '4px';
+                            applyScryStageStyle(
+                                stageEl,
+                                SCRY_STAGE_W_PX,
+                                SCRY_STAGE_H_PX,
+                                mat3d,
+                                '8',
+                                'none',
+                                '1',
+                                '4px',
+                            );
                             continue;
                         }
                     }
@@ -5601,23 +5965,41 @@ const canDecorateChristmasTree = (tree: RoomChristmasTree): boolean => {
     return friendUnlocksMap.has(tree.ownerUserId);
 };
 
-const treeDecoratorModal = new TreeDecoratorModal({
-    onClose: () => {
-        syncInterfaceChrome();
-    },
-    onPlaceOrnament: (ownerUserId, slotIndex, ornamentId) => {
-        applyTreeDecoration(ownerUserId, { slotIndex, ornamentId });
-    },
-    onSelectLights: (ownerUserId, lightsStyle) => {
-        applyTreeDecoration(ownerUserId, { lightsStyle });
-    },
-    onSelectTopper: (ownerUserId, topperId) => {
-        applyTreeDecoration(ownerUserId, { topperId });
-    },
-    onPackUpTree: () => {
-        removeOwnChristmasTree(false);
-    },
-});
+let treeDecoratorModal: TreeDecoratorModal | null = null;
+let treeDecoratorLoadPromise: Promise<TreeDecoratorModal> | null = null;
+let treeDecoratorOpenSeq = 0;
+const ensureTreeDecoratorModal = (): Promise<TreeDecoratorModal> => {
+    if (treeDecoratorModal) return Promise.resolve(treeDecoratorModal);
+    if (treeDecoratorLoadPromise) return treeDecoratorLoadPromise;
+    treeDecoratorLoadPromise = import('./ui/TreeDecoratorModal')
+        .then(({ TreeDecoratorModal: ModalCtor }) => {
+            if (!treeDecoratorModal) {
+                treeDecoratorModal = new ModalCtor({
+                    onClose: () => {
+                        syncInterfaceChrome();
+                    },
+                    onPlaceOrnament: (ownerUserId, slotIndex, ornamentId) => {
+                        applyTreeDecoration(ownerUserId, { slotIndex, ornamentId });
+                    },
+                    onSelectLights: (ownerUserId, lightsStyle) => {
+                        applyTreeDecoration(ownerUserId, { lightsStyle });
+                    },
+                    onSelectTopper: (ownerUserId, topperId) => {
+                        applyTreeDecoration(ownerUserId, { topperId });
+                    },
+                    onPackUpTree: () => {
+                        removeOwnChristmasTree(false);
+                    },
+                });
+            }
+            return treeDecoratorModal;
+        })
+        .catch((err) => {
+            treeDecoratorLoadPromise = null;
+            throw err;
+        });
+    return treeDecoratorLoadPromise;
+};
 
 function openTreeDecoratorFor(tree: RoomChristmasTree): void {
     if (!canDecorateChristmasTree(tree)) {
@@ -5629,8 +6011,20 @@ function openTreeDecoratorFor(tree: RoomChristmasTree): void {
     joystick.reset();
     const localKey = getLocalScryOwnerKey();
     const isOwner = tree.ownerUserId === localKey || tree.ownerUserId === 'local';
-    treeDecoratorModal.open(tree, isOwner, unlockedMoments);
-    syncInterfaceChrome();
+    const seq = ++treeDecoratorOpenSeq;
+    const showModal = (modal: TreeDecoratorModal): void => {
+        if (seq !== treeDecoratorOpenSeq) return;
+        const latest = roomChristmasTrees.get(tree.ownerUserId) ?? tree;
+        modal.open(latest, isOwner, unlockedMoments);
+        syncInterfaceChrome();
+    };
+    if (treeDecoratorModal) {
+        showModal(treeDecoratorModal);
+    } else {
+        void ensureTreeDecoratorModal()
+            .then(showModal)
+            .catch(() => { });
+    }
 }
 
 function unmountChristmasTreeVisual(ownerUserId: string): void {
@@ -5665,14 +6059,17 @@ function syncSceneChristmasTreesForZone(zone: ZoneInstance | null): void {
     if (!zone) return;
     for (const [ownerId, tree] of roomChristmasTrees.entries()) {
         if (tree.zoneId !== zone.id || activeChristmasTreeVisuals.has(ownerId)) continue;
-        const prop = new ChristmasTreeProp({
-            topperId: tree.topperId,
-            lightsStyle: tree.lightsStyle,
-            ornaments: tree.ornaments.map((o) => ({
-                slotIndex: o.slotIndex,
-                ornamentId: o.ornamentId,
-            })),
-        });
+        const prop = new ChristmasTreeProp(
+            {
+                topperId: tree.topperId,
+                lightsStyle: tree.lightsStyle,
+                ornaments: tree.ornaments.map((o) => ({
+                    slotIndex: o.slotIndex,
+                    ornamentId: o.ornamentId,
+                })),
+            },
+            { useOwnLight: false },
+        );
         prop.group.position.set(tree.x, tree.y, tree.z);
         prop.group.rotation.y = tree.yaw;
         applyFogClearingToObject(prop.group, 0.42);
@@ -5761,7 +6158,7 @@ function removeOwnChristmasTree(silent: boolean): void {
     saveData.localChristmasTree = null;
     persist();
     roomClient.sendChristmasTreeRemove();
-    if (treeDecoratorModal.getActiveOwnerId() === own.ownerUserId) {
+    if (treeDecoratorModal?.getActiveOwnerId() === own.ownerUserId) {
         treeDecoratorModal.close();
     }
     syncCustomizeProps();
@@ -5820,7 +6217,7 @@ function applyTreeDecoration(
     }
     audio.init();
     audio.playOrnamentClink(updated.x, updated.z);
-    treeDecoratorModal.syncTree(updated, unlockedMoments);
+    treeDecoratorModal?.syncTree(updated, unlockedMoments);
 }
 
 // Player-placed Paper Boats (room-synced, friends-only, 24-hour expiration)
@@ -6322,9 +6719,9 @@ function sendScryInviteToFriend(targetUserId: string): boolean {
         hud.showToast('Friend is not online in this room');
         return false;
     }
-    if (screenShare.isLocalSharing()) {
+    if (screenShare?.isLocalSharing()) {
         void screenShare.connectLatePeer(targetUserId);
-    } else if (youtubeWatch.isLocalHosting()) {
+    } else if (youtubeWatch?.isLocalHosting()) {
         youtubeWatch.connectLatePeer(targetUserId);
     }
     const offerId =
@@ -6346,19 +6743,20 @@ const syncScryingModal = (): void => {
     const targetOwnerId = activeScryingTargetOwnerId ?? localKey;
     const isTargetOwn = targetOwnerId === localKey || targetOwnerId === 'local';
 
-    const rawStream = screenShare.getActiveStream();
-    const localSharing = screenShare.isLocalSharing();
-    const presenterId = screenShare.getRemotePresenterId();
+    const rawStream = screenShare?.getActiveStream() ?? null;
+    const localSharing = screenShare?.isLocalSharing() ?? false;
+    const presenterId = screenShare?.getRemotePresenterId() ?? null;
     const canViewRemoteScreen =
         !isTargetOwn && presenterId === targetOwnerId && hasScryFriendship(targetOwnerId);
     const activeStream =
         isTargetOwn && localSharing ? rawStream : canViewRemoteScreen ? rawStream : null;
 
-    const targetYtSession =
-        youtubeWatch.getSession(targetOwnerId) ??
-        (isTargetOwn && youtubeWatch.getLocalOwnerId()
-            ? youtubeWatch.getSession(youtubeWatch.getLocalOwnerId()!)
-            : null);
+    const targetYtSession = youtubeWatch
+        ? youtubeWatch.getSession(targetOwnerId) ??
+          (isTargetOwn && youtubeWatch.getLocalOwnerId()
+              ? youtubeWatch.getSession(youtubeWatch.getLocalOwnerId()!)
+              : null)
+        : null;
     const localYoutube = Boolean(targetYtSession?.isLocal);
     const activeYoutube = !activeStream && Boolean(targetYtSession);
 
@@ -6401,6 +6799,7 @@ const syncScryingModal = (): void => {
         }
     }
     elScryingYoutubeWrap?.classList.toggle('hidden', !activeYoutube);
+    invalidateScryWrapRect();
     elScryingPlaceholder?.classList.toggle('hidden', hasAnyMedia);
     elScryingYtForm?.classList.toggle('hidden', !isTargetOwn || !ownsCrystal || localSharing);
     btnScryingResync?.classList.toggle('hidden', !activeYoutube || localYoutube);
@@ -6411,7 +6810,7 @@ const syncScryingModal = (): void => {
         btnScryingStop.textContent = localYoutube ? 'Stop Video' : 'Stop Sharing';
     }
     if (btnScryingShare) {
-        const supported = screenShare.isCaptureSupported();
+        const supported = isScreenCaptureSupported();
         btnScryingShare.classList.toggle('hidden', !isTargetOwn || localSharing || !supported || !ownsCrystal);
     }
     if (btnScryingPlaceProp) {
@@ -6476,9 +6875,6 @@ btnScryingPickupProp?.addEventListener('click', () => {
     removeOwnScryProp(false);
     closeAllDrawers();
 });
-screenShare.onStateChange = syncScryingModal;
-youtubeWatch.onStateChange = syncScryingModal;
-
 elScryingYtForm?.addEventListener('submit', (e) => {
     e.preventDefault();
     audio.init();
@@ -6489,27 +6885,30 @@ elScryingYtForm?.addEventListener('submit', (e) => {
     const rawLink = elScryingYtInput?.value ?? '';
     const scryPeers = getOnlineFriendIdsWithScry();
     const allRoomPeers = remoteWanderers.getAllPlayerIds();
-    if (screenShare.isLocalSharing()) {
+    if (screenShare?.isLocalSharing()) {
         screenShare.stopSharing(scryPeers);
     }
-    screenShare.stopRemoteViewer();
+    screenShare?.stopRemoteViewer();
     const localOwnerKey = getLocalScryOwnerKey();
     activeScryingTargetOwnerId = localOwnerKey;
-    void youtubeWatch.startHosting(localOwnerKey, rawLink, allRoomPeers).then((started) => {
-        if (started) {
-            hud.showToast(
-                allRoomPeers.length > 0
-                    ? 'YouTube watch-along synced for everyone in the room'
-                    : 'YouTube watch-along started — minimize to play on Scrying Glass',
-            );
-        }
-        syncScryingModal();
-    });
+    void ensureYouTubeWatch()
+        .then((yt) => yt.startHosting(localOwnerKey, rawLink, allRoomPeers))
+        .then((started) => {
+            if (started) {
+                hud.showToast(
+                    allRoomPeers.length > 0
+                        ? 'YouTube watch-along synced for everyone in the room'
+                        : 'YouTube watch-along started — minimize to play on Scrying Glass',
+                );
+            }
+            syncScryingModal();
+        })
+        .catch(() => { });
 });
 btnScryingResync?.addEventListener('click', () => {
     audio.init();
     const targetOwnerId = activeScryingTargetOwnerId ?? getLocalScryOwnerKey();
-    youtubeWatch.resyncToHost(targetOwnerId);
+    youtubeWatch?.resyncToHost(targetOwnerId);
     hud.showToast('Synced playback with host');
 });
 btnScryingShare?.addEventListener('click', () => {
@@ -6518,44 +6917,47 @@ btnScryingShare?.addEventListener('click', () => {
         hud.showToast('Purchase the Scrying Crystal at a Shrine (20 Starlight) to project');
         return;
     }
-    if (!screenShare.isCaptureSupported()) {
+    if (!isScreenCaptureSupported()) {
         hud.showToast('Screen sharing requires a desktop browser — paste a YouTube link instead');
         return;
     }
     const scryPeers = getOnlineFriendIdsWithScry();
-    void screenShare.startSharing(scryPeers).then((started) => {
-        if (started) {
-            if (youtubeWatch.isLocalHosting()) {
-                youtubeWatch.stopWatching(remoteWanderers.getAllPlayerIds());
-            } else {
-                youtubeWatch.stopRemoteViewer();
+    void ensureScreenShare()
+        .then((ss) => ss.startSharing(scryPeers))
+        .then((started) => {
+            if (started) {
+                if (youtubeWatch?.isLocalHosting()) {
+                    youtubeWatch.stopWatching(remoteWanderers.getAllPlayerIds());
+                } else {
+                    youtubeWatch?.stopRemoteViewer();
+                }
+                hud.showToast(
+                    scryPeers.length > 0
+                        ? 'Crystal projection started for Level 3 friends'
+                        : 'Crystal projection started (visible to Level 3 friends)',
+                );
             }
-            hud.showToast(
-                scryPeers.length > 0
-                    ? 'Crystal projection started for Level 3 friends'
-                    : 'Crystal projection started (visible to Level 3 friends)',
-            );
-        }
-        syncScryingModal();
-    });
+            syncScryingModal();
+        })
+        .catch(() => { });
 });
 btnScryingStop?.addEventListener('click', () => {
     audio.init();
     const scryPeers = getOnlineFriendIdsWithScry();
-    const stoppedYt = youtubeWatch.isLocalHosting();
-    if (screenShare.isLocalSharing()) {
+    const stoppedYt = youtubeWatch?.isLocalHosting() ?? false;
+    if (screenShare?.isLocalSharing()) {
         screenShare.stopSharing(scryPeers);
     }
     if (stoppedYt) {
-        youtubeWatch.stopWatching(remoteWanderers.getAllPlayerIds());
+        youtubeWatch?.stopWatching(remoteWanderers.getAllPlayerIds());
     }
     syncScryingModal();
     hud.showToast(stoppedYt ? 'YouTube watch-along ended' : 'Crystal projection ended');
 });
 btnScryingFullscreen?.addEventListener('click', () => {
     const targetOwnerId = activeScryingTargetOwnerId ?? getLocalScryOwnerKey();
-    const targetStage = youtubeWatch.getStageEl(targetOwnerId);
-    if (targetStage && !screenShare.isLocalSharing() && !screenShare.getRemotePresenterId()) {
+    const targetStage = youtubeWatch?.getStageEl(targetOwnerId) ?? null;
+    if (targetStage && !screenShare?.isLocalSharing() && !screenShare?.getRemotePresenterId()) {
         void targetStage.requestFullscreen?.().catch(() => { });
         return;
     }
@@ -6659,7 +7061,7 @@ const friendshipModal = new FriendshipModal({
         });
     },
     onToggleVoice: async (targetUserId) => {
-        if (voiceChat.isMember(targetUserId)) {
+        if (voiceChat?.isMember(targetUserId)) {
             roomClient.sendVoiceLeave();
             voiceChat.leaveRoom();
             syncVoicePill();
@@ -6670,7 +7072,8 @@ const friendshipModal = new FriendshipModal({
         // If this friend already invited us, clicking the modal button accepts their invite directly
         if (incomingVoiceInvite?.fromUserId === targetUserId) {
             const voiceInv = incomingVoiceInvite;
-            const micReady = await voiceChat.prepareMic();
+            const vc = await ensureVoiceChat();
+            const micReady = await vc.prepareMic();
             if (!micReady) {
                 clearIncomingVoiceInvite();
                 roomClient.sendVoiceResponse(voiceInv.fromUserId, voiceInv.inviteId, false);
@@ -6695,7 +7098,8 @@ const friendshipModal = new FriendshipModal({
             hud.showToast('Friend is not online in this room');
             return;
         }
-        const micOk = await voiceChat.prepareMic();
+        const vc = await ensureVoiceChat();
+        const micOk = await vc.prepareMic();
         if (!micOk) return;
 
         clearOutgoingOffer(true);
@@ -6718,6 +7122,7 @@ const friendshipModal = new FriendshipModal({
         hud.showToast(`Sent voice chat request to ${targetPlayer.displayName}`);
     },
     onToggleMute: async () => {
+        if (!voiceChat) return false;
         const muted = await voiceChat.setMuted(!voiceChat.isMuted());
         syncVoicePill();
         return muted;
@@ -6736,9 +7141,9 @@ const openFriendshipFor = (targetUserId: string, fallbackName?: string): void =>
         cached,
         resources.sunmotes,
         resources.starlight,
-        voiceChat.isMember(targetUserId),
-        voiceChat.isMuted(),
-        voiceChat.isInVoiceRoom(),
+        voiceChat?.isMember(targetUserId) ?? false,
+        voiceChat?.isMuted() ?? false,
+        voiceChat?.isInVoiceRoom() ?? false,
         outgoingVoiceInvite?.targetUserId === targetUserId,
         incomingVoiceInvite?.fromUserId === targetUserId,
     );
@@ -6792,10 +7197,10 @@ const friendsDrawer = new FriendsDrawer({
         if (activeAccessToken && isRoomConfigured()) {
             clearOutgoingVoiceInvite(false);
             clearIncomingVoiceInvite();
-            voiceChat.leaveRoom();
+            voiceChat?.leaveRoom();
             syncVoicePill();
-            screenShare.resetAll();
-            youtubeWatch.resetAll();
+            screenShare?.resetAll();
+            youtubeWatch?.resetAll();
             remoteWanderers.disposeAll();
             roomClient.connect(clean, activeAccessToken);
             hud.showToast(`Joined island room "${clean}"`);
@@ -6832,25 +7237,49 @@ btnBenchFriends?.addEventListener('click', () => {
     void openFriendsList();
 });
 
+const localRoomStateScratch: {
+    zoneId: string;
+    x: number;
+    y: number;
+    z: number;
+    facing: number;
+    moving: boolean;
+    sprinting: boolean;
+    onPier: boolean;
+    waterWalk: boolean;
+    sitting: boolean;
+    praying: boolean;
+    playingInstrument: InstrumentId | null;
+} = {
+    zoneId: 'terraceMeadow',
+    x: 0,
+    y: 0,
+    z: 0,
+    facing: 0,
+    moving: false,
+    sprinting: false,
+    onPier: false,
+    waterWalk: false,
+    sitting: false,
+    praying: false,
+    playingInstrument: null,
+};
+
 const pushLocalRoomState = (force = false, moving = false): void => {
-    const zoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
-    roomClient.sendState(
-        {
-            zoneId,
-            x: wanderer.position.x,
-            y: wanderer.position.y,
-            z: wanderer.position.z,
-            facing: wanderer.facing,
-            moving,
-            sprinting: wanderer.sprinting,
-            onPier: wanderer.onPier,
-            waterWalk: wanderer.waterWalkUnlocked,
-            sitting: wanderer.sitting,
-            praying: wanderer.praying,
-            playingInstrument: wanderer.playingInstrument,
-        },
-        force,
-    );
+    if (!roomClient.isConnected()) return;
+    localRoomStateScratch.zoneId = zoneManager.getCurrent()?.id ?? 'terraceMeadow';
+    localRoomStateScratch.x = wanderer.position.x;
+    localRoomStateScratch.y = wanderer.position.y;
+    localRoomStateScratch.z = wanderer.position.z;
+    localRoomStateScratch.facing = wanderer.facing;
+    localRoomStateScratch.moving = moving;
+    localRoomStateScratch.sprinting = wanderer.sprinting;
+    localRoomStateScratch.onPier = wanderer.onPier;
+    localRoomStateScratch.waterWalk = wanderer.waterWalkUnlocked;
+    localRoomStateScratch.sitting = wanderer.sitting;
+    localRoomStateScratch.praying = wanderer.praying;
+    localRoomStateScratch.playingInstrument = wanderer.playingInstrument;
+    roomClient.sendState(localRoomStateScratch, force);
 };
 
 function checkSharedLanternMilestones(): void {
@@ -6888,7 +7317,7 @@ const roomClient = new RoomClient({
         } else if (status === 'disconnected') {
             clearOutgoingVoiceInvite(false);
             clearIncomingVoiceInvite();
-            voiceChat.leaveRoom();
+            voiceChat?.leaveRoom();
             syncVoicePill();
         }
     },
@@ -7106,12 +7535,12 @@ const roomClient = new RoomClient({
             vis.prop.triggerSlotSparkle(changedSlotIndex);
             audio.playOrnamentClink(tree.x, tree.z);
         }
-        treeDecoratorModal.syncTree(tree, unlockedMoments);
+        treeDecoratorModal?.syncTree(tree, unlockedMoments);
     },
     onChristmasTreeRemove: (ownerUserId) => {
         if (roomChristmasTrees.delete(ownerUserId)) {
             unmountChristmasTreeVisual(ownerUserId);
-            if (treeDecoratorModal.getActiveOwnerId() === ownerUserId) {
+            if (treeDecoratorModal?.getActiveOwnerId() === ownerUserId) {
                 treeDecoratorModal.close();
             }
             syncCustomizeProps();
@@ -7120,10 +7549,10 @@ const roomClient = new RoomClient({
     onPlayerJoin: (player) => {
         remoteWanderers.upsertPlayer(player);
         syncFriendsChatAvailability();
-        if (hasScryFriendship(player.userId)) {
+        if (hasScryFriendship(player.userId) && screenShare) {
             void screenShare.connectLatePeer(player.userId);
         }
-        youtubeWatch.connectLatePeer(player.userId);
+        youtubeWatch?.connectLatePeer(player.userId);
         hud.showToast(`${player.displayName} arrived on the island`);
     },
     onPlayerLeave: (userId) => {
@@ -7151,8 +7580,8 @@ const roomClient = new RoomClient({
         if (roomDoubleBenches.delete(userId)) {
             syncSceneDoubleBenchesForZone(zoneManager.getCurrent());
         }
-        screenShare.handlePeerLeave(userId);
-        youtubeWatch.handlePeerLeave(userId);
+        screenShare?.handlePeerLeave(userId);
+        youtubeWatch?.handlePeerLeave(userId);
         remoteWanderers.removePlayer(userId);
         syncFriendsChatAvailability();
         if (name) hud.showToast(`${name} left the island`);
@@ -7299,10 +7728,11 @@ const roomClient = new RoomClient({
         if (isYouTubeSignal(signal)) {
             void (async () => {
                 if (signal.type === 'load' || signal.type === 'sync') {
-                    screenShare.stopRemoteViewer();
+                    screenShare?.stopRemoteViewer();
                 }
-                await youtubeWatch.handleSignal(fromUserId, signal);
-            })();
+                const yt = await ensureYouTubeWatch();
+                await yt.handleSignal(fromUserId, signal);
+            })().catch(() => { });
             return;
         }
         if (isScreenSignal(signal)) {
@@ -7315,12 +7745,14 @@ const roomClient = new RoomClient({
                     allowed = nodes.includes('friend_scry');
                 }
                 if (!allowed) return;
-                if (signal.type === 'offer') youtubeWatch.stopRemoteViewer(fromUserId);
-                await screenShare.handleSignal(fromUserId, signal);
-            })();
+                if (signal.type === 'offer') youtubeWatch?.stopRemoteViewer(fromUserId);
+                const ss = await ensureScreenShare();
+                await ss.handleSignal(fromUserId, signal);
+            })().catch(() => { });
             return;
         }
         if (isVoiceSignal(signal)) {
+            if (!voiceChat) return;
             const allowed = voiceChat.isMember(fromUserId);
             void voiceChat.handleSignal(fromUserId, signal, allowed);
         }
@@ -7377,10 +7809,15 @@ const roomClient = new RoomClient({
             clearOutgoingVoiceInvite(false, false);
         }
         const selfId = roomClient.getSelfUserId() ?? activeUserId ?? '';
-        void voiceChat.syncRoomMembers(selfId, voiceRoomId, members).then(() => {
-            syncVoicePill();
-            syncFriendshipModalVoiceUi();
-        });
+        if (voiceRoomId || members.length > 0 || voiceChat) {
+            void ensureVoiceChat()
+                .then((vc) => vc.syncRoomMembers(selfId, voiceRoomId, members))
+                .then(() => {
+                    syncVoicePill();
+                    syncFriendshipModalVoiceUi();
+                })
+                .catch(() => { });
+        }
         if (!voiceRoomId && endedReason === 'peer_left') {
             hud.showToast('Voice room ended');
         }
@@ -7494,8 +7931,8 @@ const entryPortal = new EntryPortal({
         friendUnlocksMap.clear();
         confirmedFriendIds.clear();
         clearLocalSocialSession();
-        screenShare.resetAll();
-        youtubeWatch.resetAll();
+        screenShare?.resetAll();
+        youtubeWatch?.resetAll();
         roomClient.disconnect();
         remoteWanderers.disposeAll();
         for (const key of [...roomScryProps.keys()]) {
@@ -7668,7 +8105,7 @@ function syncMomentRewardsUi(zone: ZoneInstance | null = zoneManager.getCurrent(
         }
     }
     const currentZoneStarlightPending = pendingStarlightZones.has(zone.id) ? 1 : 0;
-    fieldJournal.render({
+    latestFieldJournalView = {
         zoneId: zone.id,
         moments: zone.moments,
         unlockedIds: unlockedMoments,
@@ -7677,7 +8114,12 @@ function syncMomentRewardsUi(zone: ZoneInstance | null = zoneManager.getCurrent(
         otherUnclaimedSunmotes: Math.max(0, totalUnclaimedSunmotes - currentUnclaimedSunmotes),
         otherUnclaimedStarlight: Math.max(0, pendingStarlightZones.size - currentZoneStarlightPending),
         valleyArtifactsFound,
-    });
+    };
+    if (fieldJournal) {
+        fieldJournal.render(latestFieldJournalView);
+    } else if (unifiedMenu.isOpen() && unifiedMenu.getTab() === 'moments') {
+        void ensureFieldJournal().catch(() => { });
+    }
 }
 
 const zoneManager: ZoneManager = new ZoneManager({
@@ -8857,7 +9299,7 @@ customizeDrawer.syncHair(saveData.hairStyle);
 customizeDrawer.syncHeadAccessory(saveData.headAccessory ?? DEFAULT_HEAD_ACCESSORY_ID);
 customizeDrawer.syncUnlockedItems(unlockedItems);
 customizeDrawer.syncInstruments(unlockedInstruments, null);
-customizeDrawer.syncInstrumentScale(instrumentOverlay.getScale());
+customizeDrawer.syncInstrumentScale(savedInstrumentScale);
 syncCustomizeProps();
 syncInboxUi();
 settingsDrawer.syncMix(mix);
@@ -8887,7 +9329,7 @@ window.addEventListener('keydown', (e) => {
     if (sceneEditor?.isActive) return;
     if (entryPortal.handleKeyDown(e)) return;
     if (entryPortal.isOpen()) return;
-    if (pocketConsoleModal.handleKeyDown(e)) return;
+    if (pocketConsoleModal?.handleKeyDown(e)) return;
     if (
         document.activeElement instanceof HTMLInputElement ||
         document.activeElement instanceof HTMLTextAreaElement
@@ -8899,7 +9341,7 @@ window.addEventListener('keydown', (e) => {
         }
         return;
     }
-    if (instrumentOverlay.handleKeyDown(e)) {
+    if (instrumentOverlay?.handleKeyDown(e)) {
         audio.init();
         return;
     }
@@ -8916,7 +9358,7 @@ window.addEventListener('keydown', (e) => {
         return;
     }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-        if (instrumentOverlay.isOpen()) return;
+        if (isInstrumentOpen()) return;
         audio.init();
         keys[k] = true;
         wanderer.clearPath();
@@ -8924,18 +9366,18 @@ window.addEventListener('keydown', (e) => {
         if (wanderer.praying) closeAllDrawers();
         hud.markPlayerMoved();
     } else if (k === 'f') {
-        if (instrumentOverlay.isOpen()) return;
+        if (isInstrumentOpen()) return;
         e.preventDefault();
         audio.init();
         triggerActiveInteraction();
     } else if (e.code === 'Space') {
-        if (instrumentOverlay.isOpen()) return;
+        if (isInstrumentOpen()) return;
         e.preventDefault();
         triggerPlayerJump();
     } else if (e.key === 'Enter' && friendsChatOverlay.isAvailable() && !hasOpenInterface()) {
         e.preventDefault();
         friendsChatOverlay.focusInput();
-    } else if (k === 'm' && !instrumentOverlay.isOpen()) {
+    } else if (k === 'm' && !isInstrumentOpen()) {
         e.preventDefault();
         audio.init();
         if (moonDrawer.isOpen()) {
@@ -8947,7 +9389,7 @@ window.addEventListener('keydown', (e) => {
             syncInterfaceChrome();
             hud.revealMobileHud();
         }
-    } else if (k === 'g' && !instrumentOverlay.isOpen()) {
+    } else if (k === 'g' && !isInstrumentOpen()) {
         if (!activeQuest?.canGuide) return;
         if (hasBlockingModalOpen() && !unifiedMenu.isOpen()) return;
         e.preventDefault();
@@ -8956,7 +9398,7 @@ window.addEventListener('keydown', (e) => {
         summonMoonGuide();
     } else if (
         (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') &&
-        !instrumentOverlay.isOpen() &&
+        !isInstrumentOpen() &&
         !hasBlockingModalOpen()
     ) {
         if (e.code === 'Digit1' && moonLevel >= 2) {
@@ -8980,7 +9422,7 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('keyup', (e) => {
     keys[e.key.toLowerCase()] = false;
-    instrumentOverlay.handleKeyUp(e);
+    instrumentOverlay?.handleKeyUp(e);
 });
 
 const raycaster = new THREE.Raycaster();
@@ -9108,7 +9550,7 @@ function handleGroundTap(clientX: number, clientY: number): void {
     }
     audio.init();
     const now = performance.now();
-    if (instrumentOverlay.isOpen() || wanderer.playingInstrument !== null) {
+    if (isInstrumentOpen() || wanderer.playingInstrument !== null) {
         const withinTime = now - lastInstrumentTapTime <= 500;
         const withinDist =
             Math.hypot(clientX - lastInstrumentTapX, clientY - lastInstrumentTapY) <= 120;
@@ -9293,19 +9735,21 @@ renderer.domElement.addEventListener(
 
 // Responsive resize
 window.addEventListener('resize', () => {
-    const w = window.innerWidth;
-    const h = Math.max(1, window.innerHeight);
-    const aspect = w / h;
+    viewportWidth = window.innerWidth;
+    viewportHeight = Math.max(1, window.innerHeight);
+    invalidateScryWrapRect();
+    const aspect = viewportWidth / viewportHeight;
     frustumSize = computeFrustumSize();
     camera.left = (-frustumSize * aspect) / 2;
     camera.right = (frustumSize * aspect) / 2;
     camera.top = frustumSize / 2;
     camera.bottom = -frustumSize / 2;
     camera.updateProjectionMatrix();
+    lastCameraZoom = camera.zoom;
     perspCamera.aspect = aspect;
     perspCamera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
-    renderer.setSize(w, h);
+    renderer.setSize(viewportWidth, viewportHeight);
     syncZoomLimits();
 });
 
@@ -9467,6 +9911,22 @@ function updateWarmLightPool(
     forestWispSystem.emitDynamicLights(considerDynamicLight);
     resourceSystem.emitDynamicLights(considerDynamicLight);
     CurrentMinnows.emitDynamicLights(considerDynamicLight);
+    if (activeChristmasTreeVisuals.size > 0) {
+        for (const vis of activeChristmasTreeVisuals.values()) {
+            const intensity = vis.prop.getLightIntensity();
+            if (intensity <= 0.01) continue;
+            considerDynamicLight(
+                vis.data.x,
+                vis.data.y + 1.55,
+                vis.data.z,
+                vis.prop.getLightColorHex(),
+                6.5,
+                intensity,
+                true,
+                0,
+            );
+        }
+    }
 
     for (let slot = 0; slot < warmLightPool.length; slot++) {
         const light = warmLightPool[slot]!;
@@ -9480,6 +9940,34 @@ function updateWarmLightPool(
         }
     }
 }
+
+const spawnWaterRipple = (x: number, z: number, s?: number): void => {
+    water.spawnRipple(x, z, s);
+};
+let activeFrameZone: ZoneInstance | null = null;
+let activeFrameTideY = 0;
+const sampleCurrentTerrainHeight = (x: number, z: number): number =>
+    activeFrameZone ? activeFrameZone.navigation.getTerrainHeight(x, z) : 0;
+const sampleCurrentWaterObstacle = (x: number, z: number): number =>
+    activeFrameZone
+        ? sampleWaterObstacleHeight(activeFrameZone.navigation, x, z, activeFrameTideY)
+        : -10;
+const audioListenerScratch: {
+    x: number;
+    z: number;
+    rightX: number;
+    rightZ: number;
+    nearestLitLantern: { readonly x: number; readonly z: number; readonly distSq: number } | null;
+    nearestWave: typeof cachedWaveSample | null;
+} = {
+    x: 0,
+    z: 0,
+    rightX: 1,
+    rightZ: 0,
+    nearestLitLantern: null,
+    nearestWave: null,
+};
+let lastCameraZoom = camera.zoom;
 
 function animate(now: number): void {
     if (document.hidden) {
@@ -9500,6 +9988,8 @@ function animate(now: number): void {
 
     const zone = zoneManager.getCurrent();
     const tideY = tide.update(dt);
+    activeFrameZone = zone;
+    activeFrameTideY = tideY;
     water.update(elapsedTime, tideY);
     moonGuideWisp.update(dt, elapsedTime, wanderer.position);
     if (activeScryVisuals.size > 0) {
@@ -9583,7 +10073,7 @@ function animate(now: number): void {
         syncMoonShrineState();
         syncMomentRewardsUi(zoneManager.getCurrent());
     }
-    weather.update(dt, elapsedTime, timeCfg, tideY, (x, z, s) => water.spawnRipple(x, z, s));
+    weather.update(dt, elapsedTime, timeCfg, tideY, spawnWaterRipple);
 
     if (zone && !zoneManager.isTransitioning) {
         cinematic.update(dt);
@@ -9597,7 +10087,7 @@ function animate(now: number): void {
         manualDir.set(0, 0, 0);
         if (
             !cinematic.isBlockingInput &&
-            !instrumentOverlay.isOpen() &&
+            !isInstrumentOpen() &&
             !entryPortal.isOpen() &&
             moonDrownTimer <= 0 &&
             moonReviveDeadlineMs <= 0
@@ -9818,7 +10308,7 @@ function animate(now: number): void {
             liveCycleSeconds,
             zone.id,
             wanderer.position,
-            (x, z) => zone.navigation.getTerrainHeight(x, z),
+            sampleCurrentTerrainHeight,
             !cinematic.isPlaying &&
             !entryPortal.isOpen() &&
             !sceneEditor?.isActive &&
@@ -9853,11 +10343,9 @@ function animate(now: number): void {
             wanderer.position.z,
             fogClearPoints,
         );
-        projectiles.update(dt, tideY, projectileCallbacks, (x, z) =>
-            sampleWaterObstacleHeight(zone.navigation, x, z, tideY),
-        );
+        projectiles.update(dt, tideY, projectileCallbacks, sampleCurrentWaterObstacle);
 
-        if (cinematic.isBlockingInput || instrumentOverlay.isOpen()) {
+        if (cinematic.isBlockingInput || isInstrumentOpen()) {
             hud.setActionPrompt(null);
         } else if (wanderer.sitting) {
             hud.setActionPrompt('Stand up');
@@ -9883,7 +10371,7 @@ function animate(now: number): void {
     // Camera smoothing & 3D behind-the-back sitting transition (yields to OrbitControls in dev editor)
     if (!sceneEditor?.isActive) {
         if (followCamera) {
-            const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+            const aspect = viewportWidth / viewportHeight;
             const worldHalf = (zone?.worldSize ?? 44) * 0.5;
             const safeHalf = Math.max(8, worldHalf - 4.0);
             const camPitchSin = CAM_HEIGHT / Math.hypot(CAM_DIST, CAM_HEIGHT);
@@ -9908,7 +10396,7 @@ function animate(now: number): void {
 
         camTarget.lerp(desiredCam, Math.min(1, dt * 4.0));
         const portalDrift =
-            entryPortal.isOpen() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            entryPortal.isOpen() && !prefersReducedMotion
                 ? Math.sin(elapsedTime * 0.14) * 0.12
                 : 0;
         orbitYawOffset = THREE.MathUtils.lerp(
@@ -9916,10 +10404,15 @@ function animate(now: number): void {
             entryPortal.isOpen() ? portalDrift : targetOrbitYaw,
             Math.min(1, dt * 4.5),
         );
-        cameraZoom = THREE.MathUtils.lerp(cameraZoom, desiredZoom, Math.min(1, dt * 5.0));
-
-        camera.zoom = cameraZoom;
-        camera.updateProjectionMatrix();
+        if (Math.abs(cameraZoom - desiredZoom) > 1e-5) {
+            cameraZoom = THREE.MathUtils.lerp(cameraZoom, desiredZoom, Math.min(1, dt * 5.0));
+            if (Math.abs(cameraZoom - desiredZoom) <= 1e-5) cameraZoom = desiredZoom;
+        }
+        if (Math.abs(cameraZoom - lastCameraZoom) > 1e-5) {
+            camera.zoom = cameraZoom;
+            lastCameraZoom = cameraZoom;
+            camera.updateProjectionMatrix();
+        }
 
         const yaw = BASE_CAM_YAW + orbitYawOffset;
         camera.position.set(
@@ -10165,15 +10658,14 @@ function animate(now: number): void {
         wanderer.position.z,
         tideY,
     );
-    audio.update(dt, timeMode, tide.highTide, atmosphere.getRainFactor(), {
-        x: wanderer.position.x,
-        z: wanderer.position.z,
-        rightX: audioRightVec.x,
-        rightZ: audioRightVec.z,
-        nearestLitLantern:
-            zone?.getNearestLitLantern?.(wanderer.position.x, wanderer.position.z) ?? null,
-        nearestWave,
-    });
+    audioListenerScratch.x = wanderer.position.x;
+    audioListenerScratch.z = wanderer.position.z;
+    audioListenerScratch.rightX = audioRightVec.x;
+    audioListenerScratch.rightZ = audioRightVec.z;
+    audioListenerScratch.nearestLitLantern =
+        zone?.getNearestLitLantern?.(wanderer.position.x, wanderer.position.z) ?? null;
+    audioListenerScratch.nearestWave = nearestWave;
+    audio.update(dt, timeMode, tide.highTide, atmosphere.getRainFactor(), audioListenerScratch);
     if (zone && !isEditorMode) {
         updateWarmLightPool(
             zone.warmLights,
@@ -10232,12 +10724,12 @@ function animate(now: number): void {
 }
 
 window.addEventListener('pagehide', () => {
-    voiceChat.leaveRoom();
+    voiceChat?.leaveRoom();
     roomClient.disconnect();
 });
 
 window.addEventListener('beforeunload', () => {
-    voiceChat.leaveRoom();
+    voiceChat?.leaveRoom();
     roomClient.disconnect();
 });
 
