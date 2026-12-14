@@ -84,7 +84,7 @@
 
 .lt-tabs {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     gap: 2px;
     margin: 8px 10px 4px;
     padding: 3px;
@@ -375,6 +375,71 @@
 
 .lt-hint {
     font-size: 11px;
+    color: var(--ed-muted);
+}
+
+.lt-dev-unlock-card {
+    gap: 8px;
+}
+
+.lt-dev-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.lt-dev-group + .lt-dev-group {
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.lt-dev-group-title {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ed-accent);
+}
+
+.lt-dev-check-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.lt-dev-check {
+    font-size: 11.5px;
+    gap: 6px;
+    line-height: 1.3;
+}
+
+.lt-dev-check input {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+}
+
+.lt-dev-moment-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.lt-dev-moment-btn {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    width: 100%;
+}
+
+.lt-dev-moment-title {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ed-text);
+}
+
+.lt-dev-moment-meta {
+    font-size: 10.5px;
     color: var(--ed-muted);
 }
 

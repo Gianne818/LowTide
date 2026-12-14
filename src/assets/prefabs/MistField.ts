@@ -25,6 +25,37 @@ const fogClearUniforms = {
     uClearLightCount: { value: 0 },
 };
 
+interface FogClearCandidate {
+    x: number;
+    z: number;
+    distSq: number;
+    strength: number;
+    cool: number;
+}
+
+const fogClearCandidates: FogClearCandidate[] = [];
+
+function pushFogClearCandidate(
+    index: number,
+    x: number,
+    z: number,
+    distSq: number,
+    strength: number,
+    cool: number,
+): void {
+    let slot = fogClearCandidates[index];
+    if (!slot) {
+        slot = { x, z, distSq, strength, cool };
+        fogClearCandidates[index] = slot;
+    } else {
+        slot.x = x;
+        slot.z = z;
+        slot.distSq = distSq;
+        slot.strength = strength;
+        slot.cool = cool;
+    }
+}
+
 /** Syncs up to 16 nearest active warm lights & glowing collectibles so mist & fog clear gently around them. */
 export function updateFogClearLights(
     sources: readonly WarmLightSource[] | undefined,
@@ -40,7 +71,7 @@ export function updateFogClearLights(
         return;
     }
 
-    const candidates: { x: number; z: number; distSq: number; strength: number; cool: number }[] = [];
+    let candidateCount = 0;
     if (hasWarm) {
         for (let i = 0; i < sources.length; i++) {
             const src = sources[i]!;
@@ -50,13 +81,14 @@ export function updateFogClearLights(
             const z = src.getZ();
             const dx = x - focusX;
             const dz = z - focusZ;
-            candidates.push({
+            pushFogClearCandidate(
+                candidateCount++,
                 x,
                 z,
-                distSq: dx * dx + dz * dz,
-                strength: Math.min(1, intensity / 2.4),
-                cool: 0,
-            });
+                dx * dx + dz * dz,
+                Math.min(1, intensity / 2.4),
+                0,
+            );
         }
     }
     if (hasExtra) {
@@ -65,20 +97,34 @@ export function updateFogClearLights(
             if (pt.strength <= 0.02) continue;
             const dx = pt.x - focusX;
             const dz = pt.z - focusZ;
-            candidates.push({
-                x: pt.x,
-                z: pt.z,
-                distSq: dx * dx + dz * dz,
-                strength: Math.min(1, pt.strength),
-                cool: pt.cool ? 1 : 0,
-            });
+            pushFogClearCandidate(
+                candidateCount++,
+                pt.x,
+                pt.z,
+                dx * dx + dz * dz,
+                Math.min(1, pt.strength),
+                pt.cool ? 1 : 0,
+            );
         }
     }
-    candidates.sort((a, b) => a.distSq - b.distSq);
 
-    const count = Math.min(MAX_FOG_CLEAR_LIGHTS, candidates.length);
+    const count = Math.min(MAX_FOG_CLEAR_LIGHTS, candidateCount);
     for (let i = 0; i < count; i++) {
-        const c = candidates[i]!;
+        let minIdx = i;
+        let minDist = fogClearCandidates[i]!.distSq;
+        for (let j = i + 1; j < candidateCount; j++) {
+            const d = fogClearCandidates[j]!.distSq;
+            if (d < minDist) {
+                minDist = d;
+                minIdx = j;
+            }
+        }
+        if (minIdx !== i) {
+            const tmp = fogClearCandidates[i]!;
+            fogClearCandidates[i] = fogClearCandidates[minIdx]!;
+            fogClearCandidates[minIdx] = tmp;
+        }
+        const c = fogClearCandidates[i]!;
         out[i]!.set(c.x, c.cool, c.z, c.strength);
     }
     fogClearUniforms.uClearLightCount.value = count;
@@ -150,15 +196,17 @@ export function applyFogLightClearing(
                     #endif
                     float ltRelief = 0.0;
                     float ltCool = 0.0;
-                    for (int i = 0; i < ${MAX_FOG_CLEAR_LIGHTS}; i++) {
-                        if (i >= uClearLightCount) break;
-                        float ltD = length(vFogWorldPos.xz - uClearLights[i].xz);
-                        float ltW = uClearLights[i].w;
-                        float ltOuter = mix(2.2, 3.1, clamp(ltW, 0.0, 1.0));
-                        float ltZone = (1.0 - smoothstep(0.45, ltOuter, ltD)) * ltW;
-                        if (ltZone > ltRelief) {
-                            ltRelief = ltZone;
-                            ltCool = uClearLights[i].y;
+                    if (uClearLightCount > 0 && fogFactor > 0.002) {
+                        for (int i = 0; i < ${MAX_FOG_CLEAR_LIGHTS}; i++) {
+                            if (i >= uClearLightCount) break;
+                            float ltD = length(vFogWorldPos.xz - uClearLights[i].xz);
+                            float ltW = uClearLights[i].w;
+                            float ltOuter = mix(2.2, 3.1, clamp(ltW, 0.0, 1.0));
+                            float ltZone = (1.0 - smoothstep(0.45, ltOuter, ltD)) * ltW;
+                            if (ltZone > ltRelief) {
+                                ltRelief = ltZone;
+                                ltCool = uClearLights[i].y;
+                            }
                         }
                     }
                     fogFactor *= ${fogScale.toFixed(2)} * (1.0 - ltRelief * ${reliefScale.toFixed(2)});
@@ -277,16 +325,18 @@ export class MistField {
                     float lanternClear = 1.0;
                     float warmRim = 0.0;
                     float rimCool = 0.0;
-                    for (int i = 0; i < ${MAX_FOG_CLEAR_LIGHTS}; i++) {
-                        if (i >= uClearLightCount) break;
-                        float lDist = length(vWorldPos.xz - uClearLights[i].xz);
-                        float lStr = uClearLights[i].w;
-                        float lOuter = mix(2.3, 3.2, clamp(lStr, 0.0, 1.0));
-                        lanternClear *= mix(1.0, smoothstep(0.55, lOuter, lDist), lStr);
-                        float halo = smoothstep(lOuter + 0.2, 0.9, lDist) * smoothstep(0.3, 1.1, lDist) * lStr;
-                        if (halo > warmRim) {
-                            warmRim = halo;
-                            rimCool = uClearLights[i].y;
+                    if (uClearLightCount > 0) {
+                        for (int i = 0; i < ${MAX_FOG_CLEAR_LIGHTS}; i++) {
+                            if (i >= uClearLightCount) break;
+                            float lDist = length(vWorldPos.xz - uClearLights[i].xz);
+                            float lStr = uClearLights[i].w;
+                            float lOuter = mix(2.3, 3.2, clamp(lStr, 0.0, 1.0));
+                            lanternClear *= mix(1.0, smoothstep(0.55, lOuter, lDist), lStr);
+                            float halo = smoothstep(lOuter + 0.2, 0.9, lDist) * smoothstep(0.3, 1.1, lDist) * lStr;
+                            if (halo > warmRim) {
+                                warmRim = halo;
+                                rimCool = uClearLights[i].y;
+                            }
                         }
                     }
                     float camDist = length(vWorldPos - cameraPosition);

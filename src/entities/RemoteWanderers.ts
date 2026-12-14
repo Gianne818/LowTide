@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import {
     DEFAULT_HAIR_ID,
+    DEFAULT_OUTFIT_ID,
     isCloakId,
     isInstrumentId,
+    isOutfitId,
     type CloakId,
     type HairId,
     type HeadAccessoryId,
     type InstrumentId,
+    type OutfitId,
 } from '../assets/palettes/cosmetics';
 import { applyFogClearingToObject } from '../assets/prefabs/MistField';
 import { isHeadAccessoryId } from './wanderer/accessories/HeadAccessory';
@@ -44,6 +47,7 @@ interface RemoteWandererEntry {
     } | null;
     walkPhase: number;
     cloakColor: CloakId;
+    outfit: OutfitId;
     hairStyle: HairId;
     headAccessory: HeadAccessoryId;
     wearHat: boolean;
@@ -115,11 +119,12 @@ export class RemoteWandererManager {
         }
 
         const cloak: CloakId = isCloakId(player.cloakColor) ? player.cloakColor : 'terracotta';
+        const outfit: OutfitId = isOutfitId(player.outfit) ? player.outfit : DEFAULT_OUTFIT_ID;
         const hair: HairId = isHairId(player.hairStyle) ? player.hairStyle : DEFAULT_HAIR_ID;
         const headAccessory: HeadAccessoryId = isHeadAccessoryId(player.headAccessory)
             ? player.headAccessory
             : null;
-        const rig = new WandererRig(cloak, Boolean(player.wearHat), hair, headAccessory);
+        const rig = new WandererRig(cloak, Boolean(player.wearHat), hair, headAccessory, outfit);
         rig.root.userData.remoteUserId = player.userId;
         rig.root.traverse((obj) => {
             obj.userData.remoteUserId = player.userId;
@@ -178,6 +183,7 @@ export class RemoteWandererManager {
             activeCoopEmote: null,
             walkPhase: 0,
             cloakColor: cloak,
+            outfit,
             hairStyle: hair,
             headAccessory,
             wearHat: Boolean(player.wearHat),
@@ -224,6 +230,7 @@ export class RemoteWandererManager {
         readonly userId: string;
         readonly displayName?: string;
         readonly cloakColor?: CloakId;
+        readonly outfit?: OutfitId;
         readonly hairStyle?: HairId;
         readonly headAccessory?: HeadAccessoryId;
         readonly wearHat?: boolean;
@@ -240,6 +247,11 @@ export class RemoteWandererManager {
         if (isCloakId(patch.cloakColor) && patch.cloakColor !== entry.cloakColor) {
             entry.cloakColor = patch.cloakColor;
             entry.rig.setCloak(patch.cloakColor);
+            applyFogClearingToObject(entry.rig.root, 0.42);
+        }
+        if (isOutfitId(patch.outfit) && patch.outfit !== entry.outfit) {
+            entry.outfit = patch.outfit;
+            entry.rig.setOutfit(patch.outfit);
             applyFogClearingToObject(entry.rig.root, 0.42);
         }
         if (isHairId(patch.hairStyle) && patch.hairStyle !== entry.hairStyle) {

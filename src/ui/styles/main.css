@@ -3208,3 +3208,59 @@ textarea {
     box-shadow: 0 0 8px rgba(233, 201, 131, 0.45);
     transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* Low-quality GPU offload: disable expensive live backdrop-filter blur and deepen smoked-glass opacity */
+body.lt-low-fx .glass-pill,
+body.lt-low-fx .glass-drawer,
+body.lt-low-fx .moon-guide-coachmark,
+body.lt-low-fx .mobile-stick-ring,
+body.lt-low-fx .inst-shell,
+body.lt-low-fx .entry-card,
+body.lt-low-fx .entry-cta-primary,
+body.lt-low-fx .moon-ability-ring,
+body.lt-low-fx .water-drown-pill,
+body.lt-low-fx .friend-sheet,
+body.lt-low-fx .menu-sheet,
+body.lt-low-fx .console-shell,
+body.lt-low-fx .console-glass-btn,
+body.lt-low-fx .console-hud-pill,
+body.lt-low-fx .console-overlay-card,
+body.lt-low-fx .lt-tile-reset-overlay,
+body.lt-low-fx [class*="backdrop-blur"] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+body.lt-low-fx .glass-drawer,
+body.lt-low-fx .menu-sheet {
+    background: rgba(13, 20, 22, 0.94);
+}
+
+body.lt-low-fx .friend-sheet,
+body.lt-low-fx .entry-card,
+body.lt-low-fx .inst-shell,
+body.lt-low-fx .moon-guide-coachmark,
+body.lt-low-fx .lt-tile-reset-overlay {
+    background: rgba(14, 22, 26, 0.92);
+}
+
+body.lt-low-fx .console-shell,
+body.lt-low-fx .console-overlay-card {
+    background: rgba(18, 21, 25, 0.92);
+}
+
+body.lt-low-fx .glass-pill,
+body.lt-low-fx .mobile-stick-ring,
+body.lt-low-fx .water-drown-pill,
+body.lt-low-fx .console-glass-btn,
+body.lt-low-fx .console-hud-pill {
+    background: rgba(24, 34, 36, 0.84);
+}
+
+body.lt-low-fx .glass-pill:hover {
+    background: rgba(34, 48, 50, 0.9);
+}
+
+body.lt-low-fx .entry-cta-primary {
+    background: linear-gradient(160deg, rgba(24, 42, 46, 0.92) 0%, rgba(14, 26, 30, 0.96) 100%);
+}

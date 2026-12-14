@@ -316,8 +316,10 @@ export class ChristmasTreeProp {
     private readonly sparkleLifetimes = new Float32Array(SPARKLE_COUNT);
 
     private readonly scratchObj = new THREE.Object3D();
+    private readonly scratchMat = new THREE.Matrix4();
     private readonly scratchColor = new THREE.Color();
     private readonly zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+    private sparkleActive = false;
 
     private readonly ownedGeometries: THREE.BufferGeometry[] = [];
     private readonly ownedMaterials: THREE.Material[] = [];
@@ -904,6 +906,7 @@ export class ChristmasTreeProp {
             this.sparkleAges[i] = 0;
             this.sparkleLifetimes[i] = 0.52 + (i % 4) * 0.12;
         }
+        this.sparkleActive = true;
     }
 
     public update(dt: number, elapsedTime: number): void {
@@ -919,19 +922,18 @@ export class ChristmasTreeProp {
         for (let i = 0; i < GARLAND_BULB_COUNT; i++) {
             const idx = i * 3;
             const twinkle = 0.82 + 0.26 * Math.sin(elapsedTime * 3.6 + i * 0.9);
-            this.scratchObj.position.set(
+            this.scratchMat.makeScale(twinkle, twinkle, twinkle);
+            this.scratchMat.setPosition(
                 this.bulbPositions[idx] ?? 0,
                 this.bulbPositions[idx + 1] ?? 1,
-                this.bulbPositions[idx + 2] ?? 0
+                this.bulbPositions[idx + 2] ?? 0,
             );
-            this.scratchObj.rotation.set(0, 0, 0);
-            this.scratchObj.scale.setScalar(twinkle);
-            this.scratchObj.updateMatrix();
-            this.garlandMesh.setMatrixAt(i, this.scratchObj.matrix);
+            this.garlandMesh.setMatrixAt(i, this.scratchMat);
         }
         this.garlandMesh.instanceMatrix.needsUpdate = true;
 
-        // 3. Co-op ornament placement sparkle burst
+        // 3. Co-op ornament placement sparkle burst (skip scan completely when idle)
+        if (!this.sparkleActive) return;
         let sparkleDirty = false;
         for (let i = 0; i < SPARKLE_COUNT; i++) {
             const age = this.sparkleAges[i] ?? 99;
@@ -969,6 +971,8 @@ export class ChristmasTreeProp {
         }
         if (sparkleDirty) {
             this.sparkleMesh.instanceMatrix.needsUpdate = true;
+        } else {
+            this.sparkleActive = false;
         }
     }
 

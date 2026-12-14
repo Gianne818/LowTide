@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import type { FootstepSurface } from '../environment/AudioEngine';
 import type { ActiveCinematicPose } from '../core/CinematicDirector';
 import {
+    DEFAULT_OUTFIT_ID,
     type CloakId,
     type HairId,
     type HeadAccessoryId,
     type InstrumentId,
+    type OutfitId,
 } from '../assets/palettes/cosmetics';
 import type { CircleCollider } from '../assets/prefabs/WeepingWillow';
 import type { PierMath } from '../assets/prefabs/WoodenPier';
@@ -163,9 +165,10 @@ export class Wanderer {
         wearHat = true,
         initialHair: HairId = 'sweptCrop',
         initialHeadAccessory: HeadAccessoryId = null,
+        initialOutfit: OutfitId = DEFAULT_OUTFIT_ID,
     ) {
         this.scene = scene;
-        this.rig = new WandererRig(initialCloak, wearHat, initialHair, initialHeadAccessory);
+        this.rig = new WandererRig(initialCloak, wearHat, initialHair, initialHeadAccessory, initialOutfit);
         this.group = this.rig.root;
         this.effects = new WandererEffects(scene, this.group);
         this.bubble = new FloatingBubble(this.group, 2.26);
@@ -341,6 +344,10 @@ export class Wanderer {
 
     public setCloak(cloakId: CloakId): void {
         this.rig.setCloak(cloakId);
+    }
+
+    public setOutfit(outfitId: OutfitId): void {
+        this.rig.setOutfit(outfitId);
     }
 
     public setWearHat(wearHat: boolean): void {

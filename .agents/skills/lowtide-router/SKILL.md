@@ -18,6 +18,7 @@ Before editing LowTide, identify every domain the task touches and read the corr
 | **Maps, Biomes, Zone Linking, Elevation, Transitions, Sightlines** | `lowtide-biome-map-design` | `lowtide-world-prefabs`, `lowtide-scene-editor`, `docs/LEVEL_DESIGN_LESSONS.md` |
 | **New 3D Props, Flora, Horizon Islands, Climbing Platforms, Hairstyles** | `lowtide-asset-ideation` | `lowtide-world-prefabs`, `lowtide-threejs-perf`, `docs/3D_MODELING_STYLE_GUIDE.md` |
 | **Wiring Zone JSONs, Interactables, Resources, Shrines, Quests, Moon VFX** | `lowtide-world-prefabs` | `lowtide-biome-map-design`, `lowtide-threejs-perf` |
+| **Seasons, Holidays, Snow/Sakura/Autumn Overlays, Rare Moments & Sky Spectacles** | `lowtide-seasonal-events` | `lowtide-threejs-perf`, `lowtide-world-prefabs` |
 | **FPS Drops, Draw Calls, Lights, Shaders, Mobile GPU, Fog/Water** | `lowtide-threejs-perf` | `lowtide-asset-ideation` |
 | **Scene Editor (`?editor=1`), Terrain Brushes, Prop Placement Endpoints** | `lowtide-scene-editor` | `lowtide-biome-map-design` |
 | **HUD, Symbol-First UI, Mobile Layout, Toasts, Drawers, Motion** | `lowtide-game-ui` | `lowtide-ui-audio-style`, `apple-design`, `game-ui-ux`, `design-motion-principles` |

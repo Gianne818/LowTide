@@ -160,6 +160,7 @@ export class ForestShrine {
             slope.rotation.z = -side * 0.48;
             slope.castShadow = true;
             slope.receiveShadow = true;
+            slope.userData.winterRoof = 'gable';
             roofGroup.add(slope);
 
             // Upturned eave lip
@@ -168,6 +169,7 @@ export class ForestShrine {
             lip.position.set(side * 0.96, 0.02, 0.02);
             lip.rotation.z = -side * 0.18;
             lip.castShadow = true;
+            lip.userData.winterRoof = 'gable';
             roofGroup.add(lip);
             this.geos.push(lipGeo);
         }
@@ -176,6 +178,7 @@ export class ForestShrine {
         const ridge = new THREE.Mesh(ridgeGeo, bodyMat);
         ridge.position.set(0, 0.54, 0.02);
         ridge.castShadow = true;
+        ridge.userData.winterRoof = 'gable';
         roofGroup.add(ridge);
 
         const capGeo = new THREE.BoxGeometry(0.21, 0.17, 0.12);

@@ -1,4 +1,25 @@
 import * as THREE from 'three';
+import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
+
+function bakeColoredGeoPart(
+    raw: THREE.BufferGeometry,
+    colorHex: number,
+    matrix: THREE.Matrix4,
+    disposeSource: boolean,
+): MergePartSpec {
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    if (disposeSource) raw.dispose();
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const c = new THREE.Color(colorHex);
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return { geo: g, matrix: matrix.clone(), disposeSource: true };
+}
 
 export const PAVILION_RADIUS = 2.65;
 
@@ -37,7 +58,7 @@ export class TeaPavilion {
         this.group.position.set(options.x, options.baseY, options.z);
 
         const stonePlinthMat = new THREE.MeshStandardMaterial({ color: 0xd9d4c7, roughness: 0.88 });
-        const stoneTrimMat = new THREE.MeshStandardMaterial({ color: 0xbcb7aa, roughness: 0.92 });
+        const stoneBatchMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
         const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3e2b, roughness: 0.84 });
         const roofSlateMat = new THREE.MeshStandardMaterial({
             color: 0x456e75,
@@ -45,7 +66,7 @@ export class TeaPavilion {
             metalness: 0.08,
             side: THREE.DoubleSide,
         });
-        const roofRibMat = new THREE.MeshStandardMaterial({ color: 0x7b5c3e, roughness: 0.78 });
+        const roofTrimBatchMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
         const brassMat = new THREE.MeshStandardMaterial({
             color: 0xd8b15f,
             roughness: 0.32,
@@ -55,33 +76,36 @@ export class TeaPavilion {
         const teapotMat = new THREE.MeshStandardMaterial({ color: 0x526b6e, roughness: 0.4 });
         const cordMat = new THREE.MeshStandardMaterial({ color: 0xd9cdb2 });
         const tagMat = new THREE.MeshStandardMaterial({ color: 0xe38866, roughness: 0.75 });
+        const mapSurfaceMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
+        this.mapPinMat = new THREE.MeshStandardMaterial({
+            color: 0xffdf7a,
+            emissive: 0xffb84d,
+            emissiveIntensity: 0.35,
+            roughness: 0.3,
+            metalness: 0.5,
+        });
 
         this.mats.push(
             stonePlinthMat,
-            stoneTrimMat,
+            stoneBatchMat,
             darkWoodMat,
             roofSlateMat,
-            roofRibMat,
+            roofTrimBatchMat,
             brassMat,
             benchMat,
             teapotMat,
             cordMat,
             tagMat,
+            mapSurfaceMat,
+            this.mapPinMat,
         );
 
-        // Two-tiered circular stone foundation embedded cleanly into hilltop
-        const lowerPlinthGeo = new THREE.CylinderGeometry(
-            PAVILION_RADIUS + 0.25,
-            PAVILION_RADIUS + 0.45,
-            0.75,
-            28,
-        );
-        const lowerPlinth = new THREE.Mesh(lowerPlinthGeo, stoneTrimMat);
-        lowerPlinth.position.y = -0.45;
-        lowerPlinth.receiveShadow = true;
-        lowerPlinth.castShadow = true;
-        this.group.add(lowerPlinth);
+        const tmpObj = new THREE.Object3D();
+        const tmpMat4 = new THREE.Matrix4();
+        const stoneParts: MergePartSpec[] = [];
+        const woodStructParts: MergePartSpec[] = [];
 
+        // Upper stone plinth kept individual so SeasonalZoneOverlay can conform snow to its rim
         const upperPlinthGeo = new THREE.CylinderGeometry(
             PAVILION_RADIUS,
             PAVILION_RADIUS + 0.1,
@@ -92,37 +116,51 @@ export class TeaPavilion {
         upperPlinth.position.y = -0.09;
         upperPlinth.receiveShadow = true;
         upperPlinth.castShadow = true;
+        upperPlinth.userData.winterPlinth = true;
         this.group.add(upperPlinth);
+        this.geos.push(upperPlinthGeo);
 
-        // Stone front step facing the winding downhill path
+        // Lower stone foundation + front step batched into static stone mesh
+        const lowerPlinthGeo = new THREE.CylinderGeometry(
+            PAVILION_RADIUS + 0.25,
+            PAVILION_RADIUS + 0.45,
+            0.75,
+            28,
+        );
+        tmpObj.position.set(0, -0.45, 0);
+        tmpObj.rotation.set(0, 0, 0);
+        tmpObj.scale.set(1, 1, 1);
+        tmpObj.updateMatrix();
+        stoneParts.push(bakeColoredGeoPart(lowerPlinthGeo, 0xbcb7aa, tmpObj.matrix, true));
+
         const frontStepGeo = new THREE.CylinderGeometry(0.95, 1.05, 0.16, 16);
-        const frontStep = new THREE.Mesh(frontStepGeo, stonePlinthMat);
-        frontStep.position.set(0.62, -0.14, 2.55);
-        frontStep.scale.set(1.15, 1, 0.65);
-        frontStep.receiveShadow = true;
-        this.group.add(frontStep);
+        tmpObj.position.set(0.62, -0.14, 2.55);
+        tmpObj.scale.set(1.15, 1, 0.65);
+        tmpObj.updateMatrix();
+        stoneParts.push(bakeColoredGeoPart(frontStepGeo, 0xd9d4c7, tmpObj.matrix, true));
 
-        this.geos.push(lowerPlinthGeo, upperPlinthGeo, frontStepGeo);
-
-        // 6 slender dark timber columns around the perimeter
+        // 6 slender dark timber columns + stone base pads around the perimeter
         const colRadius = 2.02;
         const colHeight = 2.42;
         const colAngles = [0.35, 1.38, 2.42, 3.46, 4.5, 5.54];
         const postGeo = new THREE.CylinderGeometry(0.085, 0.105, colHeight, 10);
         const padGeo = new THREE.CylinderGeometry(0.15, 0.17, 0.12, 10);
-        this.geos.push(postGeo, padGeo);
 
+        tmpObj.rotation.set(0, 0, 0);
+        tmpObj.scale.set(1, 1, 1);
         for (const ang of colAngles) {
-            const post = new THREE.Mesh(postGeo, darkWoodMat);
-            post.position.set(Math.cos(ang) * colRadius, colHeight / 2, Math.sin(ang) * colRadius);
-            post.castShadow = true;
-            post.receiveShadow = true;
-            this.group.add(post);
+            const cx = Math.cos(ang) * colRadius;
+            const cz = Math.sin(ang) * colRadius;
+            tmpObj.position.set(cx, colHeight / 2, cz);
+            tmpObj.updateMatrix();
+            woodStructParts.push({ geo: postGeo, matrix: tmpObj.matrix.clone(), disposeSource: false });
 
-            const basePad = new THREE.Mesh(padGeo, stoneTrimMat);
-            basePad.position.set(Math.cos(ang) * colRadius, 0.06, Math.sin(ang) * colRadius);
-            this.group.add(basePad);
+            tmpObj.position.set(cx, 0.06, cz);
+            tmpObj.updateMatrix();
+            stoneParts.push(bakeColoredGeoPart(padGeo, 0xbcb7aa, tmpObj.matrix, false));
         }
+        postGeo.dispose();
+        padGeo.dispose();
 
         // Curved conical octagonal umbrella-like Tea House Roof
         const roofGroup = new THREE.Group();
@@ -149,13 +187,17 @@ export class TeaPavilion {
         roofMesh.position.y = roofPeakH / 2;
         roofMesh.castShadow = true;
         roofMesh.receiveShadow = true;
+        roofMesh.userData.winterRoof = 'pavilion';
         roofGroup.add(roofMesh);
 
+        // Under-roof inner rim + 8 ribs merged into 1 non-shadow-casting trim mesh
+        const roofTrimParts: MergePartSpec[] = [];
         const innerRimGeo = new THREE.TorusGeometry(colRadius, 0.075, 8, 24);
-        const innerRim = new THREE.Mesh(innerRimGeo, darkWoodMat);
-        innerRim.rotation.x = Math.PI / 2;
-        innerRim.position.y = 0.06;
-        roofGroup.add(innerRim);
+        tmpObj.position.set(0, 0.06, 0);
+        tmpObj.rotation.set(Math.PI / 2, 0, 0);
+        tmpObj.scale.set(1, 1, 1);
+        tmpObj.updateMatrix();
+        roofTrimParts.push(bakeColoredGeoPart(innerRimGeo, 0x5c3e2b, tmpObj.matrix, true));
 
         const ribLen = Math.hypot(roofRimRadius + 0.04, roofPeakH);
         const ribGeo = new THREE.CylinderGeometry(0.032, 0.042, ribLen, 6);
@@ -164,8 +206,7 @@ export class TeaPavilion {
 
         for (let i = 0; i < 8; i++) {
             const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
-            const rib = new THREE.Mesh(ribGeo, roofRibMat);
-            rib.position.set(
+            tmpObj.position.set(
                 Math.cos(ang) * (roofRimRadius * 0.5),
                 roofPeakH * 0.46,
                 Math.sin(ang) * (roofRimRadius * 0.5),
@@ -173,28 +214,37 @@ export class TeaPavilion {
             dirVec
                 .set(-Math.cos(ang) * roofRimRadius, roofPeakH, -Math.sin(ang) * roofRimRadius)
                 .normalize();
-            rib.quaternion.setFromUnitVectors(upVec, dirVec);
-            rib.castShadow = true;
-            roofGroup.add(rib);
+            tmpObj.quaternion.setFromUnitVectors(upVec, dirVec);
+            tmpObj.scale.set(1, 1, 1);
+            tmpObj.updateMatrix();
+            roofTrimParts.push(bakeColoredGeoPart(ribGeo, 0x7b5c3e, tmpObj.matrix, false));
         }
+        ribGeo.dispose();
 
+        const roofTrimGeo = mergeGeometryParts(roofTrimParts);
+        const roofTrimMesh = new THREE.Mesh(roofTrimGeo, roofTrimBatchMat);
+        roofTrimMesh.castShadow = false;
+        roofTrimMesh.receiveShadow = false;
+        roofGroup.add(roofTrimMesh);
+
+        // Brass finial base + orb merged into 1 draw call
         const finialBaseGeo = new THREE.CylinderGeometry(0.24, 0.34, 0.14, 12);
-        const finialBase = new THREE.Mesh(finialBaseGeo, brassMat);
-        finialBase.position.y = roofPeakH + 0.02;
-        roofGroup.add(finialBase);
-
         const finialOrbGeo = new THREE.SphereGeometry(0.18, 14, 12);
-        const finialOrb = new THREE.Mesh(finialOrbGeo, brassMat);
-        finialOrb.position.y = roofPeakH + 0.2;
-        finialOrb.castShadow = true;
-        roofGroup.add(finialOrb);
+        const finialGeo = mergeGeometryParts([
+            { geo: finialBaseGeo, matrix: new THREE.Matrix4().makeTranslation(0, roofPeakH + 0.02, 0) },
+            { geo: finialOrbGeo, matrix: new THREE.Matrix4().makeTranslation(0, roofPeakH + 0.2, 0) },
+        ]);
+        const finialMesh = new THREE.Mesh(finialGeo, brassMat);
+        finialMesh.castShadow = true;
+        roofGroup.add(finialMesh);
 
-        this.geos.push(roofGeo, innerRimGeo, ribGeo, finialBaseGeo, finialOrbGeo);
+        this.geos.push(roofGeo, roofTrimGeo, finialGeo);
 
-        // Cozy low tea-house bench inside the pavilion
+        // Cozy low tea-house bench inside the pavilion (seat kept intact; legs merged into wood structure)
         const pavBenchGroup = new THREE.Group();
         pavBenchGroup.position.set(-0.75, 0, -0.55);
         pavBenchGroup.rotation.y = 0.55;
+        pavBenchGroup.updateMatrix();
 
         const benchSeatGeo = new THREE.BoxGeometry(1.55, 0.1, 0.52);
         const benchSeat = new THREE.Mesh(benchSeatGeo, benchMat);
@@ -204,12 +254,15 @@ export class TeaPavilion {
         pavBenchGroup.add(benchSeat);
 
         const benchLegGeo = new THREE.BoxGeometry(0.1, 0.38, 0.44);
+        tmpObj.rotation.set(0, 0, 0);
+        tmpObj.scale.set(1, 1, 1);
         for (const lx of [-0.55, 0.55]) {
-            const leg = new THREE.Mesh(benchLegGeo, darkWoodMat);
-            leg.position.set(lx, 0.19, 0);
-            leg.castShadow = true;
-            pavBenchGroup.add(leg);
+            tmpObj.position.set(lx, 0.19, 0);
+            tmpObj.updateMatrix();
+            tmpMat4.multiplyMatrices(pavBenchGroup.matrix, tmpObj.matrix);
+            woodStructParts.push({ geo: benchLegGeo, matrix: tmpMat4.clone(), disposeSource: false });
         }
+        benchLegGeo.dispose();
 
         const teapotGeo = new THREE.SphereGeometry(0.11, 10, 8);
         const teapot = new THREE.Mesh(teapotGeo, teapotMat);
@@ -222,65 +275,85 @@ export class TeaPavilion {
         const mapTableGroup = new THREE.Group();
         mapTableGroup.position.set(0.88, 0, -0.52);
         mapTableGroup.rotation.y = -0.52;
+        mapTableGroup.updateMatrix();
 
         const pedBaseGeo = new THREE.CylinderGeometry(0.24, 0.3, 0.1, 8);
-        const pedBase = new THREE.Mesh(pedBaseGeo, stoneTrimMat);
-        pedBase.position.y = 0.05;
-        pedBase.castShadow = true;
-        mapTableGroup.add(pedBase);
+        tmpObj.position.set(0, 0.05, 0);
+        tmpObj.rotation.set(0, 0, 0);
+        tmpObj.scale.set(1, 1, 1);
+        tmpObj.updateMatrix();
+        tmpMat4.multiplyMatrices(mapTableGroup.matrix, tmpObj.matrix);
+        stoneParts.push(bakeColoredGeoPart(pedBaseGeo, 0xbcb7aa, tmpMat4, true));
 
         const pedStemGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.56, 8);
-        const pedStem = new THREE.Mesh(pedStemGeo, darkWoodMat);
-        pedStem.position.y = 0.36;
-        pedStem.castShadow = true;
-        mapTableGroup.add(pedStem);
+        tmpObj.position.set(0, 0.36, 0);
+        tmpObj.updateMatrix();
+        tmpMat4.multiplyMatrices(mapTableGroup.matrix, tmpObj.matrix);
+        woodStructParts.push({ geo: pedStemGeo, matrix: tmpMat4.clone() });
 
         const mapFrameGeo = new THREE.BoxGeometry(0.76, 0.07, 0.58);
-        const mapFrame = new THREE.Mesh(mapFrameGeo, darkWoodMat);
-        mapFrame.position.y = 0.67;
-        mapFrame.rotation.x = 0.18;
-        mapFrame.castShadow = true;
-        mapFrame.receiveShadow = true;
-        mapTableGroup.add(mapFrame);
+        tmpObj.position.set(0, 0.67, 0);
+        tmpObj.rotation.set(0.18, 0, 0);
+        tmpObj.updateMatrix();
+        tmpMat4.multiplyMatrices(mapTableGroup.matrix, tmpObj.matrix);
+        woodStructParts.push({ geo: mapFrameGeo, matrix: tmpMat4.clone() });
 
-        const mapChartMat = new THREE.MeshStandardMaterial({ color: 0xe6dcc4, roughness: 0.82 });
-        const mapSeaMat = new THREE.MeshStandardMaterial({ color: 0x678f8c, roughness: 0.68 });
-        const mapIsleMat = new THREE.MeshStandardMaterial({ color: 0x7ca269, roughness: 0.85 });
-        this.mapPinMat = new THREE.MeshStandardMaterial({
-            color: 0xffdf7a,
-            emissive: 0xffb84d,
-            emissiveIntensity: 0.35,
-            roughness: 0.3,
-            metalness: 0.5,
-        });
-        this.mats.push(mapChartMat, mapSeaMat, mapIsleMat, this.mapPinMat);
+        const mapFramePivot = new THREE.Group();
+        mapFramePivot.position.y = 0.67;
+        mapFramePivot.rotation.x = 0.18;
+        mapTableGroup.add(mapFramePivot);
 
+        const mapSurfaceParts: MergePartSpec[] = [];
         const chartGeo = new THREE.BoxGeometry(0.66, 0.02, 0.48);
-        const chart = new THREE.Mesh(chartGeo, mapChartMat);
-        chart.position.set(0, 0.04, 0);
-        mapFrame.add(chart);
+        tmpObj.position.set(0, 0.04, 0);
+        tmpObj.rotation.set(0, 0, 0);
+        tmpObj.scale.set(1, 1, 1);
+        tmpObj.updateMatrix();
+        mapSurfaceParts.push(bakeColoredGeoPart(chartGeo, 0xe6dcc4, tmpObj.matrix, true));
 
         const seaGeo = new THREE.BoxGeometry(0.58, 0.015, 0.4);
-        const sea = new THREE.Mesh(seaGeo, mapSeaMat);
-        sea.position.set(0, 0.052, 0);
-        mapFrame.add(sea);
+        tmpObj.position.set(0, 0.052, 0);
+        tmpObj.updateMatrix();
+        mapSurfaceParts.push(bakeColoredGeoPart(seaGeo, 0x678f8c, tmpObj.matrix, true));
 
         const isleGeo = new THREE.CylinderGeometry(0.08, 0.12, 0.03, 7);
-        const isleA = new THREE.Mesh(isleGeo, mapIsleMat);
-        isleA.position.set(-0.12, 0.065, 0.04);
-        mapFrame.add(isleA);
-        const isleB = new THREE.Mesh(isleGeo, mapIsleMat);
-        isleB.scale.set(1.25, 1.35, 1.15);
-        isleB.position.set(0.11, 0.07, -0.04);
-        mapFrame.add(isleB);
+        tmpObj.position.set(-0.12, 0.065, 0.04);
+        tmpObj.scale.set(1, 1, 1);
+        tmpObj.updateMatrix();
+        mapSurfaceParts.push(bakeColoredGeoPart(isleGeo, 0x7ca269, tmpObj.matrix, false));
+
+        tmpObj.position.set(0.11, 0.07, -0.04);
+        tmpObj.scale.set(1.25, 1.35, 1.15);
+        tmpObj.updateMatrix();
+        mapSurfaceParts.push(bakeColoredGeoPart(isleGeo, 0x7ca269, tmpObj.matrix, true));
+
+        const mapSurfaceGeo = mergeGeometryParts(mapSurfaceParts);
+        const mapSurfaceMesh = new THREE.Mesh(mapSurfaceGeo, mapSurfaceMat);
+        mapSurfaceMesh.castShadow = false;
+        mapSurfaceMesh.receiveShadow = false;
+        mapFramePivot.add(mapSurfaceMesh);
 
         const pinGeo = new THREE.OctahedronGeometry(0.055, 0);
         const pin = new THREE.Mesh(pinGeo, this.mapPinMat);
         pin.position.set(0.11, 0.15, -0.04);
-        mapFrame.add(pin);
+        mapFramePivot.add(pin);
 
         this.group.add(mapTableGroup);
-        this.geos.push(pedBaseGeo, pedStemGeo, mapFrameGeo, chartGeo, seaGeo, isleGeo, pinGeo);
+
+        // Finalize batched static stone & timber structures
+        const stoneBatchGeo = mergeGeometryParts(stoneParts);
+        const stoneBatchMesh = new THREE.Mesh(stoneBatchGeo, stoneBatchMat);
+        stoneBatchMesh.castShadow = true;
+        stoneBatchMesh.receiveShadow = true;
+        this.group.add(stoneBatchMesh);
+
+        const woodStructGeo = mergeGeometryParts(woodStructParts);
+        const woodStructMesh = new THREE.Mesh(woodStructGeo, darkWoodMat);
+        woodStructMesh.castShadow = true;
+        woodStructMesh.receiveShadow = true;
+        this.group.add(woodStructMesh);
+
+        this.geos.push(stoneBatchGeo, woodStructGeo, mapSurfaceGeo, pinGeo);
 
         // Hanging Brass Wind Bell (Fūrin) on front-right eave
         this.windBellPivot = new THREE.Group();
@@ -295,7 +368,7 @@ export class TeaPavilion {
         const bellCupGeo = new THREE.ConeGeometry(0.13, 0.22, 12, 1, true);
         const bellCup = new THREE.Mesh(bellCupGeo, brassMat);
         bellCup.position.y = -0.48;
-        bellCup.castShadow = true;
+        bellCup.castShadow = false;
         this.windBellPivot.add(bellCup);
 
         const bellTagGeo = new THREE.BoxGeometry(0.08, 0.28, 0.012);
@@ -320,7 +393,7 @@ export class TeaPavilion {
         this.group.add(this.bellWaveMesh);
         this.mats.push(this.bellWaveMat);
 
-        this.geos.push(benchSeatGeo, benchLegGeo, teapotGeo, bellCordGeo, bellCupGeo, bellTagGeo, bellWaveGeo);
+        this.geos.push(benchSeatGeo, teapotGeo, bellCordGeo, bellCupGeo, bellTagGeo, bellWaveGeo);
     }
 
     public ringBell(impulse = 4.2, emitWave = false): void {

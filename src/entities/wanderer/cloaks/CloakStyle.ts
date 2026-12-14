@@ -16,7 +16,7 @@ export interface CloakExtrasBuildResult {
 export interface CustomCloakStyleDefinition {
     readonly id: string;
     readonly buildTexture?: () => THREE.CanvasTexture;
-    readonly buildExtras?: () => CloakExtrasBuildResult;
+    readonly buildExtras?: (options?: { readonly compactHood?: boolean }) => CloakExtrasBuildResult;
 }
 
 const CUSTOM_CLOAK_REGISTRY: Readonly<Record<string, CustomCloakStyleDefinition>> = {

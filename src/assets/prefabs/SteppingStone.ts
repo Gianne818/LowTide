@@ -167,6 +167,7 @@ export function createSteppingStoneCluster(
         stoneMesh.rotation.z = st.tiltZ ?? 0;
         stoneMesh.castShadow = true;
         stoneMesh.receiveShadow = true;
+        stoneMesh.userData.winterRock = 'steppingStone';
         stoneGroup.add(stoneMesh);
 
         group.add(stoneGroup);

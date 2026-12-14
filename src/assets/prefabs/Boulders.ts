@@ -54,6 +54,7 @@ export function createMossyBoulders(
         mesh.rotation.y = idx * 1.4;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
+        mesh.userData.winterRock = 'boulder';
         group.add(mesh);
         geos.push(geo);
     });

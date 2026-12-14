@@ -110,6 +110,7 @@ export class SaltShrine {
 
         const archGeo = new THREE.TorusGeometry(0.76, 0.075, 8, 28, Math.PI);
         const archMesh = new THREE.Mesh(archGeo, trimMat);
+        archMesh.userData.winterRoof = 'gable';
         archMesh.position.set(0, 2.22, -0.06);
         archMesh.castShadow = true;
         this.group.add(archMesh);

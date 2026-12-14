@@ -171,6 +171,7 @@ export class ValleyLantern {
         const stoneMesh = new THREE.Mesh(stoneGeo, stoneMat);
         stoneMesh.castShadow = true;
         stoneMesh.receiveShadow = true;
+        stoneMesh.userData.winterLanternCap = { y: 1.36, r: 0.42, h: 0.24, sides: 4, rotY: Math.PI / 4 };
         this.group.add(stoneMesh);
         this.ownedGeometries.push(stoneGeo);
         this.ownedMaterials.push(stoneMat);

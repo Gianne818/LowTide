@@ -156,6 +156,28 @@ export function getNextDiurnalPhase(current: DiurnalPhase): DiurnalPhase {
     return DIURNAL_PHASES[(idx + 1) % DIURNAL_PHASES.length]!;
 }
 
+export interface MutableTimeConfig {
+    label: string;
+    skyBg: number;
+    fogColor: number;
+    fogDensity: number;
+    waterDeep: number;
+    waterShallow: number;
+    dappleColor: number;
+    foamColor: number;
+    sunColor: number;
+    sunIntensity: number;
+    sunPos: [number, number, number];
+    hemiSky: number;
+    hemiGround: number;
+    hemiIntensity: number;
+    lanternBoost: number;
+    fireflies: number;
+    pollen: number;
+    rain: number;
+    stars: number;
+}
+
 export interface DiurnalCyclePosition {
     readonly from: DiurnalPhase;
     readonly to: DiurnalPhase;
@@ -163,7 +185,17 @@ export interface DiurnalCyclePosition {
     readonly displayPhase: DiurnalPhase;
 }
 
-export function getDiurnalCyclePosition(cycleSeconds: number): DiurnalCyclePosition {
+export interface MutableDiurnalCyclePosition {
+    from: DiurnalPhase;
+    to: DiurnalPhase;
+    blend: number;
+    displayPhase: DiurnalPhase;
+}
+
+export function getDiurnalCyclePositionInto(
+    cycleSeconds: number,
+    out: MutableDiurnalCyclePosition,
+): MutableDiurnalCyclePosition {
     const total = PHASE_DURATION_SECONDS * DIURNAL_PHASES.length;
     const wrapped = ((cycleSeconds % total) + total) % total;
     const idx = Math.floor(wrapped / PHASE_DURATION_SECONDS);
@@ -173,12 +205,52 @@ export function getDiurnalCyclePosition(cycleSeconds: number): DiurnalCyclePosit
     const blend = raw * raw * (3 - 2 * raw);
     const from = DIURNAL_PHASES[idx]!;
     const to = DIURNAL_PHASES[(idx + 1) % DIURNAL_PHASES.length]!;
-    return {
-        from,
-        to,
-        blend,
-        displayPhase: blend >= 0.72 ? to : from,
-    };
+    out.from = from;
+    out.to = to;
+    out.blend = blend;
+    out.displayPhase = blend >= 0.72 ? to : from;
+    return out;
+}
+
+export function getDiurnalCyclePosition(cycleSeconds: number): DiurnalCyclePosition {
+    return getDiurnalCyclePositionInto(cycleSeconds, {
+        from: 'morning',
+        to: 'golden',
+        blend: 0,
+        displayPhase: 'morning',
+    });
+}
+
+export function resolveTimeConfigInto(
+    mode: TimeMode,
+    out: MutableTimeConfig,
+    override?: TimePaletteOverride,
+): TimeConfig {
+    const base = TIME_CONFIGS[mode];
+    if (!override) return base;
+    out.label = base.label;
+    out.skyBg = override.skyBg ?? base.skyBg;
+    out.fogColor = override.fogColor ?? base.fogColor;
+    out.fogDensity = override.fogDensity ?? base.fogDensity;
+    out.waterDeep = override.waterDeep ?? base.waterDeep;
+    out.waterShallow = override.waterShallow ?? base.waterShallow;
+    out.dappleColor = override.dappleColor ?? base.dappleColor;
+    out.foamColor = override.foamColor ?? base.foamColor;
+    out.sunColor = override.sunColor ?? base.sunColor;
+    out.sunIntensity = override.sunIntensity ?? base.sunIntensity;
+    const sp = override.sunPos ?? base.sunPos;
+    out.sunPos[0] = sp[0];
+    out.sunPos[1] = sp[1];
+    out.sunPos[2] = sp[2];
+    out.hemiSky = override.hemiSky ?? base.hemiSky;
+    out.hemiGround = override.hemiGround ?? base.hemiGround;
+    out.hemiIntensity = override.hemiIntensity ?? base.hemiIntensity;
+    out.lanternBoost = override.lanternBoost ?? base.lanternBoost;
+    out.fireflies = override.fireflies ?? base.fireflies;
+    out.pollen = override.pollen ?? base.pollen;
+    out.rain = override.rain ?? base.rain;
+    out.stars = override.stars ?? base.stars;
+    return out;
 }
 
 export function resolveTimeConfig(

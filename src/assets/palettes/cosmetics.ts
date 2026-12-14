@@ -10,11 +10,23 @@ export const CLOAK_IDS = [
 
 export type CloakId = (typeof CLOAK_IDS)[number];
 
+export const OUTFIT_IDS = [
+    'coastalLinen',
+    'mossEarth',
+    'glacierMist',
+    'valleyInk',
+    'hearthKnit',
+] as const;
+
+export type OutfitId = (typeof OUTFIT_IDS)[number];
+
+export const DEFAULT_OUTFIT_ID: OutfitId = 'coastalLinen';
+
 export const CHRISTMAS_TREE_ITEM_ID = 'christmasTree';
 
 export const SEASONAL_COSMETIC_IDS: ReadonlySet<string> = new Set([
     'winterHearth',
-    'winterSnowBraid',
+    'hearthKnit',
     'hollyHeadband',
     'frostAntlers',
     'starlightBellClip',
@@ -213,6 +225,15 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         costStarlight: 0,
     },
     {
+        id: 'mossEarth',
+        category: 'appearance',
+        shrineKind: 'forest',
+        label: 'Moss & Cream Outfit',
+        description: 'Forest moss-green tunic with warm cream trim and earthy cowl',
+        costSunmotes: 15,
+        costStarlight: 5,
+    },
+    {
         id: 'crescentCrown',
         category: 'appearance',
         shrineKind: 'salt',
@@ -256,6 +277,15 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         description: 'Pearlescent ice-blue cloak woven from Glass Flats salt mist',
         costSunmotes: 18,
         costStarlight: 0,
+    },
+    {
+        id: 'glacierMist',
+        category: 'appearance',
+        shrineKind: 'salt',
+        label: 'Glacier Mist Outfit',
+        description: 'Frosted pale glacier-blue and pearl tunic woven with Glass Flats mist',
+        costSunmotes: 20,
+        costStarlight: 10,
     },
     {
         id: 'lanternPinBun',
@@ -319,6 +349,15 @@ export const SHRINE_CATALOG: readonly UnlockableItemSpec[] = [
         description: 'Layered woven-reed shoulder mantle over a canal-wave tapestry cloak with a glowing lantern charm',
         costSunmotes: 28,
         costStarlight: 2,
+    },
+    {
+        id: 'valleyInk',
+        category: 'appearance',
+        shrineKind: 'valley',
+        label: 'Midnight Ink Outfit',
+        description: 'Deep ink-black valley tunic accented with antique gold trim',
+        costSunmotes: 25,
+        costStarlight: 15,
     },
     {
         id: OCARINA_ITEM_ID,
@@ -467,6 +506,68 @@ export const CLOAK_PALETTES = {
     },
 } as const satisfies Record<CloakId, CloakPalette>;
 
+export interface OutfitPalette {
+    readonly id: OutfitId;
+    readonly label: string;
+    readonly swatchHex: string;
+    readonly tunic: number;
+    readonly trim: number;
+    readonly cowl: number;
+    readonly cowlDark: number;
+}
+
+export const OUTFIT_PALETTES = {
+    coastalLinen: {
+        id: 'coastalLinen',
+        label: 'Coastal Linen',
+        swatchHex: '#e6e1dc',
+        tunic: 0xe6e1dc,
+        trim: 0xd8c6a8,
+        cowl: 0xd1a896,
+        cowlDark: 0xb78e7c,
+    },
+    mossEarth: {
+        id: 'mossEarth',
+        label: 'Moss & Cream',
+        swatchHex: '#637a65',
+        tunic: 0x637a65,
+        trim: 0xe6dcc8,
+        cowl: 0xc9b496,
+        cowlDark: 0x9c8264,
+    },
+    glacierMist: {
+        id: 'glacierMist',
+        label: 'Glacier Mist',
+        swatchHex: '#b8d4e8',
+        tunic: 0xd6e6f2,
+        trim: 0xf0f7ff,
+        cowl: 0x9ab8cf,
+        cowlDark: 0x6f8fa8,
+    },
+    valleyInk: {
+        id: 'valleyInk',
+        label: 'Midnight Ink',
+        swatchHex: '#1a1c24',
+        tunic: 0x1a1c24,
+        trim: 0xe6c36f,
+        cowl: 0x262936,
+        cowlDark: 0x12141a,
+    },
+    hearthKnit: {
+        id: 'hearthKnit',
+        label: 'Hearth Knit',
+        swatchHex: '#2c5442',
+        tunic: 0xffffff,
+        trim: 0xe6c36f,
+        cowl: 0x2a4f3f,
+        cowlDark: 0x9c2f36,
+    },
+} as const satisfies Record<OutfitId, OutfitPalette>;
+
+export function isOutfitId(value: unknown): value is OutfitId {
+    return typeof value === 'string' && (OUTFIT_IDS as readonly string[]).includes(value);
+}
+
 export type HairId = string;
 export type HeadAccessoryId = string | null;
 
@@ -475,6 +576,7 @@ export const DEFAULT_HEAD_ACCESSORY_ID: HeadAccessoryId = null;
 
 export interface KeepsakeLoadout {
     cloakColor: CloakId;
+    outfit: OutfitId;
     wearHat: boolean;
     hairStyle: HairId;
     headAccessory: HeadAccessoryId;
@@ -482,6 +584,7 @@ export interface KeepsakeLoadout {
 
 export const DEFAULT_KEEPSAKES: Readonly<KeepsakeLoadout> = {
     cloakColor: 'terracotta',
+    outfit: DEFAULT_OUTFIT_ID,
     wearHat: true,
     hairStyle: DEFAULT_HAIR_ID,
     headAccessory: DEFAULT_HEAD_ACCESSORY_ID,

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import {
-    getDiurnalCyclePosition,
-    resolveTimeConfig,
+    getDiurnalCyclePositionInto,
+    resolveTimeConfigInto,
     TIME_CONFIGS,
     type DiurnalPhase,
+    type MutableDiurnalCyclePosition,
+    type MutableTimeConfig,
     type TimeConfig,
     type TimePaletteOverride,
 } from '../assets/palettes/timePalettes';
@@ -21,26 +23,12 @@ const NIGHT_STORM_TINT = {
     foamColor: 0x677c91,
 };
 
-interface MutableTimeConfig {
-    label: string;
-    skyBg: number;
-    fogColor: number;
-    fogDensity: number;
-    waterDeep: number;
-    waterShallow: number;
-    dappleColor: number;
-    foamColor: number;
-    sunColor: number;
-    sunIntensity: number;
-    sunPos: [number, number, number];
-    hemiSky: number;
-    hemiGround: number;
-    hemiIntensity: number;
-    lanternBoost: number;
-    fireflies: number;
-    pollen: number;
-    rain: number;
-    stars: number;
+function createScratchTimeConfig(): MutableTimeConfig {
+    const init = TIME_CONFIGS.morning;
+    return {
+        ...init,
+        sunPos: [init.sunPos[0], init.sunPos[1], init.sunPos[2]],
+    };
 }
 
 export class AtmosphereSystem {
@@ -60,10 +48,15 @@ export class AtmosphereSystem {
     private readonly tmpColorA = new THREE.Color();
     private readonly tmpColorB = new THREE.Color();
     private readonly tmpSunPos = new THREE.Vector3();
-    private readonly blendedCfg: MutableTimeConfig = {
-        ...TIME_CONFIGS.morning,
-        sunPos: [...TIME_CONFIGS.morning.sunPos],
+    private readonly tmpCyclePos: MutableDiurnalCyclePosition = {
+        from: 'morning',
+        to: 'golden',
+        blend: 0,
+        displayPhase: 'morning',
     };
+    private readonly tmpCfgA: MutableTimeConfig = createScratchTimeConfig();
+    private readonly tmpCfgB: MutableTimeConfig = createScratchTimeConfig();
+    private readonly blendedCfg: MutableTimeConfig = createScratchTimeConfig();
 
     // Weather state (deterministic global schedule derived from UTC cycleSeconds)
     private raining = false;
@@ -157,7 +150,7 @@ export class AtmosphereSystem {
     }
 
     public getCurrentPhase(cycleSeconds: number): DiurnalPhase {
-        return getDiurnalCyclePosition(cycleSeconds).displayPhase;
+        return getDiurnalCyclePositionInto(cycleSeconds, this.tmpCyclePos).displayPhase;
     }
 
     private lerpHex(hexA: number, hexB: number, t: number): number {
@@ -167,9 +160,9 @@ export class AtmosphereSystem {
     }
 
     private computeCycleConfig(cycleSeconds: number): TimeConfig {
-        const pos = getDiurnalCyclePosition(cycleSeconds);
-        const a = resolveTimeConfig(pos.from, this.zoneOverride);
-        const b = resolveTimeConfig(pos.to, this.zoneOverride);
+        const pos = getDiurnalCyclePositionInto(cycleSeconds, this.tmpCyclePos);
+        const a = resolveTimeConfigInto(pos.from, this.tmpCfgA, this.zoneOverride);
+        const b = resolveTimeConfigInto(pos.to, this.tmpCfgB, this.zoneOverride);
         const t = pos.blend;
         const out = this.blendedCfg;
 
@@ -294,7 +287,7 @@ export class AtmosphereSystem {
             cfg.sunIntensity * LIGHT_INTENSITY_SCALE,
             lerpRate,
         );
-        this.tmpSunPos.set(...cfg.sunPos);
+        this.tmpSunPos.set(cfg.sunPos[0], cfg.sunPos[1], cfg.sunPos[2]);
         this.sunLight.position.lerp(this.tmpSunPos, lerpRate);
 
         this.tmpColor.setHex(cfg.hemiSky);

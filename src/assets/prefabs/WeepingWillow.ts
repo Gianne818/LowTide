@@ -1,9 +1,25 @@
 import * as THREE from 'three';
 import { getSharedWillowTextures } from '../textures/foliageTextures';
+import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
     const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
     return t * t * (3 - 2 * t);
+}
+
+function paintSolidColor(raw: THREE.BufferGeometry, colorHex: number): THREE.BufferGeometry {
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    raw.dispose();
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const c = new THREE.Color(colorHex);
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return g;
 }
 
 export interface WillowTendril {
@@ -30,7 +46,6 @@ export interface WillowPlacement {
 
 interface SharedWillowAssets {
     barkMat: THREE.MeshStandardMaterial;
-    paleTwigMat: THREE.MeshStandardMaterial;
     domeMat: THREE.MeshStandardMaterial;
     domeDepthMat: THREE.MeshDepthMaterial;
     lockMat: THREE.MeshStandardMaterial;
@@ -442,6 +457,7 @@ export class WeepingWillowGrove {
             this.uniqueGeos.push(domeGeo);
 
             const domeMesh = new THREE.Mesh(domeGeo, assets.domeMat);
+            domeMesh.userData.winterFoliage = true;
             domeMesh.position.set(ds.x, ds.y, ds.z);
             domeMesh.castShadow = true;
             domeMesh.receiveShadow = true;

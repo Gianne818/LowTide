@@ -992,6 +992,7 @@ export function createPlacedProp(
                 top.position.y = 0.34;
                 top.castShadow = true;
                 top.receiveShadow = true;
+                top.userData.winterBenchSeat = { width: 0.42, length: 1.18 };
                 g.add(top);
                 const legGeo = new THREE.BoxGeometry(0.32, 0.34, 0.09);
                 for (const lz of [-0.42, 0.42]) {
@@ -1577,6 +1578,7 @@ export function createPlacedProp(
                 const cap = new THREE.Mesh(capGeo, capMatRef);
                 cap.position.y = 2.88;
                 cap.castShadow = true;
+                cap.userData.winterToriiCap = true;
                 g.add(cap);
                 const subBeam = new THREE.Mesh(subBeamGeo, mainMatRef);
                 subBeam.position.y = 2.25;
@@ -3593,30 +3595,46 @@ export function mountPlacedProps(
     const batchedStaticGeos: THREE.BufferGeometry[] = [];
     let batchedOakLeaves: THREE.InstancedMesh | null = null;
 
-    const addBatchedMesh = (parts: MergePartSpec[], mat: THREE.Material, castShadow = true) => {
-        if (parts.length === 0) return;
+    const addBatchedMesh = (
+        parts: MergePartSpec[],
+        mat: THREE.Material,
+        castShadow = true,
+        winterFoliage: boolean | 'crownCap' | 'cedar' = false,
+    ): THREE.Mesh | null => {
+        if (parts.length === 0) return null;
         const geo = mergeGeometryParts(parts);
         batchedStaticGeos.push(geo);
         const mesh = new THREE.Mesh(geo, mat);
         mesh.castShadow = castShadow;
         mesh.receiveShadow = true;
+        if (winterFoliage) mesh.userData.winterFoliage = winterFoliage;
         root.add(mesh);
+        return mesh;
     };
 
     if (cedarBarkParts.length > 0) {
         const cedarMats = getSharedCedarMats(lowQuality);
         addBatchedMesh(cedarBarkParts, cedarMats.trunkMat);
-        addBatchedMesh(cedarCrownParts, cedarMats.foliageMat);
+        addBatchedMesh(cedarCrownParts, cedarMats.foliageMat, true, 'cedar');
     }
     if (mapleBarkParts.length > 0) {
         const mapleMats = getSharedMapleMats(lowQuality);
         addBatchedMesh(mapleBarkParts, mapleMats.barkMat);
-        addBatchedMesh(mapleLeafParts, mapleMats.leafMat);
+        addBatchedMesh(mapleLeafParts, mapleMats.leafMat, true, 'crownCap');
     }
     if (oakBarkParts.length > 0) {
         const oakAssets = getSharedOakAssets(lowQuality);
         addBatchedMesh(oakBarkParts, oakAssets.barkMat);
-        addBatchedMesh(oakCoreParts, oakAssets.coreMat);
+        const oakCoreMesh = addBatchedMesh(oakCoreParts, oakAssets.coreMat, true, false);
+        if (oakCoreMesh) {
+            const p = new THREE.Vector3();
+            const q = new THREE.Quaternion();
+            const sc = new THREE.Vector3();
+            oakCoreMesh.userData.winterOakBatch = oakLeafEntries.map((entry) => {
+                entry.worldMat.decompose(p, q, sc);
+                return { x: p.x, y: p.y, z: p.z, scale: sc.y };
+            });
+        }
         const totalLeafCards = oakLeafEntries.reduce((sum, e) => sum + e.leaves.count, 0);
         if (totalLeafCards > 0) {
             batchedOakLeaves = new THREE.InstancedMesh(oakAssets.cardGeo, oakAssets.leafMat, totalLeafCards);

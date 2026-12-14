@@ -28,6 +28,18 @@ interface ResourceLightState {
     intensity: number;
 }
 
+interface MutableFogClearPoint {
+    x: number;
+    z: number;
+    strength: number;
+    cool: boolean;
+}
+
+interface NearestResourceSlot {
+    node: ResourceNode | null;
+    distSq: number;
+}
+
 interface ResourceNode {
     readonly kind: ResourceKind;
     readonly spotId?: string;
@@ -108,7 +120,13 @@ export class ResourceSystem {
     private readonly dummy = new THREE.Object3D();
 
     private readonly nodes: ResourceNode[] = [];
-    private readonly fogClearPoints: { x: number; z: number; strength: number; cool: boolean }[] = [];
+    private readonly fogClearPoints: MutableFogClearPoint[] = [];
+    private readonly fogClearPool: MutableFogClearPoint[] = [];
+    private readonly nearestSlots: NearestResourceSlot[] = Array.from({ length: SUNMOTE_LIGHT_POOL }, () => ({
+        node: null,
+        distSq: Infinity,
+    }));
+    private dormantCleared = true;
     private activeZone: ZoneInstance | null = null;
     private collectedCycles: ReadonlyMap<string, number> | undefined;
     private lastCycleIndex = 0;
@@ -216,6 +234,8 @@ export class ResourceSystem {
         this.collectedCycles = collectedCycles;
         this.lastCycleIndex = cycleIndex;
         this.nodes.length = 0;
+        this.fogClearPoints.length = 0;
+        this.dormantCleared = false;
         for (const l of this.lightStates) l.intensity = 0;
         this.sunmoteSpawnTimer = 35 + Math.random() * 25;
         this.starlightSpawnTimer = 24 + Math.random() * 20;
@@ -301,16 +321,24 @@ export class ResourceSystem {
         this.syncInstances(elapsedTime);
         this.syncGlowLights(elapsedTime, playerPos, timeCfg.lanternBoost);
         this.fogClearPoints.length = 0;
-        for (const n of this.nodes) {
+        let fcIdx = 0;
+        for (let i = 0; i < this.nodes.length; i++) {
+            const n = this.nodes[i]!;
             const fade = n.absorbing ? Math.max(0, 1 - n.absorbT) : 1;
             const baseStrength = (n.kind === 'starlight' ? 0.72 : 0.65) * fade * Math.min(1, n.descendT);
             if (baseStrength <= 0.02) continue;
-            this.fogClearPoints.push({
-                x: n.x,
-                z: n.z,
-                strength: baseStrength,
-                cool: n.kind === 'starlight',
-            });
+            let slot = this.fogClearPool[fcIdx];
+            if (!slot) {
+                slot = { x: n.x, z: n.z, strength: baseStrength, cool: n.kind === 'starlight' };
+                this.fogClearPool[fcIdx] = slot;
+            } else {
+                slot.x = n.x;
+                slot.z = n.z;
+                slot.strength = baseStrength;
+                slot.cool = n.kind === 'starlight';
+            }
+            this.fogClearPoints.push(slot);
+            fcIdx++;
         }
     }
 
@@ -512,6 +540,18 @@ export class ResourceSystem {
     }
 
     private syncInstances(elapsedTime: number): void {
+        if (this.nodes.length === 0) {
+            if (this.dormantCleared) return;
+            this.clearMeshInstances(this.sunmoteMesh, MAX_SUNMOTES);
+            this.clearMeshInstances(this.sunmoteAuraMesh, MAX_SUNMOTES);
+            this.clearMeshInstances(this.starlightMesh, MAX_STARLIGHT);
+            this.clearMeshInstances(this.starlightAuraMesh, MAX_STARLIGHT);
+            this.clearMeshInstances(this.starlightSparkleMesh, MAX_STARLIGHT * SPARKLES_PER_STAR);
+            this.dormantCleared = true;
+            return;
+        }
+        this.dormantCleared = false;
+
         let sIdx = 0;
         let stIdx = 0;
         let spIdx = 0;
@@ -601,29 +641,37 @@ export class ResourceSystem {
         lanternBoost: number,
     ): void {
         const pool = this.lightStates.length;
-        const nearest: Array<{ node: ResourceNode; distSq: number }> = [];
-        for (const n of this.nodes) {
+        const nearest = this.nearestSlots;
+        for (let i = 0; i < pool; i++) {
+            nearest[i]!.node = null;
+            nearest[i]!.distSq = Infinity;
+        }
+
+        for (let i = 0; i < this.nodes.length; i++) {
+            const n = this.nodes[i]!;
             if (n.absorbing) continue;
             const dx = n.x - playerPos.x;
             const dz = n.z - playerPos.z;
             const distSq = dx * dx + dz * dz;
-            if (nearest.length < pool) {
-                nearest.push({ node: n, distSq });
-                nearest.sort((a, b) => a.distSq - b.distSq);
-            } else if (distSq < nearest[pool - 1]!.distSq) {
-                nearest[pool - 1] = { node: n, distSq };
-                nearest.sort((a, b) => a.distSq - b.distSq);
+            if (distSq >= nearest[pool - 1]!.distSq) continue;
+            let pos = pool - 1;
+            while (pos > 0 && distSq < nearest[pos - 1]!.distSq) {
+                nearest[pos]!.node = nearest[pos - 1]!.node;
+                nearest[pos]!.distSq = nearest[pos - 1]!.distSq;
+                pos--;
             }
+            nearest[pos]!.node = n;
+            nearest[pos]!.distSq = distSq;
         }
 
         for (let i = 0; i < pool; i++) {
             const state = this.lightStates[i]!;
-            const pick = nearest[i];
-            if (!pick) {
+            const n = nearest[i]!.node;
+            nearest[i]!.node = null;
+            if (!n) {
                 state.intensity = 0;
                 continue;
             }
-            const n = pick.node;
             const bob = Math.sin(elapsedTime * 2.5 + n.phase) * 0.11;
             const descendDropY = n.descendT < 1 ? (1 - (1 - Math.pow(1 - n.descendT, 3))) * 3.0 : 0;
             const flicker = 0.9 + 0.1 * Math.sin(elapsedTime * 4.4 + n.phase);

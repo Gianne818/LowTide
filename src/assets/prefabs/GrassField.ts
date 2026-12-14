@@ -34,6 +34,17 @@ interface SharedGrassAssets {
 
 const grassWindTime = { value: 0 };
 const grassPlayerPos = { value: new THREE.Vector3(0, 0, 0) };
+const grassWinterSnow = { value: 0 };
+const grassSeasonalColor = { value: new THREE.Color(0xdce8f4) };
+
+export function setGrassSeasonalTint(amount: number, hex?: number): void {
+    grassWinterSnow.value = amount;
+    if (hex !== undefined) grassSeasonalColor.value.setHex(hex);
+}
+
+export function setGrassWinterSnow(amount: number): void {
+    setGrassSeasonalTint(amount, 0xdce8f4);
+}
 let sharedGrassGeos: { bladeGeo: THREE.BufferGeometry; flowerGeo: THREE.BufferGeometry } | null = null;
 let sharedGrassAssetsStd: SharedGrassAssets | null = null;
 let sharedGrassAssetsLow: SharedGrassAssets | null = null;
@@ -59,14 +70,19 @@ function getSharedGrassAssets(lowQuality = false): SharedGrassAssets {
               roughness: 0.86,
               side: THREE.DoubleSide,
           });
-    grassMat.customProgramCacheKey = () => 'lowtide_grass_v1';
+    grassMat.customProgramCacheKey = () => 'lowtide_grass_v5';
     grassMat.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = grassWindTime;
         shader.uniforms.uPlayerPos = grassPlayerPos;
+        shader.uniforms.uWinterSnow = grassWinterSnow;
+        shader.uniforms.uSeasonalColor = grassSeasonalColor;
         shader.vertexShader =
             `
         uniform float uTime;
         uniform vec3 uPlayerPos;
+        uniform float uWinterSnow;
+        varying float vWinterFrost;
+        varying float vSnowDrift;
       ` + shader.vertexShader;
         shader.vertexShader = shader.vertexShader.replace(
             '#include <begin_vertex>',
@@ -74,7 +90,16 @@ function getSharedGrassAssets(lowQuality = false): SharedGrassAssets {
         #include <begin_vertex>
         vec4 instWorld = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         float tipFactor = clamp(position.y / 0.38, 0.0, 1.0);
-        float sway = sin(uTime * 1.7 + instWorld.x * 0.65 + instWorld.z * 0.55) * 0.10;
+        float driftPatch = 0.5 + 0.5 * sin(instWorld.x * 0.32 + 1.1) * cos(instWorld.z * 0.28 - 0.7);
+        float finePatch = 0.5 + 0.5 * sin(instWorld.x * 0.95 - instWorld.z * 0.78);
+        float snowDepth = smoothstep(0.10, 0.65, driftPatch * 0.58 + finePatch * 0.42);
+        vSnowDrift = snowDepth;
+        // Noticeably bury grass tufts (~45% shorter in deep drifts) so they nestle snugly into the snow
+        float buryFactor = clamp(uWinterSnow * (0.48 + 0.52 * snowDepth), 0.0, 1.0);
+        transformed.y = transformed.y * mix(1.0, 0.54, buryFactor) - 0.036 * buryFactor;
+        // Coat the wide visible body of blades (not just the 1px tip!) with heavy winter snow/frost
+        vWinterFrost = clamp((0.35 + 0.65 * snowDepth) * (0.48 + 0.52 * smoothstep(0.0, 0.55, tipFactor)), 0.0, 1.0);
+        float sway = sin(uTime * 1.7 + instWorld.x * 0.65 + instWorld.z * 0.55) * 0.10 * mix(1.0, 0.45, buryFactor);
         transformed.x += sway * tipFactor * tipFactor;
 
         // Gently part grass outward around the Wanderer's footsteps
@@ -87,6 +112,24 @@ function getSharedGrassAssets(lowQuality = false): SharedGrassAssets {
           transformed.z += dir.y * push;
           transformed.y -= push * 0.35;
         }
+        `,
+        );
+        shader.fragmentShader =
+            `
+        uniform float uWinterSnow;
+        uniform vec3 uSeasonalColor;
+        varying float vWinterFrost;
+        varying float vSnowDrift;
+      ` + shader.fragmentShader;
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            `
+        #include <color_fragment>
+        // Multi-tone winter tufts: muted pale winter sage at base -> bright snow-coated upper body
+        float lum = dot(diffuseColor.rgb, vec3(0.3, 0.58, 0.12));
+        vec3 winterSage = mix(diffuseColor.rgb, vec3(lum * 1.15) * vec3(0.84, 0.96, 0.94), clamp(uWinterSnow * 0.68, 0.0, 0.68));
+        float snowCoat = clamp(vWinterFrost * uWinterSnow * (0.85 + 0.35 * vSnowDrift), 0.0, 0.94);
+        diffuseColor.rgb = mix(winterSage, uSeasonalColor, snowCoat);
         `,
         );
     };

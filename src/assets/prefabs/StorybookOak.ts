@@ -19,6 +19,13 @@ interface SharedOakAssets {
 }
 
 const oakWindUniform = { uTime: { value: 0 } };
+const oakSeasonalAmount = { value: 0 };
+const oakSeasonalColor = { value: new THREE.Color(0xf2f5f7) };
+
+export function setOakSeasonalTint(amount: number, hex?: number): void {
+    oakSeasonalAmount.value = amount;
+    if (hex !== undefined) oakSeasonalColor.value.setHex(hex);
+}
 let sharedOakAssetsStd: SharedOakAssets | null = null;
 let sharedOakAssetsLow: SharedOakAssets | null = null;
 let sharedOakGeos: { cardGeo: THREE.BufferGeometry; coreGeo: THREE.BufferGeometry } | null = null;
@@ -76,6 +83,23 @@ export function getSharedOakAssets(lowQuality = false): SharedOakAssets {
               metalness: 0.0,
           });
 
+    coreMat.customProgramCacheKey = () => 'lowtide_oak_core_v3';
+    coreMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uOakSnow = oakSeasonalAmount;
+        shader.uniforms.uOakSnowColor = oakSeasonalColor;
+        shader.fragmentShader =
+            `uniform float uOakSnow;\nuniform vec3 uOakSnowColor;\n` + shader.fragmentShader;
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            // Match upper inner core to frosted leaf cards & deepen lower core shadow so the inner sphere never pops out!
+            float coreLum = dot(diffuseColor.rgb, vec3(0.28, 0.62, 0.10));
+            float coreFrost = smoothstep(0.08, 0.26, coreLum) * uOakSnow * 0.90;
+            vec3 shadedCore = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.72, 0.68), uOakSnow);
+            diffuseColor.rgb = mix(shadedCore, uOakSnowColor * 0.92, clamp(coreFrost, 0.0, 0.92));`,
+        );
+    };
+
     const leafMat = lowQuality
         ? new THREE.MeshLambertMaterial({
               map: leafTex,
@@ -92,11 +116,13 @@ export function getSharedOakAssets(lowQuality = false): SharedOakAssets {
               side: THREE.DoubleSide,
           });
 
-    leafMat.customProgramCacheKey = () => 'lowtide_oak_leaf_v1';
+    leafMat.customProgramCacheKey = () => 'lowtide_oak_leaf_v3';
     leafMat.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = oakWindUniform.uTime;
+        shader.uniforms.uOakSnow = oakSeasonalAmount;
+        shader.uniforms.uOakSnowColor = oakSeasonalColor;
         shader.vertexShader =
-            `uniform float uTime;\n` +
+            `uniform float uTime;\nvarying float vOakCardNoise;\n` +
             shader.vertexShader.replace(
                 '#include <begin_vertex>',
                 `#include <begin_vertex>
@@ -105,10 +131,23 @@ export function getSharedOakAssets(lowQuality = false): SharedOakAssets {
                     instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
                 #endif
                 float phase = instOrigin.x * 1.3 + instOrigin.z * 1.1 + instOrigin.y * 0.7;
+                vOakCardNoise = fract(sin(dot(instOrigin.xz, vec2(12.9898, 78.233)) + instOrigin.y * 3.1) * 43758.5453);
                 float edgeFlex = length(position.xy);
                 transformed.x += sin(uTime * 1.55 + phase) * 0.04 * edgeFlex;
                 transformed.y += cos(uTime * 1.2 + phase * 1.2) * 0.024 * edgeFlex;`,
             );
+        shader.fragmentShader =
+            `uniform float uOakSnow;\nuniform vec3 uOakSnowColor;\nvarying float vOakCardNoise;\n` +
+            shader.fragmentShader;
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            // Soft sage-green to snowy-white canopy gradient matching the frosted oak reference
+            float leafLum = dot(diffuseColor.rgb, vec3(0.28, 0.62, 0.10));
+            float topMask = smoothstep(0.19, 0.46, leafLum + (vOakCardNoise - 0.5) * 0.08);
+            vec3 winterMuted = mix(diffuseColor.rgb, vec3(leafLum * 1.08) * vec3(0.84, 0.94, 0.90), clamp(uOakSnow * 0.42, 0.0, 0.42));
+            diffuseColor.rgb = mix(winterMuted, uOakSnowColor, clamp(topMask * uOakSnow * 0.90, 0.0, 0.88));`,
+        );
     };
 
     const assets: SharedOakAssets = { barkMat, coreMat, leafMat, cardGeo, coreGeo };
@@ -264,6 +303,7 @@ export class StorybookOak {
         this.coreGeo = mergedCoreGeo;
         this.uniqueGeos.push(mergedCoreGeo);
         const coreMesh = new THREE.Mesh(mergedCoreGeo, assets.coreMat);
+        coreMesh.userData.winterOakCrown = { scale: this.treeScale };
         coreMesh.castShadow = true;
         coreMesh.receiveShadow = true;
         tree.add(coreMesh);

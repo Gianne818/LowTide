@@ -1,9 +1,12 @@
 import {
+    DEFAULT_OUTFIT_ID,
     isInstrumentId,
+    isOutfitId,
     type CloakId,
     type HairId,
     type HeadAccessoryId,
     type InstrumentId,
+    type OutfitId,
 } from '../assets/palettes/cosmetics';
 import type {
     TreeLightsStyle,
@@ -28,6 +31,7 @@ export interface RoomPlayerState {
     praying: boolean;
     playingInstrument: InstrumentId | null;
     cloakColor: CloakId;
+    outfit?: OutfitId;
     hairStyle: HairId;
     headAccessory?: HeadAccessoryId;
     wearHat: boolean;
@@ -116,6 +120,7 @@ export interface RoomClientCallbacks {
         readonly userId: string;
         readonly displayName: string;
         readonly cloakColor: CloakId;
+        readonly outfit: OutfitId;
         readonly hairStyle: HairId;
         readonly headAccessory: HeadAccessoryId;
         readonly wearHat: boolean;
@@ -235,7 +240,7 @@ export class RoomClient {
     public sendState(
         state: Omit<
             RoomPlayerState,
-            'userId' | 'displayName' | 'cloakColor' | 'hairStyle' | 'headAccessory' | 'wearHat'
+            'userId' | 'displayName' | 'cloakColor' | 'outfit' | 'hairStyle' | 'headAccessory' | 'wearHat'
         >,
         force = false,
     ): void {
@@ -268,6 +273,7 @@ export class RoomClient {
     public sendOutfit(outfit: {
         readonly displayName?: string;
         readonly cloakColor: CloakId;
+        readonly outfit?: OutfitId;
         readonly hairStyle: HairId;
         readonly headAccessory?: HeadAccessoryId;
         readonly wearHat: boolean;
@@ -551,6 +557,7 @@ export class RoomClient {
                         userId: msg.userId,
                         displayName: typeof msg.displayName === 'string' ? msg.displayName : 'Wanderer',
                         cloakColor: msg.cloakColor as CloakId,
+                        outfit: isOutfitId(msg.outfit) ? msg.outfit : DEFAULT_OUTFIT_ID,
                         hairStyle: msg.hairStyle as HairId,
                         headAccessory:
                             typeof msg.headAccessory === 'string' && msg.headAccessory

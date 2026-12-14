@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
 
 const mapleWindUniform = { uTime: { value: 0 } };
+const mapleSeasonalAmount = { value: 0 };
+const mapleSeasonalColor = { value: new THREE.Color(0xf6f8fa) };
+
+export function setMapleSeasonalTint(amount: number, hex?: number): void {
+    mapleSeasonalAmount.value = amount;
+    if (hex !== undefined) mapleSeasonalColor.value.setHex(hex);
+}
 
 export function updateMapleWind(elapsedTime: number): void {
     mapleWindUniform.uTime.value = elapsedTime;
@@ -16,20 +23,37 @@ let sharedMapleMatsStd: MapleMatSet | null = null;
 let sharedMapleMatsLow: MapleMatSet | null = null;
 
 function applyMapleWindShader(mat: THREE.Material): void {
-    mat.customProgramCacheKey = () => 'lowtide_maple_wind_v1';
+    mat.customProgramCacheKey = () => 'lowtide_maple_wind_v2';
     mat.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = mapleWindUniform.uTime;
+        shader.uniforms.uMapleSnow = mapleSeasonalAmount;
+        shader.uniforms.uMapleSnowColor = mapleSeasonalColor;
         shader.vertexShader =
-            `uniform float uTime;\n` +
+            `uniform float uTime;\nvarying vec3 vMapleWorldPos;\nvarying vec3 vMapleWorldNormal;\n` +
             shader.vertexShader.replace(
                 '#include <begin_vertex>',
                 `#include <begin_vertex>
                 vec4 mapleWp = modelMatrix * vec4(transformed, 1.0);
+                vMapleWorldPos = mapleWp.xyz;
+                vMapleWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
                 float mapleH = max(0.0, mapleWp.y - 1.4) * 0.02;
                 float maplePhase = mapleWp.x * 0.52 + mapleWp.z * 0.41;
                 transformed.x += sin(uTime * 1.6 + maplePhase) * mapleH;
                 transformed.z += cos(uTime * 1.3 + maplePhase * 1.1) * mapleH * 0.72;`,
             );
+        shader.fragmentShader =
+            `uniform float uMapleSnow;\nuniform vec3 uMapleSnowColor;\nvarying vec3 vMapleWorldPos;\nvarying vec3 vMapleWorldNormal;\n` +
+            shader.fragmentShader;
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            if (uMapleSnow > 0.004) {
+                // Direct surface snow on upward-facing maple pad tops (zero extruded shell -> zero wireframe cracks!)
+                float wave = sin(vMapleWorldPos.x * 2.4 + vMapleWorldPos.z * 1.9) * 0.055 + cos(vMapleWorldPos.x * 4.5 - vMapleWorldPos.z * 3.8) * 0.03;
+                float capMask = smoothstep(0.50, 0.72, vMapleWorldNormal.y + wave);
+                diffuseColor.rgb = mix(diffuseColor.rgb, uMapleSnowColor, clamp(capMask * uMapleSnow * 0.90, 0.0, 0.90));
+            }`,
+        );
     };
 }
 
@@ -247,6 +271,7 @@ export class JapaneseMaple {
         this.foliageGeo = mergedFoliage;
         this.geos.push(mergedFoliage);
         const foliageMesh = new THREE.Mesh(mergedFoliage, leafMat);
+        foliageMesh.userData.winterFoliage = 'crownCap';
         foliageMesh.castShadow = true;
         foliageMesh.receiveShadow = true;
         this.group.add(foliageMesh);

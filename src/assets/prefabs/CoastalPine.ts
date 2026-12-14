@@ -251,6 +251,7 @@ export class CoastalPine {
             const mergedPuff = mergeGeometryParts(puffParts);
             this.geos.push(mergedPuff);
             const puffMesh = new THREE.Mesh(mergedPuff, foliageMat);
+            puffMesh.userData.winterFoliage = true;
             puffMesh.castShadow = true;
             puffMesh.receiveShadow = true;
             pivot.add(puffMesh);

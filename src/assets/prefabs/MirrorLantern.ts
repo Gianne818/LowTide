@@ -165,6 +165,7 @@ export class MirrorLantern {
         const stoneMesh = new THREE.Mesh(mergedStoneGeo, stoneMat);
         stoneMesh.castShadow = true;
         stoneMesh.receiveShadow = true;
+        stoneMesh.userData.winterLanternCap = { y: 1.4, r: 0.38, h: 0.24, sides: 6, rotY: 0 };
         this.group.add(stoneMesh);
         this.geos.push(mergedStoneGeo);
 

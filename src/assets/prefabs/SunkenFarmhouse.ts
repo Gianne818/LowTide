@@ -114,6 +114,7 @@ export class SunkenFarmhouse {
         const roofMesh = new THREE.Mesh(roofGeo, roofMat);
         roofMesh.castShadow = true;
         roofMesh.receiveShadow = true;
+        roofMesh.userData.winterRoof = 'farmhouse';
         this.group.add(roofMesh);
         this.ownedGeometries.push(roofGeo);
         this.ownedMaterials.push(roofMat);

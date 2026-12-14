@@ -2,6 +2,44 @@ import * as THREE from 'three';
 import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
 import { applyFogLightClearing } from './MistField';
 
+const valleyFloraSeasonalAmount = { value: 0 };
+const valleyFloraSeasonalColor = { value: new THREE.Color(0xf6f8fa) };
+
+export function setValleyFloraSeasonalTint(amount: number, hex?: number): void {
+    valleyFloraSeasonalAmount.value = amount;
+    if (hex !== undefined) valleyFloraSeasonalColor.value.setHex(hex);
+}
+
+function applyValleyFloraSnowShader(mat: THREE.MeshStandardMaterial): void {
+    mat.customProgramCacheKey = () => 'lowtide_valley_flora_snow_v1';
+    mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uFloraSnow = valleyFloraSeasonalAmount;
+        shader.uniforms.uFloraSnowColor = valleyFloraSeasonalColor;
+        shader.vertexShader =
+            `varying vec3 vFloraWorldPos;\nvarying vec3 vFloraWorldNormal;\n` +
+            shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                vec4 floraWp = modelMatrix * vec4(transformed, 1.0);
+                vFloraWorldPos = floraWp.xyz;
+                vFloraWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`,
+            );
+        shader.fragmentShader =
+            `uniform float uFloraSnow;\nuniform vec3 uFloraSnowColor;\nvarying vec3 vFloraWorldPos;\nvarying vec3 vFloraWorldNormal;\n` +
+            shader.fragmentShader;
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            if (uFloraSnow > 0.004) {
+                // Direct surface snow on upward-facing sakura & cypress canopy tops (zero wireframe cracks!)
+                float wave = sin(vFloraWorldPos.x * 2.3 + vFloraWorldPos.z * 2.1) * 0.055 + cos(vFloraWorldPos.x * 4.4 - vFloraWorldPos.z * 3.7) * 0.03;
+                float capMask = smoothstep(0.50, 0.72, vFloraWorldNormal.y + wave);
+                diffuseColor.rgb = mix(diffuseColor.rgb, uFloraSnowColor, clamp(capMask * uFloraSnow * 0.90, 0.0, 0.90));
+            }`,
+        );
+    };
+}
+
 export type ValleyFloraVariant = 'PaddyReeds' | 'CedarTree' | 'BambooCluster' | 'OrchardBlossom';
 
 export interface ValleyFloraOptions {
@@ -298,6 +336,7 @@ export class ValleyFlora {
                 roughness: 0.88,
                 metalness: 0.02,
             });
+            applyValleyFloraSnowShader(canopyMat);
             applyFogLightClearing(canopyMat, 0.42);
             const canopy = new THREE.Mesh(canopyGeo, canopyMat);
             canopy.castShadow = true;
@@ -375,6 +414,7 @@ export class ValleyFlora {
                 roughness: 0.84,
                 metalness: 0.02,
             });
+            applyValleyFloraSnowShader(leafMat);
             applyFogLightClearing(stalkMat, 0.42);
             applyFogLightClearing(leafMat, 0.42);
             const stalkMesh = new THREE.Mesh(stalkGeo, stalkMat);
@@ -557,6 +597,7 @@ export class ValleyFlora {
             roughness: 0.82,
             metalness: 0.01,
         });
+        applyValleyFloraSnowShader(crownMat);
         applyFogLightClearing(crownMat, 0.46);
         const crownMesh = new THREE.Mesh(crownGeo, crownMat);
         crownMesh.castShadow = true;

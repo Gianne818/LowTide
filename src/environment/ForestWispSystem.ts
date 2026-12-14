@@ -42,6 +42,21 @@ interface WispLightState {
     intensity: number;
 }
 
+interface WispLightCandidate {
+    x: number;
+    y: number;
+    z: number;
+    variant: number;
+    distSq: number;
+}
+
+interface MutableFogClearPoint {
+    x: number;
+    z: number;
+    strength: number;
+    cool: boolean;
+}
+
 const MAX_WISPS = 32;
 const SPARKS_PER_WISP = 3;
 const MAX_SPARKS = MAX_WISPS * SPARKS_PER_WISP;
@@ -113,7 +128,21 @@ export class ForestWispSystem {
 
     private readonly wisps: ActiveWisp[] = [];
     private readonly flights: OfferingFlightWisp[] = [];
-    private readonly fogClearPoints: FogClearPoint[] = [];
+    private readonly fogClearPoints: MutableFogClearPoint[] = [];
+    private readonly fogClearPool: MutableFogClearPoint[] = Array.from({ length: MAX_WISPS }, () => ({
+        x: 0,
+        z: 0,
+        strength: 0.45,
+        cool: true,
+    }));
+    private readonly activeCandidates: WispLightCandidate[] = Array.from({ length: MAX_WISPS }, () => ({
+        x: 0,
+        y: 0,
+        z: 0,
+        variant: 0,
+        distSq: 0,
+    }));
+    private dormantCleared = true;
 
     constructor(scene: THREE.Scene, onCollect: (wispId: string) => void) {
         this.scene = scene;
@@ -426,7 +455,9 @@ export class ForestWispSystem {
     ): void {
         this.wisps.length = 0;
         this.flights.length = 0;
+        this.fogClearPoints.length = 0;
         this.resetInstances();
+        this.dormantCleared = true;
 
         if (!enabled) return;
         // Spawner prefabs placed via Scene Editor
@@ -454,6 +485,9 @@ export class ForestWispSystem {
                 startZ: spot.z,
             });
         }
+        if (this.wisps.length > 0) {
+            this.dormantCleared = false;
+        }
     }
 
     public launchShrineOffering(
@@ -476,6 +510,9 @@ export class ForestWispSystem {
                 arc: (i % 2 === 0 ? 1 : -1) * (0.35 + Math.random() * 0.35),
                 phase: i * 1.9,
             });
+        }
+        if (this.flights.length > 0) {
+            this.dormantCleared = false;
         }
     }
 
@@ -548,12 +585,21 @@ export class ForestWispSystem {
         playerPos: THREE.Vector3,
         canCollect: boolean,
     ): void {
+        if (this.wisps.length === 0 && this.flights.length === 0) {
+            if (!this.dormantCleared) {
+                this.fogClearPoints.length = 0;
+                this.resetInstances();
+                this.dormantCleared = true;
+            }
+            return;
+        }
+        this.dormantCleared = false;
+
         this.uTime.value = elapsedTime;
         let idx = 0;
         let sparkIdx = 0;
+        let candidateCount = 0;
         this.fogClearPoints.length = 0;
-
-        const activeCandidates: { x: number; y: number; z: number; variant: number; distSq: number }[] = [];
 
         for (let i = this.wisps.length - 1; i >= 0; i--) {
             const w = this.wisps[i]!;
@@ -603,19 +649,24 @@ export class ForestWispSystem {
                     w.variant,
                     elapsedTime,
                 );
-                idx++;
-                sparkIdx += SPARKS_PER_WISP;
-                this.fogClearPoints.push({ x: w.x, z: w.z, strength: 0.45, cool: true });
+                const fc = this.fogClearPool[idx]!;
+                fc.x = w.x;
+                fc.z = w.z;
+                fc.strength = 0.45;
+                fc.cool = true;
+                this.fogClearPoints.push(fc);
 
                 const dx = w.x - playerPos.x;
                 const dz = w.z - playerPos.z;
-                activeCandidates.push({
-                    x: w.x,
-                    y: w.y,
-                    z: w.z,
-                    variant: w.variant,
-                    distSq: dx * dx + dz * dz,
-                });
+                const cand = this.activeCandidates[candidateCount++]!;
+                cand.x = w.x;
+                cand.y = w.y;
+                cand.z = w.z;
+                cand.variant = w.variant;
+                cand.distSq = dx * dx + dz * dz;
+
+                idx++;
+                sparkIdx += SPARKS_PER_WISP;
             }
         }
 
@@ -641,11 +692,27 @@ export class ForestWispSystem {
             }
         }
 
-        // Assign virtual wisp light slots to nearest wisps
-        activeCandidates.sort((a, b) => a.distSq - b.distSq);
+        // Assign virtual wisp light slots to nearest wisps (zero-alloc partial selection)
+        const poolCount = Math.min(this.lightStates.length, candidateCount);
+        for (let l = 0; l < poolCount; l++) {
+            let minIdx = l;
+            let minDist = this.activeCandidates[l]!.distSq;
+            for (let j = l + 1; j < candidateCount; j++) {
+                const d = this.activeCandidates[j]!.distSq;
+                if (d < minDist) {
+                    minDist = d;
+                    minIdx = j;
+                }
+            }
+            if (minIdx !== l) {
+                const tmp = this.activeCandidates[l]!;
+                this.activeCandidates[l] = this.activeCandidates[minIdx]!;
+                this.activeCandidates[minIdx] = tmp;
+            }
+        }
         for (let l = 0; l < this.lightStates.length; l++) {
             const state = this.lightStates[l]!;
-            const c = activeCandidates[l];
+            const c = l < candidateCount ? this.activeCandidates[l] : undefined;
             if (c && c.distSq < 400) {
                 state.x = c.x;
                 state.y = c.y;

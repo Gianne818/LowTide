@@ -27,6 +27,8 @@ export interface WaterUniforms {
     uFoamColor: THREE.IUniform<THREE.Color>;
     uFogColor: THREE.IUniform<THREE.Color>;
     uFogDensity: THREE.IUniform<number>;
+    uNightReflect: THREE.IUniform<number>;
+    uLowQuality: THREE.IUniform<number>;
     uRipples: THREE.IUniform<THREE.Vector4[]>;
 }
 
@@ -62,6 +64,8 @@ export class WaterSystem {
             uFoamColor: { value: new THREE.Color(init.foamColor) },
             uFogColor: { value: new THREE.Color(init.fogColor) },
             uFogDensity: { value: init.fogDensity },
+            uNightReflect: { value: 0 },
+            uLowQuality: { value: 0 },
             uRipples: { value: this.ripples },
         };
 
@@ -161,6 +165,14 @@ export class WaterSystem {
             this.ripples[i]!.set(0, 0, -99, 0);
         }
         this.nextRippleIdx = 0;
+    }
+
+    public setNightReflection(strength: number): void {
+        this.uniforms.uNightReflect.value = Math.max(0, Math.min(1, strength));
+    }
+
+    public setQuality(tier: 'low' | 'medium' | 'high'): void {
+        this.uniforms.uLowQuality.value = tier === 'low' ? 1 : 0;
     }
 
     public update(elapsedTime: number, tideY: number): void {

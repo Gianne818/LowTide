@@ -3,6 +3,13 @@ import { getSharedWillowTextures } from '../textures/foliageTextures';
 import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
 
 const cedarWindUniform = { uTime: { value: 0 } };
+const cedarSeasonalAmount = { value: 0 };
+const cedarSeasonalColor = { value: new THREE.Color(0xf4f7fa) };
+
+export function setCedarSeasonalTint(amount: number, hex?: number): void {
+    cedarSeasonalAmount.value = amount;
+    if (hex !== undefined) cedarSeasonalColor.value.setHex(hex);
+}
 
 export function updateCedarWind(elapsedTime: number): void {
     cedarWindUniform.uTime.value = elapsedTime;
@@ -17,20 +24,41 @@ let sharedCedarMatsStd: CedarMatSet | null = null;
 let sharedCedarMatsLow: CedarMatSet | null = null;
 
 function applyCedarWindShader(mat: THREE.Material): void {
-    mat.customProgramCacheKey = () => 'lowtide_cedar_wind_v1';
+    mat.customProgramCacheKey = () => 'lowtide_cedar_wind_v2';
     mat.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = cedarWindUniform.uTime;
+        shader.uniforms.uCedarSnow = cedarSeasonalAmount;
+        shader.uniforms.uCedarSnowColor = cedarSeasonalColor;
         shader.vertexShader =
-            `uniform float uTime;\n` +
+            `uniform float uTime;\nvarying vec2 vCedarTierUv;\nvarying vec3 vCedarWp;\n` +
             shader.vertexShader.replace(
                 '#include <begin_vertex>',
                 `#include <begin_vertex>
+                vCedarTierUv = uv;
                 vec4 cedarWp = modelMatrix * vec4(transformed, 1.0);
+                vCedarWp = cedarWp.xyz;
                 float cedarH = max(0.0, cedarWp.y - 1.1) * 0.015;
                 float cedarPhase = cedarWp.x * 0.48 + cedarWp.z * 0.37;
                 transformed.x += sin(uTime * 1.4 + cedarPhase) * cedarH;
                 transformed.z += cos(uTime * 1.1 + cedarPhase * 1.2) * cedarH * 0.7;`,
             );
+        shader.fragmentShader =
+            `uniform float uCedarSnow;\nuniform vec3 uCedarSnowColor;\nvarying vec2 vCedarTierUv;\nvarying vec3 vCedarWp;\n` +
+            shader.fragmentShader;
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            if (uCedarSnow > 0.004) {
+                // Reference-matched layered pine snow: crisp snow cap on upper ~65% of every tier,
+                // lush deep winter pine green exposed along the scalloped lower bough skirt
+                float wave = sin(vCedarWp.x * 2.9 + vCedarWp.z * 2.3) * 0.045 + cos(vCedarWp.x * 5.1 - vCedarWp.z * 4.4) * 0.025;
+                float snowLine = 0.36 - vCedarTierUv.x * 0.09 + wave;
+                float tierSnow = smoothstep(snowLine, snowLine + 0.14, vCedarTierUv.y);
+                // Slightly deepen exposed pine needles for crisp winter contrast against white snow
+                vec3 deepPine = diffuseColor.rgb * mix(vec3(1.0), vec3(0.68, 0.80, 0.74), uCedarSnow);
+                diffuseColor.rgb = mix(deepPine, uCedarSnowColor, clamp(tierSnow * uCedarSnow * 0.96, 0.0, 0.96));
+            }`,
+        );
     };
 }
 
@@ -81,6 +109,7 @@ function buildCedarTierGeometry(
     const uSegs = 18;
     const vSegs = 4;
     const positions: number[] = [];
+    const uvs: number[] = [];
     const colors: number[] = [];
     const indices: number[] = [];
 
@@ -110,6 +139,8 @@ function buildCedarTierGeometry(
             const px = Math.cos(u) * r;
             const pz = Math.sin(u) * r;
             positions.push(px, y, pz);
+            // Encode scalloped lobe factor (u) & per-tier vertical snowline height (v: 0=lower skirt, 1=tier peak)
+            uvs.push(lobeWave * 0.5 + 0.5, hFrac + tierFrac * 0.14);
 
             nrm.set(Math.cos(u) * 0.72, 0.65, Math.sin(u) * 0.72).normalize();
             const sunDot = Math.max(0, Math.min(1, nrm.dot(sunDir) * 0.5 + 0.5));
@@ -137,6 +168,7 @@ function buildCedarTierGeometry(
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.setIndex(indices);
     geo.computeVertexNormals();
@@ -216,6 +248,7 @@ export class LayeredCedar {
         this.crownGeo = mergedCrown;
         this.geos.push(mergedCrown);
         const crownMesh = new THREE.Mesh(mergedCrown, foliageMat);
+        crownMesh.userData.winterFoliage = 'cedar';
         crownMesh.castShadow = true;
         crownMesh.receiveShadow = true;
         this.group.add(crownMesh);

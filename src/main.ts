@@ -5,6 +5,8 @@ import {
     CHRISTMAS_TREE_ITEM_ID,
     DEFAULT_HAIR_ID,
     DEFAULT_HEAD_ACCESSORY_ID,
+    DEFAULT_OUTFIT_ID,
+    INSTRUMENT_IDS,
     INSTRUMENTS,
     MOON_GLIDE_COOLDOWN_MS,
     MOON_GLIDE_DURATION_MS,
@@ -28,6 +30,7 @@ import {
     SCRYING_CRYSTAL_ITEM_ID,
     SEASONAL_COSMETIC_IDS,
     SHRINE_APPEARANCE_IDS,
+    SHRINE_CATALOG,
     STILL_MIRROR_BLESSING_ID,
     STILL_MIRROR_DURATION_MS,
     VALLEY_ARTIFACTS,
@@ -35,10 +38,12 @@ import {
     WOODS_FOG_CLEAR_DURATION_MS,
     isCloakId,
     isInstrumentId,
+    isOutfitId,
     type CloakId,
     type HairId,
     type HeadAccessoryId,
     type InstrumentId,
+    type OutfitId,
 } from './assets/palettes/cosmetics';
 import { isHeadAccessoryId } from './entities/wanderer/accessories/HeadAccessory';
 import { isHairId } from './entities/wanderer/hair/HairStyle';
@@ -75,7 +80,14 @@ import {
 import { FULL_DAY_CYCLE_SECONDS, ResourceSystem } from './environment/ResourceSystem';
 import { ForestWispSystem } from './environment/ForestWispSystem';
 import { RareMomentSystem } from './systems/RareMomentSystem';
+import { WinterZoneOverlay } from './systems/WinterZoneOverlay';
+import {
+    CHRISTMAS_MOMENT_BY_ID,
+    getChristmasMomentsForZone,
+    isChristmasSeasonActive,
+} from './data/christmasMoments';
 import { isTideLevel, TideSystem, type TideLevel } from './environment/TideSystem';
+import { SkySystem } from './environment/SkySystem';
 import { WaterSystem } from './environment/WaterSystem';
 import { WeatherParticles } from './environment/WeatherParticles';
 import { InteractableManager } from './entities/InteractableManager';
@@ -220,6 +232,7 @@ const SAVE_KEY = 'lowtide_cozy_save_v2';
 
 interface LowtideSave {
     cloakColor: CloakId;
+    outfit?: OutfitId;
     wearHat: boolean;
     hairStyle: HairId;
     headAccessory?: HeadAccessoryId;
@@ -329,6 +342,7 @@ function getDefaultLitLanterns(): Record<string, string[]> {
 function loadSave(): LowtideSave {
     const fallback: LowtideSave = {
         cloakColor: 'terracotta',
+        outfit: DEFAULT_OUTFIT_ID,
         wearHat: true,
         hairStyle: DEFAULT_HAIR_ID,
         headAccessory: DEFAULT_HEAD_ACCESSORY_ID,
@@ -425,6 +439,7 @@ function loadSave(): LowtideSave {
         }
         return {
             cloakColor: isCloakId(parsed.cloakColor) ? parsed.cloakColor : fallback.cloakColor,
+            outfit: isOutfitId(parsed.outfit) ? parsed.outfit : DEFAULT_OUTFIT_ID,
             wearHat: typeof parsed.wearHat === 'boolean' ? parsed.wearHat : fallback.wearHat,
             hairStyle: isHairId(parsed.hairStyle) ? parsed.hairStyle : fallback.hairStyle,
             headAccessory: isHeadAccessoryId(parsed.headAccessory)
@@ -878,6 +893,9 @@ if (isAppearanceLocked(saveData.hairStyle)) {
 if (isAppearanceLocked(saveData.cloakColor)) {
     saveData.cloakColor = 'terracotta';
 }
+if (saveData.outfit && isAppearanceLocked(saveData.outfit)) {
+    saveData.outfit = DEFAULT_OUTFIT_ID;
+}
 if (saveData.headAccessory && isAppearanceLocked(saveData.headAccessory)) {
     saveData.headAccessory = DEFAULT_HEAD_ACCESSORY_ID;
 }
@@ -1103,6 +1121,7 @@ function buildSavePayload(): LowtideSave {
     });
     return {
         cloakColor: saveData.cloakColor,
+        outfit: saveData.outfit ?? DEFAULT_OUTFIT_ID,
         wearHat: saveData.wearHat,
         hairStyle: saveData.hairStyle,
         headAccessory: saveData.headAccessory ?? DEFAULT_HEAD_ACCESSORY_ID,
@@ -1237,6 +1256,7 @@ const water = new WaterSystem(scene);
 water.update(0, tide.currentY);
 const atmosphere = new AtmosphereSystem(scene, water);
 atmosphere.syncInstant(cycleElapsed);
+const sky = new SkySystem(scene);
 timeMode = atmosphere.getCurrentPhase(cycleElapsed);
 hudRainState = atmosphere.getRainFactor() >= 0.25;
 
@@ -1293,6 +1313,7 @@ function applyGraphicsQuality(
     weather.setQuality(resolvedSettings.effects);
     if (systemsReadyForQuality) {
         moonGuideWisp.setQuality(resolvedSettings.effects);
+        winterZoneOverlay.setLowQuality(resolvedSettings.effects === 'low');
     }
 
     const shadowCfg = SHADOW_CONFIG[resolvedSettings.shadows];
@@ -1419,6 +1440,7 @@ const wanderer = new Wanderer(
     saveData.wearHat,
     saveData.hairStyle,
     saveData.headAccessory ?? DEFAULT_HEAD_ACCESSORY_ID,
+    saveData.outfit ?? DEFAULT_OUTFIT_ID,
 );
 applyFogClearingToObject(wanderer.group, 0.42);
 wanderer.setWaterWalk(saveData.waterWalkUnlocked);
@@ -1457,6 +1479,18 @@ const forestWispSystem = new ForestWispSystem(scene, (wispId) => {
     hud.showToast(`Forest wisp gathered (${getCarriedForestWisps()} carried)`);
 });
 
+const winterZoneOverlay = new WinterZoneOverlay(scene);
+winterZoneOverlay.setLowQuality(activeGraphicsSettings.effects === 'low');
+const syncWinterZoneOverlay = (zone: ZoneInstance | null, immediate = false): void => {
+    if (!zone || !isChristmasSeasonActive()) {
+        winterZoneOverlay.syncForZone(null, false);
+        return;
+    }
+    const zoneMoments = getChristmasMomentsForZone(zone.id);
+    const active = zoneMoments.some((m) => unlockedMoments.has(m.id));
+    winterZoneOverlay.syncForZone(zone, active, 'winterSnow', immediate);
+};
+
 const rareMomentSystem = new RareMomentSystem(scene, cinematic, {
     isRewardOwned: (rewardId) => unlockedItems.has(rewardId),
     onTeleportViewer: (x, z, facing) => {
@@ -1466,7 +1500,8 @@ const rareMomentSystem = new RareMomentSystem(scene, cinematic, {
         wanderer.standUp();
         wanderer.stopPraying();
         wanderer.onPier = false;
-        const y = Math.max(0.02, curZone.navigation.getSurfaceHeight(x, z, false, 0));
+        const surfaceY = curZone.navigation.getSurfaceHeight(x, z, false, 0);
+        const y = curZone.id === 'openShallows' ? Math.max(surfaceY, tide.currentY + 0.03) : surfaceY;
         wanderer.position.set(x, y, z);
         wanderer.facing = facing;
         wanderer.group.position.copy(wanderer.position);
@@ -1509,6 +1544,7 @@ const rareMomentSystem = new RareMomentSystem(scene, cinematic, {
     },
     onCinematicEnd: () => {
         hud.setCinematicMode(false);
+        syncWinterZoneOverlay(zoneManager.getCurrent());
     },
 });
 
@@ -2237,6 +2273,11 @@ const settingsDrawer = new SettingsDrawer({
             wanderer.setCloak('terracotta');
             customizeDrawer.syncCloak('terracotta');
         }
+        if (saveData.outfit && (SHRINE_APPEARANCE_IDS.has(saveData.outfit) || SEASONAL_COSMETIC_IDS.has(saveData.outfit))) {
+            saveData.outfit = DEFAULT_OUTFIT_ID;
+            wanderer.setOutfit(DEFAULT_OUTFIT_ID);
+            customizeDrawer.syncOutfit(DEFAULT_OUTFIT_ID);
+        }
         if (saveData.headAccessory) {
             saveData.headAccessory = DEFAULT_HEAD_ACCESSORY_ID;
             wanderer.setHeadAccessory(DEFAULT_HEAD_ACCESSORY_ID);
@@ -2267,6 +2308,7 @@ const sendCurrentOutfit = (): void => {
     roomClient.sendOutfit({
         displayName: activeProfile?.displayName,
         cloakColor: saveData.cloakColor,
+        outfit: saveData.outfit ?? DEFAULT_OUTFIT_ID,
         hairStyle: saveData.hairStyle,
         headAccessory: saveData.headAccessory ?? DEFAULT_HEAD_ACCESSORY_ID,
         wearHat: saveData.wearHat,
@@ -2279,6 +2321,13 @@ const customizeDrawer = new CustomizationDrawer({
         if (isAppearanceLocked(cloak)) return;
         saveData.cloakColor = cloak;
         wanderer.setCloak(cloak);
+        persist();
+        sendCurrentOutfit();
+    },
+    onSelectOutfit: (outfit) => {
+        if (isAppearanceLocked(outfit)) return;
+        saveData.outfit = outfit;
+        wanderer.setOutfit(outfit);
         persist();
         sendCurrentOutfit();
     },
@@ -3068,10 +3117,17 @@ const shrineModal = new ShrineModal({
             saveData.cloakColor = item.id;
             wanderer.setCloak(item.id);
             customizeDrawer.syncCloak(item.id);
+            sendCurrentOutfit();
+        } else if (item.category === 'appearance' && isOutfitId(item.id)) {
+            saveData.outfit = item.id;
+            wanderer.setOutfit(item.id);
+            customizeDrawer.syncOutfit(item.id);
+            sendCurrentOutfit();
         } else if (item.category === 'appearance' && isHairId(item.id)) {
             saveData.hairStyle = item.id;
             wanderer.setHairStyle(item.id);
             customizeDrawer.syncHair(item.id);
+            sendCurrentOutfit();
         } else if (item.category === 'instruments' && isInstrumentId(item.id)) {
             unlockedInstruments.add(item.id);
             customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
@@ -4135,6 +4191,11 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
         saveData.cloakColor = raw.cloakColor;
         wanderer.setCloak(raw.cloakColor);
         customizeDrawer.syncCloak(raw.cloakColor);
+    }
+    if (isOutfitId(raw.outfit) && !isAppearanceLocked(raw.outfit)) {
+        saveData.outfit = raw.outfit;
+        wanderer.setOutfit(raw.outfit);
+        customizeDrawer.syncOutfit(raw.outfit);
     }
     if (isHairId(raw.hairStyle) && !isAppearanceLocked(raw.hairStyle)) {
         saveData.hairStyle = raw.hairStyle;
@@ -5651,7 +5712,7 @@ function placeOwnChristmasTree(): void {
     const limit = zone.worldSize * 0.46;
     px = Math.max(-limit, Math.min(limit, px));
     pz = Math.max(-limit, Math.min(limit, pz));
-    const py = Math.max(0.02, zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y));
+    const py = zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y);
     const localKey = getLocalScryOwnerKey();
     const prev = getOwnChristmasTree();
     if (prev && prev.ownerUserId !== localKey) {
@@ -8303,6 +8364,7 @@ const zoneManager: ZoneManager = new ZoneManager({
         );
         syncZoneWisps(zone);
         rareMomentSystem.onZoneUnload();
+        syncWinterZoneOverlay(zone, true);
         syncSceneScryPropsForZone(zone);
         syncSceneDoubleBenchesForZone(zone);
         syncSceneChristmasTreesForZone(zone);
@@ -8405,6 +8467,123 @@ if (import.meta.env.DEV) {
                     syncHudWeather();
                     syncMoonShrineState();
                     syncMomentRewardsUi(zoneManager.getCurrent());
+                },
+                getUnlockedItems: () => new Set([...unlockedItems, ...unlockedInstruments]),
+                setItemUnlocked: (itemId, unlocked) => {
+                    if (unlocked) {
+                        unlockedItems.add(itemId);
+                        if (isInstrumentId(itemId)) unlockedInstruments.add(itemId);
+                    } else {
+                        unlockedItems.delete(itemId);
+                        if (isInstrumentId(itemId)) unlockedInstruments.delete(itemId);
+                        if (saveData.cloakColor === itemId && isAppearanceLocked(itemId)) {
+                            saveData.cloakColor = 'terracotta';
+                            wanderer.setCloak('terracotta');
+                            customizeDrawer.syncCloak('terracotta');
+                        }
+                        if (saveData.outfit === itemId && isAppearanceLocked(itemId)) {
+                            saveData.outfit = DEFAULT_OUTFIT_ID;
+                            wanderer.setOutfit(DEFAULT_OUTFIT_ID);
+                            customizeDrawer.syncOutfit(DEFAULT_OUTFIT_ID);
+                        }
+                        if (saveData.hairStyle === itemId && isAppearanceLocked(itemId)) {
+                            saveData.hairStyle = DEFAULT_HAIR_ID;
+                            wanderer.setHairStyle(DEFAULT_HAIR_ID);
+                            customizeDrawer.syncHair(DEFAULT_HAIR_ID);
+                        }
+                        if (saveData.headAccessory === itemId && isAppearanceLocked(itemId)) {
+                            saveData.headAccessory = DEFAULT_HEAD_ACCESSORY_ID;
+                            wanderer.setHeadAccessory(DEFAULT_HEAD_ACCESSORY_ID);
+                            customizeDrawer.syncHeadAccessory(DEFAULT_HEAD_ACCESSORY_ID);
+                        }
+                    }
+                    persist();
+                    customizeDrawer.syncUnlockedItems(unlockedItems);
+                    customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
+                    syncCustomizeProps();
+                    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
+                    sendCurrentOutfit();
+                },
+                unlockAllItems: () => {
+                    for (const item of SHRINE_CATALOG) {
+                        if (
+                            item.id === WOODS_FOG_CLEAR_BLESSING_ID ||
+                            item.id === STILL_MIRROR_BLESSING_ID ||
+                            item.id === PAPER_BOAT_ITEM_ID
+                        ) {
+                            continue;
+                        }
+                        unlockedItems.add(item.id);
+                    }
+                    for (const id of SEASONAL_COSMETIC_IDS) unlockedItems.add(id);
+                    for (const instId of INSTRUMENT_IDS) {
+                        unlockedItems.add(instId);
+                        unlockedInstruments.add(instId);
+                    }
+                    unlockedItems.add(CHRISTMAS_TREE_ITEM_ID);
+                    persist();
+                    customizeDrawer.syncUnlockedItems(unlockedItems);
+                    customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
+                    syncCustomizeProps();
+                    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
+                    hud.showToast('Unlocked all items');
+                },
+                lockAllItems: () => {
+                    unlockedItems.clear();
+                    unlockedInstruments.clear();
+                    if (isAppearanceLocked(saveData.cloakColor)) {
+                        saveData.cloakColor = 'terracotta';
+                        wanderer.setCloak('terracotta');
+                        customizeDrawer.syncCloak('terracotta');
+                    }
+                    if (saveData.outfit && isAppearanceLocked(saveData.outfit)) {
+                        saveData.outfit = DEFAULT_OUTFIT_ID;
+                        wanderer.setOutfit(DEFAULT_OUTFIT_ID);
+                        customizeDrawer.syncOutfit(DEFAULT_OUTFIT_ID);
+                    }
+                    if (isAppearanceLocked(saveData.hairStyle)) {
+                        saveData.hairStyle = DEFAULT_HAIR_ID;
+                        wanderer.setHairStyle(DEFAULT_HAIR_ID);
+                        customizeDrawer.syncHair(DEFAULT_HAIR_ID);
+                    }
+                    if (saveData.headAccessory && isAppearanceLocked(saveData.headAccessory)) {
+                        saveData.headAccessory = DEFAULT_HEAD_ACCESSORY_ID;
+                        wanderer.setHeadAccessory(DEFAULT_HEAD_ACCESSORY_ID);
+                        customizeDrawer.syncHeadAccessory(DEFAULT_HEAD_ACCESSORY_ID);
+                    }
+                    persist();
+                    customizeDrawer.syncUnlockedItems(unlockedItems);
+                    customizeDrawer.syncInstruments(unlockedInstruments, wanderer.playingInstrument);
+                    syncCustomizeProps();
+                    shrineModal.syncBalances(resources.sunmotes, resources.starlight, unlockedItems, paperBoatCount);
+                    sendCurrentOutfit();
+                    hud.showToast('Locked all unlockable items');
+                },
+                onTriggerChristmasMoment: (momentId) => {
+                    const moment = CHRISTMAS_MOMENT_BY_ID.get(momentId);
+                    if (!moment) return;
+                    void (async () => {
+                        if (sceneEditor?.isActive) sceneEditor.setActive(false);
+                        closeAllDrawers();
+                        editorCycleSecondsOverride = moment.startOffsetSec;
+                        cycleElapsed = moment.startOffsetSec;
+                        atmosphere.syncInstant(cycleElapsed);
+                        timeMode = atmosphere.getCurrentPhase(cycleElapsed);
+                        if (moment.zoneId === 'sunken_schoolyard') {
+                            tide.setTideLevel('deep');
+                            tide.currentY = tide.targetY;
+                            water.update(elapsedTime, tide.currentY);
+                        }
+                        syncHudWeather();
+                        const currentZone = zoneManager.getCurrent();
+                        const targetZone =
+                            currentZone?.id === moment.zoneId
+                                ? currentZone
+                                : await zoneManager.loadZoneAsync(moment.zoneId);
+                        rareMomentSystem.triggerNowById(moment.id, wanderer.position, (x, z) =>
+                            targetZone.navigation.getTerrainHeight(x, z),
+                        );
+                    })();
                 },
                 getMoonLevel: () => moonLevel,
                 isQuestCompleted: (questId) => isQuestCompletedById(questId, buildQuestContext()),
@@ -8673,6 +8852,7 @@ syncMoonShrineState();
 settingsDrawer.syncFollow(followCamera);
 syncZoomLimits();
 customizeDrawer.syncCloak(saveData.cloakColor);
+customizeDrawer.syncOutfit(saveData.outfit ?? DEFAULT_OUTFIT_ID);
 customizeDrawer.syncHair(saveData.hairStyle);
 customizeDrawer.syncHeadAccessory(saveData.headAccessory ?? DEFAULT_HEAD_ACCESSORY_ID);
 customizeDrawer.syncUnlockedItems(unlockedItems);
@@ -9644,6 +9824,15 @@ function animate(now: number): void {
             !sceneEditor?.isActive &&
             moonDrownTimer <= 0 &&
             moonReviveDeadlineMs <= 0,
+            tideY,
+        );
+        winterZoneOverlay.update(
+            dt,
+            elapsedTime,
+            timeCfg,
+            zone.warmLights,
+            tideY,
+            cinematic.isPlaying,
         );
         for (const vis of activeChristmasTreeVisuals.values()) {
             vis.prop.update(dt, elapsedTime);
@@ -9994,6 +10183,38 @@ function animate(now: number): void {
             effectiveFogThickness,
         );
     }
+    const curZoneId = zone?.id;
+    const isSaltFlatsZone = Boolean(
+        curZoneId && (GLASS_FLATS_ZONES.includes(curZoneId) || zone?.theme === 'saltflats'),
+    );
+    const isDesertNightSkyZone =
+        curZoneId === 'glass_flats_beach' || curZoneId === 'glass_flats_shallows';
+    const rainFactorNow = atmosphere.getRainFactor();
+    const targetNightSkyBoost = isSaltFlatsZone || isDesertNightSkyZone ? 1.0 : 0.0;
+    const clearNightWater = THREE.MathUtils.clamp(timeCfg.stars * (1 - rainFactorNow * 0.82), 0, 1);
+    const nightWaterReflect = isSaltFlatsZone
+        ? clearNightWater
+        : isDesertNightSkyZone
+          ? 0
+          : clearNightWater * 0.16;
+    water.setNightReflection(nightWaterReflect);
+
+    const fogColorNow =
+        scene.fog instanceof THREE.FogExp2
+            ? scene.fog.color
+            : scene.background instanceof THREE.Color
+              ? scene.background
+              : atmosphere.hemiLight.color;
+    sky.update(
+        activeCamera,
+        dt,
+        elapsedTime,
+        timeCfg,
+        fogColorNow,
+        atmosphere.sunLight.position,
+        rainFactorNow,
+        targetNightSkyBoost,
+    );
     updateSeatedScryOcclusion(activeCamera, dt);
     renderer.render(scene, activeCamera);
     updateScryingYoutubeOverlay(activeCamera);

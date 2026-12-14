@@ -260,6 +260,7 @@ export class ValleyShrine {
             metalness: 0.03,
         });
         const cedarMesh = new THREE.Mesh(cedarGeo, cedarMat);
+        cedarMesh.userData.winterRoof = 'gable';
         cedarMesh.castShadow = true;
         cedarMesh.receiveShadow = true;
         this.group.add(cedarMesh);

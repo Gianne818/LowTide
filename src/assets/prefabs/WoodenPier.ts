@@ -1,4 +1,25 @@
 import * as THREE from 'three';
+import { mergeGeometryParts, type MergePartSpec } from './mergeParts';
+
+function bakeSolidPart(
+    raw: THREE.BufferGeometry,
+    colorHex: number,
+    matrix: THREE.Matrix4,
+    disposeSource: boolean,
+): MergePartSpec {
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    if (disposeSource) raw.dispose();
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const c = new THREE.Color(colorHex);
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return { geo: g, matrix: matrix.clone(), disposeSource: true };
+}
 
 export interface PierConfig {
     readonly startX: number;
@@ -90,12 +111,14 @@ export class WoodenPier {
         const plankMats = plankColors.map(
             (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.86 }),
         );
-        const pierPostMat = new THREE.MeshStandardMaterial({ color: 0x6f4d32, roughness: 0.9 });
-        const pierBeamMat = new THREE.MeshStandardMaterial({ color: 0x7d593b, roughness: 0.88 });
+        const structureMat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.89,
+        });
         const rampMat = new THREE.MeshStandardMaterial({ color: 0xa98055, roughness: 0.88 });
         const benchTopMat = new THREE.MeshStandardMaterial({ color: 0xb99064, roughness: 0.84 });
 
-        this.mats.push(...plankMats, pierPostMat, pierBeamMat, rampMat, benchTopMat);
+        this.mats.push(...plankMats, structureMat, rampMat, benchTopMat);
 
         // Grounded wooden approach ramp connecting beach sand cleanly to u = 0
         const approachPos = this.math.localToWorld(-0.22, 0);
@@ -107,10 +130,12 @@ export class WoodenPier {
         approachStep.rotation.z = 0.22;
         approachStep.castShadow = true;
         approachStep.receiveShadow = true;
+        approachStep.userData.winterPierPlank = { halfWidth: config.halfWidth * 0.96 };
         this.group.add(approachStep);
         this.geos.push(approachGeo);
 
         // 20 smooth arched deck planks pitched accurately along the arch ('YXZ' order -> zero sideways twist)
+        // Kept individual so SeasonalZoneOverlay can read per-plank local bounds for bridge snow.
         const numPlanks = 20;
         const plankStep = config.length / numPlanks;
         const plankGeo = new THREE.BoxGeometry(plankStep * 0.86, 0.09, config.halfWidth * 2.0);
@@ -129,15 +154,21 @@ export class WoodenPier {
             plank.rotation.z = pitch;
             plank.castShadow = true;
             plank.receiveShadow = true;
+            plank.userData.winterPierPlank = { halfWidth: config.halfWidth };
             this.group.add(plank);
         }
+
+        // Batch all static wood structure (20 stringer beams + 8 pilings + 2 bench legs) into 1 draw call
+        const structureParts: MergePartSpec[] = [];
+        const tmpObj = new THREE.Object3D();
 
         // Two curved under-deck stringer beams supporting the planks cleanly underneath
         const beamSegs = 10;
         const segLen = config.length / beamSegs;
         const beamGeo = new THREE.BoxGeometry(segLen + 0.05, 0.13, 0.11);
-        this.geos.push(beamGeo);
 
+        tmpObj.rotation.order = 'YXZ';
+        tmpObj.scale.set(1, 1, 1);
         for (const sideV of [-config.halfWidth + 0.18, config.halfWidth - 0.18]) {
             for (let i = 0; i < beamSegs; i++) {
                 const u = (i + 0.5) * segLen;
@@ -145,18 +176,17 @@ export class WoodenPier {
                 const y = this.math.getDeckY(u) - 0.11;
                 const pitch = Math.atan(this.math.getDeckSlope(u));
 
-                const beam = new THREE.Mesh(beamGeo, pierBeamMat);
-                beam.position.set(pos.x, y, pos.z);
-                beam.rotation.order = 'YXZ';
-                beam.rotation.y = -config.angle;
-                beam.rotation.z = pitch;
-                beam.castShadow = true;
-                this.group.add(beam);
+                tmpObj.position.set(pos.x, y, pos.z);
+                tmpObj.rotation.set(0, -config.angle, pitch);
+                tmpObj.updateMatrix();
+                structureParts.push(bakeSolidPart(beamGeo, 0x7d593b, tmpObj.matrix, false));
             }
         }
+        beamGeo.dispose();
 
         // Outer support pilings positioned cleanly outside the plank edges
         const pilingUs = [0.45, 2.05, 3.85, 5.65];
+        tmpObj.rotation.set(0, 0, 0);
         for (const u of pilingUs) {
             const deckY = this.math.getDeckY(u);
             for (const sideV of [-config.halfWidth - 0.06, config.halfWidth + 0.06]) {
@@ -165,12 +195,9 @@ export class WoodenPier {
                 const bottomY = -1.25;
                 const h = topY - bottomY;
                 const postGeo = new THREE.CylinderGeometry(0.085, 0.105, h, 8);
-                const post = new THREE.Mesh(postGeo, pierPostMat);
-                post.position.set(pos.x, bottomY + h / 2, pos.z);
-                post.castShadow = true;
-                post.receiveShadow = true;
-                this.group.add(post);
-                this.geos.push(postGeo);
+                tmpObj.position.set(pos.x, bottomY + h / 2, pos.z);
+                tmpObj.updateMatrix();
+                structureParts.push(bakeSolidPart(postGeo, 0x6f4d32, tmpObj.matrix, true));
             }
         }
 
@@ -182,24 +209,35 @@ export class WoodenPier {
         const benchGroup = new THREE.Group();
         benchGroup.position.set(this.benchPos.x, pierBenchDeckY, this.benchPos.z);
         benchGroup.rotation.y = -config.angle;
+        benchGroup.updateMatrix();
 
         const pBenchTopGeo = new THREE.BoxGeometry(0.42, 0.08, 1.18);
         const pBenchTop = new THREE.Mesh(pBenchTopGeo, benchTopMat);
         pBenchTop.position.y = 0.34;
         pBenchTop.castShadow = true;
         pBenchTop.receiveShadow = true;
+        pBenchTop.userData.winterBenchSeat = { width: 0.42, length: 1.18 };
         benchGroup.add(pBenchTop);
 
         const legGeo = new THREE.BoxGeometry(0.32, 0.34, 0.09);
+        const legMat4 = new THREE.Matrix4();
+        tmpObj.rotation.set(0, 0, 0);
         for (const lz of [-0.42, 0.42]) {
-            const leg = new THREE.Mesh(legGeo, pierPostMat);
-            leg.position.set(0, 0.17, lz);
-            leg.castShadow = true;
-            benchGroup.add(leg);
+            tmpObj.position.set(0, 0.17, lz);
+            tmpObj.updateMatrix();
+            legMat4.multiplyMatrices(benchGroup.matrix, tmpObj.matrix);
+            structureParts.push(bakeSolidPart(legGeo, 0x6f4d32, legMat4, false));
         }
+        legGeo.dispose();
+
+        const structureGeo = mergeGeometryParts(structureParts);
+        const structureMesh = new THREE.Mesh(structureGeo, structureMat);
+        structureMesh.castShadow = true;
+        structureMesh.receiveShadow = true;
+        this.group.add(structureMesh);
 
         this.group.add(benchGroup);
-        this.geos.push(pBenchTopGeo, legGeo);
+        this.geos.push(pBenchTopGeo, structureGeo);
     }
 
     public dispose(): void {

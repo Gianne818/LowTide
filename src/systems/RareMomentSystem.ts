@@ -5,6 +5,7 @@ import type { CinematicDirector, CinematicShotSpec } from '../core/CinematicDire
 import {
     CHRISTMAS_MOMENT_BY_ID,
     evaluateChristmasSchedule,
+    isChristmasSeasonActive,
     type ChristmasMomentSpec,
 } from '../data/christmasMoments';
 import type { ZoneId } from '../zones/ZoneTypes';
@@ -287,44 +288,70 @@ function buildBespokeShots(
             ];
 
         case 'silentNightBells':
-        default:
-            // Old Schoolyard Dusk: Quiet courtyard approach -> warm listening close-up -> rising bell-tower pull-out over roofs -> return pan to drop
+        default: {
+            // Old Schoolyard Dusk: Spectral Choir & Candle Procession
+            // Shot 1 (0.00–0.24): Low courtyard approach framing the glowing semicircle of 5 spirits beside the pavilion
+            // Shot 2 (0.24–0.45): Warm close-up of the Wanderer pausing in wonder
+            // Shot 3 (0.45–0.75): Graceful low-to-high semicircular arc behind & across the 5 spirits raising candles under expanding golden bell rings
+            // Shot 4 (0.75–1.00): Smooth return pan tracking the glittering sky-drop landing in the schoolyard
+            const arcStartAngle = Math.PI * 1.05;
+            const arcEndAngle = Math.PI * 1.95;
+            const arcStartRadius = 4.4;
+            const arcEndRadius = 5.4;
             return [
                 {
                     startNorm: 0.0,
                     endNorm: 0.24,
-                    fromPos: new THREE.Vector3(wx + 5.6, wy + 2.6, wz + 5.2),
-                    toPos: new THREE.Vector3(wx + 2.6, wy + 1.85, wz + 3.4),
-                    fromLook: new THREE.Vector3(ax, ay + 1.6, az),
-                    toLook: new THREE.Vector3(ax, ay + 2.2, az),
+                    fromPos: new THREE.Vector3(wx + 3.8, wy + 1.05, wz + 3.6),
+                    toPos: new THREE.Vector3(wx + 1.5, wy + 1.35, wz + 1.4),
+                    fromLook: new THREE.Vector3(ax, ay + 1.15, az),
+                    toLook: new THREE.Vector3(ax, ay + 1.65, az),
                     fov: 43,
                     ease: 'smooth',
                 },
                 {
                     startNorm: 0.24,
-                    endNorm: 0.46,
-                    fromPos: new THREE.Vector3(wx - 1.5, wy + 1.08, wz - 1.7),
-                    toPos: new THREE.Vector3(wx + 1.1, wy + 1.28, wz - 1.85),
+                    endNorm: 0.45,
+                    fromPos: new THREE.Vector3(wx - 1.45, wy + 1.05, wz - 1.65),
+                    toPos: new THREE.Vector3(wx + 1.05, wy + 1.26, wz - 1.8),
                     fromLook: new THREE.Vector3(wx, wy + 1.08, wz),
-                    toLook: new THREE.Vector3(wx, wy + 1.26, wz),
+                    toLook: new THREE.Vector3(wx, wy + 1.28, wz),
                     fov: 35,
                     ease: 'smooth',
                 },
                 {
-                    startNorm: 0.46,
+                    startNorm: 0.45,
                     endNorm: 0.75,
-                    fromPos: new THREE.Vector3(ax - 3.2, ay + 2.4, az + 4.4),
-                    toPos: new THREE.Vector3(ax + 4.8, ay + 7.2, az + 7.8),
-                    fromLook: new THREE.Vector3(ax, ay + 1.4, az),
-                    toLook: new THREE.Vector3(ax, ay + 2.2, az),
-                    fov: 48,
+                    fromPos: new THREE.Vector3(
+                        ax + Math.cos(arcStartAngle) * arcStartRadius,
+                        ay + 1.45,
+                        az + Math.sin(arcStartAngle) * arcStartRadius,
+                    ),
+                    toPos: new THREE.Vector3(
+                        ax + Math.cos(arcEndAngle) * arcEndRadius,
+                        ay + 5.1,
+                        az + Math.sin(arcEndAngle) * arcEndRadius,
+                    ),
+                    fromLook: new THREE.Vector3(ax, ay + 1.45, az),
+                    toLook: new THREE.Vector3(ax, ay + 3.45, az),
+                    fov: 47,
                     ease: 'smooth',
+                    getDynamicPos: (shotT, out) => {
+                        const angle = THREE.MathUtils.lerp(arcStartAngle, arcEndAngle, shotT);
+                        const radius = THREE.MathUtils.lerp(arcStartRadius, arcEndRadius, shotT);
+                        const height = THREE.MathUtils.lerp(ay + 1.45, ay + 5.1, shotT);
+                        out.set(
+                            ax + Math.cos(angle) * radius,
+                            height,
+                            az + Math.sin(angle) * radius,
+                        );
+                    },
                 },
                 {
                     startNorm: 0.75,
                     endNorm: 1.0,
                     fromPos: new THREE.Vector3(dropX + 3.4, dropY + 3.1, dropZ + 4.2),
-                    toPos: new THREE.Vector3(dropX + 2.5, dropY + 1.9, dropZ + 3.3),
+                    toPos: new THREE.Vector3(dropX + 2.4, dropY + 1.85, dropZ + 3.2),
                     fromLook: new THREE.Vector3(dropX, dropY + 5.0, dropZ),
                     toLook: new THREE.Vector3(dropX, dropY + 0.65, dropZ),
                     fov: 42,
@@ -332,6 +359,7 @@ function buildBespokeShots(
                     getDynamicLook: trackDrop(5.4),
                 },
             ];
+        }
     }
 }
 
@@ -352,6 +380,7 @@ export class RareMomentSystem {
 
     private activeSpectacle: ActiveSpectacleState | null = null;
     private activeDrop: ActiveDropState | null = null;
+    private lastTideY = 0;
 
     constructor(
         scene: THREE.Scene,
@@ -404,21 +433,30 @@ export class RareMomentSystem {
         wandererPos: THREE.Vector3,
         sampleGroundY: (x: number, z: number) => number,
         canTriggerCinematic: boolean,
+        tideY = 0,
     ): void {
-        const scheduled = evaluateChristmasSchedule(cycleSeconds);
-        if (scheduled) {
-            if (scheduled.state === 'leadIn' && !this.announcedKeys.has(scheduled.key)) {
-                this.announcedKeys.add(scheduled.key);
-                this.callbacks.onLeadIn(scheduled.moment, currentZoneId === scheduled.moment.zoneId);
-            } else if (
-                scheduled.state === 'active' &&
-                scheduled.deltaSec < 6 &&
-                currentZoneId === scheduled.moment.zoneId &&
-                canTriggerCinematic &&
-                !this.triggeredKeys.has(scheduled.key)
-            ) {
-                this.triggeredKeys.add(scheduled.key);
-                this.launchMoment(scheduled.moment, wandererPos, sampleGroundY);
+        this.lastTideY = tideY;
+
+        if (isChristmasSeasonActive()) {
+            const scheduled = evaluateChristmasSchedule(cycleSeconds);
+            if (scheduled) {
+                if (
+                    scheduled.state === 'leadIn' &&
+                    canTriggerCinematic &&
+                    !this.announcedKeys.has(scheduled.key)
+                ) {
+                    this.announcedKeys.add(scheduled.key);
+                    this.callbacks.onLeadIn(scheduled.moment, currentZoneId === scheduled.moment.zoneId);
+                } else if (
+                    scheduled.state === 'active' &&
+                    scheduled.deltaSec < scheduled.moment.durationSec * 0.65 &&
+                    currentZoneId === scheduled.moment.zoneId &&
+                    canTriggerCinematic &&
+                    !this.triggeredKeys.has(scheduled.key)
+                ) {
+                    this.triggeredKeys.add(scheduled.key);
+                    this.launchMoment(scheduled.moment, wandererPos, sampleGroundY);
+                }
             }
         }
 
@@ -428,7 +466,8 @@ export class RareMomentSystem {
             const fadeIn = Math.min(1, sp.elapsed / 2.2);
             const fadeOut = Math.min(1, Math.max(0, (sp.totalDuration - sp.elapsed) / 2.8));
             const intensity = Math.min(fadeIn, fadeOut);
-            sp.rig.update(dt, elapsedTime, intensity);
+            const cutsceneProgress = this.cinematic.isPlaying ? this.cinematic.progress : 0.7;
+            sp.rig.update(dt, elapsedTime, intensity, tideY, cutsceneProgress);
             if (sp.elapsed >= sp.totalDuration) {
                 this.clearSpectacle();
             }
@@ -465,13 +504,18 @@ export class RareMomentSystem {
 
         const wx = moment.viewerSpot.x;
         const wz = moment.viewerSpot.z;
-        const wy = Math.max(0.02, sampleGroundY(wx, wz));
+        const rawWy = sampleGroundY(wx, wz);
+        const wy =
+            moment.spectacleKind === 'yuletideWreaths'
+                ? Math.max(rawWy, this.lastTideY + 0.03)
+                : rawWy;
         // Keep wandererPos synced for immediate frame-0 camera framing
         wandererPos.set(wx, wy, wz);
 
         const ax = moment.anchor.x;
         const az = moment.anchor.z;
-        const ay = moment.spectacleKind === 'yuletideWreaths' ? 0.0 : Math.max(0, sampleGroundY(ax, az));
+        const ay = moment.spectacleKind === 'yuletideWreaths' ? 0.0 : sampleGroundY(ax, az);
+        const shotAnchorY = moment.spectacleKind === 'yuletideWreaths' ? this.lastTideY : ay;
 
         const rig = new ChristmasSpectacle({
             kind: moment.spectacleKind,
@@ -487,12 +531,16 @@ export class RareMomentSystem {
             totalDuration: moment.durationSec + 5.5,
         };
 
-        // Place sky-drop ~1.8m in front of the viewerSpot (guaranteed dry & reachable)
+        // Place sky-drop 1.6m along facing so it lands cleanly on reachable ground/pier/water-surface
         const dirX = Math.sin(moment.viewerSpot.facing);
         const dirZ = Math.cos(moment.viewerSpot.facing);
-        const dropX = wx + dirX * 1.85;
-        const dropZ = wz + dirZ * 1.85;
-        const dropGroundY = Math.max(0.05, sampleGroundY(dropX, dropZ));
+        const dropX = wx + dirX * 1.6;
+        const dropZ = wz + dirZ * 1.6;
+        const rawDropY = sampleGroundY(dropX, dropZ);
+        const dropGroundY =
+            moment.spectacleKind === 'yuletideWreaths'
+                ? Math.max(rawDropY, this.lastTideY + 0.03)
+                : rawDropY;
 
         const shouldSpawnDrop = !this.callbacks.isRewardOwned(moment.reward.id);
         let dropSpawned = false;
@@ -503,7 +551,7 @@ export class RareMomentSystem {
             wy,
             wz,
             ax,
-            ay,
+            shotAnchorY,
             az,
             dropX,
             dropGroundY,

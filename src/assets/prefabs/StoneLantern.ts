@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { applyFogLightClearing } from './MistField';
+import { mergeGeometryParts } from './mergeParts';
 
 // Matches r128 point-light warmth under modern Three.js physical lighting
 const POINT_LIGHT_SCALE = 2.6;
@@ -59,24 +60,30 @@ export class StoneLantern {
         const stoneMat = new THREE.MeshStandardMaterial({ color: 0xbcb7aa, roughness: 0.9 });
         applyFogLightClearing(stoneMat, 0.52);
 
-        const baseGeo = new THREE.CylinderGeometry(0.24, 0.3, 0.22, 6);
-        const base = new THREE.Mesh(baseGeo, stoneMat);
-        base.position.y = 0.11;
-        base.castShadow = true;
-        base.receiveShadow = true;
-        this.group.add(base);
-
-        const shaftGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.62, 6);
-        const shaft = new THREE.Mesh(shaftGeo, stoneMat);
-        shaft.position.y = 0.5;
-        shaft.castShadow = true;
-        this.group.add(shaft);
-
-        const trayGeo = new THREE.CylinderGeometry(0.26, 0.16, 0.14, 6);
-        const tray = new THREE.Mesh(trayGeo, stoneMat);
-        tray.position.y = 0.86;
-        tray.castShadow = true;
-        this.group.add(tray);
+        // Merge static stone base, shaft, tray, and top finial knob into 1 draw call;
+        // keep roof cap separate so SeasonalZoneOverlay can attach winterLanternCap accurately.
+        const bodyGeo = mergeGeometryParts([
+            {
+                geo: new THREE.CylinderGeometry(0.24, 0.3, 0.22, 6),
+                matrix: new THREE.Matrix4().makeTranslation(0, 0.11, 0),
+            },
+            {
+                geo: new THREE.CylinderGeometry(0.11, 0.14, 0.62, 6),
+                matrix: new THREE.Matrix4().makeTranslation(0, 0.5, 0),
+            },
+            {
+                geo: new THREE.CylinderGeometry(0.26, 0.16, 0.14, 6),
+                matrix: new THREE.Matrix4().makeTranslation(0, 0.86, 0),
+            },
+            {
+                geo: new THREE.SphereGeometry(0.065, 8, 8),
+                matrix: new THREE.Matrix4().makeTranslation(0, 1.4, 0),
+            },
+        ]);
+        const body = new THREE.Mesh(bodyGeo, stoneMat);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        this.group.add(body);
 
         this.glowMat = new THREE.MeshStandardMaterial({
             color: 0xffe6a6,
@@ -94,12 +101,8 @@ export class StoneLantern {
         const roof = new THREE.Mesh(roofGeo, stoneMat);
         roof.position.y = 1.26;
         roof.castShadow = true;
+        roof.userData.winterLanternCap = { y: 0.03, r: 0.39, h: 0.23, sides: 6, rotY: 0 };
         this.group.add(roof);
-
-        const knobGeo = new THREE.SphereGeometry(0.065, 8, 8);
-        const knob = new THREE.Mesh(knobGeo, stoneMat);
-        knob.position.y = 1.4;
-        this.group.add(knob);
 
         const initIntensity = options.initialLit ? 1.5 * POINT_LIGHT_SCALE : 0;
         this.currentLightIntensity = initIntensity;
@@ -127,7 +130,7 @@ export class StoneLantern {
             this.light = null;
         }
 
-        this.disposables.push(baseGeo, shaftGeo, trayGeo, coreGeo, roofGeo, knobGeo, groundGlowGeo);
+        this.disposables.push(bodyGeo, coreGeo, roofGeo, groundGlowGeo);
         // Attach shared stoneMat reference for cleanup
         this.group.userData.stoneMat = stoneMat;
     }

@@ -1,15 +1,22 @@
 import {
     CLOAK_IDS,
     CLOAK_PALETTES,
+    DEFAULT_OUTFIT_ID,
     INSTRUMENT_IDS,
     INSTRUMENTS,
+    OUTFIT_IDS,
+    OUTFIT_PALETTES,
     SEASONAL_COSMETIC_IDS,
     SHRINE_APPEARANCE_IDS,
+    SHRINE_CATALOG,
     isCloakId,
+    isOutfitId,
     type CloakId,
     type HairId,
     type HeadAccessoryId,
     type InstrumentId,
+    type OutfitId,
+    type ShrineKind,
 } from '../assets/palettes/cosmetics';
 import { getChristmasMomentByRewardId } from '../data/christmasMoments';
 import {
@@ -31,6 +38,7 @@ import {
 export interface CustomizationDrawerCallbacks {
     readonly onClose?: () => void;
     readonly onSelectCloak: (cloak: CloakId) => void;
+    readonly onSelectOutfit?: (outfit: OutfitId) => void;
     readonly onSelectHair: (hair: HairId) => void;
     readonly onSelectHeadAccessory?: (accessory: HeadAccessoryId) => void;
     readonly onTogglePlayInstrument: (id: InstrumentId) => void;
@@ -69,10 +77,34 @@ const CLOAK_SWATCH_STYLES: Partial<Record<CloakId, string>> = {
     winterHearth: 'linear-gradient(135deg,#f4efe6 0%,#f4efe6 28%,#b83b3b 28%,#b83b3b 78%,#e6c36f 78%,#e6c36f 100%)',
 };
 
+const OUTFIT_SWATCH_STYLES: Partial<Record<OutfitId, string>> = {
+    glacierMist: 'linear-gradient(135deg,#f0f7ff 0%,#f0f7ff 38%,#b8d4e8 38%,#b8d4e8 74%,#6f8fa8 74%,#6f8fa8 100%)',
+    valleyInk: 'linear-gradient(135deg,#1a1c24 0%,#1a1c24 58%,#262936 58%,#262936 78%,#e6c36f 78%,#e6c36f 100%)',
+    hearthKnit: 'linear-gradient(135deg,#f3ecde 0%,#f3ecde 42%,#2c5442 42%,#2c5442 78%,#a8343c 78%,#a8343c 100%)',
+};
+
+const SHRINE_LABELS: Readonly<Record<ShrineKind, string>> = {
+    forest: 'Forest Shrine',
+    salt: 'Salt Shrine',
+    valley: 'Valley Shrine',
+};
+
 function getLockedAppearanceHint(itemId: string): string {
     const seasonal = getChristmasMomentByRewardId(itemId);
     if (seasonal) {
         return `Witness "${seasonal.title}" in ${seasonal.zoneDisplayName}`;
+    }
+    const shrineEntry = SHRINE_CATALOG.find(
+        (item) => item.category === 'appearance' && item.id === itemId,
+    );
+    if (shrineEntry) {
+        const shrineName = SHRINE_LABELS[shrineEntry.shrineKind];
+        const costs: string[] = [];
+        if (shrineEntry.costSunmotes > 0) costs.push(`${shrineEntry.costSunmotes} Sunmotes`);
+        if (shrineEntry.costStarlight > 0) costs.push(`${shrineEntry.costStarlight} Starlight`);
+        return costs.length > 0
+            ? `Unlock at ${shrineName} (${costs.join(', ')})`
+            : `Unlock at ${shrineName}`;
     }
     return 'Unlock at a regional Shrine';
 }
@@ -81,6 +113,8 @@ export class CustomizationDrawer {
     private readonly elDrawer = document.getElementById('customize-drawer');
     private readonly elCloakOptions = document.getElementById('cloak-options');
     private readonly elCloakActiveLabel = document.getElementById('cloak-active-label');
+    private readonly elOutfitOptions = document.getElementById('outfit-options');
+    private readonly elOutfitActiveLabel = document.getElementById('outfit-active-label');
     private readonly elWardrobeHint = document.getElementById('wardrobe-locked-hint');
     private readonly elHairOptions = document.getElementById('hair-options');
     private readonly elHairActiveLabel = document.getElementById('hair-active-label');
@@ -102,6 +136,7 @@ export class CustomizationDrawer {
     );
 
     private readonly cloakBtns: HTMLButtonElement[] = [];
+    private readonly outfitBtns: HTMLButtonElement[] = [];
     private readonly hairBtns: HTMLButtonElement[] = [];
     private readonly callbacks: CustomizationDrawerCallbacks;
 
@@ -109,6 +144,7 @@ export class CustomizationDrawer {
     private unlockedItems = new Set<string>();
     private activePlaying: InstrumentId | null = null;
     private activeCloak: CloakId = 'terracotta';
+    private activeOutfit: OutfitId = DEFAULT_OUTFIT_ID;
     private activeAccessory: HeadAccessoryId = null;
     private activeTab: CustomizeTab = 'wardrobe';
     private propState: PropDrawerState = {
@@ -161,6 +197,38 @@ export class CustomizationDrawer {
                 });
                 this.elCloakOptions.appendChild(btn);
                 this.cloakBtns.push(btn);
+            }
+        }
+
+        // Inner Outfit grid (starter tunics + seasonal outfits like Hearth Knit)
+        if (this.elOutfitOptions) {
+            for (const outfitId of OUTFIT_IDS) {
+                const pal = OUTFIT_PALETTES[outfitId];
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'hair-btn flex items-center gap-2';
+                btn.dataset.outfit = outfitId;
+                const swatchBg = OUTFIT_SWATCH_STYLES[outfitId] ?? pal.swatchHex;
+                btn.innerHTML = `
+                    <span class="w-3.5 h-3.5 rounded-full shrink-0 border border-white/25" style="background:${swatchBg}" aria-hidden="true"></span>
+                    <span class="truncate">${pal.label}</span>
+                `;
+                btn.title = pal.label;
+                btn.addEventListener('click', () => {
+                    if (!isOutfitId(btn.dataset.outfit)) return;
+                    if (this.isItemLocked(outfitId)) {
+                        this.showSectionHint(
+                            this.elWardrobeHint,
+                            `${pal.label} — ${getLockedAppearanceHint(outfitId)}`,
+                        );
+                        return;
+                    }
+                    this.showSectionHint(this.elWardrobeHint, null);
+                    callbacks.onSelectOutfit?.(outfitId);
+                    this.syncOutfit(outfitId);
+                });
+                this.elOutfitOptions.appendChild(btn);
+                this.outfitBtns.push(btn);
             }
         }
 
@@ -236,6 +304,16 @@ export class CustomizationDrawer {
         }
     }
 
+    public syncOutfit(outfit: OutfitId): void {
+        this.activeOutfit = outfit;
+        for (const b of this.outfitBtns) {
+            b.classList.toggle('selected', b.dataset.outfit === outfit);
+        }
+        if (this.elOutfitActiveLabel) {
+            this.elOutfitActiveLabel.textContent = OUTFIT_PALETTES[outfit]?.label ?? outfit;
+        }
+    }
+
     public syncHair(hair: HairId): void {
         const resolved = getHairStyleDefinition(hair);
         for (const b of this.hairBtns) {
@@ -266,6 +344,14 @@ export class CustomizationDrawer {
                 ? `${CLOAK_PALETTES[id as CloakId]?.label ?? id} · ${getLockedAppearanceHint(id)}`
                 : (CLOAK_PALETTES[id as CloakId]?.label ?? id);
         }
+        for (const b of this.outfitBtns) {
+            const id = b.dataset.outfit ?? '';
+            const locked = this.isItemLocked(id);
+            b.classList.toggle('opacity-45', locked);
+            b.title = locked
+                ? `${OUTFIT_PALETTES[id as OutfitId]?.label ?? id} · ${getLockedAppearanceHint(id)}`
+                : (OUTFIT_PALETTES[id as OutfitId]?.label ?? id);
+        }
         for (const b of this.hairBtns) {
             const id = b.dataset.hair ?? '';
             const locked = this.isItemLocked(id);
@@ -274,6 +360,7 @@ export class CustomizationDrawer {
             b.title = locked ? `${base} · ${getLockedAppearanceHint(id)}` : base;
         }
         this.syncCloak(this.activeCloak);
+        this.syncOutfit(this.activeOutfit);
         this.renderAccessories();
     }
 

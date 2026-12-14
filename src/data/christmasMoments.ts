@@ -8,9 +8,16 @@ import type {
     TreeOrnamentId,
     TreeTopperId,
 } from '../assets/prefabs/ChristmasTreeProp';
-import type { DiurnalPhase } from '../assets/palettes/timePalettes';
+import {
+    DIURNAL_PHASES,
+    PHASE_DURATION_SECONDS,
+    type DiurnalPhase,
+} from '../assets/palettes/timePalettes';
 import { FULL_DAY_CYCLE_SECONDS } from '../environment/ResourceSystem';
 import type { ZoneId } from '../zones/ZoneTypes';
+
+const phaseStartOffset = (phase: DiurnalPhase): number =>
+    DIURNAL_PHASES.indexOf(phase) * PHASE_DURATION_SECONDS;
 
 export type ChristmasSpectacleKind =
     | 'starOverShore'
@@ -21,7 +28,7 @@ export type ChristmasSpectacleKind =
     | 'silentNightBells';
 
 export interface ChristmasMomentReward {
-    readonly kind: 'cloak' | 'hair' | 'headAccessory' | 'prop';
+    readonly kind: 'cloak' | 'outfit' | 'hair' | 'headAccessory' | 'prop';
     readonly id: CloakId | HairId | string;
     readonly label: string;
 }
@@ -66,7 +73,7 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         zoneDisplayName: 'Terrace Meadow',
         phase: 'golden',
         cycleSlot: 0,
-        startOffsetSec: 240, // Golden Hour start
+        startOffsetSec: phaseStartOffset('golden'),
         title: 'Hearth-Glow Pine',
         leadInOutside: 'A winter moment gathers in Terrace Meadow',
         leadInInside: 'A winter moment is about to begin',
@@ -95,7 +102,7 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         zoneDisplayName: 'Terrace Meadow',
         phase: 'night',
         cycleSlot: 0,
-        startOffsetSec: 720, // Night start
+        startOffsetSec: phaseStartOffset('night'),
         title: 'The Star Over the Shore',
         leadInOutside: 'A winter moment gathers in Terrace Meadow',
         leadInInside: 'A winter moment is about to begin',
@@ -124,7 +131,7 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         zoneDisplayName: 'Coral Isle Woods',
         phase: 'dusk',
         cycleSlot: 1,
-        startOffsetSec: 480, // Dusk start
+        startOffsetSec: phaseStartOffset('dusk'),
         title: 'First Forest Snowfall',
         leadInOutside: 'A winter moment gathers in Coral Isle Woods',
         leadInInside: 'A winter moment is about to begin',
@@ -153,21 +160,21 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         zoneDisplayName: 'Open Shallows',
         phase: 'night',
         cycleSlot: 1,
-        startOffsetSec: 720, // Night start
+        startOffsetSec: phaseStartOffset('night'),
         title: 'Drifting Yuletide Wreaths',
         leadInOutside: 'A winter moment gathers in Open Shallows',
         leadInInside: 'A winter moment is about to begin',
         journalHint: 'Cross into Open Shallows as Night falls across the reef.',
         journalEntry:
             'Evergreen wreaths cradling warm candle flames floated in a slow ring across the starlit tide.',
-        anchor: { x: -2.2, z: -2.0 },
-        viewerSpot: { x: -8.6, z: -6.8, facing: Math.atan2(6.4, 4.8) },
+        anchor: { x: -8.0, z: 6.2 },
+        viewerSpot: { x: -10.2, z: 2.0, facing: Math.atan2(2.2, 4.2) },
         spectacleKind: 'yuletideWreaths',
         durationSec: 18,
         reward: {
-            kind: 'hair',
-            id: 'winterSnowBraid',
-            label: 'Winter Snow-Braid Hair',
+            kind: 'outfit',
+            id: 'hearthKnit',
+            label: 'Hearth Knit Outfit',
         },
         treeUnlocks: {
             ornaments: ['paperBoat'],
@@ -182,15 +189,15 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         zoneDisplayName: 'Old Schoolyard',
         phase: 'dusk',
         cycleSlot: 2,
-        startOffsetSec: 480, // Dusk start
+        startOffsetSec: phaseStartOffset('dusk'),
         title: 'Silent Night Bells',
         leadInOutside: 'A winter moment gathers in Old Schoolyard',
         leadInInside: 'A winter moment is about to begin',
         journalHint: 'Listen in the Sunken Valley’s Old Schoolyard as Dusk arrives.',
         journalEntry:
             'Soft snow-motes drifted over the cedar eaves while warm, distant winter bells echoed through the quiet orchard.',
-        anchor: { x: 0.2, z: -1.5 },
-        viewerSpot: { x: 0.2, z: 3.4, facing: Math.PI },
+        anchor: { x: 0.2, z: -1.6 },
+        viewerSpot: { x: 0.8, z: 2.4, facing: Math.atan2(-0.6, -4.0) },
         spectacleKind: 'silentNightBells',
         durationSec: 18,
         reward: {
@@ -211,7 +218,7 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
         zoneDisplayName: 'Glass Flats Basin',
         phase: 'night',
         cycleSlot: 2,
-        startOffsetSec: 720, // Night start
+        startOffsetSec: phaseStartOffset('night'),
         title: 'Winter Star Aurora',
         leadInOutside: 'A winter moment gathers in Glass Flats Basin',
         leadInInside: 'A winter moment is about to begin',
@@ -238,6 +245,28 @@ export const CHRISTMAS_MOMENTS: readonly ChristmasMomentSpec[] = [
 export const CHRISTMAS_MOMENT_BY_ID: ReadonlyMap<string, ChristmasMomentSpec> = new Map(
     CHRISTMAS_MOMENTS.map((m) => [m.id, m]),
 );
+
+/**
+ * Returns true during the active Christmas seasonal window:
+ * December 1 through January 5 (inclusive), local calendar time.
+ */
+export function isChristmasSeasonActive(now = new Date()): boolean {
+    const month = now.getMonth();
+    if (month === 11) return true;
+    if (month === 0 && now.getDate() <= 5) return true;
+    return false;
+}
+
+export function getChristmasMomentsForZone(zoneId: ZoneId): readonly ChristmasMomentSpec[] {
+    return CHRISTMAS_MOMENTS.filter((m) => m.zoneId === zoneId);
+}
+
+export function getChristmasMomentForZone(zoneId: ZoneId): ChristmasMomentSpec | null {
+    for (const m of CHRISTMAS_MOMENTS) {
+        if (m.zoneId === zoneId) return m;
+    }
+    return null;
+}
 
 export function getChristmasMomentByRewardId(itemId: string): ChristmasMomentSpec | null {
     for (const m of CHRISTMAS_MOMENTS) {

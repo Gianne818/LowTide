@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import {
     CLOAK_PALETTES,
+    DEFAULT_OUTFIT_ID,
+    OUTFIT_PALETTES,
     type CloakId,
     type HairId,
     type HeadAccessoryId,
     type InstrumentId,
+    type OutfitId,
 } from '../../assets/palettes/cosmetics';
 import { buildCoastalOcarina, type CoastalOcarinaBuild } from '../../assets/prefabs/CoastalOcarina';
 import { buildHeldGlassKalimba, type HeldGlassKalimbaBuild } from '../../assets/prefabs/GlassKalimba';
@@ -19,6 +22,7 @@ import {
     createPleatedCloakGeometry,
 } from './wandererAssets';
 import { getCustomCloakStyle, type CloakExtrasBuildResult } from './cloaks/CloakStyle';
+import { getCustomOutfitStyle, type OutfitExtrasBuildResult } from './outfits/OutfitStyle';
 import { buildHeadAccessory, type HeadAccessoryBuildResult } from './accessories/HeadAccessory';
 import { buildHairStyle, type HairStyleBuildResult } from './hair/HairStyle';
 
@@ -44,6 +48,16 @@ function getPlayerGlowTexture(): THREE.CanvasTexture {
     sharedPlayerGlowTex = tex;
     return tex;
 }
+
+const LONG_BACK_HAIR_IDS: ReadonlySet<string> = new Set([
+    'highPonytail',
+    'orchardHime',
+    'willowBraids',
+    'rainCharmCrown',
+    'wolfCut',
+    'crescentCrown',
+    'sluiceTopknot',
+]);
 
 export class WandererRig {
     public readonly root = new THREE.Group();
@@ -81,8 +95,20 @@ export class WandererRig {
     private activeCloakExtras: CloakExtrasBuildResult | null = null;
     private activeCustomCloakTex: THREE.CanvasTexture | null = null;
     private currentCloakId: CloakId | null = null;
+    private currentCloakCompactHood = false;
     private readonly cloakMat: THREE.MeshStandardMaterial;
     private readonly cloakLiningMat: THREE.MeshStandardMaterial;
+    private readonly tunicMat: THREE.MeshStandardMaterial;
+    private readonly sleeveMat: THREE.MeshStandardMaterial;
+    private readonly tunicTrimMat: THREE.MeshStandardMaterial;
+    private readonly cowlMat: THREE.MeshStandardMaterial;
+    private readonly cowlDarkMat: THREE.MeshStandardMaterial;
+    private readonly outfitTorsoMount = new THREE.Group();
+    private readonly outfitLeftArmMount = new THREE.Group();
+    private readonly outfitRightArmMount = new THREE.Group();
+    private activeOutfitExtras: OutfitExtrasBuildResult | null = null;
+    private activeCustomOutfitTex: THREE.CanvasTexture | null = null;
+    private currentOutfitId: OutfitId | null = null;
     private readonly hairMat: THREE.MeshStandardMaterial;
     private activeHair: HairStyleBuildResult | null = null;
     private currentHairId: HairId | null = null;
@@ -108,6 +134,7 @@ export class WandererRig {
         _wearHat = false,
         initialHair: HairId = 'sweptCrop',
         initialHeadAccessory: HeadAccessoryId = null,
+        initialOutfit: OutfitId = DEFAULT_OUTFIT_ID,
     ) {
         this.root.add(this.bodyGroup);
 
@@ -148,10 +175,16 @@ export class WandererRig {
 
         const spiritLimbMat = new THREE.MeshStandardMaterial({ color: 0x2c282e, roughness: 0.92 });
         const bootMat = new THREE.MeshStandardMaterial({ color: 0x3b333a, roughness: 0.88 });
-        const tunicMat = new THREE.MeshStandardMaterial({ color: 0xe6e1dc, roughness: 0.9 });
-        const tunicTrimMat = new THREE.MeshStandardMaterial({ color: 0xd8c6a8, roughness: 0.85 });
-        const cowlMat = new THREE.MeshStandardMaterial({ color: 0xd1a896, roughness: 0.9 });
-        const cowlDarkMat = new THREE.MeshStandardMaterial({ color: 0xb78e7c, roughness: 0.92 });
+        this.tunicMat = new THREE.MeshStandardMaterial({ color: 0xe6e1dc, roughness: 0.9 });
+        this.sleeveMat = new THREE.MeshStandardMaterial({ color: 0xe6e1dc, roughness: 0.9 });
+        this.tunicTrimMat = new THREE.MeshStandardMaterial({ color: 0xd8c6a8, roughness: 0.85 });
+        this.cowlMat = new THREE.MeshStandardMaterial({ color: 0xd1a896, roughness: 0.9 });
+        this.cowlDarkMat = new THREE.MeshStandardMaterial({ color: 0xb78e7c, roughness: 0.92 });
+        const tunicMat = this.tunicMat;
+        const sleeveMat = this.sleeveMat;
+        const tunicTrimMat = this.tunicTrimMat;
+        const cowlMat = this.cowlMat;
+        const cowlDarkMat = this.cowlDarkMat;
         const satchelMat = new THREE.MeshStandardMaterial({ color: 0x82593e, roughness: 0.84 });
         const brassMat = new THREE.MeshStandardMaterial({
             color: 0xe6c36f,
@@ -211,6 +244,7 @@ export class WandererRig {
             spiritLimbMat,
             bootMat,
             tunicMat,
+            sleeveMat,
             tunicTrimMat,
             cowlMat,
             cowlDarkMat,
@@ -328,7 +362,7 @@ export class WandererRig {
             armPivot.rotation.z = side * 0.18;
             this.torsoGroup.add(armPivot);
 
-            const sleeve = new THREE.Mesh(sleeveGeo, tunicMat);
+            const sleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
             sleeve.position.y = -0.14;
             sleeve.castShadow = true;
             armPivot.add(sleeve);
@@ -342,6 +376,10 @@ export class WandererRig {
 
         buildArm(-1, this.leftArmPivot);
         buildArm(1, this.rightArmPivot);
+        this.torsoGroup.add(this.outfitTorsoMount);
+        this.leftArmPivot.add(this.outfitLeftArmMount);
+        this.rightArmPivot.add(this.outfitRightArmMount);
+        this.setOutfit(initialOutfit);
 
         const buildStarlightCrystalGeometry = (
             outerR: number,
@@ -630,6 +668,13 @@ export class WandererRig {
         this.hairGroup.add(nextHair.group);
         this.activeHair = nextHair;
         this.currentHairId = hairId;
+
+        if (this.currentCloakId) {
+            const wantsCompact = LONG_BACK_HAIR_IDS.has(this.currentHairId);
+            if (wantsCompact !== this.currentCloakCompactHood) {
+                this.setCloak(this.currentCloakId);
+            }
+        }
     }
 
     public setHeadAccessory(accessoryId: HeadAccessoryId): void {
@@ -654,33 +699,92 @@ export class WandererRig {
         this.cloakMat.color.setHex(pal.main);
         this.cloakLiningMat.color.setHex(pal.lining);
 
-        if (this.currentCloakId === cloakId) return;
-        this.currentCloakId = cloakId;
+        const wantsCompact = LONG_BACK_HAIR_IDS.has(this.currentHairId ?? '');
+        const cloakChanged = this.currentCloakId !== cloakId;
+        const hoodModeChanged = wantsCompact !== this.currentCloakCompactHood;
+        if (!cloakChanged && !hoodModeChanged) return;
 
-        // Clean up previous custom cloak extras & texture
+        this.currentCloakId = cloakId;
+        this.currentCloakCompactHood = wantsCompact;
+
+        // Clean up previous custom cloak extras
         if (this.activeCloakExtras) {
             this.cloakExtrasMount.remove(this.activeCloakExtras.group);
             this.activeCloakExtras.dispose();
             this.activeCloakExtras = null;
         }
-        if (this.activeCustomCloakTex) {
-            this.activeCustomCloakTex.dispose();
-            this.activeCustomCloakTex = null;
-        }
 
         const customStyle = getCustomCloakStyle(cloakId);
-        let nextMap: THREE.CanvasTexture = this.fabricTex;
-        if (customStyle?.buildTexture) {
-            this.activeCustomCloakTex = customStyle.buildTexture();
-            nextMap = this.activeCustomCloakTex;
+
+        if (cloakChanged) {
+            if (this.activeCustomCloakTex) {
+                this.activeCustomCloakTex.dispose();
+                this.activeCustomCloakTex = null;
+            }
+            let nextMap: THREE.CanvasTexture = this.fabricTex;
+            if (customStyle?.buildTexture) {
+                this.activeCustomCloakTex = customStyle.buildTexture();
+                nextMap = this.activeCustomCloakTex;
+            }
+            if (this.cloakMat.map !== nextMap) {
+                this.cloakMat.map = nextMap;
+                this.cloakMat.needsUpdate = true;
+            }
         }
-        if (this.cloakMat.map !== nextMap) {
-            this.cloakMat.map = nextMap;
-            this.cloakMat.needsUpdate = true;
+
+        if (customStyle?.buildExtras) {
+            this.activeCloakExtras = customStyle.buildExtras({ compactHood: wantsCompact });
+            this.cloakExtrasMount.add(this.activeCloakExtras.group);
+        }
+    }
+
+    public setOutfit(outfitId: OutfitId): void {
+        const pal = OUTFIT_PALETTES[outfitId];
+        this.tunicMat.color.setHex(pal.tunic);
+        // For patterned outfits (e.g. hearthKnit), keep sleeves in warm oatmeal knit matching the bodice
+        this.sleeveMat.color.setHex(outfitId === 'hearthKnit' ? 0xefe7d6 : pal.tunic);
+        this.tunicTrimMat.color.setHex(pal.trim);
+        this.cowlMat.color.setHex(pal.cowl);
+        this.cowlDarkMat.color.setHex(pal.cowlDark);
+
+        if (this.currentOutfitId === outfitId) return;
+        this.currentOutfitId = outfitId;
+
+        if (this.activeOutfitExtras) {
+            this.outfitTorsoMount.remove(this.activeOutfitExtras.torsoGroup);
+            if (this.activeOutfitExtras.leftArmGroup) {
+                this.outfitLeftArmMount.remove(this.activeOutfitExtras.leftArmGroup);
+            }
+            if (this.activeOutfitExtras.rightArmGroup) {
+                this.outfitRightArmMount.remove(this.activeOutfitExtras.rightArmGroup);
+            }
+            this.activeOutfitExtras.dispose();
+            this.activeOutfitExtras = null;
+        }
+        if (this.activeCustomOutfitTex) {
+            this.activeCustomOutfitTex.dispose();
+            this.activeCustomOutfitTex = null;
+        }
+
+        const customStyle = getCustomOutfitStyle(outfitId);
+        let nextMap: THREE.CanvasTexture | null = null;
+        if (customStyle?.buildTexture) {
+            this.activeCustomOutfitTex = customStyle.buildTexture();
+            nextMap = this.activeCustomOutfitTex;
+        }
+        if (this.tunicMat.map !== nextMap) {
+            this.tunicMat.map = nextMap;
+            this.tunicMat.needsUpdate = true;
         }
         if (customStyle?.buildExtras) {
-            this.activeCloakExtras = customStyle.buildExtras();
-            this.cloakExtrasMount.add(this.activeCloakExtras.group);
+            this.activeOutfitExtras = customStyle.buildExtras();
+            this.outfitTorsoMount.add(this.activeOutfitExtras.torsoGroup);
+            if (this.activeOutfitExtras.leftArmGroup) {
+                this.outfitLeftArmMount.add(this.activeOutfitExtras.leftArmGroup);
+            }
+            if (this.activeOutfitExtras.rightArmGroup) {
+                this.outfitRightArmMount.add(this.activeOutfitExtras.rightArmGroup);
+            }
         }
     }
 
@@ -1580,6 +1684,10 @@ export class WandererRig {
         this.activeCloakExtras = null;
         this.activeCustomCloakTex?.dispose();
         this.activeCustomCloakTex = null;
+        this.activeOutfitExtras?.dispose();
+        this.activeOutfitExtras = null;
+        this.activeCustomOutfitTex?.dispose();
+        this.activeCustomOutfitTex = null;
         this.fabricTex.dispose();
         this.faceTex.dispose();
         for (const g of this.geos) g.dispose();

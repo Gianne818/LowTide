@@ -194,12 +194,12 @@ export function buildValleyWeaveCloakExtras(): CloakExtrasBuildResult {
     claspPin.position.set(0, -0.018, 0.205);
     group.add(claspPin);
 
-    // Dangling glowing amber lantern-charm & vermilion tassel on back-right shoulder
+    // Dangling glowing amber lantern-charm & vermilion tassel cleanly outside back-right cloak pleats
     const charmBead = new THREE.Mesh(charmBeadGeo, valleyLanternMat);
-    charmBead.position.set(0.185, -0.255, -0.255);
+    charmBead.position.set(0.218, -0.242, -0.298);
     charmBead.scale.set(0.95, 1.22, 0.95);
     const charmTassel = new THREE.Mesh(charmTasselGeo, valleyTasselMat);
-    charmTassel.position.set(0.185, -0.315, -0.26);
+    charmTassel.position.set(0.222, -0.304, -0.305);
     group.add(charmBead, charmTassel);
 
     return {

@@ -1,11 +1,25 @@
 import './editor.css';
 import * as THREE from 'three';
 import {
+    CHRISTMAS_TREE_ITEM_ID,
+    CLOAK_PALETTES,
+    INSTRUMENTS,
+    OUTFIT_PALETTES,
+    PAPER_BOAT_ITEM_ID,
+    SEASONAL_COSMETIC_IDS,
+    SHRINE_CATALOG,
+    STILL_MIRROR_BLESSING_ID,
+    WOODS_FOG_CLEAR_BLESSING_ID,
+} from '../assets/palettes/cosmetics';
+import {
     DIURNAL_PHASES,
     getDiurnalCyclePosition,
     PHASE_DURATION_SECONDS,
     TIME_CONFIGS,
 } from '../assets/palettes/timePalettes';
+import { CHRISTMAS_MOMENTS } from '../data/christmasMoments';
+import { getAvailableHeadAccessories } from '../entities/wanderer/accessories/HeadAccessory';
+import { getAvailableHairStyles } from '../entities/wanderer/hair/HairStyle';
 import { HIGH_TIDE_Y } from '../environment/TideSystem';
 import type { CustomZoneData } from '../zones/customZone';
 import {
@@ -69,9 +83,98 @@ export interface SceneEditorDeps {
     readonly onQuestsChanged?: () => void;
     readonly onBeforeSave?: () => void;
     readonly onSaveError?: () => void;
+    readonly getUnlockedItems?: () => ReadonlySet<string>;
+    readonly setItemUnlocked?: (itemId: string, unlocked: boolean) => void;
+    readonly unlockAllItems?: () => void;
+    readonly lockAllItems?: () => void;
+    readonly onTriggerChristmasMoment?: (momentId: string) => void;
 }
 
-type TabId = 'props' | 'terrain' | 'world' | 'moments' | 'quests';
+type TabId = 'props' | 'terrain' | 'world' | 'moments' | 'quests' | 'dev';
+
+interface DevUnlockGroup {
+    readonly title: string;
+    readonly items: readonly { readonly id: string; readonly label: string }[];
+}
+
+function buildDevUnlockGroups(): readonly DevUnlockGroup[] {
+    const seen = new Set<string>();
+    const addUnique = (
+        target: { readonly id: string; readonly label: string }[],
+        id: string,
+        label: string,
+    ): void => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        target.push({ id, label });
+    };
+
+    const shrineAppearanceIds = new Set(
+        SHRINE_CATALOG.filter((item) => item.category === 'appearance').map((item) => item.id),
+    );
+    const isLockableAppearance = (id: string): boolean =>
+        shrineAppearanceIds.has(id) || SEASONAL_COSMETIC_IDS.has(id);
+
+    const shrineLabelById = new Map<string, string>();
+    for (const item of SHRINE_CATALOG) {
+        if (!shrineLabelById.has(item.id)) shrineLabelById.set(item.id, item.label);
+    }
+
+    const cloaks: { readonly id: string; readonly label: string }[] = [];
+    for (const pal of Object.values(CLOAK_PALETTES)) {
+        if (isLockableAppearance(pal.id)) {
+            addUnique(cloaks, pal.id, shrineLabelById.get(pal.id) ?? pal.label);
+        }
+    }
+
+    const outfits: { readonly id: string; readonly label: string }[] = [];
+    for (const pal of Object.values(OUTFIT_PALETTES)) {
+        if (isLockableAppearance(pal.id)) {
+            addUnique(outfits, pal.id, shrineLabelById.get(pal.id) ?? pal.label);
+        }
+    }
+
+    const hairs: { readonly id: string; readonly label: string }[] = [];
+    for (const style of getAvailableHairStyles()) {
+        if (isLockableAppearance(style.id)) {
+            addUnique(hairs, style.id, shrineLabelById.get(style.id) ?? style.label);
+        }
+    }
+
+    const headAccessories: { readonly id: string; readonly label: string }[] = [];
+    for (const acc of getAvailableHeadAccessories()) {
+        if (isLockableAppearance(acc.id)) {
+            addUnique(headAccessories, acc.id, acc.label);
+        }
+    }
+
+    const instrumentsAndProps: { readonly id: string; readonly label: string }[] = [];
+    for (const inst of Object.values(INSTRUMENTS)) {
+        addUnique(instrumentsAndProps, inst.id, inst.label);
+    }
+    const consumableBlessingIds = new Set<string>([
+        WOODS_FOG_CLEAR_BLESSING_ID,
+        STILL_MIRROR_BLESSING_ID,
+        PAPER_BOAT_ITEM_ID,
+    ]);
+    for (const item of SHRINE_CATALOG) {
+        if (item.category === 'appearance' || consumableBlessingIds.has(item.id)) continue;
+        addUnique(instrumentsAndProps, item.id, item.label);
+    }
+    addUnique(instrumentsAndProps, CHRISTMAS_TREE_ITEM_ID, 'Placeable Christmas Tree');
+
+    for (const id of SEASONAL_COSMETIC_IDS) {
+        addUnique(instrumentsAndProps, id, shrineLabelById.get(id) ?? id);
+    }
+
+    return [
+        { title: 'Cloaks', items: cloaks },
+        { title: 'Inner Outfits', items: outfits },
+        { title: 'Hairs', items: hairs },
+        { title: 'Head Accessories', items: headAccessories },
+        { title: 'Instruments & Props', items: instrumentsAndProps },
+    ].filter((g) => g.items.length > 0);
+}
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
@@ -223,6 +326,8 @@ export class SceneEditor {
     private readonly momentHintInput: HTMLInputElement;
     private readonly momentRadiusInput: HTMLInputElement;
     private readonly momentRadiusVal: HTMLSpanElement;
+    private readonly devItemCheckboxes = new Map<string, HTMLInputElement>();
+    private readonly devUnlockCountEl: HTMLSpanElement;
 
     private readonly undoBtn: HTMLButtonElement;
     private readonly redoBtn: HTMLButtonElement;
@@ -284,6 +389,7 @@ export class SceneEditor {
             ['world', 'World'],
             ['moments', 'Moments'],
             ['quests', 'Quests'],
+            ['dev', 'Testing'],
         ] as const) {
             const b = this.btn(label, 'lt-tab', () => this.setTab(id));
             b.setAttribute('role', 'tab');
@@ -843,7 +949,67 @@ export class SceneEditor {
         });
         this.tabPanes.set('quests', this.questEditor.root);
 
-        body.append(propsPane, terrainPane, worldPane, momentsPane, this.questEditor.root);
+        // ---- Tab 6: Dev Testing ----
+        const devPane = this.el('div', 'lt-pane');
+
+        const unlockSec = this.el('div', 'lt-section');
+        const unlockHeader = this.el('div', 'lt-row');
+        unlockHeader.style.justifyContent = 'space-between';
+        this.devUnlockCountEl = this.textEl('span', 'lt-hint', '0/0');
+        unlockHeader.append(this.textEl('span', 'lt-label', 'Item Unlocks'), this.devUnlockCountEl);
+
+        const unlockActionRow = this.el('div', 'lt-grid-2');
+        unlockActionRow.append(
+            this.btn('Unlock All', 'lt-btn lt-btn-primary', () => {
+                this.deps.unlockAllItems?.();
+                this.syncDevItemCheckboxes();
+            }),
+            this.btn('Lock All', 'lt-btn lt-btn-danger', () => {
+                this.deps.lockAllItems?.();
+                this.syncDevItemCheckboxes();
+            }),
+        );
+
+        const unlockCard = this.el('div', 'lt-card lt-dev-unlock-card');
+        for (const group of buildDevUnlockGroups()) {
+            const groupWrap = this.el('div', 'lt-dev-group');
+            groupWrap.appendChild(this.textEl('div', 'lt-dev-group-title', group.title));
+            const list = this.el('div', 'lt-dev-check-list');
+            for (const item of group.items) {
+                const row = this.checkbox(item.label, false);
+                row.label.classList.add('lt-dev-check');
+                row.input.addEventListener('change', () => {
+                    this.deps.setItemUnlocked?.(item.id, row.input.checked);
+                    this.syncDevItemCheckboxes();
+                });
+                this.devItemCheckboxes.set(item.id, row.input);
+                list.appendChild(row.label);
+            }
+            groupWrap.appendChild(list);
+            unlockCard.appendChild(groupWrap);
+        }
+        unlockSec.append(unlockHeader, unlockActionRow, unlockCard);
+
+        const xmasSec = this.section('Christmas Cutscenes');
+        const xmasList = this.el('div', 'lt-dev-moment-list');
+        for (const moment of CHRISTMAS_MOMENTS) {
+            const btn = this.btn('', 'lt-moment-item lt-dev-moment-btn', () => {
+                this.deps.onTriggerChristmasMoment?.(moment.id);
+            });
+            const metaText = `${moment.zoneDisplayName} · ${moment.phase}`;
+            btn.title = `${moment.title} — ${metaText}`;
+            btn.append(
+                this.textEl('span', 'lt-dev-moment-title', moment.title),
+                this.textEl('span', 'lt-dev-moment-meta', metaText),
+            );
+            xmasList.appendChild(btn);
+        }
+        xmasSec.appendChild(xmasList);
+
+        devPane.append(unlockSec, xmasSec);
+        this.tabPanes.set('dev', devPane);
+
+        body.append(propsPane, terrainPane, worldPane, momentsPane, this.questEditor.root, devPane);
         this.panel.appendChild(body);
 
         // Sticky Footer
@@ -936,6 +1102,7 @@ export class SceneEditor {
         this.highTideInput.checked = this.deps.getHighTide?.() ?? true;
         this.syncMoonLevelUi();
         this.syncTimeOfDayUi();
+        this.syncDevItemCheckboxes();
         this.hydrateZoneProps();
         this.syncZoneDropdowns();
         this.viewport.syncSpawnMarkers(zone, this.active && this.showSpawns);
@@ -1064,12 +1231,24 @@ export class SceneEditor {
             p.classList.toggle('active', id === tab);
         }
         if (tab !== 'world') this.showSpawns = false;
-        if (tab === 'props' || tab === 'moments' || tab === 'quests') {
+        if (tab === 'props' || tab === 'moments' || tab === 'quests' || tab === 'dev') {
             this.setTool('select');
             if (tab === 'quests') this.questEditor.refresh();
+            if (tab === 'dev') this.syncDevItemCheckboxes();
         } else {
             this.syncOverlayVisibility();
         }
+    }
+
+    private syncDevItemCheckboxes(): void {
+        const unlocked = this.deps.getUnlockedItems?.();
+        let unlockedCount = 0;
+        for (const [id, input] of this.devItemCheckboxes) {
+            const isUnlocked = unlocked ? unlocked.has(id) : false;
+            input.checked = isUnlocked;
+            if (isUnlocked) unlockedCount++;
+        }
+        this.devUnlockCountEl.textContent = `${unlockedCount}/${this.devItemCheckboxes.size}`;
     }
 
     private setTool(mode: ToolMode): void {
