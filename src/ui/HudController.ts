@@ -244,7 +244,9 @@ export class HudController {
         this.elMoonSkillsBar?.addEventListener('contextmenu', (e) => e.preventDefault());
         this.elMoonSkillsBar?.addEventListener('selectstart', (e) => e.preventDefault());
 
-        this.elSprintBtn?.addEventListener('click', (e) => {
+        this.elSprintBtn?.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
             (e.currentTarget as HTMLButtonElement).blur();
             this.syncSprint(callbacks.onToggleSprint());
         });
@@ -256,17 +258,20 @@ export class HudController {
             }
             callbacks.onTriggerJump?.();
         });
-        this.elSkillTideBtn?.addEventListener('click', (e) => {
+        this.elSkillTideBtn?.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
             e.stopPropagation();
             (e.currentTarget as HTMLButtonElement).blur();
             callbacks.onTriggerMoonTide?.();
         });
-        this.elSkillWalkBtn?.addEventListener('click', (e) => {
+        this.elSkillWalkBtn?.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
             e.stopPropagation();
             (e.currentTarget as HTMLButtonElement).blur();
             callbacks.onTriggerMoonTidewalk?.();
         });
-        this.elSkillGlideBtn?.addEventListener('click', (e) => {
+        this.elSkillGlideBtn?.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
             e.stopPropagation();
             (e.currentTarget as HTMLButtonElement).blur();
             callbacks.onTriggerMoonGlide?.();

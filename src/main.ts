@@ -1313,7 +1313,7 @@ for (const l of warmLightPool) scene.add(l);
 
 function getWarmLightSlots(tier: DetailTier): number {
     if (tier === 'low') return 3;
-    if (tier === 'medium') return 4;
+    if (tier === 'medium') return 5;
     return MAX_WARM_LIGHTS;
 }
 
@@ -1972,8 +1972,14 @@ const hasOpenInterface = (): boolean =>
     moonDrownTimer > 0 ||
     moonReviveDeadlineMs > 0;
 
+const shouldHideJoystick = (): boolean =>
+    entryPortal.isOpen() ||
+    isInstrumentOpen() ||
+    moonDrownTimer > 0 ||
+    moonReviveDeadlineMs > 0;
+
 const syncInterfaceChrome = (): void => {
-    hud.setInterfaceOpen(hasOpenInterface(), hasOpenInterface());
+    hud.setInterfaceOpen(hasOpenInterface(), shouldHideJoystick());
 };
 
 let lastInstrumentTapTime = 0;
@@ -6753,9 +6759,9 @@ const syncScryingModal = (): void => {
 
     const targetYtSession = youtubeWatch
         ? youtubeWatch.getSession(targetOwnerId) ??
-          (isTargetOwn && youtubeWatch.getLocalOwnerId()
-              ? youtubeWatch.getSession(youtubeWatch.getLocalOwnerId()!)
-              : null)
+        (isTargetOwn && youtubeWatch.getLocalOwnerId()
+            ? youtubeWatch.getSession(youtubeWatch.getLocalOwnerId()!)
+            : null)
         : null;
     const localYoutube = Boolean(targetYtSession?.isLocal);
     const activeYoutube = !activeStream && Boolean(targetYtSession);
@@ -9836,8 +9842,13 @@ const poolFrustum = new THREE.Frustum();
 const poolProjScreenMat = new THREE.Matrix4();
 const poolSphere = new THREE.Sphere();
 const poolNdc = new THREE.Vector3();
+const poolSlotAssigned = new Uint8Array(MAX_WARM_LIGHTS);
+const poolCandMatched = new Uint8Array(MAX_WARM_LIGHTS);
+const poolLightLastX = new Float64Array(MAX_WARM_LIGHTS);
+const poolLightLastZ = new Float64Array(MAX_WARM_LIGHTS);
 let poolActiveCamera: THREE.Camera | null = null;
 let poolActiveSlots = 3;
+let poolCandCount = 0;
 let poolPx = 0;
 let poolPz = 0;
 let poolFog = 0;
@@ -9858,17 +9869,27 @@ const considerDynamicLight: import('./zones/ZoneTypes').DynamicLightSink = (
     poolSphere.radius = effectiveDist + 4.5;
     if (!poolFrustum.intersectsSphere(poolSphere)) return;
 
-    // Smooth off-screen buffer fade: keep 100% full brightness on screen and just past the edge,
-    // then smoothly ease out across the off-screen buffer so lights never snap off abruptly!
+    // Smooth off-screen buffer fade across normal, seated, and instrument cameras:
+    // keep 100% brightness across the entire screen + margin, then smoothly ease to 0.
     let edgeFade = 1.0;
     if (poolActiveCamera !== null) {
         poolNdc.set(x, y, z).project(poolActiveCamera);
-        if (poolNdc.z > 1.08) return;
-        const edgeDist = Math.max(Math.abs(poolNdc.x) - 1.0, Math.abs(poolNdc.y) - 1.0, 0);
-        if (edgeDist >= 0.58) return;
-        if (edgeDist > 0.14) {
-            const t = (0.58 - edgeDist) / (0.58 - 0.14);
+        if (poolNdc.z > 1.0) {
+            // Light is behind perspective camera plane (e.g. sitting/instrument) while its sphere still touches view
+            const camDx = x - poolActiveCamera.position.x;
+            const camDz = z - poolActiveCamera.position.z;
+            const camDist = Math.hypot(camDx, camDz);
+            const maxBehind = effectiveDist + 2.5;
+            if (camDist >= maxBehind) return;
+            const t = (maxBehind - camDist) / maxBehind;
             edgeFade = t * t * (3 - 2 * t);
+        } else {
+            const edgeDist = Math.max(Math.abs(poolNdc.x) - 1.0, Math.abs(poolNdc.y) - 1.0, 0);
+            if (edgeDist >= 0.72) return;
+            if (edgeDist > 0.22) {
+                const t = (0.72 - edgeDist) / (0.72 - 0.22);
+                edgeFade = t * t * (3 - 2 * t);
+            }
         }
     }
     const fadedIntensity = (fogBoost ? intensity * (1 + poolFog * 0.45) : intensity) * edgeFade;
@@ -9876,8 +9897,7 @@ const considerDynamicLight: import('./zones/ZoneTypes').DynamicLightSink = (
 
     const dx = x - poolPx;
     const dz = z - poolPz;
-    // Penalize lights already fading off-screen so on-screen lights always hold priority
-    const offscreenPenalty = edgeFade < 0.99 ? (1 - edgeFade) * 32 : 0;
+    const offscreenPenalty = edgeFade < 0.99 ? (1 - edgeFade) * 40 : 0;
     const score = dx * dx + dz * dz - priorityBias + offscreenPenalty;
     for (let slot = 0; slot < poolActiveSlots; slot++) {
         if (score < poolSlotScore[slot]!) {
@@ -9897,6 +9917,7 @@ const considerDynamicLight: import('./zones/ZoneTypes').DynamicLightSink = (
             poolSlotColor[slot] = color;
             poolSlotDist[slot] = effectiveDist;
             poolSlotIntensity[slot] = fadedIntensity;
+            if (poolCandCount < poolActiveSlots) poolCandCount++;
             break;
         }
     }
@@ -9908,6 +9929,7 @@ function updateWarmLightPool(
     focusX: number,
     focusZ: number,
     fogThickness = 0,
+    dt = 0.016,
 ): void {
     viewCamera.updateMatrixWorld();
     poolProjScreenMat.multiplyMatrices(viewCamera.projectionMatrix, viewCamera.matrixWorldInverse);
@@ -9915,28 +9937,27 @@ function updateWarmLightPool(
     poolActiveCamera = viewCamera;
 
     poolActiveSlots = getWarmLightSlots(activeGraphicsSettings.lights);
+    poolCandCount = 0;
     poolPx = focusX;
     poolPz = focusZ;
     poolFog = fogThickness;
     poolSlotScore.fill(Infinity, 0, poolActiveSlots);
     poolSlotIntensity.fill(0, 0, poolActiveSlots);
 
+    // 1. Visible world lanterns & shrines (top priority — never stolen by minor pickups)
     if (sources && sources.length > 0) {
         for (let i = 0; i < sources.length; i++) {
             const s = sources[i]!;
             const intensity = s.getIntensity();
             if (intensity <= 0.01) continue;
-            considerDynamicLight(s.getX(), s.getY(), s.getZ(), s.color, s.distance, intensity, true, 25);
+            considerDynamicLight(s.getX(), s.getY(), s.getZ(), s.color, s.distance, intensity, true, 30);
         }
     }
 
+    // 2. Hero companions & placed Christmas trees (Starlights & Forest Wisps use always-on ground glows)
     moonGuideWisp.emitDynamicLights(considerDynamicLight);
     kitsuneMaiden.emitDynamicLights(considerDynamicLight);
     valleyMemoryApparition.emitDynamicLights(considerDynamicLight);
-    winterZoneOverlay.emitDynamicLights(considerDynamicLight);
-    forestWispSystem.emitDynamicLights(considerDynamicLight);
-    resourceSystem.emitDynamicLights(considerDynamicLight);
-    CurrentMinnows.emitDynamicLights(considerDynamicLight);
     if (activeChristmasTreeVisuals.size > 0) {
         for (const vis of activeChristmasTreeVisuals.values()) {
             const intensity = vis.prop.getLightIntensity();
@@ -9949,20 +9970,86 @@ function updateWarmLightPool(
                 6.5,
                 intensity,
                 true,
-                0,
+                16,
             );
         }
     }
+    // Seasonal pavilion ambient light stays lowest priority so visible lanterns always come first
+    winterZoneOverlay.emitDynamicLights(considerDynamicLight);
 
+    // Sticky slot assignment + smooth intensity ramp so lights never snap on/off across steps
+    const ramp = Math.min(1, dt * 7.5);
+    poolSlotAssigned.fill(0);
+    poolCandMatched.fill(0);
+
+    // Pass 1: Keep active slots bound to the same nearby light source
+    for (let c = 0; c < poolCandCount; c++) {
+        const cx = poolSlotX[c]!;
+        const cz = poolSlotZ[c]!;
+        let bestSlot = -1;
+        let bestDistSq = 2.25;
+        for (let slot = 0; slot < poolActiveSlots; slot++) {
+            if (poolSlotAssigned[slot]) continue;
+            if (warmLightPool[slot]!.intensity <= 0.01) continue;
+            const ddx = poolLightLastX[slot]! - cx;
+            const ddz = poolLightLastZ[slot]! - cz;
+            const dSq = ddx * ddx + ddz * ddz;
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                bestSlot = slot;
+            }
+        }
+        if (bestSlot >= 0) {
+            const light = warmLightPool[bestSlot]!;
+            poolSlotAssigned[bestSlot] = 1;
+            poolCandMatched[c] = 1;
+            poolLightLastX[bestSlot] = cx;
+            poolLightLastZ[bestSlot] = cz;
+            light.position.set(cx, poolSlotY[c]!, cz);
+            light.color.setHex(poolSlotColor[c]!);
+            light.distance = poolSlotDist[c]!;
+            light.intensity = THREE.MathUtils.lerp(light.intensity, poolSlotIntensity[c]!, ramp);
+        }
+    }
+
+    // Pass 2: Assign newly visible lights to dark/freed slots and smoothly fade them in
+    for (let c = 0; c < poolCandCount; c++) {
+        if (poolCandMatched[c]) continue;
+        let freeSlot = -1;
+        let lowestInt = Infinity;
+        for (let slot = 0; slot < poolActiveSlots; slot++) {
+            if (poolSlotAssigned[slot]) continue;
+            const curInt = warmLightPool[slot]!.intensity;
+            if (curInt <= 0.02) {
+                freeSlot = slot;
+                break;
+            }
+            if (curInt < lowestInt) {
+                lowestInt = curInt;
+                freeSlot = slot;
+            }
+        }
+        if (freeSlot >= 0) {
+            const light = warmLightPool[freeSlot]!;
+            poolSlotAssigned[freeSlot] = 1;
+            poolLightLastX[freeSlot] = poolSlotX[c]!;
+            poolLightLastZ[freeSlot] = poolSlotZ[c]!;
+            light.position.set(poolSlotX[c]!, poolSlotY[c]!, poolSlotZ[c]!);
+            light.color.setHex(poolSlotColor[c]!);
+            light.distance = poolSlotDist[c]!;
+            // Start smoothly from 0 if taking over a previously dark or evicted slot
+            light.intensity = THREE.MathUtils.lerp(0, poolSlotIntensity[c]!, ramp);
+        }
+    }
+
+    // Pass 3: Smoothly fade out any unassigned slots instead of snapping to 0
     for (let slot = 0; slot < warmLightPool.length; slot++) {
         const light = warmLightPool[slot]!;
-        if (slot < poolActiveSlots && poolSlotIntensity[slot]! > 0.01) {
-            light.position.set(poolSlotX[slot]!, poolSlotY[slot]!, poolSlotZ[slot]!);
-            light.color.setHex(poolSlotColor[slot]!);
-            light.distance = poolSlotDist[slot]!;
-            light.intensity = poolSlotIntensity[slot]!;
-        } else {
+        if (slot >= poolActiveSlots) {
             light.intensity = 0;
+        } else if (!poolSlotAssigned[slot] && light.intensity > 0) {
+            light.intensity = THREE.MathUtils.lerp(light.intensity, 0, ramp);
+            if (light.intensity <= 0.015) light.intensity = 0;
         }
     }
 }
@@ -10699,6 +10786,7 @@ function animate(now: number): void {
             camTarget.x,
             camTarget.z,
             effectiveFogThickness,
+            dt,
         );
     }
     const curZoneId = zone?.id;
@@ -10713,16 +10801,16 @@ function animate(now: number): void {
     const nightWaterReflect = isSaltFlatsZone
         ? clearNightWater
         : isDesertNightSkyZone
-          ? 0
-          : clearNightWater * 0.16;
+            ? 0
+            : clearNightWater * 0.16;
     water.setNightReflection(nightWaterReflect);
 
     const fogColorNow =
         scene.fog instanceof THREE.FogExp2
             ? scene.fog.color
             : scene.background instanceof THREE.Color
-              ? scene.background
-              : atmosphere.hemiLight.color;
+                ? scene.background
+                : atmosphere.hemiLight.color;
     sky.update(
         activeCamera,
         dt,

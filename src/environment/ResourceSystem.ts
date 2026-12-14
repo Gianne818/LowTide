@@ -110,6 +110,12 @@ export class ResourceSystem {
     private readonly starlightSparkleGeo: THREE.OctahedronGeometry;
     private readonly starlightSparkleMat: THREE.MeshBasicMaterial;
     private readonly starlightSparkleMesh: THREE.InstancedMesh;
+    private readonly groundGlowGeo: THREE.PlaneGeometry;
+    private readonly groundGlowTex: THREE.CanvasTexture;
+    private readonly groundGlowMat: THREE.MeshBasicMaterial;
+    private readonly groundGlowMesh: THREE.InstancedMesh;
+    private readonly sunmoteGlowColor = new THREE.Color(0xffd466);
+    private readonly starlightGlowColor = new THREE.Color(0x6eb8ff);
     private readonly lightStates: ResourceLightState[] = Array.from({ length: SUNMOTE_LIGHT_POOL }, () => ({
         x: 0,
         y: 0,
@@ -210,17 +216,52 @@ export class ResourceSystem {
         this.starlightSparkleMesh.frustumCulled = false;
         this.starlightSparkleMesh.renderOrder = 5;
 
+        // Always-on radial ground-glow puddle beneath every spawned Sunmote & Starlight (1 draw call, 0 PointLight slots)
+        const glowCanvas = document.createElement('canvas');
+        glowCanvas.width = 64;
+        glowCanvas.height = 64;
+        const gCtx = glowCanvas.getContext('2d')!;
+        const gGrad = gCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
+        gGrad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+        gGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.42)');
+        gGrad.addColorStop(0.72, 'rgba(255, 255, 255, 0.10)');
+        gGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        gCtx.fillStyle = gGrad;
+        gCtx.fillRect(0, 0, 64, 64);
+        this.groundGlowTex = new THREE.CanvasTexture(glowCanvas);
+        this.groundGlowTex.colorSpace = THREE.SRGBColorSpace;
+        this.groundGlowGeo = new THREE.PlaneGeometry(2.6, 2.6);
+        this.groundGlowGeo.rotateX(-Math.PI / 2);
+        this.groundGlowMat = new THREE.MeshBasicMaterial({
+            map: this.groundGlowTex,
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.42,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        applyFogLightClearing(this.groundGlowMat, 0.78);
+        this.groundGlowMesh = new THREE.InstancedMesh(
+            this.groundGlowGeo,
+            this.groundGlowMat,
+            MAX_SUNMOTES + MAX_STARLIGHT,
+        );
+        this.groundGlowMesh.frustumCulled = false;
+        this.groundGlowMesh.renderOrder = 2;
+
         this.clearMeshInstances(this.sunmoteMesh, MAX_SUNMOTES);
         this.clearMeshInstances(this.sunmoteAuraMesh, MAX_SUNMOTES);
         this.clearMeshInstances(this.starlightMesh, MAX_STARLIGHT);
         this.clearMeshInstances(this.starlightAuraMesh, MAX_STARLIGHT);
         this.clearMeshInstances(this.starlightSparkleMesh, MAX_STARLIGHT * SPARKLES_PER_STAR);
+        this.clearMeshInstances(this.groundGlowMesh, MAX_SUNMOTES + MAX_STARLIGHT);
         this.scene.add(
             this.sunmoteMesh,
             this.sunmoteAuraMesh,
             this.starlightMesh,
             this.starlightAuraMesh,
             this.starlightSparkleMesh,
+            this.groundGlowMesh,
         );
     }
 
@@ -547,6 +588,7 @@ export class ResourceSystem {
             this.clearMeshInstances(this.starlightMesh, MAX_STARLIGHT);
             this.clearMeshInstances(this.starlightAuraMesh, MAX_STARLIGHT);
             this.clearMeshInstances(this.starlightSparkleMesh, MAX_STARLIGHT * SPARKLES_PER_STAR);
+            this.clearMeshInstances(this.groundGlowMesh, MAX_SUNMOTES + MAX_STARLIGHT);
             this.dormantCleared = true;
             return;
         }
@@ -555,6 +597,8 @@ export class ResourceSystem {
         let sIdx = 0;
         let stIdx = 0;
         let spIdx = 0;
+        let ggIdx = 0;
+        const maxGroundGlows = MAX_SUNMOTES + MAX_STARLIGHT;
 
         for (const n of this.nodes) {
             const descendEase = n.descendT < 1 ? 1 - Math.pow(1 - n.descendT, 3) : 1;
@@ -579,6 +623,17 @@ export class ResourceSystem {
                 this.dummy.updateMatrix();
                 this.sunmoteAuraMesh.setMatrixAt(sIdx, this.dummy.matrix);
                 sIdx++;
+                if (ggIdx < maxGroundGlows) {
+                    const groundY = this.activeZone ? this.activeZone.navigation.getTerrainHeight(n.x, n.z) : n.y - 0.55;
+                    const gScale = pulse * descendEase * (0.95 + 0.12 * Math.sin(elapsedTime * 3.1 + n.phase));
+                    this.dummy.position.set(n.x, groundY + 0.08, n.z);
+                    this.dummy.rotation.set(0, 0, 0);
+                    this.dummy.scale.setScalar(Math.max(0.001, gScale));
+                    this.dummy.updateMatrix();
+                    this.groundGlowMesh.setMatrixAt(ggIdx, this.dummy.matrix);
+                    this.groundGlowMesh.setColorAt(ggIdx, this.sunmoteGlowColor);
+                    ggIdx++;
+                }
             } else if (n.kind === 'starlight' && stIdx < MAX_STARLIGHT) {
                 this.dummy.position.set(n.x, py, n.z);
                 this.dummy.rotation.set(
@@ -594,6 +649,17 @@ export class ResourceSystem {
                 this.dummy.updateMatrix();
                 this.starlightAuraMesh.setMatrixAt(stIdx, this.dummy.matrix);
                 stIdx++;
+                if (ggIdx < maxGroundGlows) {
+                    const groundY = this.activeZone ? this.activeZone.navigation.getTerrainHeight(n.x, n.z) : n.y - 0.55;
+                    const gScale = pulse * descendEase * (1.12 + 0.14 * Math.sin(elapsedTime * 3.4 + n.phase));
+                    this.dummy.position.set(n.x, groundY + 0.08, n.z);
+                    this.dummy.rotation.set(0, 0, 0);
+                    this.dummy.scale.setScalar(Math.max(0.001, gScale));
+                    this.dummy.updateMatrix();
+                    this.groundGlowMesh.setMatrixAt(ggIdx, this.dummy.matrix);
+                    this.groundGlowMesh.setColorAt(ggIdx, this.starlightGlowColor);
+                    ggIdx++;
+                }
 
                 for (let k = 0; k < SPARKLES_PER_STAR && spIdx < MAX_STARLIGHT * SPARKLES_PER_STAR; k++) {
                     const orbitA = elapsedTime * (1.8 + k * 0.35) + n.phase + (k * Math.PI * 2) / SPARKLES_PER_STAR;
@@ -627,12 +693,19 @@ export class ResourceSystem {
         while (spIdx < MAX_STARLIGHT * SPARKLES_PER_STAR) {
             this.starlightSparkleMesh.setMatrixAt(spIdx++, this.dummy.matrix);
         }
+        while (ggIdx < maxGroundGlows) {
+            this.groundGlowMesh.setMatrixAt(ggIdx++, this.dummy.matrix);
+        }
 
         this.sunmoteMesh.instanceMatrix.needsUpdate = true;
         this.sunmoteAuraMesh.instanceMatrix.needsUpdate = true;
         this.starlightMesh.instanceMatrix.needsUpdate = true;
         this.starlightAuraMesh.instanceMatrix.needsUpdate = true;
         this.starlightSparkleMesh.instanceMatrix.needsUpdate = true;
+        this.groundGlowMesh.instanceMatrix.needsUpdate = true;
+        if (this.groundGlowMesh.instanceColor) {
+            this.groundGlowMesh.instanceColor.needsUpdate = true;
+        }
     }
 
     private syncGlowLights(
