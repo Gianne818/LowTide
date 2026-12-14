@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 36" fill="none" role="img" aria-label="LowTide wave divider">
+  <defs>
+    <linearGradient id="tideLine" x1="0" y1="0" x2="900" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6b8a82" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#6b8a82" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#d8be84" stop-opacity="0.85"/>
+      <stop offset="78%" stop-color="#6b8a82" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#6b8a82" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M40 20 C 140 12, 220 28, 320 20 C 370 16, 405 18, 430 18" stroke="url(#tideLine)" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M470 18 C 495 18, 530 16, 580 20 C 680 28, 760 12, 860 20" stroke="url(#tideLine)" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M453.5 11.5 A 6.5 6.5 0 1 0 453.5 24.5 A 5 5 0 1 1 453.5 11.5 Z" fill="#d8be84" opacity="0.9"/>
+  <circle cx="436" cy="18" r="1.5" fill="#d8be84" opacity="0.65"/>
+  <circle cx="464" cy="18" r="1.5" fill="#7aa6d8" opacity="0.65"/>
+</svg>
