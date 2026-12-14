@@ -253,6 +253,7 @@ export class MistField {
                 uFogColor: { value: new THREE.Color(0xc2d5ce) },
                 uPlayerPos: { value: new THREE.Vector3() },
                 uThickness: { value: initialThickness },
+                uQualityAlphaBoost: { value: 1.0 },
                 uClearProgress: { value: 0 },
                 uClearLights: fogClearUniforms.uClearLights,
                 uClearLightCount: fogClearUniforms.uClearLightCount,
@@ -262,16 +263,22 @@ export class MistField {
                 attribute float aSize;
                 attribute float aDensity;
                 attribute float aPhase;
+                uniform vec3 uFogColor;
+                uniform vec3 uPlayerPos;
                 uniform float uTime;
+                uniform float uThickness;
+                uniform float uQualityAlphaBoost;
+                uniform float uClearProgress;
+                uniform vec4 uClearLights[${MAX_FOG_CLEAR_LIGHTS}];
+                uniform int uClearLightCount;
                 varying vec2 vUv;
-                varying float vDensity;
                 varying float vPhase;
-                varying vec3 vWorldPos;
-                varying float vLowAngle;
+                varying float vAlphaGain;
+                varying float vMaxAlpha;
+                varying vec3 vMistCol;
 
                 void main() {
                     vUv = uv;
-                    vDensity = aDensity;
                     vPhase = aPhase;
 
                     vec3 center = aOffset;
@@ -284,43 +291,14 @@ export class MistField {
                     vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
                     float camPitchY = abs(viewMatrix[1][2]);
                     float lowAngle = smoothstep(0.48, 0.18, camPitchY);
-                    vLowAngle = lowAngle;
 
                     float width = aSize * mix(1.0, 1.28, lowAngle);
                     float height = aSize * mix(0.72, 1.18, lowAngle);
                     center.y += lowAngle * 0.55;
                     vec3 worldPos = center + camRight * (position.x * width) + camUp * (position.y * height);
 
-                    vWorldPos = worldPos;
-                    gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
-                }
-            `,
-            fragmentShader: `
-                uniform vec3 uFogColor;
-                uniform vec3 uPlayerPos;
-                uniform float uTime;
-                uniform float uThickness;
-                uniform float uClearProgress;
-                uniform vec4 uClearLights[${MAX_FOG_CLEAR_LIGHTS}];
-                uniform int uClearLightCount;
-                varying vec2 vUv;
-                varying float vDensity;
-                varying float vPhase;
-                varying vec3 vWorldPos;
-                varying float vLowAngle;
-
-                void main() {
-                    vec2 p = (vUv - vec2(0.5)) * 2.0;
-                    float r = length(p);
-                    if (r >= 1.0) discard;
-
-                    // Soft wispy cloud breakup instead of flat circular discs
-                    float n1 = sin(p.x * 3.1 + vPhase + uTime * 0.18) * cos(p.y * 2.7 - vPhase * 0.8);
-                    float n2 = sin((p.x + p.y) * 5.2 - vPhase * 1.4 - uTime * 0.14);
-                    float wisp = 0.74 + 0.18 * n1 + 0.08 * n2;
-
-                    float radial = pow(smoothstep(1.0, 0.05, r), 1.9) * wisp;
-                    float pDist = length(vWorldPos.xz - uPlayerPos.xz);
+                    // Evaluate player/camera/16-light clearing per billboard vertex (~100x fewer ops than per-pixel!)
+                    float pDist = length(worldPos.xz - uPlayerPos.xz);
                     float playerClear = mix(0.22, 1.0, smoothstep(1.2, 4.4, pDist));
                     float lanternClear = 1.0;
                     float warmRim = 0.0;
@@ -328,7 +306,7 @@ export class MistField {
                     if (uClearLightCount > 0) {
                         for (int i = 0; i < ${MAX_FOG_CLEAR_LIGHTS}; i++) {
                             if (i >= uClearLightCount) break;
-                            float lDist = length(vWorldPos.xz - uClearLights[i].xz);
+                            float lDist = length(worldPos.xz - uClearLights[i].xz);
                             float lStr = uClearLights[i].w;
                             float lOuter = mix(2.3, 3.2, clamp(lStr, 0.0, 1.0));
                             lanternClear *= mix(1.0, smoothstep(0.55, lOuter, lDist), lStr);
@@ -339,21 +317,44 @@ export class MistField {
                             }
                         }
                     }
-                    float camDist = length(vWorldPos - cameraPosition);
-                    float camClear = mix(1.0, smoothstep(2.6, 6.0, camDist), vLowAngle);
+                    float camDist = length(worldPos - cameraPosition);
+                    float camClear = mix(1.0, smoothstep(2.6, 6.0, camDist), lowAngle);
 
                     float thickScale = mix(0.18, 1.45, clamp(uThickness, 0.0, 1.0));
-                    float angleBoost = mix(1.0, 2.25, vLowAngle);
-                    float maxAlpha = mix(0.48, 0.82, vLowAngle);
-                    float alpha = clamp(
-                        radial * vDensity * 0.36 * thickScale * angleBoost * playerClear * mix(0.45, 1.0, lanternClear) * camClear,
-                        0.0,
-                        maxAlpha
-                    ) * clamp(1.0 - uClearProgress, 0.0, 1.0);
-                    if (alpha < 0.004) discard;
+                    float angleBoost = mix(1.0, 2.25, lowAngle);
+                    float clearFade = clamp(1.0 - uClearProgress, 0.0, 1.0);
+                    vMaxAlpha = mix(0.48, 0.82, lowAngle) * clearFade;
+                    vAlphaGain = aDensity * 0.36 * thickScale * angleBoost * uQualityAlphaBoost * playerClear * mix(0.45, 1.0, lanternClear) * camClear * clearFade;
+
                     vec3 rimTint = mix(vec3(1.0, 0.86, 0.58), vec3(0.55, 0.78, 1.0), rimCool);
-                    vec3 mistCol = mix(uFogColor, rimTint, warmRim * 0.2);
-                    gl_FragColor = vec4(mistCol, alpha);
+                    vMistCol = mix(uFogColor, rimTint, warmRim * 0.2);
+
+                    gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform float uTime;
+                varying vec2 vUv;
+                varying float vPhase;
+                varying float vAlphaGain;
+                varying float vMaxAlpha;
+                varying vec3 vMistCol;
+
+                void main() {
+                    if (vAlphaGain < 0.004) discard;
+                    vec2 p = (vUv - vec2(0.5)) * 2.0;
+                    float r = length(p);
+                    if (r >= 1.0) discard;
+
+                    // Soft wispy cloud breakup instead of flat circular discs
+                    float n1 = sin(p.x * 3.1 + vPhase + uTime * 0.18) * cos(p.y * 2.7 - vPhase * 0.8);
+                    float n2 = sin((p.x + p.y) * 5.2 - vPhase * 1.4 - uTime * 0.14);
+                    float wisp = 0.74 + 0.18 * n1 + 0.08 * n2;
+
+                    float radial = pow(smoothstep(1.0, 0.05, r), 1.9) * wisp;
+                    float alpha = min(radial * vAlphaGain, vMaxAlpha);
+                    if (alpha < 0.004) discard;
+                    gl_FragColor = vec4(vMistCol, alpha);
                     #include <tonemapping_fragment>
                     #include <colorspace_fragment>
                 }
@@ -405,10 +406,12 @@ export class MistField {
     public setQuality(quality: GraphicsQuality): void {
         this.inst.count =
             quality === 'low'
-                ? Math.ceil(this.maxCount * 0.5)
+                ? Math.ceil(this.maxCount * 0.45)
                 : quality === 'medium'
-                  ? Math.ceil(this.maxCount * 0.8)
-                  : this.maxCount;
+                  ? Math.ceil(this.maxCount * 0.58)
+                  : Math.ceil(this.maxCount * 0.85);
+        this.mat.uniforms.uQualityAlphaBoost!.value =
+            quality === 'low' ? 1.18 : quality === 'medium' ? 1.12 : 1.06;
     }
 
     public static setGlobalQuality(quality: GraphicsQuality): void {

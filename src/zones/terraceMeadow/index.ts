@@ -79,10 +79,7 @@ export const terraceMeadowZone: ZoneDefinition = {
         const terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 96, 96);
         terrainGeo.rotateX(-Math.PI / 2);
 
-        const terrainMat = new THREE.MeshStandardMaterial({
-            roughness: 0.94,
-            metalness: 0.02,
-        });
+        const terrainMat = new THREE.MeshLambertMaterial();
         const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
         terrainMesh.receiveShadow = true;
         root.add(terrainMesh);
@@ -107,6 +104,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             terrainMat.needsUpdate = true;
         };
         const lowQuality = Boolean(ctx.isLowQuality?.());
+        const effectsTier = ctx.getEffectsQuality?.() ?? (lowQuality ? 'low' : 'high');
         const useOwnLight = !ctx.batchStaticFoliage?.();
         const terrain = createTerrainHooks(
             root,
@@ -116,7 +114,7 @@ export const terraceMeadowZone: ZoneDefinition = {
             SPAWN_POINT,
             zoneData,
             paintTerrain,
-            { lowQuality },
+            { lowQuality, effectsTier, useSimpleMaterials: true },
         );
         terrain.syncVertices();
         paintTerrain();

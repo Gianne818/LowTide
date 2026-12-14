@@ -106,6 +106,8 @@ export interface ZoneBuildContext {
     isPlayerSitting(): boolean;
     batchStaticFoliage?: () => boolean;
     isLowQuality?: () => boolean;
+    getEffectsQuality?: () => 'low' | 'medium' | 'high';
+    useSimpleFoliageMaterials?: () => boolean;
     spawnRipple(x: number, z: number, strength?: number): void;
     canSkipStoneAt?: (originX: number, originZ: number) => boolean;
     launchSkippedStone(originX: number, originZ: number): boolean;

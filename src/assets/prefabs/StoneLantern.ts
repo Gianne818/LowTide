@@ -113,7 +113,7 @@ export class StoneLantern {
             map: getLanternGlowTexture(),
             color: 0xffc66e,
             transparent: true,
-            opacity: options.initialLit ? 0.24 : 0,
+            opacity: options.initialLit ? 0.34 : 0,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
         });
@@ -160,7 +160,7 @@ export class StoneLantern {
         }
         this.groundGlowMat.opacity =
             this.currentLightIntensity > 0
-                ? Math.min(0.32, (this.currentLightIntensity / (1.5 * POINT_LIGHT_SCALE)) * 0.24)
+                ? Math.min(0.42, (this.currentLightIntensity / (1.5 * POINT_LIGHT_SCALE)) * 0.34)
                 : 0;
         if (this.light) {
             this.light.intensity = this.currentLightIntensity;

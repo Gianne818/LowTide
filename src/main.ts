@@ -1312,7 +1312,7 @@ const warmLightPool: THREE.PointLight[] = Array.from(
 for (const l of warmLightPool) scene.add(l);
 
 function getWarmLightSlots(tier: DetailTier): number {
-    if (tier === 'low') return 2;
+    if (tier === 'low') return 3;
     if (tier === 'medium') return 4;
     return MAX_WARM_LIGHTS;
 }
@@ -1494,7 +1494,7 @@ wanderer.setWaterWalk(saveData.waterWalkUnlocked);
 const remoteWanderers = new RemoteWandererManager(scene);
 const sparkBursts = new SparkBurstManager(scene);
 const kitsuneMaiden = new KitsuneShrineMaiden(scene);
-const valleyMemoryApparition = new ValleyMemoryApparition({ useOwnLight: true });
+const valleyMemoryApparition = new ValleyMemoryApparition({ useOwnLight: false });
 scene.add(valleyMemoryApparition.group);
 const resourceSystem = new ResourceSystem(scene, {
     onCollect: (kind, zoneId, spotId) => {
@@ -2220,7 +2220,7 @@ const settingsDrawer = new SettingsDrawer({
         settingsDrawer.syncFollow(followCamera);
     },
     onSelectQuality: (quality) => {
-        const wasLowEffects = graphicsSettings.effects === 'low';
+        const prevEffects = graphicsSettings.effects;
         applyGraphicsQuality(quality);
         settingsDrawer.syncGraphics(
             graphicsQuality,
@@ -2230,7 +2230,7 @@ const settingsDrawer = new SettingsDrawer({
         );
         persist();
         const cur = zoneManager.getCurrent();
-        if (cur && wasLowEffects !== (graphicsSettings.effects === 'low')) {
+        if (cur && prevEffects !== graphicsSettings.effects) {
             void zoneManager.loadZoneAsync(cur.id, {
                 x: wanderer.position.x,
                 z: wanderer.position.z,
@@ -2240,7 +2240,7 @@ const settingsDrawer = new SettingsDrawer({
         }
     },
     onChangeGraphicsSetting: (key, value) => {
-        const wasLowEffects = graphicsSettings.effects === 'low';
+        const prevEffects = graphicsSettings.effects;
         const nextSettings: GraphicsSettings = { ...graphicsSettings, [key]: value };
         applyGraphicsQuality('custom', true, nextSettings);
         settingsDrawer.syncGraphics(
@@ -2251,7 +2251,7 @@ const settingsDrawer = new SettingsDrawer({
         );
         persist();
         const cur = zoneManager.getCurrent();
-        if (cur && wasLowEffects !== (graphicsSettings.effects === 'low')) {
+        if (cur && prevEffects !== graphicsSettings.effects) {
             void zoneManager.loadZoneAsync(cur.id, {
                 x: wanderer.position.x,
                 z: wanderer.position.z,
@@ -8370,6 +8370,8 @@ const zoneManager: ZoneManager = new ZoneManager({
         isPlayerSitting: () => wanderer.sitting,
         batchStaticFoliage: () => !isEditorMode,
         isLowQuality: () => graphicsSettings.effects === 'low',
+        getEffectsQuality: () => activeGraphicsSettings.effects,
+        useSimpleFoliageMaterials: () => true,
         spawnRipple: (x, z, strength = 1.0) => water.spawnRipple(x, z, strength),
         canSkipStoneAt: (ox, oz) => {
             const currentZone = zoneManager.getCurrent();
@@ -9833,7 +9835,9 @@ const poolSlotScore = new Float64Array(MAX_WARM_LIGHTS);
 const poolFrustum = new THREE.Frustum();
 const poolProjScreenMat = new THREE.Matrix4();
 const poolSphere = new THREE.Sphere();
-let poolActiveSlots = 2;
+const poolNdc = new THREE.Vector3();
+let poolActiveCamera: THREE.Camera | null = null;
+let poolActiveSlots = 3;
 let poolPx = 0;
 let poolPz = 0;
 let poolFog = 0;
@@ -9853,9 +9857,28 @@ const considerDynamicLight: import('./zones/ZoneTypes').DynamicLightSink = (
     poolSphere.center.set(x, y, z);
     poolSphere.radius = effectiveDist + 4.5;
     if (!poolFrustum.intersectsSphere(poolSphere)) return;
+
+    // Smooth off-screen buffer fade: keep 100% full brightness on screen and just past the edge,
+    // then smoothly ease out across the off-screen buffer so lights never snap off abruptly!
+    let edgeFade = 1.0;
+    if (poolActiveCamera !== null) {
+        poolNdc.set(x, y, z).project(poolActiveCamera);
+        if (poolNdc.z > 1.08) return;
+        const edgeDist = Math.max(Math.abs(poolNdc.x) - 1.0, Math.abs(poolNdc.y) - 1.0, 0);
+        if (edgeDist >= 0.58) return;
+        if (edgeDist > 0.14) {
+            const t = (0.58 - edgeDist) / (0.58 - 0.14);
+            edgeFade = t * t * (3 - 2 * t);
+        }
+    }
+    const fadedIntensity = (fogBoost ? intensity * (1 + poolFog * 0.45) : intensity) * edgeFade;
+    if (fadedIntensity <= 0.01) return;
+
     const dx = x - poolPx;
     const dz = z - poolPz;
-    const score = dx * dx + dz * dz - priorityBias;
+    // Penalize lights already fading off-screen so on-screen lights always hold priority
+    const offscreenPenalty = edgeFade < 0.99 ? (1 - edgeFade) * 32 : 0;
+    const score = dx * dx + dz * dz - priorityBias + offscreenPenalty;
     for (let slot = 0; slot < poolActiveSlots; slot++) {
         if (score < poolSlotScore[slot]!) {
             for (let shift = poolActiveSlots - 1; shift > slot; shift--) {
@@ -9873,7 +9896,7 @@ const considerDynamicLight: import('./zones/ZoneTypes').DynamicLightSink = (
             poolSlotZ[slot] = z;
             poolSlotColor[slot] = color;
             poolSlotDist[slot] = effectiveDist;
-            poolSlotIntensity[slot] = fogBoost ? intensity * (1 + poolFog * 0.45) : intensity;
+            poolSlotIntensity[slot] = fadedIntensity;
             break;
         }
     }
@@ -9889,6 +9912,7 @@ function updateWarmLightPool(
     viewCamera.updateMatrixWorld();
     poolProjScreenMat.multiplyMatrices(viewCamera.projectionMatrix, viewCamera.matrixWorldInverse);
     poolFrustum.setFromProjectionMatrix(poolProjScreenMat);
+    poolActiveCamera = viewCamera;
 
     poolActiveSlots = getWarmLightSlots(activeGraphicsSettings.lights);
     poolPx = focusX;
@@ -9902,12 +9926,14 @@ function updateWarmLightPool(
             const s = sources[i]!;
             const intensity = s.getIntensity();
             if (intensity <= 0.01) continue;
-            considerDynamicLight(s.getX(), s.getY(), s.getZ(), s.color, s.distance, intensity, true, 0);
+            considerDynamicLight(s.getX(), s.getY(), s.getZ(), s.color, s.distance, intensity, true, 25);
         }
     }
 
     moonGuideWisp.emitDynamicLights(considerDynamicLight);
     kitsuneMaiden.emitDynamicLights(considerDynamicLight);
+    valleyMemoryApparition.emitDynamicLights(considerDynamicLight);
+    winterZoneOverlay.emitDynamicLights(considerDynamicLight);
     forestWispSystem.emitDynamicLights(considerDynamicLight);
     resourceSystem.emitDynamicLights(considerDynamicLight);
     CurrentMinnows.emitDynamicLights(considerDynamicLight);

@@ -269,7 +269,7 @@ export class MirrorLantern {
 
         this.coreMat.emissiveIntensity = 1.35 * shimmer * this.litFactor;
         this.auraMat.opacity = 0.28 * shimmer * this.litFactor;
-        this.groundGlowMat.opacity = 0.24 * shimmer * this.litFactor;
+        this.groundGlowMat.opacity = 0.34 * shimmer * this.litFactor;
 
         this.coreMesh.rotation.y = elapsedTime * 0.65 + this.phase;
         this.auraMesh.rotation.y = -elapsedTime * 0.35 + this.phase;

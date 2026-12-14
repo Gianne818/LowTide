@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { DynamicLightSink } from '../../zones/ZoneTypes';
 import { applyFogLightClearing } from './MistField';
 
 export type ValleyMemoryVariant =
@@ -108,6 +109,7 @@ export class ValleyMemoryApparition {
 
     private activeVariant: ValleyMemoryVariant | null = null;
     private playTime = -1;
+    private currentLightIntensity = 0;
 
     public constructor(options: ValleyMemoryApparitionOptions = {}) {
         const useOwnLight = options.useOwnLight ?? true;
@@ -1052,6 +1054,20 @@ export class ValleyMemoryApparition {
         action.play();
     }
 
+    public emitDynamicLights(sink: DynamicLightSink): void {
+        if (this.currentLightIntensity <= 0.01) return;
+        sink(
+            this.group.position.x,
+            this.group.position.y + 1.15,
+            this.group.position.z + 0.4,
+            0x62f2dd,
+            7.5,
+            this.currentLightIntensity,
+            false,
+            18,
+        );
+    }
+
     public update(dt: number, elapsed: number): void {
         if (this.activeVariant === null || this.playTime < 0) return;
 
@@ -1073,6 +1089,7 @@ export class ValleyMemoryApparition {
             this.sealMat.opacity = 0;
             this.wispMat.opacity = 0;
             if (this.light) this.light.intensity = 0;
+            this.currentLightIntensity = 0;
 
             this.dummy.scale.set(0, 0, 0);
             this.dummy.updateMatrix();
@@ -1108,8 +1125,10 @@ export class ValleyMemoryApparition {
         this.coreMat.opacity = env * 0.92;
         this.sealMat.opacity = env * 0.54 * shimmer;
         this.wispMat.opacity = env * 0.82;
+        const lightInt = env * 2.2 * shimmer;
+        this.currentLightIntensity = lightInt;
         if (this.light) {
-            this.light.intensity = env * 2.2 * shimmer;
+            this.light.intensity = lightInt;
         }
 
         // Counter-rotating ground spirit seals

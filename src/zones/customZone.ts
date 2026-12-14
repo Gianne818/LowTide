@@ -103,10 +103,8 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
             const terrainGeo = new THREE.PlaneGeometry(worldSize, worldSize, segs, segs);
             terrainGeo.rotateX(-Math.PI / 2);
 
-            const terrainMat = new THREE.MeshStandardMaterial({
+            const terrainMat = new THREE.MeshLambertMaterial({
                 color: data.theme === 'shallows' ? 0x5c7570 : 0xffffff,
-                roughness: 0.94,
-                metalness: 0.02,
             });
             const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
             terrainMesh.receiveShadow = true;
@@ -153,7 +151,11 @@ export function buildCustomZoneDefinition(data: CustomZoneData): ZoneDefinition 
                 { x: 0, z: 2.0, facing: 0 },
                 data,
                 paintTerrain,
-                { lowQuality: Boolean(ctx.isLowQuality?.()) },
+                {
+                    lowQuality: Boolean(ctx.isLowQuality?.()),
+                    effectsTier: ctx.getEffectsQuality?.() ?? (ctx.isLowQuality?.() ? 'low' : 'high'),
+                    useSimpleMaterials: true,
+                },
             );
             terrain.syncVertices();
             paintTerrain();

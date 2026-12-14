@@ -16,7 +16,7 @@ import {
     getSandPathFactor,
     WORLD_SIZE as TERRACE_WORLD_SIZE,
 } from '../zones/terraceMeadow/terrain';
-import type { WarmLightSource, ZoneInstance } from '../zones/ZoneTypes';
+import type { DynamicLightSink, WarmLightSource, ZoneInstance } from '../zones/ZoneTypes';
 
 const SNOWFLAKE_COUNT = 56;
 const SNOWFLAKE_COUNT_LOW = 24;
@@ -53,10 +53,10 @@ const NOISE_GLSL = /* glsl */ `
 `;
 
 /**
- * Creates a shadow-receiving, lit Three.js MeshStandardMaterial with a custom GLSL
- * vertex/fragment hook so seasonal deposits automatically receive real DirectionalLight,
+ * Creates a shadow-receiving, lit Three.js MeshLambertMaterial with a custom GLSL
+ * vertex/fragment hook so matte seasonal deposits receive real DirectionalLight,
  * HemisphereLight, PointLight (warm lanterns!), FogExp2, and cast shadows from trees,
- * pavilions, lanterns, and the Wanderer!
+ * pavilions, lanterns, and the Wanderer without paying unnecessary PBR GGX specular cost!
  */
 function createLitSeasonalMaterial(options: {
     cacheKey: string;
@@ -68,13 +68,11 @@ function createLitSeasonalMaterial(options: {
     fragmentNormal?: string;
     side?: THREE.Side;
     roughness?: number;
-}): THREE.MeshStandardMaterial {
-    const mat = new THREE.MeshStandardMaterial({
+}): THREE.MeshLambertMaterial {
+    const mat = new THREE.MeshLambertMaterial({
         color: 0xffffff,
         emissive: 0x26384d,
         emissiveIntensity: 0.14,
-        roughness: options.roughness ?? 0.92,
-        metalness: 0.0,
         transparent: true,
         depthWrite: false,
         side: options.side ?? THREE.FrontSide,
@@ -426,17 +424,17 @@ export class SeasonalZoneOverlay {
     private readonly uNormalRelief = { value: 1.0 };
     private readonly uClearMap: { value: THREE.DataTexture };
 
-    private readonly litMaterials: THREE.MeshStandardMaterial[] = [];
-    private readonly terrainMat: THREE.MeshStandardMaterial;
-    private readonly softFoliageMat: THREE.MeshStandardMaterial;
-    private readonly gableRoofMat: THREE.MeshStandardMaterial;
-    private readonly farmhouseRoofMat: THREE.MeshStandardMaterial;
-    private readonly pavilionRoofMat: THREE.MeshStandardMaterial;
-    private readonly plinthMat: THREE.MeshStandardMaterial;
-    private readonly pierMat: THREE.MeshStandardMaterial;
-    private readonly boulderMat: THREE.MeshStandardMaterial;
-    private readonly steppingStoneMat: THREE.MeshStandardMaterial;
-    private readonly solidCapMat: THREE.MeshStandardMaterial;
+    private readonly litMaterials: THREE.MeshLambertMaterial[] = [];
+    private readonly terrainMat: THREE.MeshLambertMaterial;
+    private readonly softFoliageMat: THREE.MeshLambertMaterial;
+    private readonly gableRoofMat: THREE.MeshLambertMaterial;
+    private readonly farmhouseRoofMat: THREE.MeshLambertMaterial;
+    private readonly pavilionRoofMat: THREE.MeshLambertMaterial;
+    private readonly plinthMat: THREE.MeshLambertMaterial;
+    private readonly pierMat: THREE.MeshLambertMaterial;
+    private readonly boulderMat: THREE.MeshLambertMaterial;
+    private readonly steppingStoneMat: THREE.MeshLambertMaterial;
+    private readonly solidCapMat: THREE.MeshLambertMaterial;
 
     private readonly benchSnowGeo: THREE.BufferGeometry;
     private readonly toriiBarGeo: THREE.BufferGeometry;
@@ -462,7 +460,12 @@ export class SeasonalZoneOverlay {
     private readonly particleSpeed = new Float32Array(SNOWFLAKE_COUNT);
     private readonly particlePhase = new Float32Array(SNOWFLAKE_COUNT);
 
-    private readonly warmLight: THREE.PointLight;
+    // Pooled warm light data (emitted into main.ts warmLightPool — zero extra permanent PointLight in scene!)
+    private warmLightX = 0;
+    private warmLightY = 2.8;
+    private warmLightZ = 0;
+    private warmLightColorHex = 0xffca7a;
+    private warmLightIntensity = 0;
     private nightSpectacle: ChristmasSpectacle | null = null;
 
     private readonly scratchObj = new THREE.Object3D();
@@ -730,7 +733,7 @@ export class SeasonalZoneOverlay {
             waveScale: number;
             waveAmp: number;
             patchThreshold: number;
-        }): THREE.MeshStandardMaterial =>
+        }): THREE.MeshLambertMaterial =>
             createLitSeasonalMaterial({
                 cacheKey: 'lt_season_unified_v1',
                 uniforms: {
@@ -870,13 +873,11 @@ export class SeasonalZoneOverlay {
             patchThreshold: 0.0,
         });
 
-        // 6. Batched sculpted 3D caps (bench pillows, lantern hats, oak caps, torii bars — real PBR lighting & shadows!)
-        this.solidCapMat = new THREE.MeshStandardMaterial({
+        // 6. Batched sculpted 3D caps (bench pillows, lantern hats, torii bars — matte Lambert lighting & shadows!)
+        this.solidCapMat = new THREE.MeshLambertMaterial({
             color: 0xf4f7fa,
             emissive: 0x26384d,
             emissiveIntensity: 0.14,
-            roughness: 0.9,
-            metalness: 0.0,
             transparent: true,
             opacity: 0,
             side: THREE.DoubleSide,
@@ -959,11 +960,7 @@ export class SeasonalZoneOverlay {
         this.ownedGeos.push(particleGeo);
         this.ownedMats.push(this.particleMat);
 
-        // Permanent PointLight (always visible = true, intensity = 0 on low quality)
-        this.warmLight = new THREE.PointLight(this.preset.fairyLights.warmLightHex, 0, 12, 1.8);
-        this.warmLight.position.set(0, 2.8, 0);
-        this.root.add(this.warmLight);
-
+        this.warmLightColorHex = this.preset.fairyLights.warmLightHex;
         this.scene.add(this.root);
     }
 
@@ -972,12 +969,26 @@ export class SeasonalZoneOverlay {
         this.lowQuality = low;
         this.uNormalRelief.value = low ? 0.0 : 1.0;
         if (low) {
-            this.warmLight.intensity = 0;
+            this.warmLightIntensity = 0;
             for (let i = SNOWFLAKE_COUNT_LOW; i < SNOWFLAKE_COUNT; i++) {
                 this.particleMesh.setMatrixAt(i, this.zeroMatrix);
             }
             this.particleMesh.instanceMatrix.needsUpdate = true;
         }
+    }
+
+    public emitDynamicLights(sink: DynamicLightSink): void {
+        if (this.warmLightIntensity <= 0.01) return;
+        sink(
+            this.warmLightX,
+            this.warmLightY,
+            this.warmLightZ,
+            this.warmLightColorHex,
+            12,
+            this.warmLightIntensity,
+            false,
+            0,
+        );
     }
 
     private applyPresetColors(preset: SeasonalOverlayPreset): void {
@@ -991,7 +1002,7 @@ export class SeasonalZoneOverlay {
         this.scratchGoldA.setHex(preset.fairyLights.colorAHex);
         this.scratchGoldB.setHex(preset.fairyLights.colorBHex);
         this.fairyLightMat.color.setHex(preset.fairyLights.colorAHex);
-        this.warmLight.color.setHex(preset.fairyLights.warmLightHex);
+        this.warmLightColorHex = preset.fairyLights.warmLightHex;
     }
 
     private resetInstancedMesh(mesh: THREE.InstancedMesh, count: number): void {
@@ -1155,11 +1166,15 @@ export class SeasonalZoneOverlay {
 
         if (pavilionAnchors.length > 0) {
             const p = pavilionAnchors[0]!;
-            this.warmLight.position.set(p.x, p.y + 2.4, p.z);
+            this.warmLightX = p.x;
+            this.warmLightY = p.y + 2.4;
+            this.warmLightZ = p.z;
         } else {
             const s = zone.spawnPoint;
             const sy = zone.navigation.getTerrainHeight(s.x, s.z);
-            this.warmLight.position.set(s.x, sy + 2.8, s.z);
+            this.warmLightX = s.x;
+            this.warmLightY = sy + 2.8;
+            this.warmLightZ = s.z;
         }
 
         // When loading during a zone transition or loading screen, snap all seasonal visuals to full
@@ -1170,7 +1185,7 @@ export class SeasonalZoneOverlay {
             this.icicleMat.opacity = this.preset.surfaces.pavilionIcicles ? 0.68 : 0;
             this.fairyLightMat.opacity = this.preset.fairyLights.enabled ? 0.95 : 0;
             this.particleMat.opacity = this.preset.particles.opacity;
-            this.warmLight.intensity = this.lowQuality ? 0 : this.lightIntensityTarget;
+            this.warmLightIntensity = this.lowQuality ? 0 : this.lightIntensityTarget;
             setGrassSeasonalTint(
                 this.skipGroundDeposit ? 0 : this.preset.ground.grassTintAmount,
                 this.preset.ground.grassTintHex,
@@ -1389,9 +1404,9 @@ export class SeasonalZoneOverlay {
         suppressSpectacle = false,
     ): void {
         if (!this.active) {
-            if (this.warmLight.intensity > 0.005) {
-                this.warmLight.intensity = THREE.MathUtils.lerp(this.warmLight.intensity, 0, Math.min(1, dt * 4));
-                if (this.warmLight.intensity <= 0.005) this.warmLight.intensity = 0;
+            if (this.warmLightIntensity > 0.005) {
+                this.warmLightIntensity = THREE.MathUtils.lerp(this.warmLightIntensity, 0, Math.min(1, dt * 4));
+                if (this.warmLightIntensity <= 0.005) this.warmLightIntensity = 0;
             }
             return;
         }
@@ -1446,11 +1461,11 @@ export class SeasonalZoneOverlay {
         }
 
         if (this.lowQuality) {
-            this.warmLight.intensity = 0;
+            this.warmLightIntensity = 0;
         } else {
             const pulse = 0.92 + 0.08 * Math.sin(elapsedTime * 2.1);
-            this.warmLight.intensity = THREE.MathUtils.lerp(
-                this.warmLight.intensity,
+            this.warmLightIntensity = THREE.MathUtils.lerp(
+                this.warmLightIntensity,
                 this.lightIntensityTarget * pulse * vis,
                 Math.min(1, dt * 3.5),
             );
@@ -1530,7 +1545,7 @@ export class SeasonalZoneOverlay {
         this.resetInstancedMesh(this.particleMesh, SNOWFLAKE_COUNT);
         this.fairyLightCount = 0;
         this.lightIntensityTarget = 0;
-        this.warmLight.intensity = 0;
+        this.warmLightIntensity = 0;
         this.fadeBlend = 0;
         this.lastAppliedFadeVis = -1;
         this.lastAppliedEmissiveHex = -1;

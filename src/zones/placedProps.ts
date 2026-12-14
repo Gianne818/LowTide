@@ -408,7 +408,11 @@ export function createTerrainHooks(
     defaultSpawn: SpawnPoint,
     data: PlacedZoneJson,
     repaint?: () => void,
-    terrainOptions?: { readonly lowQuality?: boolean },
+    terrainOptions?: {
+        readonly lowQuality?: boolean;
+        readonly effectsTier?: 'low' | 'medium' | 'high';
+        readonly useSimpleMaterials?: boolean;
+    },
 ): ZoneTerrainHooks & {
     getHeight(x: number, z: number): number;
     sampleSurfacePaint(x: number, z: number): number;
@@ -541,7 +545,9 @@ export function createTerrainHooks(
         geo.computeVertexNormals();
     };
 
-    const lowQuality = Boolean(terrainOptions?.lowQuality);
+    const effectsTier = terrainOptions?.effectsTier ?? (terrainOptions?.lowQuality ? 'low' : 'high');
+    const lowQuality = effectsTier === 'low';
+    const useSimpleMaterials = terrainOptions?.useSimpleMaterials ?? true;
     let paintedGrass: GrassField | null = null;
     const syncGrass = (): void => {
         if (paintedGrass) {
@@ -552,7 +558,7 @@ export function createTerrainHooks(
         const samples: { x: number; y: number; z: number }[] = [];
         const n = TERRAIN_GRID_N;
         const step = worldSize / (n - 1);
-        const densityScale = lowQuality ? 2.2 : 5;
+        const densityScale = effectsTier === 'low' ? 2.4 : effectsTier === 'medium' ? 3.6 : 5;
         for (let iz = 0; iz < n; iz++) {
             const baseZ = (iz / (n - 1) - 0.5) * worldSize;
             for (let ix = 0; ix < n; ix++) {
@@ -571,12 +577,12 @@ export function createTerrainHooks(
             }
         }
         if (samples.length === 0) return;
-        const flowerDivisor = lowQuality ? 22 : 18;
-        const flowerCap = lowQuality ? 40 : 80;
+        const flowerDivisor = effectsTier === 'low' ? 22 : effectsTier === 'medium' ? 20 : 18;
+        const flowerCap = effectsTier === 'low' ? 45 : effectsTier === 'medium' ? 65 : 80;
         paintedGrass = new GrassField({
             samples,
             flowerCount: Math.min(flowerCap, Math.floor(samples.length / flowerDivisor)),
-            lowQuality,
+            lowQuality: useSimpleMaterials,
         });
         root.add(paintedGrass.group);
     };
@@ -3600,7 +3606,9 @@ export function mountPlacedProps(
     }
 
     const batchFoliage = Boolean(ctx?.batchStaticFoliage?.());
-    const lowQuality = Boolean(ctx?.isLowQuality?.());
+    const effectsTier = ctx?.getEffectsQuality?.() ?? (ctx?.isLowQuality?.() ? 'low' : 'high');
+    const lowQuality = effectsTier === 'low';
+    const simpleFoliageMat = true;
     const batchedGrassSamples: GrassSample[] = [];
     const batchedFlowerSamples: FlowerSample[] = [];
     const foliageDummy = new THREE.Object3D();
@@ -3647,8 +3655,28 @@ export function mountPlacedProps(
         const spec = props[i]!;
         if (batchFoliage && (spec.type === 'grass' || spec.type === 'flowerPatch')) {
             const isFlower = spec.type === 'flowerPatch';
-            const bladeCount = isFlower ? (lowQuality ? 18 : 42) : (lowQuality ? 16 : 36);
-            const flCount = isFlower ? (lowQuality ? 10 : 24) : (lowQuality ? 2 : 4);
+            const bladeCount = isFlower
+                ? effectsTier === 'low'
+                    ? 20
+                    : effectsTier === 'medium'
+                      ? 30
+                      : 42
+                : effectsTier === 'low'
+                  ? 18
+                  : effectsTier === 'medium'
+                    ? 26
+                    : 36;
+            const flCount = isFlower
+                ? effectsTier === 'low'
+                    ? 10
+                    : effectsTier === 'medium'
+                      ? 16
+                      : 24
+                : effectsTier === 'low'
+                  ? 2
+                  : effectsTier === 'medium'
+                    ? 3
+                    : 4;
             const flColors = isFlower
                 ? (FLOWER_PALETTES[spec.variant ?? 'Meadow'] ?? FLOWER_PALETTES.Meadow!)
                 : [0xf7f2e4, 0xf2c6cc, 0xc7d9ee, 0xf4e095];
@@ -3735,17 +3763,17 @@ export function mountPlacedProps(
     };
 
     if (cedarBarkParts.length > 0) {
-        const cedarMats = getSharedCedarMats(lowQuality);
+        const cedarMats = getSharedCedarMats(simpleFoliageMat);
         addBatchedMesh(cedarBarkParts, cedarMats.trunkMat);
         addBatchedMesh(cedarCrownParts, cedarMats.foliageMat, true, 'cedar');
     }
     if (mapleBarkParts.length > 0) {
-        const mapleMats = getSharedMapleMats(lowQuality);
+        const mapleMats = getSharedMapleMats(simpleFoliageMat);
         addBatchedMesh(mapleBarkParts, mapleMats.barkMat);
         addBatchedMesh(mapleLeafParts, mapleMats.leafMat, true, 'crownCap');
     }
     if (oakBarkParts.length > 0) {
-        const oakAssets = getSharedOakAssets(lowQuality);
+        const oakAssets = getSharedOakAssets(simpleFoliageMat);
         addBatchedMesh(oakBarkParts, oakAssets.barkMat);
         const oakCoreMesh = addBatchedMesh(oakCoreParts, oakAssets.coreMat, true, false);
         if (oakCoreMesh) {
@@ -3793,7 +3821,7 @@ export function mountPlacedProps(
             ? new GrassField({
                 samples: batchedGrassSamples,
                 flowerSamples: batchedFlowerSamples,
-                lowQuality,
+                lowQuality: simpleFoliageMat,
             })
             : null;
     if (batchedFoliage) {
