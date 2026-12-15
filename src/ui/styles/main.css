@@ -3372,3 +3372,33 @@ body.lt-low-fx .glass-pill:hover {
 body.lt-low-fx .entry-cta-primary {
     background: linear-gradient(160deg, rgba(24, 42, 46, 0.92) 0%, rgba(14, 26, 30, 0.96) 100%);
 }
+
+/* Fullscreen theater mode for Scrying Crystal viewer */
+#scrying-modal.scrying-fullscreen {
+    inset: 0;
+    top: 0;
+    left: 0;
+    transform: none !important;
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+#scrying-modal.scrying-fullscreen .scrying-stage-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    aspect-ratio: auto;
+    margin-bottom: 0;
+}
+
+#scrying-modal.scrying-fullscreen #scrying-yt-form,
+#scrying-modal.scrying-fullscreen #scrying-friends-section,
+#scrying-modal.scrying-fullscreen > div:last-child {
+    display: none !important;
+}

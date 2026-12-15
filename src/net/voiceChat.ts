@@ -109,6 +109,7 @@ interface VoicePeer {
     state: 'connecting' | 'connected' | 'failed';
     source: MediaStreamAudioSourceNode | null;
     analyser: AnalyserNode | null;
+    gainNode: GainNode | null;
 }
 
 interface EarlyOfferEntry {
@@ -146,9 +147,19 @@ export class VoiceChatManager {
 
     public setOutputVolume(volume01: number): void {
         this.outputVolume = Math.max(0, Math.min(1, volume01));
+        const now = this.audioCtx?.currentTime ?? 0;
         for (const peer of this.peers.values()) {
-            peer.audioEl.volume = this.outputVolume;
+            if (peer.gainNode && this.audioCtx) {
+                peer.gainNode.gain.setTargetAtTime(this.outputVolume, now, 0.02);
+            } else {
+                peer.audioEl.volume = this.outputVolume;
+                peer.audioEl.muted = this.outputVolume <= 0.001;
+            }
         }
+    }
+
+    public hasActiveSpeaker(): boolean {
+        return this.speakingIds.size > 0;
     }
 
     public isInVoiceRoom(): boolean {
@@ -576,13 +587,23 @@ export class VoiceChatManager {
         try {
             peer.source?.disconnect();
             peer.analyser?.disconnect();
+            peer.gainNode?.disconnect();
             peer.source = this.audioCtx.createMediaStreamSource(stream);
             peer.analyser = this.audioCtx.createAnalyser();
             peer.analyser.fftSize = 256;
+            peer.gainNode = this.audioCtx.createGain();
+            peer.gainNode.gain.value = this.outputVolume;
             peer.source.connect(peer.analyser);
+            peer.source.connect(peer.gainNode);
+            peer.gainNode.connect(this.audioCtx.destination);
+            // Mute <audio> element once Web Audio GainNode owns output (enables 0..100% volume on iOS Safari)
+            peer.audioEl.muted = true;
         } catch {
             peer.source = null;
             peer.analyser = null;
+            peer.gainNode = null;
+            peer.audioEl.muted = this.outputVolume <= 0.001;
+            peer.audioEl.volume = this.outputVolume;
         }
     }
 
@@ -741,6 +762,7 @@ export class VoiceChatManager {
             state: 'connecting',
             source: null,
             analyser: null,
+            gainNode: null,
         };
 
         const tryPlayRemote = (): void => {
@@ -853,6 +875,7 @@ export class VoiceChatManager {
         try {
             existing.source?.disconnect();
             existing.analyser?.disconnect();
+            existing.gainNode?.disconnect();
         } catch {
             // Ignore
         }

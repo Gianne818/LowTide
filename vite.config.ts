@@ -389,8 +389,27 @@ function sceneEditorSavePlugin(): Plugin {
     };
 }
 
+const BUILD_ID = String(Date.now());
+
+function buildVersionPlugin(): Plugin {
+    return {
+        name: 'lowtide-build-version',
+        apply: 'build',
+        generateBundle() {
+            this.emitFile({
+                type: 'asset',
+                fileName: 'version.json',
+                source: JSON.stringify({ v: BUILD_ID }) + '\n',
+            });
+        },
+    };
+}
+
 export default defineConfig({
-    plugins: [tailwindcss(), customZoneManifestPlugin(), sceneEditorSavePlugin()],
+    define: {
+        __LOWTIDE_BUILD_ID__: JSON.stringify(BUILD_ID),
+    },
+    plugins: [tailwindcss(), customZoneManifestPlugin(), sceneEditorSavePlugin(), buildVersionPlugin()],
     build: {
         rollupOptions: {
             output: {

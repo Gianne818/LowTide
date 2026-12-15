@@ -9,6 +9,7 @@ export interface SoundscapeMix {
     nature: number;
     sfx: number;
     scryVideo: number;
+    scryDuck: number;
     voiceChat: number;
 }
 
@@ -20,6 +21,7 @@ export const DEFAULT_SOUNDSCAPE_MIX: Readonly<SoundscapeMix> = {
     nature: 0.65,
     sfx: 0.75,
     scryVideo: 0.85,
+    scryDuck: 0.65,
     voiceChat: 1.0,
 };
 

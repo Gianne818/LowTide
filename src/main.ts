@@ -189,7 +189,9 @@ import type { VoiceChatManager, VoiceSignal } from './net/voiceChat';
 import type { ScreenShareManager, ScreenSignal } from './net/screenShare';
 import type { YouTubeSignal, YouTubeWatchManager } from './net/youtubeWatch';
 
-function isVoiceSignal(signal: unknown): signal is VoiceSignal {
+declare const __LOWTIDE_BUILD_ID__: string;
+
+const isVoiceSignal = (signal: unknown): signal is VoiceSignal => {
     if (!signal || typeof signal !== 'object') return false;
     const rec = signal as Record<string, unknown>;
     if (rec.channel !== undefined && rec.channel !== 'voice') return false;
@@ -1751,13 +1753,92 @@ const invalidateScryWrapRect = (): void => {
     scryWrapRectDirty = true;
 };
 
+const btnScryingExpand = document.getElementById('btn-scrying-expand');
+const btnScryFullscreenHud = document.getElementById('btn-scry-fullscreen');
+const btnUpdateReadyHud = document.getElementById('btn-update-ready');
+let scryFullscreenBtnVisible = false;
+
+const setScryingFullscreen = (fs: boolean): void => {
+    if (!elScryingModal) return;
+    elScryingModal.classList.toggle('scrying-fullscreen', fs);
+    invalidateScryWrapRect();
+};
+
 const isScryingOpen = (): boolean => elScryingModal?.classList.contains('panel-visible') ?? false;
 const setScryingOpen = (open: boolean): void => {
     if (!elScryingModal) return;
+    if (!open) elScryingModal.classList.remove('scrying-fullscreen');
     elScryingModal.classList.toggle('panel-visible', open);
     elScryingModal.classList.toggle('panel-hidden', !open);
     invalidateScryWrapRect();
 };
+
+btnScryingExpand?.addEventListener('click', () => {
+    if (!elScryingModal) return;
+    setScryingFullscreen(!elScryingModal.classList.contains('scrying-fullscreen'));
+});
+
+const getActiveScryTargetOwnerId = (): string | null => {
+    if (screenShare?.isActive()) {
+        return getLocalScryOwnerKey();
+    }
+    const sessions = youtubeWatch?.getAllSessions() ?? [];
+    if (sessions.length === 0) return null;
+    let bestOwner: string | null = null;
+    let bestDist = Infinity;
+    for (const s of sessions) {
+        const d = _scrySessionDists.get(s.ownerId);
+        if (d !== undefined && d < bestDist) {
+            bestDist = d;
+            bestOwner = s.ownerId;
+        }
+    }
+    return bestOwner ?? sessions[0]!.ownerId;
+};
+
+const syncScryFullscreenHudButton = (): void => {
+    if (!btnScryFullscreenHud) return;
+    const hasVideo = getActiveScryTargetOwnerId() !== null && !entryPortal.isOpen();
+    if (hasVideo === scryFullscreenBtnVisible) return;
+    scryFullscreenBtnVisible = hasVideo;
+    btnScryFullscreenHud.classList.toggle('hidden', !hasVideo);
+    btnScryFullscreenHud.classList.toggle('inline-flex', hasVideo);
+};
+
+btnScryFullscreenHud?.addEventListener('click', () => {
+    const ownerId = getActiveScryTargetOwnerId();
+    if (!ownerId) return;
+    openScryingModal(ownerId, true);
+});
+
+btnUpdateReadyHud?.addEventListener('click', () => {
+    window.location.reload();
+});
+
+if (!import.meta.env.DEV && typeof __LOWTIDE_BUILD_ID__ === 'string' && __LOWTIDE_BUILD_ID__) {
+    let lastVersionCheckMs = 0;
+    let updateDetected = false;
+    const checkBuildUpdate = (): void => {
+        if (updateDetected || document.hidden) return;
+        const now = Date.now();
+        if (now - lastVersionCheckMs < 60_000) return;
+        lastVersionCheckMs = now;
+        void fetch(`/version.json?t=${now}`, { cache: 'no-store' })
+            .then((r) => (r.ok ? (r.json() as Promise<{ v?: string }>) : null))
+            .then((data) => {
+                if (data?.v && data.v !== __LOWTIDE_BUILD_ID__) {
+                    updateDetected = true;
+                    btnUpdateReadyHud?.classList.remove('hidden');
+                    btnUpdateReadyHud?.classList.add('inline-flex');
+                }
+            })
+            .catch(() => {});
+    };
+    window.setInterval(checkBuildUpdate, 5 * 60_000);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkBuildUpdate();
+    });
+}
 document.getElementById('btn-close-scrying')?.addEventListener('click', () => {
     const playingYt = Boolean(youtubeWatch?.isActive() && !screenShare?.isActive());
     closeAllDrawers();
@@ -5651,10 +5732,20 @@ function updateSeatedScryOcclusion(cam: THREE.Camera, dt: number): void {
     }
 }
 
-function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
+let scryDuckGain = 1;
+
+function updateScryingYoutubeOverlay(cam: THREE.Camera, dt = 0.016): void {
+    syncScryFullscreenHudButton();
     if (!youtubeWatch) return;
     const sessions = youtubeWatch.getAllSessions();
     if (sessions.length === 0) return;
+
+    const someoneSpeaking = voiceChat?.hasActiveSpeaker() ?? false;
+    const targetDuck = someoneSpeaking ? Math.max(0, 1 - mix.scryDuck) : 1;
+    const duckSpeed = targetDuck < scryDuckGain ? 9 : 2.2;
+    scryDuckGain = THREE.MathUtils.lerp(scryDuckGain, targetDuck, Math.min(1, dt * duckSpeed));
+    if (targetDuck <= 0.005 && scryDuckGain < 0.02) scryDuckGain = 0;
+    else if (targetDuck >= 0.995 && scryDuckGain > 0.985) scryDuckGain = 1;
 
     const modalOpen = isScryingOpen();
     const localKey = getLocalScryOwnerKey();
@@ -5739,7 +5830,7 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
                 volume01 = 0.0;
             }
         }
-        youtubeWatch.setSessionVolume(session.ownerId, volume01 * mix.scryVideo);
+        youtubeWatch.setSessionVolume(session.ownerId, volume01 * mix.scryVideo * scryDuckGain);
 
         // 2. Position stage either docked in modal or projected onto this owner's 3D Scrying Glass
         if (isModalTarget && modalRect && modalRect.width > 4 && modalRect.height > 4) {
@@ -6716,11 +6807,12 @@ function syncSceneScryPropsForZone(zone: ZoneInstance | null | undefined): void 
     }
 }
 
-function openScryingModal(targetOwnerId?: string): void {
+function openScryingModal(targetOwnerId?: string, startFullscreen = false): void {
     activeScryingTargetOwnerId = targetOwnerId ?? getLocalScryOwnerKey();
     audio.init();
     audio.playWindChime(0.24, 2);
     closeAllDrawers();
+    setScryingFullscreen(startFullscreen);
     syncScryingModal();
     setScryingOpen(true);
     syncInterfaceChrome();
@@ -11145,7 +11237,7 @@ function animate(now: number): void {
     );
     updateSeatedScryOcclusion(activeCamera, dt);
     renderer.render(scene, activeCamera);
-    updateScryingYoutubeOverlay(activeCamera);
+    updateScryingYoutubeOverlay(activeCamera, dt);
     perfOverlay?.update(dt, now, renderer, scene, activeQuality);
 
     if (!initialRenderDone) {

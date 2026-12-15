@@ -150,6 +150,7 @@ export class SettingsDrawer {
         this.bindMixSlider('nature', 'mix-nature', 'mix-nature-v', callbacks.onChangeMix);
         this.bindMixSlider('sfx', 'mix-sfx', 'mix-sfx-v', callbacks.onChangeMix);
         this.bindMixSlider('scryVideo', 'mix-scry-video', 'mix-scry-video-v', callbacks.onChangeMix);
+        this.bindMixSlider('scryDuck', 'mix-scry-duck', 'mix-scry-duck-v', callbacks.onChangeMix);
         this.bindMixSlider('voiceChat', 'mix-voice-chat', 'mix-voice-chat-v', callbacks.onChangeMix);
 
         this.btnAccountAction?.addEventListener('click', () => {
@@ -201,6 +202,7 @@ export class SettingsDrawer {
             nature: 'mix-nature',
             sfx: 'mix-sfx',
             scryVideo: 'mix-scry-video',
+            scryDuck: 'mix-scry-duck',
             voiceChat: 'mix-voice-chat',
         };
         (Object.keys(mix) as (keyof SoundscapeMix)[]).forEach((k) => {
