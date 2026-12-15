@@ -1755,8 +1755,13 @@ const invalidateScryWrapRect = (): void => {
 
 const btnScryingExpand = document.getElementById('btn-scrying-expand');
 const btnScryFullscreenHud = document.getElementById('btn-scry-fullscreen');
+const btnScryBenchExpandHud = document.getElementById('btn-scry-bench-expand');
+const elScryBenchExpandLabel = document.getElementById('scry-bench-expand-label');
 const btnUpdateReadyHud = document.getElementById('btn-update-ready');
 let scryFullscreenBtnVisible = false;
+let scryBenchExpandBtnVisible = false;
+let scryBenchExpanded = false;
+const SCRY_BENCH_EXPAND_DIST = 9.0;
 
 const setScryingFullscreen = (fs: boolean): void => {
     if (!elScryingModal) return;
@@ -1796,14 +1801,55 @@ const getActiveScryTargetOwnerId = (): string | null => {
     return bestOwner ?? sessions[0]!.ownerId;
 };
 
-const syncScryFullscreenHudButton = (): void => {
-    if (!btnScryFullscreenHud) return;
-    const hasVideo = getActiveScryTargetOwnerId() !== null && !entryPortal.isOpen();
-    if (hasVideo === scryFullscreenBtnVisible) return;
-    scryFullscreenBtnVisible = hasVideo;
-    btnScryFullscreenHud.classList.toggle('hidden', !hasVideo);
-    btnScryFullscreenHud.classList.toggle('inline-flex', hasVideo);
+const getSeatedNearbyScryOwnerId = (): string | null => {
+    if (!wanderer.sitting || entryPortal.isOpen()) return null;
+    const sessions = youtubeWatch?.getAllSessions() ?? [];
+    if (sessions.length === 0) return null;
+    let bestOwner: string | null = null;
+    let bestDist = SCRY_BENCH_EXPAND_DIST;
+    for (const s of sessions) {
+        const d = _scrySessionDists.get(s.ownerId);
+        if (d !== undefined && d <= bestDist) {
+            bestDist = d;
+            bestOwner = s.ownerId;
+        }
+    }
+    return bestOwner;
 };
+
+const syncScryFullscreenHudButton = (): void => {
+    if (btnScryFullscreenHud) {
+        const hasVideo = getActiveScryTargetOwnerId() !== null && !entryPortal.isOpen();
+        if (hasVideo !== scryFullscreenBtnVisible) {
+            scryFullscreenBtnVisible = hasVideo;
+            btnScryFullscreenHud.classList.toggle('hidden', !hasVideo);
+            btnScryFullscreenHud.classList.toggle('inline-flex', hasVideo);
+        }
+    }
+    if (btnScryBenchExpandHud) {
+        const seatedOwner = getSeatedNearbyScryOwnerId();
+        const showBenchExpand = seatedOwner !== null;
+        if (!showBenchExpand && scryBenchExpanded) {
+            scryBenchExpanded = false;
+            btnScryBenchExpandHud.setAttribute('aria-pressed', 'false');
+            if (elScryBenchExpandLabel) elScryBenchExpandLabel.textContent = 'Expand View';
+        }
+        if (showBenchExpand !== scryBenchExpandBtnVisible) {
+            scryBenchExpandBtnVisible = showBenchExpand;
+            btnScryBenchExpandHud.classList.toggle('hidden', !showBenchExpand);
+            btnScryBenchExpandHud.classList.toggle('inline-flex', showBenchExpand);
+        }
+    }
+};
+
+btnScryBenchExpandHud?.addEventListener('click', () => {
+    if (!getSeatedNearbyScryOwnerId()) return;
+    scryBenchExpanded = !scryBenchExpanded;
+    btnScryBenchExpandHud.setAttribute('aria-pressed', String(scryBenchExpanded));
+    if (elScryBenchExpandLabel) {
+        elScryBenchExpandLabel.textContent = scryBenchExpanded ? 'Shrink View' : 'Expand View';
+    }
+});
 
 btnScryFullscreenHud?.addEventListener('click', () => {
     const ownerId = getActiveScryTargetOwnerId();
@@ -5832,7 +5878,7 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera, dt = 0.016): void {
         }
         youtubeWatch.setSessionVolume(session.ownerId, volume01 * mix.scryVideo * scryDuckGain);
 
-        // 2. Position stage either docked in modal or projected onto this owner's 3D Scrying Glass
+        // 2. Position stage: docked in modal, expanded seated viewport, or projected onto 3D Scrying Glass
         if (isModalTarget && modalRect && modalRect.width > 4 && modalRect.height > 4) {
             applyScryStageStyle(
                 stageEl,
@@ -5843,6 +5889,27 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera, dt = 0.016): void {
                 'auto',
                 '1',
                 '11px',
+            );
+            continue;
+        }
+
+        const seatedExpandOwner = scryBenchExpanded && !blockingModal ? getSeatedNearbyScryOwnerId() : null;
+        if (seatedExpandOwner !== null && session.ownerId === seatedExpandOwner) {
+            const maxW = vw < 640 ? Math.min(vw * 0.9, 520) : Math.min(vw * 0.68, 720);
+            const maxH = vh * 0.52;
+            const w = Math.round(Math.min(maxW, (maxH * 16) / 9));
+            const h = Math.round((w * 9) / 16);
+            const left = Math.round((vw - w) * 0.5);
+            const top = Math.round(Math.max(54, vh * 0.09));
+            applyScryStageStyle(
+                stageEl,
+                `${w}px`,
+                `${h}px`,
+                `translate3d(${left}px, ${top}px, 0)`,
+                '18',
+                'auto',
+                '1',
+                '14px',
             );
             continue;
         }
