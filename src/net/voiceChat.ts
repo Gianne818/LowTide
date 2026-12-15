@@ -94,7 +94,14 @@ function normalizeRemoteIceServers(raw: readonly RTCIceServer[]): {
     };
 }
 
-const SPEAKING_RMS_THRESHOLD = 0.035;
+export type VoiceSensitivity = 'low' | 'medium' | 'high';
+
+const VOICE_SENSITIVITY_RMS: Record<VoiceSensitivity, number> = {
+    low: 0.024,
+    medium: 0.012,
+    high: 0.007,
+};
+const SPEAKING_HOLD_MS = 700;
 const MAX_EARLY_ICE = 48;
 const EARLY_SIGNAL_TTL_MS = 10_000;
 const TURN_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -125,6 +132,7 @@ export class VoiceChatManager {
     private localAnalyser: AnalyserNode | null = null;
     private muted = false;
     private outputVolume = 1;
+    private sensitivity: VoiceSensitivity = 'medium';
     private voiceRoomId: string | null = null;
     private selfUserId: string | null = null;
     private readonly roomMembers = new Map<string, string>();
@@ -132,6 +140,7 @@ export class VoiceChatManager {
     private readonly earlyIce = new Map<string, RTCIceCandidateInit[]>();
     private readonly earlyOffers = new Map<string, EarlyOfferEntry>();
     private readonly speakingIds = new Set<string>();
+    private readonly lastSpokeAt = new Map<string, number>();
     private meterTimer: number | null = null;
     private meterBuf: Uint8Array<ArrayBuffer> | null = null;
     private cachedRtcConfig: RTCConfiguration = { iceServers: buildBaseIceServers() };
@@ -156,6 +165,10 @@ export class VoiceChatManager {
                 peer.audioEl.muted = this.outputVolume <= 0.001;
             }
         }
+    }
+
+    public setSensitivity(level: VoiceSensitivity): void {
+        this.sensitivity = level;
     }
 
     public hasActiveSpeaker(): boolean {
@@ -611,11 +624,15 @@ export class VoiceChatManager {
         if (this.meterTimer !== null) return;
         this.meterTimer = window.setInterval(() => {
             if (!this.voiceRoomId) return;
+            const now = performance.now();
             let changed = false;
 
             if (this.selfUserId) {
-                const speakingNow =
+                const rawSpeaking =
                     !this.muted && this.localAnalyser ? this.isAnalyserSpeaking(this.localAnalyser) : false;
+                if (rawSpeaking) this.lastSpokeAt.set(this.selfUserId, now);
+                const last = this.lastSpokeAt.get(this.selfUserId) ?? -Infinity;
+                const speakingNow = !this.muted && (rawSpeaking || now - last < SPEAKING_HOLD_MS);
                 const had = this.speakingIds.has(this.selfUserId);
                 if (speakingNow !== had) {
                     if (speakingNow) this.speakingIds.add(this.selfUserId);
@@ -625,7 +642,10 @@ export class VoiceChatManager {
             }
 
             for (const [peerId, peer] of this.peers.entries()) {
-                const speakingNow = peer.analyser ? this.isAnalyserSpeaking(peer.analyser) : false;
+                const rawSpeaking = peer.analyser ? this.isAnalyserSpeaking(peer.analyser) : false;
+                if (rawSpeaking) this.lastSpokeAt.set(peerId, now);
+                const last = this.lastSpokeAt.get(peerId) ?? -Infinity;
+                const speakingNow = rawSpeaking || now - last < SPEAKING_HOLD_MS;
                 const had = this.speakingIds.has(peerId);
                 if (speakingNow !== had) {
                     if (speakingNow) this.speakingIds.add(peerId);
@@ -637,7 +657,7 @@ export class VoiceChatManager {
             if (changed) {
                 this.callbacks.onRoomStateChange?.();
             }
-        }, 120);
+        }, 80);
     }
 
     private disconnectLocalAnalyser(): void {
@@ -670,7 +690,7 @@ export class VoiceChatManager {
             sumSq += norm * norm;
         }
         const rms = Math.sqrt(sumSq / this.meterBuf.length);
-        return rms > SPEAKING_RMS_THRESHOLD;
+        return rms > VOICE_SENSITIVITY_RMS[this.sensitivity];
     }
 
     private async ensureMic(): Promise<MediaStream | null> {
@@ -872,6 +892,7 @@ export class VoiceChatManager {
         const existing = this.peers.get(peerUserId);
         if (!existing) return;
         this.speakingIds.delete(peerUserId);
+        this.lastSpokeAt.delete(peerUserId);
         try {
             existing.source?.disconnect();
             existing.analyser?.disconnect();

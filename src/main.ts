@@ -185,7 +185,7 @@ import {
     type RoomPaperBoat,
     type RoomScryProp,
 } from './net/roomClient';
-import type { VoiceChatManager, VoiceSignal } from './net/voiceChat';
+import type { VoiceChatManager, VoiceSensitivity, VoiceSignal } from './net/voiceChat';
 import type { ScreenShareManager, ScreenSignal } from './net/screenShare';
 import type { YouTubeSignal, YouTubeWatchManager } from './net/youtubeWatch';
 
@@ -1150,6 +1150,7 @@ let targetSitOrbitPitch = DEFAULT_SIT_PITCH;
 let wasCloseCam = false;
 let audioEnabled = true;
 const mix: SoundscapeMix = { ...DEFAULT_SOUNDSCAPE_MIX };
+let voiceSensitivity: VoiceSensitivity = 'medium';
 let graphicsQuality: GraphicsQuality =
     saveData.graphicsQuality ?? (isTouchDevice() ? 'custom' : 'high');
 let graphicsSettings: GraphicsSettings = saveData.graphicsSettings
@@ -1767,6 +1768,7 @@ const setScryingFullscreen = (fs: boolean): void => {
     if (!elScryingModal) return;
     elScryingModal.classList.toggle('scrying-fullscreen', fs);
     invalidateScryWrapRect();
+    requestAnimationFrame(invalidateScryWrapRect);
 };
 
 const isScryingOpen = (): boolean => elScryingModal?.classList.contains('panel-visible') ?? false;
@@ -2094,6 +2096,7 @@ const hasBlockingModalOpen = (): boolean =>
     friendsDrawer.isOpen() ||
     isTeleportOpen() ||
     isScryingOpen() ||
+    isDeviceConflictOpen() ||
     isMoonGuideConfirmOpen() ||
     isMoonSkillResetOpen() ||
     isPaperBoatComposeOpen() ||
@@ -2420,6 +2423,10 @@ const settingsDrawer = new SettingsDrawer({
         } else if (channel === 'voiceChat') {
             voiceChat?.setOutputVolume(val);
         }
+    },
+    onChangeVoiceSensitivity: (level) => {
+        voiceSensitivity = level;
+        voiceChat?.setSensitivity(level);
     },
     onAccountAction: () => {
         audio.init();
@@ -5368,6 +5375,7 @@ const ensureVoiceChat = (): Promise<VoiceChatManager> => {
                     getTurnEndpointUrl: getVoiceTurnEndpointUrl,
                 });
                 voiceChat.setOutputVolume(mix.voiceChat);
+                voiceChat.setSensitivity(voiceSensitivity);
             }
             return voiceChat;
         })
@@ -7729,7 +7737,67 @@ function applySharedTide(level: TideLevel, toastText?: string): boolean {
     return true;
 }
 
+const elDeviceConflictModal = document.getElementById('device-conflict-modal');
+const btnDeviceSwitch = document.getElementById('btn-device-switch');
+const btnDeviceCancel = document.getElementById('btn-device-cancel');
+
+const isDeviceConflictOpen = (): boolean =>
+    elDeviceConflictModal?.classList.contains('panel-visible') ?? false;
+const setDeviceConflictOpen = (open: boolean): void => {
+    if (!elDeviceConflictModal) return;
+    elDeviceConflictModal.classList.toggle('panel-visible', open);
+    elDeviceConflictModal.classList.toggle('panel-hidden', !open);
+    syncInterfaceChrome();
+};
+
+const signOutThisDeviceOnly = (toastMessage?: string): void => {
+    setDeviceConflictOpen(false);
+    void signOutAccount('local').finally(() => {
+        activeUserId = null;
+        activeUserEmail = null;
+        activeProfile = null;
+        specialMusic.stop();
+        syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
+        activeAccessToken = null;
+        friendUnlocksMap.clear();
+        confirmedFriendIds.clear();
+        for (const [id, b] of [...roomPaperBoats.entries()]) {
+            if (b.ownerUserId !== 'local') roomPaperBoats.delete(id);
+        }
+        syncScenePaperBoatsForZone(zoneManager.getCurrent());
+        clearLocalSocialSession();
+        screenShare?.resetAll();
+        youtubeWatch?.resetAll();
+        roomClient.disconnect();
+        remoteWanderers.disposeAll();
+        settingsDrawer.syncAccount(null);
+        entryPortal.setSession(null);
+        closeAllDrawers();
+        entryPortal.open('landing');
+        if (toastMessage) hud.showToast(toastMessage);
+    });
+};
+
+btnDeviceSwitch?.addEventListener('click', () => {
+    setDeviceConflictOpen(false);
+    if (!activeAccessToken || !isRoomConfigured()) return;
+    void signOutAccount('others').catch(() => {});
+    roomClient.connect(activeRoomId, activeAccessToken, { force: true });
+    hud.showToast('Switched to this device');
+});
+
+btnDeviceCancel?.addEventListener('click', () => {
+    signOutThisDeviceOnly('Sign-in canceled — other device kept active');
+});
+
 const roomClient = new RoomClient({
+    onSessionConflict: () => {
+        setDeviceConflictOpen(true);
+    },
+    onSessionReplaced: () => {
+        if (!activeUserId) return;
+        signOutThisDeviceOnly('Signed out — your account was opened on another device');
+    },
     onStatusChange: (status) => {
         if (status === 'full') {
             hud.showToast('This island is full (max 6 wanderers)');

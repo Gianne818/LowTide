@@ -140,10 +140,12 @@ export async function signInAsGuest(
     return { session: data.session ?? null, error: null };
 }
 
-export async function signOutAccount(): Promise<void> {
+export async function signOutAccount(
+    scope: 'global' | 'local' | 'others' = 'local',
+): Promise<void> {
     const sb = getSupabase();
     if (!sb) return;
-    await sb.auth.signOut();
+    await sb.auth.signOut({ scope });
 }
 
 export async function fetchOrCreateProfile(user: User): Promise<PlayerProfile | null> {

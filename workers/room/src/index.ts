@@ -17,6 +17,7 @@ const ALARM_INTERVAL_MS = 20_000;
 
 interface PlayerSession {
     userId: string;
+    clientId?: string;
     displayName: string;
     zoneId: string;
     x: number;
@@ -433,6 +434,9 @@ export class IslandRoom extends DurableObject<Env> {
     }
 
     async fetch(request: Request): Promise<Response> {
+        const reqUrl = new URL(request.url);
+        const clientId = (reqUrl.searchParams.get('cid') ?? '').slice(0, 64);
+        const forceReplace = reqUrl.searchParams.get('force') === '1';
         const userId = request.headers.get('x-lt-user-id');
         const displayName = request.headers.get('x-lt-display-name') ?? 'Wanderer';
         const roomId = request.headers.get('x-lt-room-id') ?? 'default';
@@ -442,12 +446,14 @@ export class IslandRoom extends DurableObject<Env> {
 
         const activeSockets = this.ctx.getWebSockets();
         let existingForUser: WebSocket | null = null;
+        let existingClientId = '';
         let distinctOthers = 0;
 
         for (const ws of activeSockets) {
             const att = this.readAttachment(ws);
             if (att?.userId === userId) {
                 existingForUser = ws;
+                existingClientId = att.clientId ?? '';
             } else if (att) {
                 distinctOthers++;
             }
@@ -455,6 +461,15 @@ export class IslandRoom extends DurableObject<Env> {
 
         if (!existingForUser && distinctOthers >= MAX_PLAYERS) {
             return new Response('Room is full (max 6 players)', { status: 409 });
+        }
+
+        const isSameTabReconnect = Boolean(clientId && existingClientId && clientId === existingClientId);
+        if (existingForUser && !forceReplace && !isSameTabReconnect) {
+            const conflictPair = new WebSocketPair();
+            const [conflictClient, conflictServer] = Object.values(conflictPair) as [WebSocket, WebSocket];
+            conflictServer.accept();
+            conflictServer.close(4009, 'Already signed in on another device');
+            return new Response(null, { status: 101, webSocket: conflictClient });
         }
 
         if (existingForUser) {
@@ -472,6 +487,7 @@ export class IslandRoom extends DurableObject<Env> {
 
         const session: PlayerSession = {
             userId,
+            clientId: clientId || undefined,
             displayName,
             zoneId: 'terraceMeadow',
             x: 0,

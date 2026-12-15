@@ -1219,6 +1219,17 @@
                             <span id="mix-scry-duck-v" class="setting-val tabular-nums">65%</span>
                         </div>
                     </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">Voice Sensitivity</span>
+                            <span class="setting-desc">How easily speech triggers auto-duck</span>
+                        </div>
+                        <div id="voice-sens-options" class="seg-track" role="group" aria-label="Voice Sensitivity">
+                            <button type="button" class="seg-opt" data-voice-sens="low">Low</button>
+                            <button type="button" class="seg-opt selected" data-voice-sens="medium">Medium</button>
+                            <button type="button" class="seg-opt" data-voice-sens="high">High</button>
+                        </div>
+                    </div>
                     <div class="setting-row setting-row-slider">
                         <div class="setting-label">
                             <span class="setting-name">Voice Chat</span>
@@ -2105,6 +2116,28 @@
             <p id="console-leaderboard-status" class="text-[11.5px] text-white/45 mb-2.5 px-0.5"></p>
             <div id="console-leaderboard-list" class="space-y-1.5 max-h-[54dvh] sm:max-h-[340px] overflow-y-auto cozy-scroll pr-0.5">
             </div>
+        </div>
+    </aside>
+
+    <!-- Multi-Device Session Conflict Modal -->
+    <aside id="device-conflict-modal"
+        class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[calc(100vw-2rem)] max-w-[380px] glass-drawer p-5 sm:p-6 panel-hidden"
+        role="dialog" aria-modal="true" aria-labelledby="device-conflict-title">
+        <div class="pb-3.5 mb-3.5 border-b border-white/8">
+            <h2 id="device-conflict-title" class="serif-title text-[22px] font-medium text-[#fcfaf5] leading-tight">
+                Active on Another Device
+            </h2>
+            <p class="text-[12.5px] text-white/60 mt-1 leading-relaxed">
+                Your Wanderer is currently signed in on another device. Switch to this device and sign out the other one?
+            </p>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-2">
+            <button id="btn-device-switch" type="button" class="menu-action-btn is-accent flex-1 cursor-pointer">
+                Switch to This Device
+            </button>
+            <button id="btn-device-cancel" type="button" class="menu-action-btn flex-1 cursor-pointer">
+                Don't Sign In
+            </button>
         </div>
     </aside>
 

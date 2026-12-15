@@ -162,6 +162,8 @@ export interface RoomClientCallbacks {
     readonly onChristmasTreeRemove?: (ownerUserId: string) => void;
     readonly onDoubleBenchPlace?: (bench: RoomDoubleBench) => void;
     readonly onDoubleBenchRemove?: (ownerUserId: string) => void;
+    readonly onSessionConflict?: () => void;
+    readonly onSessionReplaced?: () => void;
 }
 
 const RAW_WS_URL = (import.meta.env.VITE_ROOM_WS_URL ?? '').trim().replace(/\/+$/, '');
@@ -182,6 +184,11 @@ export class RoomClient {
     private heartbeatTimer: number | null = null;
     private reconnectAttempt = 0;
     private manualClose = false;
+    private forceConnect = false;
+    private readonly clientId: string =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     private lastStateSentAt = 0;
     private hasSentState = false;
     private lastSentZoneId = '';
@@ -217,13 +224,14 @@ export class RoomClient {
         return this.selfUserId;
     }
 
-    public connect(roomId: string, accessToken: string): void {
+    public connect(roomId: string, accessToken: string, options?: { force?: boolean }): void {
         if (!RAW_WS_URL || !accessToken) return;
         const cleanRoom = roomId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'valley';
-        if (this.ws && this.roomId === cleanRoom && this.accessToken === accessToken) return;
+        if (!options?.force && this.ws && this.roomId === cleanRoom && this.accessToken === accessToken) return;
 
         this.disconnect();
         this.manualClose = false;
+        this.forceConnect = Boolean(options?.force);
         this.roomId = cleanRoom;
         this.accessToken = accessToken;
         this.reconnectAttempt = 0;
@@ -477,12 +485,14 @@ export class RoomClient {
     private openSocket(): void {
         if (!this.roomId || !this.accessToken || !RAW_WS_URL) return;
         this.setStatus('connecting');
-        const wsUrl = `${RAW_WS_URL}/room/${encodeURIComponent(this.roomId)}?token=${encodeURIComponent(this.accessToken)}`;
+        const forceParam = this.forceConnect ? '&force=1' : '';
+        const wsUrl = `${RAW_WS_URL}/room/${encodeURIComponent(this.roomId)}?token=${encodeURIComponent(this.accessToken)}&cid=${encodeURIComponent(this.clientId)}${forceParam}`;
         const ws = new WebSocket(wsUrl);
         this.ws = ws;
 
         ws.addEventListener('open', () => {
             if (this.ws !== ws) return;
+            this.forceConnect = false;
             this.reconnectAttempt = 0;
             this.hasSentState = false;
             if (this.heartbeatTimer !== null) window.clearInterval(this.heartbeatTimer);
@@ -511,6 +521,12 @@ export class RoomClient {
             }
             if (ev.code === 4000) {
                 this.setStatus('disconnected');
+                this.callbacks.onSessionReplaced?.();
+                return;
+            }
+            if (ev.code === 4009) {
+                this.setStatus('disconnected');
+                this.callbacks.onSessionConflict?.();
                 return;
             }
             if (ev.code === 1008 || ev.reason.includes('full')) {

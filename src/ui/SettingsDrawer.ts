@@ -37,6 +37,7 @@ export interface SettingsDrawerCallbacks {
     ) => void;
     readonly onSelectFps: (fps: FpsCap) => void;
     readonly onChangeMix: (channel: keyof SoundscapeMix, value: number) => void;
+    readonly onChangeVoiceSensitivity?: (level: 'low' | 'medium' | 'high') => void;
     readonly onAccountAction: () => void;
     readonly onResetProgress: () => void;
 }
@@ -67,6 +68,9 @@ export class SettingsDrawer {
     );
     private readonly fpsBtns = Array.from(
         document.querySelectorAll<HTMLButtonElement>('#fps-options button[data-fps]'),
+    );
+    private readonly voiceSensBtns = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('#voice-sens-options button[data-voice-sens]'),
     );
 
     constructor(callbacks: SettingsDrawerCallbacks) {
@@ -153,6 +157,16 @@ export class SettingsDrawer {
         this.bindMixSlider('scryDuck', 'mix-scry-duck', 'mix-scry-duck-v', callbacks.onChangeMix);
         this.bindMixSlider('voiceChat', 'mix-voice-chat', 'mix-voice-chat-v', callbacks.onChangeMix);
 
+        for (const btn of this.voiceSensBtns) {
+            btn.addEventListener('click', () => {
+                const level = btn.dataset.voiceSens as 'low' | 'medium' | 'high' | undefined;
+                if (level === 'low' || level === 'medium' || level === 'high') {
+                    callbacks.onChangeVoiceSensitivity?.(level);
+                    this.syncVoiceSensitivity(level);
+                }
+            });
+        }
+
         this.btnAccountAction?.addEventListener('click', () => {
             callbacks.onAccountAction();
         });
@@ -212,6 +226,14 @@ export class SettingsDrawer {
             if (slider) slider.value = String(mix[k]);
             if (lbl) lbl.textContent = `${Math.round(mix[k] * 100)}%`;
         });
+    }
+
+    public syncVoiceSensitivity(level: 'low' | 'medium' | 'high'): void {
+        for (const b of this.voiceSensBtns) {
+            const active = b.dataset.voiceSens === level;
+            b.classList.toggle('selected', active);
+            b.setAttribute('aria-pressed', String(active));
+        }
     }
 
     public syncQuality(quality: GraphicsQuality): void {
