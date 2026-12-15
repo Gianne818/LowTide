@@ -3379,8 +3379,16 @@ body.lt-low-fx .entry-cta-primary {
     left: 50%;
     translate: -50% -50%;
     transform: none !important;
-    width: calc(100vw - max(1rem, env(safe-area-inset-left) + env(safe-area-inset-right)));
-    height: calc(100dvh - max(1rem, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
+    width: min(
+        calc(100vw - max(1rem, env(safe-area-inset-left) + env(safe-area-inset-right))),
+        calc((100dvh - max(1rem, env(safe-area-inset-top) + env(safe-area-inset-bottom))) * 16 / 9),
+        1180px
+    );
+    height: min(
+        calc(100dvh - max(1rem, env(safe-area-inset-top) + env(safe-area-inset-bottom))),
+        calc((100vw - max(1rem, env(safe-area-inset-left) + env(safe-area-inset-right))) * 9 / 16),
+        780px
+    );
     max-width: 1180px;
     max-height: calc(100dvh - max(1rem, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
     border-radius: 1.25rem;

@@ -1785,6 +1785,8 @@ btnScryingExpand?.addEventListener('click', () => {
     setScryingFullscreen(!elScryingModal.classList.contains('scrying-fullscreen'));
 });
 
+elScryingModal?.addEventListener('scroll', invalidateScryWrapRect, { passive: true });
+
 const getActiveScryTargetOwnerId = (): string | null => {
     if (screenShare?.isActive()) {
         return getLocalScryOwnerKey();
@@ -5560,9 +5562,12 @@ function solveHomographyMatrix3d(
 
 interface ScryStageStyleCache {
     visible: boolean;
+    left: string;
+    top: string;
     width: string;
     height: string;
     transform: string;
+    clipPath: string;
     zIndex: string;
     pointerEvents: string;
     opacity: string;
@@ -5579,14 +5584,20 @@ function applyScryStageStyle(
     pointerEvents: string,
     opacity: string,
     borderRadius: string,
+    left = '0px',
+    top = '0px',
+    clipPath = 'none',
 ): void {
     let cache = scryStageStyleCache.get(stageEl);
     if (!cache) {
         cache = {
             visible: false,
+            left: '',
+            top: '',
             width: '',
             height: '',
             transform: '',
+            clipPath: '',
             zIndex: '',
             pointerEvents: '',
             opacity: '',
@@ -5597,6 +5608,14 @@ function applyScryStageStyle(
     if (!cache.visible) {
         cache.visible = true;
         stageEl.classList.remove('hidden');
+    }
+    if (cache.left !== left) {
+        cache.left = left;
+        stageEl.style.left = left;
+    }
+    if (cache.top !== top) {
+        cache.top = top;
+        stageEl.style.top = top;
     }
     if (cache.width !== width) {
         cache.width = width;
@@ -5609,6 +5628,10 @@ function applyScryStageStyle(
     if (cache.transform !== transform) {
         cache.transform = transform;
         stageEl.style.transform = transform;
+    }
+    if (cache.clipPath !== clipPath) {
+        cache.clipPath = clipPath;
+        stageEl.style.clipPath = clipPath;
     }
     if (cache.zIndex !== zIndex) {
         cache.zIndex = zIndex;
@@ -5830,6 +5853,9 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera, dt = 0.016): void {
     }
 
     let modalRect: { left: number; top: number; width: number; height: number } | null = null;
+    let modalClipTop = 0;
+    let modalClipBottom = 0;
+    let modalScrolledOut = false;
     if (modalOpen && elScryingYoutubeWrap) {
         if (scryWrapRectDirty || !cachedScryWrapRect || cachedScryWrapRect.width <= 4) {
             const r = elScryingYoutubeWrap.getBoundingClientRect();
@@ -5844,6 +5870,16 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera, dt = 0.016): void {
             }
         }
         modalRect = cachedScryWrapRect;
+        if (modalRect && elScryingModal) {
+            const mRect = elScryingModal.getBoundingClientRect();
+            const vBottom = modalRect.top + modalRect.height;
+            if (vBottom <= mRect.top + 2 || modalRect.top >= mRect.bottom - 2) {
+                modalScrolledOut = true;
+            } else {
+                modalClipTop = Math.max(0, Math.round(mRect.top - modalRect.top));
+                modalClipBottom = Math.max(0, Math.round(vBottom - mRect.bottom));
+            }
+        }
     }
     const vw = viewportWidth;
     const vh = viewportHeight;
@@ -5890,15 +5926,26 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera, dt = 0.016): void {
 
         // 2. Position stage: docked in modal, expanded seated viewport, or projected onto 3D Scrying Glass
         if (isModalTarget && modalRect && modalRect.width > 4 && modalRect.height > 4) {
+            if (modalScrolledOut) {
+                parkScryStageOffscreen(stageEl);
+                continue;
+            }
+            const clip =
+                modalClipTop > 0 || modalClipBottom > 0
+                    ? `inset(${modalClipTop}px 0px ${modalClipBottom}px 0px round 11px)`
+                    : 'none';
             applyScryStageStyle(
                 stageEl,
-                `${modalRect.width}px`,
-                `${modalRect.height}px`,
-                `translate3d(${modalRect.left}px, ${modalRect.top}px, 0)`,
+                `${Math.round(modalRect.width)}px`,
+                `${Math.round(modalRect.height)}px`,
+                'none',
                 '41',
                 'auto',
                 '1',
                 '11px',
+                `${Math.round(modalRect.left)}px`,
+                `${Math.round(modalRect.top)}px`,
+                clip,
             );
             continue;
         }
@@ -5915,11 +5962,14 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera, dt = 0.016): void {
                 stageEl,
                 `${w}px`,
                 `${h}px`,
-                `translate3d(${left}px, ${top}px, 0)`,
+                'none',
                 '25',
                 'auto',
                 '1',
                 '14px',
+                `${left}px`,
+                `${top}px`,
+                'none',
             );
             continue;
         }
