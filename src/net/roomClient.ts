@@ -184,6 +184,7 @@ export class RoomClient {
     private heartbeatTimer: number | null = null;
     private reconnectAttempt = 0;
     private manualClose = false;
+    private sessionBlocked = false;
     private forceConnect = false;
     private readonly clientId: string =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -231,6 +232,7 @@ export class RoomClient {
 
         this.disconnect();
         this.manualClose = false;
+        this.sessionBlocked = false;
         this.forceConnect = Boolean(options?.force);
         this.roomId = cleanRoom;
         this.accessToken = accessToken;
@@ -521,12 +523,18 @@ export class RoomClient {
             }
             if (ev.code === 4000) {
                 this.setStatus('disconnected');
-                this.callbacks.onSessionReplaced?.();
+                if (!this.sessionBlocked) {
+                    this.sessionBlocked = true;
+                    this.callbacks.onSessionReplaced?.();
+                }
                 return;
             }
             if (ev.code === 4009) {
                 this.setStatus('disconnected');
-                this.callbacks.onSessionConflict?.();
+                if (!this.sessionBlocked) {
+                    this.sessionBlocked = true;
+                    this.callbacks.onSessionConflict?.();
+                }
                 return;
             }
             if (ev.code === 1008 || ev.reason.includes('full')) {
@@ -556,6 +564,20 @@ export class RoomClient {
         }
 
         switch (msg.type) {
+            case 'session_conflict': {
+                this.sessionBlocked = true;
+                this.manualClose = true;
+                this.setStatus('disconnected');
+                this.callbacks.onSessionConflict?.();
+                break;
+            }
+            case 'session_replaced': {
+                this.sessionBlocked = true;
+                this.manualClose = true;
+                this.setStatus('disconnected');
+                this.callbacks.onSessionReplaced?.();
+                break;
+            }
             case 'welcome': {
                 const selfObj = msg.self as { userId?: string } | undefined;
                 this.selfUserId = typeof selfObj?.userId === 'string' ? selfObj.userId : null;

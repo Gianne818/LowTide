@@ -1869,7 +1869,7 @@ if (!import.meta.env.DEV && typeof __LOWTIDE_BUILD_ID__ === 'string' && __LOWTID
     const checkBuildUpdate = (): void => {
         if (updateDetected || document.hidden) return;
         const now = Date.now();
-        if (now - lastVersionCheckMs < 60_000) return;
+        if (now - lastVersionCheckMs < 15_000) return;
         lastVersionCheckMs = now;
         void fetch(`/version.json?t=${now}`, { cache: 'no-store' })
             .then((r) => (r.ok ? (r.json() as Promise<{ v?: string }>) : null))
@@ -1882,10 +1882,12 @@ if (!import.meta.env.DEV && typeof __LOWTIDE_BUILD_ID__ === 'string' && __LOWTID
             })
             .catch(() => {});
     };
-    window.setInterval(checkBuildUpdate, 5 * 60_000);
+    window.setTimeout(checkBuildUpdate, 15_000);
+    window.setInterval(checkBuildUpdate, 60_000);
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden) checkBuildUpdate();
     });
+    window.addEventListener('focus', checkBuildUpdate);
 }
 document.getElementById('btn-close-scrying')?.addEventListener('click', () => {
     const playingYt = Boolean(youtubeWatch?.isActive() && !screenShare?.isActive());

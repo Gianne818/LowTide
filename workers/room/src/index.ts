@@ -468,13 +468,19 @@ export class IslandRoom extends DurableObject<Env> {
             const conflictPair = new WebSocketPair();
             const [conflictClient, conflictServer] = Object.values(conflictPair) as [WebSocket, WebSocket];
             conflictServer.accept();
-            conflictServer.close(4009, 'Already signed in on another device');
+            try {
+                conflictServer.send(JSON.stringify({ type: 'session_conflict' }));
+                conflictServer.close(4009, 'Already signed in on another device');
+            } catch {
+                // Ignore closed socket
+            }
             return new Response(null, { status: 101, webSocket: conflictClient });
         }
 
         if (existingForUser) {
             this.removeUserFromVoiceRoom(userId);
             try {
+                existingForUser.send(JSON.stringify({ type: 'session_replaced' }));
                 existingForUser.close(4000, 'Replaced by new connection');
             } catch {
                 // Ignore closed socket
