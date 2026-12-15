@@ -5905,18 +5905,18 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera, dt = 0.016): void {
 
         const seatedExpandOwner = scryBenchExpanded && !blockingModal ? getSeatedNearbyScryOwnerId() : null;
         if (seatedExpandOwner !== null && session.ownerId === seatedExpandOwner) {
-            const maxW = vw * 0.82;
-            const maxH = vh * 0.74;
+            const maxW = vw * 0.72;
+            const maxH = vh * 0.72;
             const w = Math.round(Math.min(maxW, (maxH * 16) / 9));
             const h = Math.round((w * 9) / 16);
             const left = Math.round((vw - w) * 0.5);
-            const top = Math.round(Math.max(14, (vh - h) * 0.34));
+            const top = Math.round((vh - h) * 0.5);
             applyScryStageStyle(
                 stageEl,
                 `${w}px`,
                 `${h}px`,
                 `translate3d(${left}px, ${top}px, 0)`,
-                '18',
+                '25',
                 'auto',
                 '1',
                 '14px',
