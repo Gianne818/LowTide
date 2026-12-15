@@ -3379,44 +3379,59 @@ body.lt-low-fx .entry-cta-primary {
     left: 50%;
     translate: -50% -50%;
     transform: none !important;
-    width: calc(100vw - 1rem);
-    max-width: 1120px;
-    max-height: calc(100dvh - 1.5rem);
-    border-radius: 1.5rem;
-    padding: 0.875rem 1rem 1rem;
+    width: calc(100vw - max(1rem, env(safe-area-inset-left) + env(safe-area-inset-right)));
+    height: calc(100dvh - max(1rem, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
+    max-width: 1180px;
+    max-height: calc(100dvh - max(1rem, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
+    border-radius: 1.25rem;
+    padding: 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 640px) and (min-height: 520px) {
     #scrying-modal.scrying-fullscreen {
-        width: min(calc(100vw - 2.5rem), 1120px);
-        height: min(calc(100dvh - 2.5rem), 760px);
+        width: min(calc(100vw - 2.5rem), 1180px);
+        height: min(calc(100dvh - 2.5rem), 780px);
         max-height: calc(100dvh - 2.5rem);
-        padding: 1rem 1.25rem 1.25rem;
+        border-radius: 1.5rem;
     }
 }
 
 #scrying-modal.scrying-fullscreen > div:first-child {
-    padding-bottom: 0.75rem;
-    margin-bottom: 0.75rem;
+    position: absolute;
+    top: 0.65rem;
+    right: 0.65rem;
+    z-index: 45;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    pointer-events: none;
+}
+
+#scrying-modal.scrying-fullscreen > div:first-child > div:first-child {
+    display: none;
+}
+
+#scrying-modal.scrying-fullscreen > div:first-child > div:last-child {
+    pointer-events: auto;
+    padding: 0.25rem;
+    border-radius: 9999px;
+    background: rgba(12, 18, 22, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 #scrying-modal.scrying-fullscreen .scrying-stage-shell {
+    flex: 1 1 auto;
+    min-height: 0;
     width: 100%;
-    aspect-ratio: 16 / 9;
-    max-height: calc(100dvh - 7.5rem);
+    height: 100%;
+    aspect-ratio: auto;
+    max-height: none;
     margin-bottom: 0;
-}
-
-@media (min-width: 640px) {
-    #scrying-modal.scrying-fullscreen .scrying-stage-shell {
-        flex: 1 1 auto;
-        min-height: 0;
-        aspect-ratio: auto;
-        max-height: none;
-    }
+    border: 0;
+    border-radius: 0;
 }
 
 #scrying-modal.scrying-fullscreen #scrying-yt-form,
