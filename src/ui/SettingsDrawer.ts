@@ -149,6 +149,8 @@ export class SettingsDrawer {
         this.bindMixSlider('chimes', 'mix-chimes', 'mix-chimes-v', callbacks.onChangeMix);
         this.bindMixSlider('nature', 'mix-nature', 'mix-nature-v', callbacks.onChangeMix);
         this.bindMixSlider('sfx', 'mix-sfx', 'mix-sfx-v', callbacks.onChangeMix);
+        this.bindMixSlider('scryVideo', 'mix-scry-video', 'mix-scry-video-v', callbacks.onChangeMix);
+        this.bindMixSlider('voiceChat', 'mix-voice-chat', 'mix-voice-chat-v', callbacks.onChangeMix);
 
         this.btnAccountAction?.addEventListener('click', () => {
             callbacks.onAccountAction();
@@ -191,9 +193,20 @@ export class SettingsDrawer {
     }
 
     public syncMix(mix: SoundscapeMix): void {
+        const idMap: Record<keyof SoundscapeMix, string> = {
+            music: 'mix-music',
+            waves: 'mix-waves',
+            breeze: 'mix-breeze',
+            chimes: 'mix-chimes',
+            nature: 'mix-nature',
+            sfx: 'mix-sfx',
+            scryVideo: 'mix-scry-video',
+            voiceChat: 'mix-voice-chat',
+        };
         (Object.keys(mix) as (keyof SoundscapeMix)[]).forEach((k) => {
-            const slider = document.getElementById(`mix-${k}`) as HTMLInputElement | null;
-            const lbl = document.getElementById(`mix-${k}-v`);
+            const baseId = idMap[k];
+            const slider = document.getElementById(baseId) as HTMLInputElement | null;
+            const lbl = document.getElementById(`${baseId}-v`);
             if (slider) slider.value = String(mix[k]);
             if (lbl) lbl.textContent = `${Math.round(mix[k] * 100)}%`;
         });

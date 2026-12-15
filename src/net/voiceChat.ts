@@ -123,6 +123,7 @@ export class VoiceChatManager {
     private localSource: MediaStreamAudioSourceNode | null = null;
     private localAnalyser: AnalyserNode | null = null;
     private muted = false;
+    private outputVolume = 1;
     private voiceRoomId: string | null = null;
     private selfUserId: string | null = null;
     private readonly roomMembers = new Map<string, string>();
@@ -141,6 +142,13 @@ export class VoiceChatManager {
 
     constructor(callbacks: VoiceChatCallbacks) {
         this.callbacks = callbacks;
+    }
+
+    public setOutputVolume(volume01: number): void {
+        this.outputVolume = Math.max(0, Math.min(1, volume01));
+        for (const peer of this.peers.values()) {
+            peer.audioEl.volume = this.outputVolume;
+        }
     }
 
     public isInVoiceRoom(): boolean {
@@ -710,7 +718,7 @@ export class VoiceChatManager {
         const audioEl = document.createElement('audio');
         audioEl.autoplay = true;
         audioEl.setAttribute('playsinline', 'true');
-        audioEl.volume = 1;
+        audioEl.volume = this.outputVolume;
         audioEl.style.display = 'none';
         document.body.appendChild(audioEl);
 

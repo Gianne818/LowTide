@@ -62,6 +62,11 @@ import {
 import { DoubleBenchProp } from './assets/prefabs/DoubleBenchProp';
 import { PaperBoat, type PaperBoatVariant } from './assets/prefabs/PaperBoat';
 import { ScryingCrystal } from './assets/prefabs/ScryingCrystal';
+import {
+    PropPlacementController,
+    type PlaceablePropKind,
+    type PropPlacementPose,
+} from './ui/PropPlacementController';
 import { ValleyMemoryApparition } from './assets/prefabs/ValleyMemoryApparition';
 import {
     isSpecialBoatEmail,
@@ -693,6 +698,11 @@ function writeSave(data: LowtideSave): void {
 // ---------------------------------------------------------------------------
 const container = document.getElementById('canvas-container')!;
 const scene = new THREE.Scene();
+const propPlacement = new PropPlacementController(scene);
+const placementFallbackPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const placementHitPoint = new THREE.Vector3();
+let placementMouseDragging = false;
+let placementTouchDragging = false;
 
 const MOON_LINK_SEGMENTS = 20;
 const moonLinkPositions = new Float32Array((MOON_LINK_SEGMENTS + 1) * 3);
@@ -1969,12 +1979,14 @@ const isInstrumentOpen = (): boolean => instrumentOverlay?.isOpen() ?? false;
 const hasOpenInterface = (): boolean =>
     hasBlockingModalOpen() ||
     isInstrumentOpen() ||
+    propPlacement.isActive ||
     moonDrownTimer > 0 ||
     moonReviveDeadlineMs > 0;
 
 const shouldHideJoystick = (): boolean =>
     entryPortal.isOpen() ||
     isInstrumentOpen() ||
+    propPlacement.isActive ||
     moonDrownTimer > 0 ||
     moonReviveDeadlineMs > 0;
 
@@ -2026,6 +2038,7 @@ const closeAllDrawers = () => {
     instrumentOpenSeq++;
     treeDecoratorOpenSeq++;
     lastInstrumentTapTime = 0;
+    if (propPlacement.isActive) propPlacement.cancel();
     unifiedMenu.close();
     customizeDrawer.setOpen(false);
     journeyDrawer.setOpen(false);
@@ -2277,6 +2290,8 @@ const settingsDrawer = new SettingsDrawer({
         audio.setMix({ [channel]: val });
         if (channel === 'music') {
             specialMusic.syncAudioSettings(audioEnabled, val);
+        } else if (channel === 'voiceChat') {
+            voiceChat?.setOutputVolume(val);
         }
     },
     onAccountAction: () => {
@@ -2485,7 +2500,7 @@ const customizeDrawer = new CustomizationDrawer({
     },
     onPlaceScryProp: () => {
         audio.init();
-        placeOwnScryProp();
+        startInteractivePropPlacement('scrying');
     },
     onPickupScryProp: () => {
         audio.init();
@@ -2505,7 +2520,7 @@ const customizeDrawer = new CustomizationDrawer({
     },
     onPlaceChristmasTree: () => {
         audio.init();
-        placeOwnChristmasTree();
+        startInteractivePropPlacement('tree');
     },
     onPickupChristmasTree: () => {
         audio.init();
@@ -2518,7 +2533,7 @@ const customizeDrawer = new CustomizationDrawer({
     },
     onPlaceDoubleBench: () => {
         audio.init();
-        placeOwnDoubleBench();
+        startInteractivePropPlacement('bench');
     },
     onPickupDoubleBench: () => {
         audio.init();
@@ -5225,6 +5240,7 @@ const ensureVoiceChat = (): Promise<VoiceChatManager> => {
                     onError: (msg) => hud.showToast(msg),
                     getTurnEndpointUrl: getVoiceTurnEndpointUrl,
                 });
+                voiceChat.setOutputVolume(mix.voiceChat);
             }
             return voiceChat;
         })
@@ -5723,7 +5739,7 @@ function updateScryingYoutubeOverlay(cam: THREE.Camera): void {
                 volume01 = 0.0;
             }
         }
-        youtubeWatch.setSessionVolume(session.ownerId, volume01);
+        youtubeWatch.setSessionVolume(session.ownerId, volume01 * mix.scryVideo);
 
         // 2. Position stage either docked in modal or projected onto this owner's 3D Scrying Glass
         if (isModalTarget && modalRect && modalRect.width > 4 && modalRect.height > 4) {
@@ -5957,7 +5973,7 @@ function syncSceneDoubleBenchesForZone(zone: ZoneInstance | null | undefined): v
     }
 }
 
-function placeOwnDoubleBench(): boolean {
+function placeOwnDoubleBench(override?: PropPlacementPose): boolean {
     if (!unlockedItems.has(DOUBLE_BENCH_ITEM_ID)) {
         hud.showToast('Unlock Cedar Double Bench at the Sunken Valley Shrine (30 Starlight)');
         return false;
@@ -5965,14 +5981,14 @@ function placeOwnDoubleBench(): boolean {
     const zone = zoneManager.getCurrent();
     if (!zone) return false;
     const distAhead = 2.05;
-    let px = wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
-    let pz = wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
+    let px = override ? override.x : wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
+    let pz = override ? override.z : wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
     const limit = zone.worldSize * 0.46;
     px = Math.max(-limit, Math.min(limit, px));
     pz = Math.max(-limit, Math.min(limit, pz));
     const groundY = zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y);
-    const py = Math.max(groundY, tide.currentY + 0.02);
-    const yaw = wanderer.facing + Math.PI;
+    const py = override ? override.y : Math.max(groundY, tide.currentY + 0.02);
+    const yaw = override ? override.yaw : wanderer.facing + Math.PI;
     const localKey = getLocalScryOwnerKey();
     const benchData: RoomDoubleBench = {
         ownerUserId: localKey,
@@ -6175,17 +6191,18 @@ function syncSceneChristmasTreesForZone(zone: ZoneInstance | null): void {
     }
 }
 
-function placeOwnChristmasTree(): void {
+function placeOwnChristmasTree(override?: PropPlacementPose): void {
     if (!unlockedItems.has(CHRISTMAS_TREE_ITEM_ID)) return;
     const zone = zoneManager.getCurrent();
     if (!zone) return;
     const distAhead = 2.2;
-    let px = wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
-    let pz = wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
+    let px = override ? override.x : wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
+    let pz = override ? override.z : wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
     const limit = zone.worldSize * 0.46;
     px = Math.max(-limit, Math.min(limit, px));
     pz = Math.max(-limit, Math.min(limit, pz));
-    const py = zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y);
+    const py = override ? override.y : zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y);
+    const yaw = override ? override.yaw : wanderer.facing + Math.PI;
     const localKey = getLocalScryOwnerKey();
     const prev = getOwnChristmasTree();
     if (prev && prev.ownerUserId !== localKey) {
@@ -6199,7 +6216,7 @@ function placeOwnChristmasTree(): void {
         x: px,
         y: py,
         z: pz,
-        yaw: wanderer.facing + Math.PI,
+        yaw,
         topperId: prev?.topperId ?? 'goldStar',
         lightsStyle: prev?.lightsStyle ?? 'warm',
         ornaments: prev?.ornaments ?? [],
@@ -6553,6 +6570,7 @@ function openPaperBoatComposeModal(): void {
 function placePaperBoatWithMessage(
     rawMessage: string,
     variant: PaperBoatVariant,
+    override?: PropPlacementPose,
 ): boolean {
     if (paperBoatCount <= 0) {
         hud.showToast('No Paper Boats left — purchase more at a Shrine for 1 Starlight');
@@ -6568,13 +6586,14 @@ function placePaperBoatWithMessage(
     }
 
     const distAhead = 1.85;
-    let px = wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
-    let pz = wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
+    let px = override ? override.x : wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
+    let pz = override ? override.z : wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
     const limit = zone.worldSize * 0.48;
     px = Math.max(-limit, Math.min(limit, px));
     pz = Math.max(-limit, Math.min(limit, pz));
     const groundY = zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y);
-    const py = Math.max(groundY, tide.currentY - 0.02);
+    const py = override ? override.y : Math.max(groundY, tide.currentY - 0.02);
+    const yaw = override ? override.yaw : wanderer.facing;
 
     const boatId = `boat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     const localKey = getLocalScryOwnerKey();
@@ -6586,7 +6605,7 @@ function placePaperBoatWithMessage(
         x: px,
         y: py,
         z: pz,
-        yaw: wanderer.facing,
+        yaw,
         message,
         visibility: 'friends',
         variant,
@@ -6625,10 +6644,13 @@ function placePaperBoatWithMessage(
 
 elPaperBoatComposeForm?.addEventListener('submit', (e) => {
     e.preventDefault();
-    placePaperBoatWithMessage(
-        elPaperBoatComposeInput?.value ?? '',
-        composeBoatVariant,
-    );
+    const msg = (elPaperBoatComposeInput?.value ?? '').trim().slice(0, 200);
+    if (!msg) {
+        hud.showToast('Write a short message before setting the boat afloat');
+        elPaperBoatComposeInput?.focus();
+        return;
+    }
+    startInteractivePropPlacement('boat', { message: msg, variant: composeBoatVariant });
 });
 
 btnPickupPaperBoat?.addEventListener('click', () => {
@@ -6705,7 +6727,153 @@ function openScryingModal(targetOwnerId?: string): void {
     hud.revealMobileHud();
 }
 
-function placeOwnScryProp(): boolean {
+function movePlacementToPointer(clientX: number, clientY: number): void {
+    if (!propPlacement.isActive) return;
+    const zone = zoneManager.getCurrent();
+    if (!zone) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointerNDC, activeCamera);
+
+    const hits = raycaster.intersectObjects([...zone.raycastTargets, water.mesh], true);
+    if (hits.length > 0) {
+        propPlacement.moveToWorldXZ(hits[0]!.point.x, hits[0]!.point.z);
+        return;
+    }
+    placementFallbackPlane.constant = -wanderer.position.y;
+    if (raycaster.ray.intersectPlane(placementFallbackPlane, placementHitPoint)) {
+        propPlacement.moveToWorldXZ(placementHitPoint.x, placementHitPoint.z);
+    }
+}
+
+const MAX_PROP_PLACE_RADIUS = 11.5;
+
+function startInteractivePropPlacement(
+    kind: PlaceablePropKind,
+    boatOpts?: { readonly message: string; readonly variant: PaperBoatVariant },
+): void {
+    const zone = zoneManager.getCurrent();
+    if (!zone) return;
+    if (kind === 'scrying' && !unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID)) {
+        hud.showToast('Purchase the Scrying Crystal at a Shrine (20 Starlight) first');
+        return;
+    }
+    if (kind === 'bench' && !unlockedItems.has(DOUBLE_BENCH_ITEM_ID)) {
+        hud.showToast('Unlock Cedar Double Bench at the Sunken Valley Shrine (30 Starlight)');
+        return;
+    }
+    if (kind === 'tree' && !unlockedItems.has(CHRISTMAS_TREE_ITEM_ID)) return;
+    if (kind === 'boat' && paperBoatCount <= 0) {
+        hud.showToast('No Paper Boats left — purchase more at a Shrine for 1 Starlight');
+        return;
+    }
+
+    closeAllDrawers();
+    wanderer.clearPath();
+    joystick.reset();
+
+    const distAhead = kind === 'boat' ? 1.85 : 2.15;
+    const initX = wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
+    const initZ = wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
+    const initYaw = kind === 'boat' ? wanderer.facing : wanderer.facing + Math.PI;
+    const label =
+        kind === 'scrying'
+            ? 'Scrying Glass'
+            : kind === 'bench'
+              ? 'Cedar Double Bench'
+              : kind === 'tree'
+                ? 'Christmas Tree'
+                : 'Paper Boat';
+
+    const prevTree = kind === 'tree' ? getOwnChristmasTree() : undefined;
+    const treeState = prevTree
+        ? {
+              topperId: prevTree.topperId,
+              lightsStyle: prevTree.lightsStyle,
+              ornaments: prevTree.ornaments.map((o) => ({
+                  slotIndex: o.slotIndex,
+                  ornamentId: o.ornamentId,
+              })),
+          }
+        : undefined;
+
+    const evaluatePose = (rawX: number, rawZ: number) => {
+        const curZone = zoneManager.getCurrent() ?? zone;
+        let px = rawX;
+        let pz = rawZ;
+        const dx = px - wanderer.position.x;
+        const dz = pz - wanderer.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > MAX_PROP_PLACE_RADIUS) {
+            const s = MAX_PROP_PLACE_RADIUS / dist;
+            px = wanderer.position.x + dx * s;
+            pz = wanderer.position.z + dz * s;
+        }
+        const limit = curZone.worldSize * (kind === 'scrying' || kind === 'boat' ? 0.48 : 0.46);
+        px = Math.max(-limit, Math.min(limit, px));
+        pz = Math.max(-limit, Math.min(limit, pz));
+
+        const groundY = curZone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y);
+        if (kind === 'scrying') {
+            const valid = groundY >= tide.currentY - 0.25;
+            return {
+                x: px,
+                y: Math.max(groundY, tide.currentY - 0.25) - 0.03,
+                z: pz,
+                valid,
+                invalidHint: valid ? undefined : 'Move onto dry ground or pier',
+            };
+        }
+        if (kind === 'tree') {
+            const valid = groundY >= tide.currentY - 0.15;
+            return {
+                x: px,
+                y: Math.max(groundY, tide.currentY - 0.15),
+                z: pz,
+                valid,
+                invalidHint: valid ? undefined : 'Move onto dry ground',
+            };
+        }
+        if (kind === 'bench') {
+            return {
+                x: px,
+                y: Math.max(groundY, tide.currentY + 0.02),
+                z: pz,
+                valid: true,
+            };
+        }
+        return {
+            x: px,
+            y: Math.max(groundY, tide.currentY - 0.02),
+            z: pz,
+            valid: true,
+        };
+    };
+
+    const startEval = evaluatePose(initX, initZ);
+    propPlacement.start({
+        kind,
+        label,
+        initialPose: { x: startEval.x, y: startEval.y, z: startEval.z, yaw: initYaw },
+        boatVariant: boatOpts?.variant,
+        treeState,
+        evaluatePose: (x, z) => evaluatePose(x, z),
+        onConfirm: (pose) => {
+            if (kind === 'scrying') placeOwnScryProp(pose);
+            else if (kind === 'bench') placeOwnDoubleBench(pose);
+            else if (kind === 'tree') placeOwnChristmasTree(pose);
+            else if (boatOpts) placePaperBoatWithMessage(boatOpts.message, boatOpts.variant, pose);
+            syncInterfaceChrome();
+        },
+        onCancel: () => {
+            syncInterfaceChrome();
+        },
+    });
+    syncInterfaceChrome();
+}
+
+function placeOwnScryProp(override?: PropPlacementPose): boolean {
     if (!unlockedItems.has(SCRYING_CRYSTAL_ITEM_ID)) {
         hud.showToast('Purchase the Scrying Crystal at a Shrine (20 Starlight) first');
         return false;
@@ -6713,13 +6881,13 @@ function placeOwnScryProp(): boolean {
     const zone = zoneManager.getCurrent();
     if (!zone) return false;
     const distAhead = 2.0;
-    let px = wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
-    let pz = wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
+    let px = override ? override.x : wanderer.position.x + Math.sin(wanderer.facing) * distAhead;
+    let pz = override ? override.z : wanderer.position.z + Math.cos(wanderer.facing) * distAhead;
     const limit = zone.worldSize * 0.48;
     px = Math.max(-limit, Math.min(limit, px));
     pz = Math.max(-limit, Math.min(limit, pz));
-    let py = zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y);
-    if (py < tide.currentY - 0.25) {
+    let py = override ? override.y + 0.03 : zone.navigation.getSurfaceHeight(px, pz, false, wanderer.position.y);
+    if (!override && py < tide.currentY - 0.25) {
         px = wanderer.position.x;
         pz = wanderer.position.z;
         py = Math.max(
@@ -6727,6 +6895,7 @@ function placeOwnScryProp(): boolean {
             zone.navigation.getSurfaceHeight(px, pz, wanderer.onPier, wanderer.position.y),
         );
     }
+    const yaw = override ? override.yaw : wanderer.facing + Math.PI;
     const localKey = getLocalScryOwnerKey();
     roomScryProps.delete('local');
     const prop: RoomScryProp = {
@@ -6736,7 +6905,7 @@ function placeOwnScryProp(): boolean {
         x: px,
         y: py - 0.03,
         z: pz,
-        yaw: wanderer.facing + Math.PI,
+        yaw,
     };
     roomScryProps.set(localKey, prop);
     syncSceneScryPropsForZone(zone);
@@ -9447,6 +9616,28 @@ window.addEventListener('keydown', (e) => {
     }
     const k = e.key.toLowerCase();
     if (moonDrownTimer > 0 || moonReviveDeadlineMs > 0) return;
+    if (propPlacement.isActive) {
+        if (k === 'q' || k === 'arrowleft') {
+            e.preventDefault();
+            propPlacement.rotateBy(Math.PI / 8);
+            return;
+        }
+        if (k === 'e' || k === 'arrowright') {
+            e.preventDefault();
+            propPlacement.rotateBy(-Math.PI / 8);
+            return;
+        }
+        if (k === 'enter' || k === 'f') {
+            e.preventDefault();
+            propPlacement.confirm();
+            return;
+        }
+        if (k === 'escape') {
+            e.preventDefault();
+            propPlacement.cancel();
+            return;
+        }
+    }
     if (cinematic.isBlockingInput) {
         if (e.code === 'Space' && cinematic.canJumpDetachCamera) {
             e.preventDefault();
@@ -9571,6 +9762,11 @@ renderer.domElement.addEventListener('mousedown', (e) => {
     audio.init();
     longPressConsumed = false;
     clearLongPress();
+    if (propPlacement.isActive && e.button === 0) {
+        placementMouseDragging = true;
+        movePlacementToPointer(e.clientX, e.clientY);
+        return;
+    }
     if (e.button === 0 && !hasOpenInterface() && !entryPortal.isOpen()) {
         const remoteId = hitRemotePlayerAt(e.clientX, e.clientY);
         if (remoteId) {
@@ -9593,6 +9789,10 @@ renderer.domElement.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
+    if (placementMouseDragging && propPlacement.isActive) {
+        movePlacementToPointer(e.clientX, e.clientY);
+        return;
+    }
     if (longPressTimer !== null && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 10) {
         clearLongPress();
     }
@@ -9612,6 +9812,11 @@ window.addEventListener('mousemove', (e) => {
 
 window.addEventListener('mouseup', (e) => {
     clearLongPress();
+    if (placementMouseDragging && e.button === 0) {
+        placementMouseDragging = false;
+        suppressNextClick = true;
+        return;
+    }
     if (longPressConsumed && e.button === 0) {
         longPressConsumed = false;
         suppressNextClick = true;
@@ -9732,6 +9937,11 @@ renderer.domElement.addEventListener(
         }
         if (e.targetTouches.length === 1 && !wasPinching) {
             const t = e.targetTouches[0]!;
+            if (propPlacement.isActive) {
+                placementTouchDragging = true;
+                movePlacementToPointer(t.clientX, t.clientY);
+                return;
+            }
             touchStartPos = { x: t.clientX, y: t.clientY };
             touchStartYaw = targetSitOrbitYaw;
             touchStartPitch = targetSitOrbitPitch;
@@ -9758,12 +9968,19 @@ renderer.domElement.addEventListener(
     (e) => {
         if (sceneEditor?.isActive) return;
         if (e.targetTouches.length === 2) {
+            placementTouchDragging = false;
             clearLongPress();
             e.preventDefault();
             const curDist = touchPairDist(e.targetTouches);
             if (pinchStartDist > 10) {
                 setZoom(pinchStartZoom * (curDist / pinchStartDist));
             }
+            return;
+        }
+        if (placementTouchDragging && propPlacement.isActive && e.targetTouches.length === 1) {
+            e.preventDefault();
+            const t = e.targetTouches[0]!;
+            movePlacementToPointer(t.clientX, t.clientY);
             return;
         }
         if (touchStartPos && e.targetTouches.length === 1 && longPressTimer !== null) {
@@ -9793,6 +10010,12 @@ renderer.domElement.addEventListener(
     (e) => {
         clearLongPress();
         if (e.targetTouches.length === 0) {
+            if (placementTouchDragging) {
+                placementTouchDragging = false;
+                touchStartPos = null;
+                touchMoved = false;
+                return;
+            }
             if (longPressConsumed) {
                 longPressConsumed = false;
                 touchStartPos = null;
@@ -9824,6 +10047,7 @@ renderer.domElement.addEventListener(
     'touchcancel',
     () => {
         clearLongPress();
+        placementTouchDragging = false;
         longPressConsumed = false;
         touchStartPos = null;
         touchMoved = false;
@@ -10856,6 +11080,10 @@ function animate(now: number): void {
     }
 
     sceneEditor?.syncCamera(activeCamera);
+    if (zoneManager.isTransitioning && propPlacement.isActive) {
+        propPlacement.cancel();
+    }
+    propPlacement.update(dt, performance.now() * 0.001);
     updateMoonFrame(dt);
     audioRightVec.set(1, 0, 0).applyQuaternion(activeCamera.quaternion);
     const nearestWave = updateWaveProximitySample(

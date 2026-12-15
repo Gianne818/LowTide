@@ -8,6 +8,8 @@ export interface SoundscapeMix {
     chimes: number;
     nature: number;
     sfx: number;
+    scryVideo: number;
+    voiceChat: number;
 }
 
 export const DEFAULT_SOUNDSCAPE_MIX: Readonly<SoundscapeMix> = {
@@ -17,6 +19,8 @@ export const DEFAULT_SOUNDSCAPE_MIX: Readonly<SoundscapeMix> = {
     chimes: 0.6,
     nature: 0.65,
     sfx: 0.75,
+    scryVideo: 0.85,
+    voiceChat: 1.0,
 };
 
 export type FootstepSurface = 'water' | 'wood' | 'stone' | 'sand' | 'grass';

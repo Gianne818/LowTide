@@ -707,6 +707,28 @@ nav {
     bottom: max(1.5rem, env(safe-area-inset-bottom));
 }
 
+.prop-placement-bar {
+    bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+
+.prop-place-icon-btn.hair-btn {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 9999px;
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+    .prop-place-icon-btn.hair-btn {
+        width: 38px;
+        height: 38px;
+        min-width: 38px;
+        min-height: 38px;
+    }
+}
+
 #hud-bottom-right {
     bottom: max(1.25rem, env(safe-area-inset-bottom));
     right: max(1rem, env(safe-area-inset-right));
