@@ -978,6 +978,7 @@ export class SeasonalZoneOverlay {
     }
 
     public emitDynamicLights(sink: DynamicLightSink): void {
+        this.nightSpectacle?.emitDynamicLights(sink);
         if (this.warmLightIntensity <= 0.01) return;
         sink(
             this.warmLightX,

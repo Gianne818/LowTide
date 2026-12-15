@@ -74,6 +74,7 @@ export class HudController {
     private readonly elSprintBtn = document.getElementById('btn-sprint');
     private readonly elMobileJumpBtn = document.getElementById('btn-mobile-jump');
     private readonly elFriendsChatBtn = document.getElementById('btn-friends-chat');
+    private readonly elVoicePill = document.getElementById('voice-room-pill');
     private readonly elToast = document.getElementById('moment-toast');
     private readonly elZoneFade = document.getElementById('zone-fade');
     private readonly elZoneBanner = document.getElementById('zone-banner');
@@ -1063,6 +1064,7 @@ export class HudController {
             active && !options?.keepJumpVisible,
         );
         this.elFriendsChatBtn?.classList.toggle('hud-cinematic-hidden', active);
+        this.elVoicePill?.classList.toggle('hud-cinematic-hidden', active);
         this.elMoonAbilityRings?.classList.toggle('hud-cinematic-hidden', active);
         this.elMoonSkillsBar?.classList.toggle('hud-cinematic-hidden', active);
         this.elWaterDrownHud?.classList.toggle('hud-cinematic-hidden', active);
@@ -1088,6 +1090,7 @@ export class HudController {
         this.elSprintBtn?.classList.toggle('hud-interface-hidden', open);
         this.elMobileJumpBtn?.classList.toggle('hud-interface-hidden', open);
         this.elFriendsChatBtn?.classList.toggle('hud-interface-hidden', open);
+        this.elVoicePill?.classList.toggle('hud-interface-hidden', open);
         this.elMoonAbilityRings?.classList.toggle('hud-interface-hidden', open);
         this.elMoonSkillsBar?.classList.toggle('hud-interface-hidden', open);
         this.elWaterDrownHud?.classList.toggle('hud-interface-hidden', open);

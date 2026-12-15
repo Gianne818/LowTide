@@ -8,7 +8,7 @@ import {
     isChristmasSeasonActive,
     type ChristmasMomentSpec,
 } from '../data/christmasMoments';
-import type { ZoneId } from '../zones/ZoneTypes';
+import type { DynamicLightSink, ZoneId } from '../zones/ZoneTypes';
 
 export interface RareMomentCallbacks {
     readonly isRewardOwned: (rewardId: string) => boolean;
@@ -624,6 +624,11 @@ export class RareMomentSystem {
         this.scene.remove(this.activeDrop.drop.group);
         this.activeDrop.drop.dispose();
         this.activeDrop = null;
+    }
+
+    public emitDynamicLights(sink: DynamicLightSink): void {
+        this.activeSpectacle?.rig.emitDynamicLights(sink);
+        this.activeDrop?.drop.emitDynamicLights(sink);
     }
 
     public dispose(): void {

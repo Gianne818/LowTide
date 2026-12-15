@@ -4787,59 +4787,122 @@ const clearIncomingVoiceInvite = (): void => {
 };
 
 const elVoicePill = document.getElementById('voice-room-pill');
+const elVoicePillDot = document.getElementById('voice-pill-dot');
+const elVoicePillMicIcon = document.getElementById('voice-pill-mic-icon');
+const elVoicePillCount = document.getElementById('voice-pill-count');
 const elVoicePillMembers = document.getElementById('voice-pill-members');
+const btnVoicePillToggle = document.getElementById('btn-voice-pill-toggle') as HTMLButtonElement | null;
 const btnVoicePillMute = document.getElementById('btn-voice-pill-mute') as HTMLButtonElement | null;
+const elVoicePillMuteIcon = document.getElementById('voice-pill-mute-icon');
 const btnVoicePillLeave = document.getElementById('btn-voice-pill-leave') as HTMLButtonElement | null;
+let voicePillCollapsed: boolean | null = null;
+let voiceRequestInFlight = false;
+let devVoicePillPreview = false;
+let devVoicePillMuted = false;
+
+const MIC_ICON_PATHS_ON =
+    '<rect x="9" y="2.5" width="6" height="11" rx="3" /><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0" /><path d="M12 17v4M9 21h6" />';
+const MIC_ICON_PATHS_MUTED =
+    '<path d="M15 9.3V5.5a3 3 0 0 0-5.6-1.5" /><path d="M9 9.5v1a3 3 0 0 0 5.1 2.1" /><path d="M5.5 10.5a6.5 6.5 0 0 0 10.8 4.9" /><path d="M12 17v4M9 21h6" /><path d="M3 3l18 18" />';
+
+const isVoicePillCollapsed = (): boolean => {
+    if (voicePillCollapsed !== null) return voicePillCollapsed;
+    return (
+        document.documentElement.classList.contains('touch-ui') ||
+        window.matchMedia('(max-width: 639px), (pointer: coarse)').matches
+    );
+};
 
 elVoicePill?.addEventListener('pointerdown', (e) => e.stopPropagation());
 elVoicePill?.addEventListener('click', (e) => e.stopPropagation());
 
 const syncVoicePill = (): void => {
     if (!elVoicePill || !elVoicePillMembers || !btnVoicePillMute) return;
-    const active = Boolean(voiceChat?.isInVoiceRoom()) && !entryPortal.isOpen();
+    const isPreview = import.meta.env.DEV && devVoicePillPreview;
+    const inLiveRoom = Boolean(voiceChat?.isInVoiceRoom());
+    const active = (inLiveRoom || isPreview) && !entryPortal.isOpen();
     elVoicePill.classList.toggle('hidden', !active);
     elVoicePill.classList.toggle('flex', active);
-    if (!active || !voiceChat) return;
-
-    const members = voiceChat.getMembers();
-    const connState = voiceChat.getConnectionSummary();
-    const statusDot = elVoicePill.querySelector<HTMLElement>(':scope > span');
-    if (statusDot) {
-        statusDot.className =
-            connState === 'connected'
-                ? 'w-2 h-2 rounded-full bg-emerald-300 shadow-[0_0_8px_#6ee7b7] shrink-0'
-                : connState === 'failed'
-                    ? 'w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185] shrink-0'
-                    : 'w-2 h-2 rounded-full bg-amber-300 shadow-[0_0_8px_#fcd34d] animate-pulse shrink-0';
+    if (!active || (!voiceChat && !isPreview)) {
+        if (!inLiveRoom && !isPreview) voicePillCollapsed = null;
+        return;
     }
+
+    const members = inLiveRoom && voiceChat
+        ? voiceChat.getMembers()
+        : [
+              { userId: activeUserId ?? 'preview-self', displayName: 'You', speaking: false, connectionState: 'connected' as const },
+              { userId: 'preview-friend-1', displayName: 'Nori', speaking: true, connectionState: 'connected' as const },
+              { userId: 'preview-friend-2', displayName: 'Sora', speaking: false, connectionState: 'connecting' as const },
+          ];
+    const connState = inLiveRoom && voiceChat ? voiceChat.getConnectionSummary() : 'connected';
+    const collapsed = isVoicePillCollapsed();
+    const muted = inLiveRoom && voiceChat ? voiceChat.isMuted() : devVoicePillMuted;
+    const anySpeaking = members.some((m) => m.speaking);
+
+    elVoicePill.classList.toggle('is-collapsed', collapsed);
+    elVoicePill.classList.toggle('is-muted', muted);
+    elVoicePill.classList.toggle('is-speaking', anySpeaking);
+    if (btnVoicePillToggle) {
+        btnVoicePillToggle.setAttribute('aria-expanded', String(!collapsed));
+        btnVoicePillToggle.setAttribute('aria-label', collapsed ? 'Expand voice chat' : 'Collapse voice chat');
+        btnVoicePillToggle.title = collapsed ? 'Expand voice chat' : 'Collapse voice chat';
+    }
+    if (elVoicePillCount) {
+        elVoicePillCount.textContent = String(members.length);
+    }
+    if (elVoicePillDot) {
+        elVoicePillDot.className =
+            connState === 'connected'
+                ? 'w-1.5 h-1.5 rounded-full bg-emerald-300 shadow-[0_0_6px_#6ee7b7] shrink-0'
+                : connState === 'failed'
+                    ? 'w-1.5 h-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_#fb7185] shrink-0'
+                    : 'w-1.5 h-1.5 rounded-full bg-amber-300 shadow-[0_0_6px_#fcd34d] animate-pulse shrink-0';
+    }
+    const micPaths = muted ? MIC_ICON_PATHS_MUTED : MIC_ICON_PATHS_ON;
+    if (elVoicePillMicIcon) elVoicePillMicIcon.innerHTML = micPaths;
+    if (elVoicePillMuteIcon) elVoicePillMuteIcon.innerHTML = micPaths;
+
     elVoicePillMembers.innerHTML = '';
+    const selfId = activeUserId ?? 'preview-self';
     for (const m of members) {
         const chip = document.createElement('span');
-        chip.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap border transition-colors ${m.speaking
+        chip.className = `inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-medium whitespace-nowrap max-w-[78px] sm:max-w-[110px] truncate border transition-colors ${m.speaking
             ? 'bg-emerald-400/20 text-[#fcfaf5] border-emerald-300/60 shadow-[0_0_8px_rgba(110,231,183,0.45)]'
             : m.connectionState === 'failed'
                 ? 'bg-rose-500/15 text-rose-200 border-rose-300/35'
                 : 'bg-white/8 text-white/80 border-white/12'
             }`;
-        const suffix =
-            m.userId === activeUserId
-                ? ' (You)'
+        chip.textContent =
+            m.userId === selfId
+                ? 'You'
                 : m.connectionState === 'connecting'
-                    ? ' · connecting…'
+                    ? `${m.displayName}…`
                     : m.connectionState === 'failed'
-                        ? ' · blocked'
-                        : '';
-        chip.textContent = `${m.displayName}${suffix}`;
+                        ? `${m.displayName}!`
+                        : m.displayName;
         elVoicePillMembers.appendChild(chip);
     }
 
-    const muted = voiceChat.isMuted();
     btnVoicePillMute.classList.toggle('selected', muted);
-    btnVoicePillMute.textContent = muted ? 'Unmute' : 'Mute';
+    btnVoicePillMute.setAttribute('aria-label', muted ? 'Unmute microphone' : 'Mute microphone');
+    btnVoicePillMute.title = muted ? 'Unmute' : 'Mute';
 };
+
+btnVoicePillToggle?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    voicePillCollapsed = !isVoicePillCollapsed();
+    btnVoicePillToggle.blur();
+    syncVoicePill();
+});
 
 btnVoicePillMute?.addEventListener('click', (e) => {
     e.stopPropagation();
+    if ((!voiceChat || !voiceChat.isInVoiceRoom()) && import.meta.env.DEV && devVoicePillPreview) {
+        devVoicePillMuted = !devVoicePillMuted;
+        syncVoicePill();
+        return;
+    }
     if (!voiceChat) return;
     void voiceChat.setMuted(!voiceChat.isMuted()).then(() => {
         syncVoicePill();
@@ -4849,6 +4912,13 @@ btnVoicePillMute?.addEventListener('click', (e) => {
 
 btnVoicePillLeave?.addEventListener('click', (e) => {
     e.stopPropagation();
+    voicePillCollapsed = null;
+    if (import.meta.env.DEV && devVoicePillPreview && !voiceChat?.isInVoiceRoom()) {
+        devVoicePillPreview = false;
+        syncVoicePill();
+        hud.showToast('Left voice room');
+        return;
+    }
     roomClient.sendVoiceLeave();
     voiceChat?.leaveRoom();
     syncVoicePill();
@@ -7104,28 +7174,40 @@ const friendshipModal = new FriendshipModal({
             hud.showToast('Friend is not online in this room');
             return;
         }
-        const vc = await ensureVoiceChat();
-        const micOk = await vc.prepareMic();
-        if (!micOk) return;
-
-        clearOutgoingOffer(true);
-        clearOutgoingVoiceInvite(true, false);
-        const inviteId =
-            typeof crypto.randomUUID === 'function'
-                ? crypto.randomUUID()
-                : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        outgoingVoiceInvite = {
-            inviteId,
-            targetUserId,
-            targetName: targetPlayer.displayName,
-            expiresAt: Date.now() + VOICE_INVITE_TTL_MS,
-        };
-        syncActiveCoopBanner();
-        roomClient.sendVoiceInvite(targetUserId, inviteId);
-        syncFriendshipModalVoiceUi();
+        if (voiceRequestInFlight) return;
+        voiceRequestInFlight = true;
         audio.init();
         audio.playLanternTone(true);
-        hud.showToast(`Sent voice chat request to ${targetPlayer.displayName}`);
+        const voiceBtn = document.getElementById('btn-friend-voice') as HTMLButtonElement | null;
+        if (voiceBtn) {
+            voiceBtn.disabled = true;
+            voiceBtn.textContent = 'Starting…';
+        }
+        try {
+            const vc = await ensureVoiceChat();
+            const micOk = await vc.prepareMic();
+            if (!micOk) return;
+
+            clearOutgoingOffer(true);
+            clearOutgoingVoiceInvite(true, false);
+            const inviteId =
+                typeof crypto.randomUUID === 'function'
+                    ? crypto.randomUUID()
+                    : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            outgoingVoiceInvite = {
+                inviteId,
+                targetUserId,
+                targetName: targetPlayer.displayName,
+                expiresAt: Date.now() + VOICE_INVITE_TTL_MS,
+            };
+            syncActiveCoopBanner();
+            roomClient.sendVoiceInvite(targetUserId, inviteId);
+            hud.showToast(`Sent voice chat request to ${targetPlayer.displayName}`);
+        } finally {
+            voiceRequestInFlight = false;
+            if (voiceBtn) voiceBtn.disabled = false;
+            syncFriendshipModalVoiceUi();
+        }
     },
     onToggleMute: async () => {
         if (!voiceChat) return false;
@@ -7141,6 +7223,9 @@ const openFriendshipFor = (targetUserId: string, fallbackName?: string): void =>
     const displayName =
         remoteWanderers.getPlayer(targetUserId)?.displayName ?? fallbackName ?? 'Wanderer';
     const cached = Array.from(friendUnlocksMap.get(targetUserId) ?? []);
+    if (friendUnlocksMap.get(targetUserId)?.has('friend_voice')) {
+        void ensureVoiceChat();
+    }
     friendshipModal.openForPlayer(
         targetUserId,
         displayName,
@@ -7791,6 +7876,7 @@ const roomClient = new RoomClient({
             };
             syncActiveCoopBanner();
             syncFriendshipModalVoiceUi();
+            void ensureVoiceChat();
             audio.init();
             audio.playLanternTone(true);
             hud.showToast(`${senderName} invited you to Voice Chat`);
@@ -8902,6 +8988,12 @@ if (import.meta.env.DEV) {
                     persist();
                     if (moonDrawer.isOpen()) syncMoonDrawer(Date.now());
                 },
+                getVoicePillPreview: () => devVoicePillPreview,
+                setVoicePillPreview: (enabled) => {
+                    devVoicePillPreview = enabled;
+                    voicePillCollapsed = null;
+                    syncVoicePill();
+                },
                 getHighTide: () => tide.highTide,
                 setHighTide: (high) => {
                     tide.setHighTide(high);
@@ -9759,6 +9851,7 @@ window.addEventListener('resize', () => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
     renderer.setSize(viewportWidth, viewportHeight);
     syncZoomLimits();
+    syncVoicePill();
 });
 
 // ---------------------------------------------------------------------------
@@ -9958,6 +10051,7 @@ function updateWarmLightPool(
     moonGuideWisp.emitDynamicLights(considerDynamicLight);
     kitsuneMaiden.emitDynamicLights(considerDynamicLight);
     valleyMemoryApparition.emitDynamicLights(considerDynamicLight);
+    rareMomentSystem.emitDynamicLights(considerDynamicLight);
     if (activeChristmasTreeVisuals.size > 0) {
         for (const vis of activeChristmasTreeVisuals.values()) {
             const intensity = vis.prop.getLightIntensity();

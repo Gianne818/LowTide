@@ -70,6 +70,8 @@ export interface SceneEditorDeps {
     readonly getResources?: () => { sunmotes: number; starlight: number };
     readonly setResources?: (sunmotes: number, starlight: number) => void;
     readonly resetCooldowns?: () => void;
+    readonly getVoicePillPreview?: () => boolean;
+    readonly setVoicePillPreview?: (enabled: boolean) => void;
     readonly getHighTide?: () => boolean;
     readonly setHighTide?: (high: boolean) => void;
     readonly getTimeOfDaySeconds?: () => number | null;
@@ -885,7 +887,11 @@ export class SceneEditor {
             timePresets.append(b);
         });
         timeCard.append(timeHeader, timeSliderRow, timePresets);
-        previewSec.append(walkRow.label, noClipRow.label, tideRow.label, speedRow, resCard, moonCard, questReplayCard, resetCooldownBtn, timeCard);
+        const previewVoiceRow = this.checkbox('Preview Voice Chat Pill', Boolean(this.deps.getVoicePillPreview?.()));
+        previewVoiceRow.input.addEventListener('change', () => {
+            this.deps.setVoicePillPreview?.(previewVoiceRow.input.checked);
+        });
+        previewSec.append(walkRow.label, noClipRow.label, tideRow.label, speedRow, resCard, moonCard, questReplayCard, resetCooldownBtn, previewVoiceRow.label, timeCard);
 
         worldPane.append(zoneSec, previewSec, regionSec, spSec);
         this.tabPanes.set('world', worldPane);

@@ -723,24 +723,108 @@ nav {
 }
 
 .touch-ui #hud-bottom-left {
-    bottom: max(9.5rem, calc(env(safe-area-inset-bottom) + 8.5rem));
+    bottom: max(9rem, calc(env(safe-area-inset-bottom) + 8rem));
 }
 
 .touch-ui #friends-chat-popover {
-    bottom: max(12.75rem, calc(env(safe-area-inset-bottom) + 11.75rem));
+    bottom: max(11.75rem, calc(env(safe-area-inset-bottom) + 10.75rem));
     max-height: min(46dvh, 320px);
     overflow-y: auto;
 }
 
 @media (pointer: coarse) {
     #hud-bottom-left {
-        bottom: max(9.5rem, calc(env(safe-area-inset-bottom) + 8.5rem));
+        bottom: max(9rem, calc(env(safe-area-inset-bottom) + 8rem));
     }
 
     #friends-chat-popover {
-        bottom: max(12.75rem, calc(env(safe-area-inset-bottom) + 11.75rem));
+        bottom: max(11.75rem, calc(env(safe-area-inset-bottom) + 10.75rem));
         max-height: min(46dvh, 320px);
         overflow-y: auto;
+    }
+}
+
+/* Collapsible voice chat pill (compact capsule when collapsed, slim row when expanded) */
+.voice-pill {
+    padding: 0.18rem 0.3rem 0.18rem 0.48rem;
+    border-radius: 9999px;
+    transition:
+        background 200ms ease,
+        border-color 200ms ease,
+        box-shadow 200ms ease,
+        padding 180ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 220ms ease;
+}
+
+.voice-pill.is-collapsed {
+    padding: 0.18rem 0.48rem;
+}
+
+.voice-pill:active {
+    transform: none;
+}
+
+.voice-pill.is-collapsed .voice-pill-body {
+    display: none;
+}
+
+.voice-pill.is-collapsed .voice-pill-chevron {
+    display: none;
+}
+
+.voice-pill:not(.is-collapsed) .voice-pill-count {
+    display: none;
+}
+
+.voice-pill-toggle {
+    min-height: 26px;
+    padding: 0 0.05rem;
+    background: transparent;
+    border: none;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 95ms ease-out, opacity 150ms ease;
+}
+
+.voice-pill-toggle:active {
+    transform: scale(0.94);
+}
+
+.voice-pill-toggle:focus-visible {
+    outline: 2px solid rgba(233, 201, 131, 0.8);
+    outline-offset: 2px;
+    border-radius: 9999px;
+}
+
+.voice-pill.is-speaking {
+    border-color: rgba(110, 231, 183, 0.52);
+    box-shadow: 0 0 14px rgba(110, 231, 183, 0.2), 0 6px 20px rgba(18, 28, 28, 0.18);
+}
+
+.voice-pill.is-muted #voice-pill-mic-icon {
+    color: #ffb4a2;
+}
+
+.voice-pill-action.hair-btn {
+    width: 26px;
+    height: 26px;
+    min-height: 26px;
+    min-width: 26px;
+    padding: 0;
+    border-radius: 9999px;
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+    .voice-pill-toggle {
+        min-height: 28px;
+    }
+
+    .voice-pill-action.hair-btn {
+        width: 28px;
+        height: 28px;
+        min-height: 28px;
+        min-width: 28px;
+        padding: 0;
     }
 }
 

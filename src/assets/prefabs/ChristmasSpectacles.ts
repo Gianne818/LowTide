@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ChristmasSpectacleKind } from '../../data/christmasMoments';
+import type { DynamicLightSink } from '../../zones/ZoneTypes';
 
 const SNOW_COUNT = 64;
 const LIGHT_ORBIT_COUNT = 32;
@@ -409,16 +410,18 @@ export class ChristmasSpectacle {
     private readonly wreathGroups: THREE.Group[] = [];
     private readonly wreathFlameMeshes: THREE.Mesh[] = [];
     private readonly choirSpirits: ChoirSpiritRig[] = [];
-    private spiritBodyMat: THREE.MeshStandardMaterial | null = null;
-    private spiritPorcelainMat: THREE.MeshStandardMaterial | null = null;
-    private spiritHakamaMat: THREE.MeshStandardMaterial | null = null;
-    private spiritTrimMat: THREE.MeshStandardMaterial | null = null;
-    private spiritCandleMat: THREE.MeshStandardMaterial | null = null;
+    private spiritBodyMat: THREE.MeshLambertMaterial | null = null;
+    private spiritPorcelainMat: THREE.MeshLambertMaterial | null = null;
+    private spiritHakamaMat: THREE.MeshLambertMaterial | null = null;
+    private spiritTrimMat: THREE.MeshLambertMaterial | null = null;
+    private spiritCandleMat: THREE.MeshLambertMaterial | null = null;
     private spiritFlameMat: THREE.MeshBasicMaterial | null = null;
     private spiritHaloMat: THREE.MeshBasicMaterial | null = null;
     private spiritSealMat: THREE.MeshBasicMaterial | null = null;
     private readonly bellRings: THREE.Mesh[] = [];
-    private readonly mainLight: THREE.PointLight;
+    private readonly lightColorHex: number;
+    private readonly lightOffsetY: number;
+    private lightIntensity = 0;
 
     private readonly scratchObj = new THREE.Object3D();
     private readonly scratchMat = new THREE.Matrix4();
@@ -496,21 +499,33 @@ export class ChristmasSpectacle {
         this.group.add(this.heroGroup);
         this.buildHeroForKind(options.kind);
 
-        // 4. Permanent PointLight (visible = true always; intensity ramps with spectacle)
-        const lightHex =
+        // 4. Pooled dynamic light (emitted into warmLightPool — zero PointLight add/remove shader recompile stalls!)
+        this.lightColorHex =
             options.kind === 'winterStarAurora'
                 ? 0x6ef2d6
                 : options.kind === 'forestSnowfall'
                   ? 0xcce8ff
                   : 0xffdfa2;
-        this.mainLight = new THREE.PointLight(lightHex, 0, 16, 1.5);
-        this.mainLight.position.set(0, options.kind === 'winterStarAurora' ? 5.5 : 3.2, 0);
-        this.group.add(this.mainLight);
+        this.lightOffsetY = options.kind === 'winterStarAurora' ? 5.5 : 3.2;
 
         // Keep visuals visible = true at construction (with opacity = 0 and zero-scale instance matrices)
         // so renderer.compile() during zone load pre-warms all aurora & spectacle shaders with zero
-        // first-wake stutter. The first dormant update() call hides non-light visuals for zero daytime cost.
+        // first-wake stutter. The first dormant update() call hides visuals for zero daytime cost.
         this.dormantCleared = false;
+    }
+
+    public emitDynamicLights(sink: DynamicLightSink): void {
+        if (this.lightIntensity <= 0.01) return;
+        sink(
+            this.group.position.x,
+            this.group.position.y + this.lightOffsetY,
+            this.group.position.z,
+            this.lightColorHex,
+            16,
+            this.lightIntensity,
+            false,
+            50,
+        );
     }
 
     private buildHeroForKind(kind: ChristmasSpectacleKind): void {
@@ -567,14 +582,13 @@ export class ChristmasSpectacle {
                 readonly seed: number;
                 readonly hueShift: number;
             }> = [
-                { width: 68, height: 17.5, x: -3.0, y: 15.5, z: -15.0, rotY: 0.12, seed: 0.6, hueShift: 0.0 },
-                { width: 82, height: 21.0, x: 4.0, y: 18.5, z: -21.5, rotY: -0.16, seed: 2.3, hueShift: 1.4 },
-                { width: 74, height: 19.0, x: -7.5, y: 21.0, z: -27.5, rotY: 0.24, seed: 4.1, hueShift: 2.8 },
-                { width: 60, height: 15.5, x: 9.0, y: 16.5, z: -12.5, rotY: -0.34, seed: 5.8, hueShift: 4.1 },
-                { width: 64, height: 16.5, x: -11.0, y: 17.8, z: -17.0, rotY: 0.38, seed: 7.2, hueShift: 5.3 },
+                { width: 70, height: 17.5, x: -3.0, y: 15.5, z: -15.0, rotY: 0.12, seed: 0.6, hueShift: 0.0 },
+                { width: 84, height: 21.0, x: 4.0, y: 18.5, z: -21.5, rotY: -0.16, seed: 2.3, hueShift: 1.4 },
+                { width: 76, height: 19.0, x: -7.5, y: 21.0, z: -27.5, rotY: 0.24, seed: 4.1, hueShift: 2.8 },
+                { width: 64, height: 16.0, x: 8.5, y: 16.8, z: -13.0, rotY: -0.34, seed: 5.8, hueShift: 4.1 },
             ];
             for (const rc of ribbonConfigs) {
-                const ribbonGeo = new THREE.PlaneGeometry(rc.width, rc.height, 56, 10);
+                const ribbonGeo = new THREE.PlaneGeometry(rc.width, rc.height, 32, 6);
                 // Curve each vast curtain into a sweeping dome-hugging northern arc
                 const pos = ribbonGeo.getAttribute('position');
                 for (let v = 0; v < pos.count; v++) {
@@ -642,23 +656,18 @@ export class ChristmasSpectacle {
             const glowGeo = new THREE.SphereGeometry(0.32, 12, 10);
             this.ownedGeos.push(foliageGeo, decorGeo, candleGeo, outerFlameGeo, innerFlameGeo, glowGeo);
 
-            const foliageMat = new THREE.MeshStandardMaterial({
+            const foliageMat = new THREE.MeshLambertMaterial({
                 vertexColors: true,
-                roughness: 0.86,
-                metalness: 0.02,
                 transparent: true,
                 opacity: 0,
             });
-            const decorMat = new THREE.MeshStandardMaterial({
+            const decorMat = new THREE.MeshLambertMaterial({
                 vertexColors: true,
-                roughness: 0.42,
-                metalness: 0.24,
                 transparent: true,
                 opacity: 0,
             });
-            const candleMat = new THREE.MeshStandardMaterial({
+            const candleMat = new THREE.MeshLambertMaterial({
                 vertexColors: true,
-                roughness: 0.62,
                 emissive: 0xffe0a0,
                 emissiveIntensity: 0.22,
                 transparent: true,
@@ -740,50 +749,45 @@ export class ChristmasSpectacle {
                 sealGeo,
             );
 
-            this.spiritBodyMat = new THREE.MeshStandardMaterial({
+            this.spiritBodyMat = new THREE.MeshLambertMaterial({
                 color: 0xb6fff6,
                 emissive: 0x3ce6cc,
                 emissiveIntensity: 0.75,
                 transparent: true,
                 opacity: 0,
                 depthWrite: false,
-                roughness: 0.35,
             });
-            const porcelainMat = new THREE.MeshStandardMaterial({
+            const porcelainMat = new THREE.MeshLambertMaterial({
                 color: 0xe6fffc,
                 emissive: 0x7ef2e2,
                 emissiveIntensity: 0.58,
                 transparent: true,
                 opacity: 0,
                 depthWrite: false,
-                roughness: 0.3,
             });
-            const hakamaMat = new THREE.MeshStandardMaterial({
+            const hakamaMat = new THREE.MeshLambertMaterial({
                 color: 0x7ae6d6,
                 emissive: 0x24bda6,
                 emissiveIntensity: 0.62,
                 transparent: true,
                 opacity: 0,
                 depthWrite: false,
-                roughness: 0.42,
                 side: THREE.DoubleSide,
             });
-            const trimMat = new THREE.MeshStandardMaterial({
+            const trimMat = new THREE.MeshLambertMaterial({
                 color: 0xe0fffa,
                 emissive: 0x8efae8,
                 emissiveIntensity: 0.92,
                 transparent: true,
                 opacity: 0,
                 depthWrite: false,
-                roughness: 0.25,
             });
-            this.spiritCandleMat = new THREE.MeshStandardMaterial({
+            this.spiritCandleMat = new THREE.MeshLambertMaterial({
                 color: 0xfff2d2,
                 emissive: 0xffd28a,
                 emissiveIntensity: 0.35,
                 transparent: true,
                 opacity: 0,
-                roughness: 0.52,
             });
             this.spiritFlameMat = new THREE.MeshBasicMaterial({
                 color: 0xffc65c,
@@ -974,12 +978,7 @@ export class ChristmasSpectacle {
     }
 
     private setVisualsVisible(visible: boolean): void {
-        for (const child of this.group.children) {
-            // Never toggle PointLight.visible (preserves Three.js shader program cache)
-            if (child !== this.mainLight) {
-                child.visible = visible;
-            }
-        }
+        this.group.visible = visible;
     }
 
     /**
@@ -997,13 +996,13 @@ export class ChristmasSpectacle {
         cutsceneProgress = 0,
     ): void {
         // Fast dormant early-exit: when faded out & idle (e.g. persistent night aurora during daytime),
-        // hide non-light visuals once and skip all 96+ instance matrix writes, GPU uploads & draw calls.
+        // hide visuals once and skip all 96+ instance matrix writes, GPU uploads & draw calls.
         if (intensity <= 0.001 && this.opacity <= 0.002) {
             if (this.dormantCleared) return;
             this.opacity = 0;
             this.snowMat.opacity = 0;
             this.accentMat.opacity = 0;
-            this.mainLight.intensity = 0;
+            this.lightIntensity = 0;
             for (let i = 0; i < SNOW_COUNT; i++) this.snowMesh.setMatrixAt(i, this.zeroMat);
             this.snowMesh.instanceMatrix.needsUpdate = true;
             for (let i = 0; i < LIGHT_ORBIT_COUNT; i++) this.accentMesh.setMatrixAt(i, this.zeroMat);
@@ -1023,7 +1022,7 @@ export class ChristmasSpectacle {
 
         this.snowMat.opacity = vis * 0.88;
         this.accentMat.opacity = vis * 0.85;
-        this.mainLight.intensity = vis * 3.4;
+        this.lightIntensity = vis * 3.4;
 
         // Snowfall drift
         for (let i = 0; i < SNOW_COUNT; i++) {
@@ -1111,7 +1110,7 @@ export class ChristmasSpectacle {
                 f.scale.set(0.68, 1.55 * flicker, 0.68);
             }
             for (let i = 0; i < this.heroMaterials.length; i++) {
-                const m = this.heroMaterials[i] as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial;
+                const m = this.heroMaterials[i] as THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
                 m.opacity = i === 5 ? vis * 0.36 : vis * 0.98;
             }
         }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { DynamicLightSink } from '../../zones/ZoneTypes';
 
 export interface CosmeticSkyDropOptions {
     readonly x: number;
@@ -101,7 +102,10 @@ export class CosmeticSkyDrop {
     private readonly ringMat: THREE.MeshBasicMaterial;
     private readonly glitterMesh: THREE.InstancedMesh;
     private readonly glitterMat: THREE.MeshBasicMaterial;
-    private readonly light: THREE.PointLight;
+    private lightLocalX = 0;
+    private lightLocalY = 0;
+    private lightLocalZ = 0;
+    private lightIntensity = 0;
 
     private readonly glitterAngles = new Float32Array(GLITTER_COUNT);
     private readonly glitterRadii = new Float32Array(GLITTER_COUNT);
@@ -244,10 +248,22 @@ export class CosmeticSkyDrop {
         this.ownedGeometries.push(glitterGeo);
         this.ownedMaterials.push(this.glitterMat);
 
-        // 4. Permanent PointLight (visible = true always, intensity = 0 initially)
-        this.light = new THREE.PointLight(0xfff4dc, 0, 5.5, 1.8);
-        this.light.position.set(0, this.startHeight, 0);
-        this.group.add(this.light);
+        // 4. Pooled dynamic light (emitted into warmLightPool — zero PointLight add/remove shader recompile stalls!)
+        this.lightLocalY = this.startHeight;
+    }
+
+    public emitDynamicLights(sink: DynamicLightSink): void {
+        if (this.done || this.lightIntensity <= 0.01) return;
+        sink(
+            this.group.position.x + this.lightLocalX,
+            this.group.position.y + this.lightLocalY,
+            this.group.position.z + this.lightLocalZ,
+            0xfff4dc,
+            5.5,
+            this.lightIntensity,
+            false,
+            40,
+        );
     }
 
     public update(dt: number, elapsedTime: number): void {
@@ -270,8 +286,10 @@ export class CosmeticSkyDrop {
             this.ringMat.opacity = fade * 0.42;
             this.ringMesh.scale.setScalar(1.0 + t * 1.15);
             this.glitterMat.opacity = fade * 0.95;
-            this.light.intensity = fade * 2.2;
-            this.light.position.copy(this.starGroup.position);
+            this.lightIntensity = fade * 2.2;
+            this.lightLocalX = this.starGroup.position.x;
+            this.lightLocalY = this.starGroup.position.y;
+            this.lightLocalZ = this.starGroup.position.z;
 
             const baseY = this.hoverHeight;
             for (let i = 0; i < GLITTER_COUNT; i++) {
@@ -293,7 +311,7 @@ export class CosmeticSkyDrop {
 
             if (t >= 1) {
                 this.done = true;
-                this.light.intensity = 0;
+                this.lightIntensity = 0;
                 for (let i = 0; i < GLITTER_COUNT; i++) {
                     this.glitterMesh.setMatrixAt(i, this.zeroMatrix);
                 }
@@ -319,8 +337,10 @@ export class CosmeticSkyDrop {
             this.starGroup.rotation.y = elapsedTime * 2.2;
             this.starGroup.rotation.z = Math.sin(elapsedTime * 2.4) * 0.14;
 
-            this.light.position.set(curX, curY, curZ);
-            this.light.intensity = eased * 2.2;
+            this.lightLocalX = curX;
+            this.lightLocalY = curY;
+            this.lightLocalZ = curZ;
+            this.lightIntensity = eased * 2.2;
 
             // Ground ring begins subtly foreshadowing landing in the last 30% of fall
             const preLand = THREE.MathUtils.clamp((progress - 0.7) / 0.3, 0, 1);
@@ -352,7 +372,9 @@ export class CosmeticSkyDrop {
                 this.landed = true;
                 this.landingPulse = 1.0;
                 this.starGroup.position.set(0, this.hoverHeight, 0);
-                this.light.position.set(0, this.hoverHeight, 0);
+                this.lightLocalX = 0;
+                this.lightLocalY = this.hoverHeight;
+                this.lightLocalZ = 0;
             }
             return;
         }
@@ -369,8 +391,10 @@ export class CosmeticSkyDrop {
 
         const breath = 0.9 + 0.1 * Math.sin(elapsedTime * 2.6);
         this.haloMat.opacity = 0.34 * breath;
-        this.light.position.set(0, bobY, 0);
-        this.light.intensity = 2.2 * breath;
+        this.lightLocalX = 0;
+        this.lightLocalY = bobY;
+        this.lightLocalZ = 0;
+        this.lightIntensity = 2.2 * breath;
 
         // Settling landing ring -> gentle breathing halo
         const expand = this.landingPulse > 0 ? 1.0 + (1 - this.landingPulse) * 0.28 : 1.0 + Math.sin(elapsedTime * 2.0) * 0.07;

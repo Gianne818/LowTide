@@ -563,9 +563,9 @@
     </div>
 
     <div id="hud-bottom-left"
-        class="fixed bottom-5 left-4 sm:bottom-6 sm:left-6 z-20 flex items-center gap-2.5 pointer-events-none">
+        class="fixed bottom-5 left-4 sm:bottom-6 sm:left-6 z-20 flex items-center gap-2.5 max-w-[calc(100vw-2rem)] pointer-events-none">
         <button id="btn-friends-chat" type="button" aria-expanded="false" aria-label="Friends Chat"
-            class="hud-float-btn pointer-events-auto relative w-11 h-11 hidden items-center justify-center cursor-pointer select-none"
+            class="hud-float-btn pointer-events-auto relative w-11 h-11 shrink-0 hidden items-center justify-center cursor-pointer select-none"
             title="Friends Chat (Enter)">
             <svg class="w-[26px] h-[26px]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <!-- Faceted parchment & warm-gold folded letter -->
@@ -580,13 +580,51 @@
         </button>
 
         <div id="voice-room-pill"
-            class="pointer-events-auto glass-pill rounded-2xl px-3 py-2 hidden items-center gap-2.5 max-w-[calc(100vw-5.5rem)] select-none">
-            <span class="w-2 h-2 rounded-full bg-emerald-300 shadow-[0_0_8px_#6ee7b7] shrink-0" aria-hidden="true"></span>
-            <div id="voice-pill-members" class="flex items-center gap-1.5 min-w-0 overflow-x-auto cozy-scroll"></div>
-            <button id="btn-voice-pill-mute" type="button"
-                class="hair-btn shrink-0 cursor-pointer">Mute</button>
-            <button id="btn-voice-pill-leave" type="button"
-                class="hair-btn shrink-0 cursor-pointer text-[#ffb4a2]">Leave</button>
+            class="voice-pill pointer-events-auto glass-pill rounded-full hidden items-center gap-1 min-w-0 max-w-full sm:max-w-[360px] select-none"
+            aria-label="Voice chat controls">
+            <button id="btn-voice-pill-toggle" type="button"
+                class="voice-pill-toggle inline-flex items-center gap-1 cursor-pointer shrink-0"
+                aria-expanded="false" aria-label="Expand voice chat" title="Toggle voice chat">
+                <span id="voice-pill-dot"
+                    class="w-1.5 h-1.5 rounded-full bg-emerald-300 shadow-[0_0_6px_#6ee7b7] shrink-0"
+                    aria-hidden="true"></span>
+                <svg id="voice-pill-mic-icon" class="w-3.5 h-3.5 text-[#fcfaf5] shrink-0" viewBox="0 0 24 24"
+                    fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round"
+                    stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="2.5" width="6" height="11" rx="3" />
+                    <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0" />
+                    <path d="M12 17v4M9 21h6" />
+                </svg>
+                <span id="voice-pill-count"
+                    class="voice-pill-count text-[10.5px] font-medium tabular-nums text-[#fcfaf5]/90 leading-none">1</span>
+                <svg class="voice-pill-chevron w-2.5 h-2.5 text-white/55 shrink-0" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                    aria-hidden="true">
+                    <path d="M15 18l-6-6 6-6" />
+                </svg>
+            </button>
+            <div class="voice-pill-body flex items-center gap-1 min-w-0">
+                <div id="voice-pill-members" class="flex items-center gap-1 min-w-0 overflow-x-auto cozy-scroll"></div>
+                <button id="btn-voice-pill-mute" type="button"
+                    class="voice-pill-action hair-btn shrink-0 cursor-pointer inline-flex items-center justify-center"
+                    aria-label="Mute microphone" title="Mute">
+                    <svg id="voice-pill-mute-icon" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24"
+                        fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round"
+                        stroke-linejoin="round" aria-hidden="true">
+                        <rect x="9" y="2.5" width="6" height="11" rx="3" />
+                        <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0" />
+                        <path d="M12 17v4M9 21h6" />
+                    </svg>
+                </button>
+                <button id="btn-voice-pill-leave" type="button"
+                    class="voice-pill-action voice-pill-leave hair-btn shrink-0 cursor-pointer text-[#ffb4a2] inline-flex items-center justify-center"
+                    aria-label="Leave voice chat" title="Leave voice chat">
+                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M18 6L6 18M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
         </div>
     </div>
 
