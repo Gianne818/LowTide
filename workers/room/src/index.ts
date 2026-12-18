@@ -907,6 +907,34 @@ export class IslandRoom extends DurableObject<Env> {
                 break;
             }
 
+            case 'minigame_msg': {
+                if (
+                    typeof msg.toUserId !== 'string' ||
+                    msg.toUserId === session.userId ||
+                    typeof msg.gameId !== 'string' ||
+                    !msg.payload ||
+                    typeof msg.payload !== 'object'
+                ) {
+                    return;
+                }
+                const gameId = msg.gameId.slice(0, 40);
+                let payloadSize = 0;
+                try {
+                    payloadSize = JSON.stringify(msg.payload).length;
+                } catch {
+                    return;
+                }
+                if (payloadSize > 7500) return;
+                this.sendToUser(msg.toUserId, {
+                    type: 'minigame_msg',
+                    fromUserId: session.userId,
+                    fromName: session.displayName,
+                    gameId,
+                    payload: msg.payload,
+                });
+                break;
+            }
+
             case 'world_lantern': {
                 if (
                     typeof msg.zoneId !== 'string' ||

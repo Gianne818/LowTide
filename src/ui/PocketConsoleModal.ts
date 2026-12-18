@@ -8,6 +8,16 @@ import {
     type LocalMinigameRecord,
 } from '../minigames/consoleGames';
 import type {
+    LanternDropGame,
+    LanternDropState,
+    LanternDropStats,
+} from '../minigames/LanternDropGame';
+import type {
+    SandSketchGame,
+    SandSketchPeer,
+    SandSketchSnapshot,
+} from '../minigames/SandSketchGame';
+import type {
     TideRunnerGame,
     TideRunnerMilestone,
     TideRunnerState,
@@ -26,6 +36,19 @@ export interface PocketConsoleCallbacks {
     readonly getSessionUser: () => { userId: string | null; displayName: string };
     readonly getGameRecord: (gameId: ConsoleGameId) => LocalMinigameRecord;
     readonly onGameRecordUpdated: (gameId: ConsoleGameId, record: LocalMinigameRecord) => void;
+    readonly getOnlinePeers?: () => readonly SandSketchPeer[];
+    readonly sendMinigameMsg?: (
+        toUserId: string,
+        gameId: ConsoleGameId,
+        payload: Record<string, unknown>,
+    ) => void;
+    readonly onSandSketchInviteHandled?: () => void;
+}
+
+export interface PendingSandSketchInvite {
+    readonly fromUserId: string;
+    readonly fromName: string;
+    readonly sessionId: string;
 }
 
 type ConsoleScreen = 'home' | 'play' | 'board';
@@ -66,12 +89,12 @@ export class PocketConsoleModal {
     private readonly btnNavBoard: HTMLButtonElement | null;
     private readonly btnBack: HTMLButtonElement | null;
 
+    // Tide Runner DOM
     private readonly canvas: HTMLCanvasElement | null;
     private readonly viewport: HTMLElement | null;
     private readonly overlayReady: HTMLElement | null;
     private readonly overlayGameOver: HTMLElement | null;
     private readonly hudBar: HTMLElement | null;
-
     private readonly elScorePill: HTMLElement | null;
     private readonly elScore: HTMLElement | null;
     private readonly elDistance: HTMLElement | null;
@@ -80,17 +103,61 @@ export class PocketConsoleModal {
     private readonly elTimeIcon: HTMLElement | null;
     private readonly elBiomeLabel: HTMLElement | null;
     private readonly elReadyStats: HTMLElement | null;
-
     private readonly elMilestoneToast: HTMLElement | null;
     private readonly elMilestoneIcon: HTMLElement | null;
     private readonly elMilestoneTitle: HTMLElement | null;
-
     private readonly elOverScore: HTMLElement | null;
     private readonly elOverDistance: HTMLElement | null;
     private readonly elOverSunmotes: HTMLElement | null;
     private readonly elOverBestBadge: HTMLElement | null;
     private readonly elOverSyncNote: HTMLElement | null;
 
+    // Lantern Drop DOM
+    private readonly ldViewport: HTMLElement | null;
+    private readonly ldCanvas: HTMLCanvasElement | null;
+    private readonly ldHud: HTMLElement | null;
+    private readonly ldScore: HTMLElement | null;
+    private readonly ldNextSwatch: HTMLElement | null;
+    private readonly ldNextName: HTMLElement | null;
+    private readonly ldComboPill: HTMLElement | null;
+    private readonly ldReadyOverlay: HTMLElement | null;
+    private readonly ldReadyStats: HTMLElement | null;
+    private readonly ldGameOverOverlay: HTMLElement | null;
+    private readonly ldOverBestBadge: HTMLElement | null;
+    private readonly ldOverScore: HTMLElement | null;
+    private readonly ldOverMerges: HTMLElement | null;
+    private readonly ldOverTier: HTMLElement | null;
+    private readonly ldOverSyncNote: HTMLElement | null;
+
+    // Sand Sketch DOM
+    private readonly ssViewport: HTMLElement | null;
+    private readonly ssCanvas: HTMLCanvasElement | null;
+    private readonly ssRoundBadge: HTMLElement | null;
+    private readonly ssWordDisplay: HTMLElement | null;
+    private readonly ssTimerWrap: HTMLElement | null;
+    private readonly ssTimer: HTMLElement | null;
+    private readonly ssScorePill: HTMLElement | null;
+    private readonly ssScores: HTMLElement | null;
+    private readonly ssGuessFeed: HTMLElement | null;
+    private readonly ssPracticeBar: HTMLElement | null;
+    private readonly ssPracticeChips: HTMLElement | null;
+    private readonly ssLobbyOverlay: HTMLElement | null;
+    private readonly ssLobbyNote: HTMLElement | null;
+    private readonly ssIncomingBox: HTMLElement | null;
+    private readonly ssIncomingText: HTMLElement | null;
+    private readonly ssPeerList: HTMLElement | null;
+    private readonly ssStateOverlay: HTMLElement | null;
+    private readonly ssStateTitle: HTMLElement | null;
+    private readonly ssStateSub: HTMLElement | null;
+    private readonly ssPromptPicks: HTMLElement | null;
+    private readonly ssStateActions: HTMLElement | null;
+    private readonly ssDrawTools: HTMLElement | null;
+    private readonly ssPaletteEl: HTMLElement | null;
+    private readonly ssSizesEl: HTMLElement | null;
+    private readonly ssGuessForm: HTMLFormElement | null;
+    private readonly ssGuessInput: HTMLInputElement | null;
+
+    // Leaderboard DOM
     private readonly elBoardGames: HTMLElement | null;
     private readonly elBoardList: HTMLElement | null;
     private readonly elBoardStatus: HTMLElement | null;
@@ -107,6 +174,38 @@ export class PocketConsoleModal {
 
     private game: TideRunnerGame | null = null;
     private gameLoadPromise: Promise<TideRunnerGame | null> | null = null;
+
+    private lanternDropGame: LanternDropGame | null = null;
+    private lanternDropLoadPromise: Promise<LanternDropGame | null> | null = null;
+    private lanternTierNames: readonly string[] = [
+        'Dewdrop',
+        'Sunmote',
+        'Sea Glass',
+        'Star Shell',
+        'Spiral Conch',
+        'Bell Jelly',
+        'Paper Boat',
+        'Tide Orb',
+        'Starlight Lantern',
+        'Moon Lantern',
+    ];
+    private lanternTierFills: readonly string[] = [
+        '#b7f5ef',
+        '#ffe285',
+        '#7ce3d2',
+        '#f7a69c',
+        '#e89566',
+        '#9bc4ff',
+        '#f4ecd8',
+        '#4c82a8',
+        '#f6c065',
+        '#fff4cf',
+    ];
+
+    private sandSketchGame: SandSketchGame | null = null;
+    private sandSketchLoadPromise: Promise<SandSketchGame | null> | null = null;
+    private pendingSandInvite: PendingSandSketchInvite | null = null;
+
     private disposed = false;
     private screenStack: ConsoleScreen[] = ['home'];
     private activeGameId: ConsoleGameId = 'tide_runner';
@@ -120,7 +219,7 @@ export class PocketConsoleModal {
     private milestoneHideTimer = 0;
     private scorePopTimer = 0;
 
-    // Swipe gesture tracking
+    // Swipe gesture tracking (Tide Runner)
     private pointerStartX = 0;
     private pointerStartY = 0;
     private pointerTracking = false;
@@ -128,7 +227,14 @@ export class PocketConsoleModal {
 
     private readonly handleResizeBound = (): void => {
         if (this.open && this.currentScreen() === 'play') {
-            this.game?.resize();
+            this.resizeActiveGame();
+        }
+    };
+
+    private readonly handleKeyUpBound = (e: KeyboardEvent): void => {
+        if (!this.open || this.currentScreen() !== 'play') return;
+        if (this.activeGameId === 'lantern_drop') {
+            this.lanternDropGame?.handleKeyUp(e.code);
         }
     };
 
@@ -148,12 +254,12 @@ export class PocketConsoleModal {
         this.btnNavBoard = document.getElementById('btn-console-nav-board') as HTMLButtonElement | null;
         this.btnBack = document.getElementById('btn-console-back') as HTMLButtonElement | null;
 
+        // Tide Runner
         this.canvas = document.getElementById('tide-runner-canvas') as HTMLCanvasElement | null;
         this.viewport = document.getElementById('tide-runner-viewport');
         this.overlayReady = document.getElementById('tide-runner-ready-overlay');
         this.overlayGameOver = document.getElementById('tide-runner-gameover-overlay');
         this.hudBar = document.getElementById('tide-runner-hud');
-
         this.elScorePill = document.getElementById('tide-runner-score-pill');
         this.elScore = document.getElementById('tide-runner-score');
         this.elDistance = document.getElementById('tide-runner-distance');
@@ -162,17 +268,61 @@ export class PocketConsoleModal {
         this.elTimeIcon = document.getElementById('tide-runner-time-icon');
         this.elBiomeLabel = document.getElementById('tide-runner-biome-label');
         this.elReadyStats = document.getElementById('tide-runner-ready-stats');
-
         this.elMilestoneToast = document.getElementById('tide-runner-milestone-toast');
         this.elMilestoneIcon = document.getElementById('tide-runner-milestone-icon');
         this.elMilestoneTitle = document.getElementById('tide-runner-milestone-title');
-
         this.elOverScore = document.getElementById('tide-runner-over-score');
         this.elOverDistance = document.getElementById('tide-runner-over-distance');
         this.elOverSunmotes = document.getElementById('tide-runner-over-sunmotes');
         this.elOverBestBadge = document.getElementById('tide-runner-over-best-badge');
         this.elOverSyncNote = document.getElementById('tide-runner-over-sync-note');
 
+        // Lantern Drop
+        this.ldViewport = document.getElementById('lantern-drop-viewport');
+        this.ldCanvas = document.getElementById('lantern-drop-canvas') as HTMLCanvasElement | null;
+        this.ldHud = document.getElementById('lantern-drop-hud');
+        this.ldScore = document.getElementById('lantern-drop-score');
+        this.ldNextSwatch = document.getElementById('lantern-drop-next-swatch');
+        this.ldNextName = document.getElementById('lantern-drop-next-name');
+        this.ldComboPill = document.getElementById('lantern-drop-combo-pill');
+        this.ldReadyOverlay = document.getElementById('lantern-drop-ready-overlay');
+        this.ldReadyStats = document.getElementById('lantern-drop-ready-stats');
+        this.ldGameOverOverlay = document.getElementById('lantern-drop-gameover-overlay');
+        this.ldOverBestBadge = document.getElementById('lantern-drop-over-best-badge');
+        this.ldOverScore = document.getElementById('lantern-drop-over-score');
+        this.ldOverMerges = document.getElementById('lantern-drop-over-merges');
+        this.ldOverTier = document.getElementById('lantern-drop-over-tier');
+        this.ldOverSyncNote = document.getElementById('lantern-drop-over-sync-note');
+
+        // Sand Sketch
+        this.ssViewport = document.getElementById('sand-sketch-viewport');
+        this.ssCanvas = document.getElementById('sand-sketch-canvas') as HTMLCanvasElement | null;
+        this.ssRoundBadge = document.getElementById('sand-sketch-round-badge');
+        this.ssWordDisplay = document.getElementById('sand-sketch-word-display');
+        this.ssTimerWrap = document.getElementById('sand-sketch-timer-wrap');
+        this.ssTimer = document.getElementById('sand-sketch-timer');
+        this.ssScorePill = document.getElementById('sand-sketch-score-pill');
+        this.ssScores = document.getElementById('sand-sketch-scores');
+        this.ssGuessFeed = document.getElementById('sand-sketch-guess-feed');
+        this.ssPracticeBar = document.getElementById('sand-sketch-practice-bar');
+        this.ssPracticeChips = document.getElementById('sand-sketch-practice-chips');
+        this.ssLobbyOverlay = document.getElementById('sand-sketch-lobby-overlay');
+        this.ssLobbyNote = document.getElementById('sand-sketch-lobby-note');
+        this.ssIncomingBox = document.getElementById('sand-sketch-incoming-box');
+        this.ssIncomingText = document.getElementById('sand-sketch-incoming-text');
+        this.ssPeerList = document.getElementById('sand-sketch-peer-list');
+        this.ssStateOverlay = document.getElementById('sand-sketch-state-overlay');
+        this.ssStateTitle = document.getElementById('sand-sketch-state-title');
+        this.ssStateSub = document.getElementById('sand-sketch-state-sub');
+        this.ssPromptPicks = document.getElementById('sand-sketch-prompt-picks');
+        this.ssStateActions = document.getElementById('sand-sketch-state-actions');
+        this.ssDrawTools = document.getElementById('sand-sketch-draw-tools');
+        this.ssPaletteEl = document.getElementById('sand-sketch-palette');
+        this.ssSizesEl = document.getElementById('sand-sketch-sizes');
+        this.ssGuessForm = document.getElementById('sand-sketch-guess-form') as HTMLFormElement | null;
+        this.ssGuessInput = document.getElementById('sand-sketch-guess-input') as HTMLInputElement | null;
+
+        // Leaderboard
         this.elBoardGames = document.getElementById('console-board-games');
         this.elBoardList = document.getElementById('console-leaderboard-list');
         this.elBoardStatus = document.getElementById('console-leaderboard-status');
@@ -184,10 +334,47 @@ export class PocketConsoleModal {
         this.iconFsCompress = document.getElementById('icon-fs-compress');
 
         this.bindEvents();
+        window.addEventListener('keyup', this.handleKeyUpBound);
     }
 
     public isOpen(): boolean {
         return this.open;
+    }
+
+    public setPendingSandSketchInvite(invite: PendingSandSketchInvite | null): void {
+        this.pendingSandInvite = invite;
+        this.renderSandSketchIncomingInvite();
+    }
+
+    public acceptSandSketchInvite(fromUserId: string, fromName: string, sessionId: string): void {
+        this.pendingSandInvite = null;
+        this.renderSandSketchIncomingInvite();
+        this.setOpen(true);
+        this.launchGame('sand_sketch');
+        void this.ensureSandSketchInitialized().then((game) => {
+            if (!game || this.disposed) return;
+            game.acceptInvite(fromUserId, fromName, sessionId);
+        });
+    }
+
+    public handleMinigameMsg(
+        fromUserId: string,
+        fromName: string,
+        gameId: string,
+        payload: Record<string, unknown>,
+    ): void {
+        if (gameId !== 'sand_sketch') return;
+        const kind = typeof payload.kind === 'string' ? payload.kind : '';
+        if (kind === 'invite' && typeof payload.sessionId === 'string') {
+            this.pendingSandInvite = {
+                fromUserId,
+                fromName,
+                sessionId: payload.sessionId,
+            };
+            this.renderSandSketchIncomingInvite();
+            return;
+        }
+        this.sandSketchGame?.handlePeerMsg(fromUserId, fromName, payload);
     }
 
     private currentScreen(): ConsoleScreen {
@@ -222,7 +409,7 @@ export class PocketConsoleModal {
             window.addEventListener('resize', this.handleResizeBound);
         } else {
             this.setFullscreen(false);
-            this.game?.setActive(false);
+            this.pauseAllGames();
             window.removeEventListener('resize', this.handleResizeBound);
         }
     }
@@ -233,12 +420,19 @@ export class PocketConsoleModal {
         this.modal.classList.toggle('console-fullscreen', next);
         this.iconFsExpand?.classList.toggle('hidden', next);
         this.iconFsCompress?.classList.toggle('hidden', !next);
+        this.modal.querySelectorAll<HTMLElement>('.console-fs-expand').forEach((el) => {
+            el.classList.toggle('hidden', next);
+        });
+        this.modal.querySelectorAll<HTMLElement>('.console-fs-compress').forEach((el) => {
+            el.classList.toggle('hidden', !next);
+        });
+
         if (this.open && this.currentScreen() === 'play') {
             requestAnimationFrame(() => {
-                this.game?.resize();
+                this.resizeActiveGame();
                 window.setTimeout(() => {
                     if (this.open && this.currentScreen() === 'play') {
-                        this.game?.resize();
+                        this.resizeActiveGame();
                     }
                 }, 60);
             });
@@ -248,6 +442,16 @@ export class PocketConsoleModal {
     public handleKeyDown(e: KeyboardEvent): boolean {
         if (!this.open) return false;
         const screen = this.currentScreen();
+
+        // Allow typing naturally in Sand Sketch guess input
+        const target = e.target as HTMLElement | null;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+            if (e.key === 'Escape') {
+                target.blur();
+                return true;
+            }
+            return false;
+        }
 
         if (e.key === 'Escape') {
             if (screen === 'play' && this.fullscreen) {
@@ -263,34 +467,44 @@ export class PocketConsoleModal {
             return false;
         }
 
-        if (screen !== 'play' || !this.game) {
+        if (screen !== 'play') {
             return true;
         }
 
-        const code = e.code;
-        if (code === 'ArrowLeft' || code === 'KeyA') {
-            e.preventDefault();
-            this.game.moveLeft();
+        if (this.activeGameId === 'tide_runner' && this.game) {
+            const code = e.code;
+            if (code === 'ArrowLeft' || code === 'KeyA') {
+                e.preventDefault();
+                this.game.moveLeft();
+                return true;
+            }
+            if (code === 'ArrowRight' || code === 'KeyD') {
+                e.preventDefault();
+                this.game.moveRight();
+                return true;
+            }
+            if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') {
+                e.preventDefault();
+                this.game.jump();
+                return true;
+            }
+            if (code === 'ArrowDown' || code === 'KeyS') {
+                e.preventDefault();
+                this.game.slide();
+                return true;
+            }
+            if (code === 'Enter' && this.game.getState() !== 'playing') {
+                e.preventDefault();
+                this.game.startRun();
+                return true;
+            }
             return true;
         }
-        if (code === 'ArrowRight' || code === 'KeyD') {
-            e.preventDefault();
-            this.game.moveRight();
-            return true;
-        }
-        if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') {
-            e.preventDefault();
-            this.game.jump();
-            return true;
-        }
-        if (code === 'ArrowDown' || code === 'KeyS') {
-            e.preventDefault();
-            this.game.slide();
-            return true;
-        }
-        if (code === 'Enter' && this.game.getState() !== 'playing') {
-            e.preventDefault();
-            this.game.startRun();
+
+        if (this.activeGameId === 'lantern_drop' && this.lanternDropGame) {
+            if (this.lanternDropGame.handleKeyDown(e.code)) {
+                e.preventDefault();
+            }
             return true;
         }
 
@@ -300,35 +514,114 @@ export class PocketConsoleModal {
     public dispose(): void {
         this.disposed = true;
         window.removeEventListener('resize', this.handleResizeBound);
+        window.removeEventListener('keyup', this.handleKeyUpBound);
         window.clearTimeout(this.milestoneHideTimer);
         window.clearTimeout(this.scorePopTimer);
         this.game?.dispose();
         this.game = null;
         this.gameLoadPromise = null;
+        this.lanternDropGame?.dispose();
+        this.lanternDropGame = null;
+        this.lanternDropLoadPromise = null;
+        this.sandSketchGame?.dispose();
+        this.sandSketchGame = null;
+        this.sandSketchLoadPromise = null;
+    }
+
+    private pauseAllGames(): void {
+        this.game?.setActive(false);
+        this.lanternDropGame?.setActive(false);
+        this.sandSketchGame?.setActive(false);
+    }
+
+    private resizeActiveGame(): void {
+        if (this.activeGameId === 'tide_runner') this.game?.resize();
+        else if (this.activeGameId === 'lantern_drop') this.lanternDropGame?.resize();
+        else if (this.activeGameId === 'sand_sketch') this.sandSketchGame?.resize();
+    }
+
+    private activateActiveGame(): void {
+        this.pauseAllGames();
+        if (this.activeGameId === 'tide_runner') {
+            this.game?.setActive(true);
+            this.game?.resize();
+        } else if (this.activeGameId === 'lantern_drop') {
+            this.lanternDropGame?.setActive(true);
+            this.lanternDropGame?.resize();
+        } else if (this.activeGameId === 'sand_sketch') {
+            this.sandSketchGame?.setActive(true);
+            this.sandSketchGame?.resize();
+            this.renderSandSketchPeers();
+            this.renderSandSketchIncomingInvite();
+        }
+    }
+
+    private applyPlayViewportVisibility(): void {
+        this.viewport?.classList.toggle('hidden', this.activeGameId !== 'tide_runner');
+        this.ldViewport?.classList.toggle('hidden', this.activeGameId !== 'lantern_drop');
+        this.ssViewport?.classList.toggle('hidden', this.activeGameId !== 'sand_sketch');
     }
 
     private launchGame(gameId: ConsoleGameId): void {
         this.activeGameId = gameId;
         this.boardGameId = gameId;
+        this.pauseAllGames();
+        this.applyPlayViewportVisibility();
         this.syncBestDisplays();
 
         this.pushScreen('play');
         this.setFullscreen(true);
 
-        void this.ensureGameInitialized().then((game) => {
-            if (!game || this.disposed) return;
-            const { cloakId, hairId } = this.callbacks.getAppearance();
-            game.setAppearance(cloakId, hairId);
-            if (!this.open || this.currentScreen() !== 'play') {
-                game.setActive(false);
-                return;
-            }
-            requestAnimationFrame(() => {
-                if (this.disposed) return;
-                game.resize();
-                game.setActive(this.open && this.currentScreen() === 'play');
+        if (gameId === 'tide_runner') {
+            void this.ensureGameInitialized().then((game) => {
+                if (!game || this.disposed) return;
+                const { cloakId, hairId } = this.callbacks.getAppearance();
+                game.setAppearance(cloakId, hairId);
+                if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'tide_runner') {
+                    game.setActive(false);
+                    return;
+                }
+                requestAnimationFrame(() => {
+                    if (this.disposed) return;
+                    game.resize();
+                    game.setActive(this.open && this.currentScreen() === 'play' && this.activeGameId === 'tide_runner');
+                });
             });
-        });
+            return;
+        }
+
+        if (gameId === 'lantern_drop') {
+            void this.ensureLanternDropInitialized().then((game) => {
+                if (!game || this.disposed) return;
+                if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'lantern_drop') {
+                    game.setActive(false);
+                    return;
+                }
+                requestAnimationFrame(() => {
+                    if (this.disposed) return;
+                    game.resize();
+                    game.setActive(this.open && this.currentScreen() === 'play' && this.activeGameId === 'lantern_drop');
+                });
+            });
+            return;
+        }
+
+        if (gameId === 'sand_sketch') {
+            this.renderSandSketchPeers();
+            this.renderSandSketchIncomingInvite();
+            void this.ensureSandSketchInitialized().then((game) => {
+                if (!game || this.disposed) return;
+                if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'sand_sketch') {
+                    game.setActive(false);
+                    return;
+                }
+                requestAnimationFrame(() => {
+                    if (this.disposed) return;
+                    game.resize();
+                    game.setActive(true);
+                });
+            });
+        }
     }
 
     private openLeaderboard(gameId?: ConsoleGameId): void {
@@ -354,7 +647,7 @@ export class PocketConsoleModal {
         const top = this.currentScreen();
         if (top !== 'play') {
             this.setFullscreen(false);
-            this.game?.setActive(false);
+            this.pauseAllGames();
         }
         if (top === 'home') {
             this.renderHomeLibrary();
@@ -363,9 +656,21 @@ export class PocketConsoleModal {
         if (top === 'home') this.springReveal(this.screenHome);
         if (top === 'play') {
             this.setFullscreen(true);
-            this.game?.setActive(true);
-            requestAnimationFrame(() => this.game?.resize());
+            this.applyPlayViewportVisibility();
+            requestAnimationFrame(() => this.activateActiveGame());
         }
+    }
+
+    private exitToHome(): void {
+        if (this.activeGameId === 'sand_sketch') {
+            this.sandSketchGame?.leaveMatch(true);
+        }
+        this.screenStack = ['home'];
+        this.setFullscreen(false);
+        this.pauseAllGames();
+        this.renderHomeLibrary();
+        this.applyScreenVisibility();
+        this.springReveal(this.screenHome);
     }
 
     private applyScreenVisibility(): void {
@@ -386,7 +691,7 @@ export class PocketConsoleModal {
         }
 
         if (!isPlay) {
-            this.game?.setActive(false);
+            this.pauseAllGames();
         }
     }
 
@@ -396,16 +701,20 @@ export class PocketConsoleModal {
             const rec = this.callbacks.getGameRecord(g.id);
             const bestText = rec.bestScore > 0 ? rec.bestScore.toLocaleString() : '—';
             const recentText = rec.recentScore > 0 ? rec.recentScore.toLocaleString() : '—';
+            const iconSvg = CONSOLE_ICONS[g.iconKey] ?? CONSOLE_ICONS.wave;
+            const mpBadge = g.multiplayer
+                ? `<span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#89b8ff]/18 border border-[#89b8ff]/30 text-[10px] font-medium text-[#cfe2ff] align-middle">2P</span>`
+                : '';
             return `
                 <div class="rounded-2xl p-4 border border-white/10 bg-white/[0.05] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition hover:bg-white/[0.075]">
                     <div class="flex items-center justify-between gap-3">
                         <div class="flex items-center gap-3.5 min-w-0">
-                            <div class="w-11 h-11 rounded-2xl bg-white/[0.09] border border-white/10 text-[#f5f5f7] flex items-center justify-center shrink-0">
-                                <span class="w-5 h-5 block">${CONSOLE_ICONS.wave}</span>
+                            <div class="w-11 h-11 rounded-2xl bg-white/[0.09] border border-white/10 flex items-center justify-center shrink-0" style="color:${g.accentHex}">
+                                <span class="w-5 h-5 block">${iconSvg}</span>
                             </div>
                             <div class="min-w-0">
                                 <h3 class="serif-title text-[22px] font-medium text-[#f5f5f7] leading-none tracking-[-0.02em] truncate">
-                                    ${escapeHtml(g.title)}
+                                    ${escapeHtml(g.title)}${mpBadge}
                                 </h3>
                                 <div class="flex items-center gap-3 mt-2 text-[12px] tabular-nums leading-none">
                                     <span class="inline-flex items-center gap-1.5 text-white/85" title="Best Score">
@@ -454,10 +763,11 @@ export class PocketConsoleModal {
         if (!this.elBoardGames) return;
         this.elBoardGames.innerHTML = CONSOLE_GAMES.map((g) => {
             const active = g.id === this.boardGameId;
+            const iconSvg = CONSOLE_ICONS[g.iconKey] ?? CONSOLE_ICONS.wave;
             return `
                 <button type="button" data-select-board-game="${g.id}"
                     class="console-tab-btn ${active ? 'is-active' : ''} h-9 px-3.5 rounded-full text-[12px] font-medium shrink-0 inline-flex items-center gap-1.5 leading-none cursor-pointer">
-                    <span class="w-3.5 h-3.5 block opacity-80">${CONSOLE_ICONS.wave}</span>
+                    <span class="w-3.5 h-3.5 block opacity-80">${iconSvg}</span>
                     <span>${escapeHtml(g.title)}</span>
                 </button>
             `;
@@ -508,6 +818,104 @@ export class PocketConsoleModal {
         return this.gameLoadPromise;
     }
 
+    private ensureLanternDropInitialized(): Promise<LanternDropGame | null> {
+        if (this.lanternDropGame) return Promise.resolve(this.lanternDropGame);
+        if (!this.ldCanvas || this.disposed) return Promise.resolve(null);
+        if (this.lanternDropLoadPromise) return this.lanternDropLoadPromise;
+
+        this.lanternDropLoadPromise = import('../minigames/LanternDropGame')
+            .then(({ LanternDropGame: GameCtor, LANTERN_TIERS }) => {
+                if (this.disposed || !this.ldCanvas) return null;
+                this.lanternTierNames = LANTERN_TIERS.map((t) => t.name);
+                this.lanternTierFills = LANTERN_TIERS.map((t) => t.fill);
+                if (!this.lanternDropGame) {
+                    this.lanternDropGame = new GameCtor(this.ldCanvas, this.audio, {
+                        onStats: (stats) => this.renderLanternDropStats(stats),
+                        onStateChange: (state) => this.renderLanternDropState(state),
+                        onGameOver: (stats) => void this.handleLanternDropGameOver(stats),
+                    });
+                }
+                return this.lanternDropGame;
+            })
+            .catch(() => {
+                this.lanternDropLoadPromise = null;
+                return null;
+            });
+        return this.lanternDropLoadPromise;
+    }
+
+    private ensureSandSketchInitialized(): Promise<SandSketchGame | null> {
+        if (this.sandSketchGame) return Promise.resolve(this.sandSketchGame);
+        if (!this.ssCanvas || this.disposed) return Promise.resolve(null);
+        if (this.sandSketchLoadPromise) return this.sandSketchLoadPromise;
+
+        this.sandSketchLoadPromise = import('../minigames/SandSketchGame')
+            .then(({ SandSketchGame: GameCtor, SAND_PALETTE, SAND_BRUSH_SIZES }) => {
+                if (this.disposed || !this.ssCanvas) return null;
+                this.buildSandSketchPaletteUi(SAND_PALETTE, SAND_BRUSH_SIZES);
+                if (!this.sandSketchGame) {
+                    this.sandSketchGame = new GameCtor(this.ssCanvas, this.audio, {
+                        getSelfUser: () => this.callbacks.getSessionUser(),
+                        sendPeerMsg: (toUserId, payload) => {
+                            this.callbacks.sendMinigameMsg?.(toUserId, 'sand_sketch', payload);
+                        },
+                        onSnapshot: (snap) => this.renderSandSketchSnapshot(snap),
+                        onMatchFinish: (score, roundsWon) => {
+                            void this.handleSandSketchFinish(score, roundsWon);
+                        },
+                    });
+                }
+                return this.sandSketchGame;
+            })
+            .catch(() => {
+                this.sandSketchLoadPromise = null;
+                return null;
+            });
+        return this.sandSketchLoadPromise;
+    }
+
+    private buildSandSketchPaletteUi(
+        palette: readonly { readonly id: string; readonly label: string; readonly hex: string }[],
+        sizes: readonly number[],
+    ): void {
+        if (this.ssPaletteEl) {
+            this.ssPaletteEl.innerHTML = palette
+                .map(
+                    (c, idx) => `
+                    <button type="button" data-ss-color="${c.hex}" title="${escapeHtml(c.label)}" aria-label="${escapeHtml(c.label)}"
+                        class="w-6 h-6 rounded-full cursor-pointer transition-transform ${idx === 0 ? 'ring-2 ring-white scale-110' : 'ring-1 ring-white/25 hover:scale-105'}"
+                        style="background:${c.hex}"></button>
+                `,
+                )
+                .join('');
+            this.ssPaletteEl.querySelectorAll<HTMLButtonElement>('[data-ss-color]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const hex = btn.dataset.ssColor;
+                    if (hex) this.sandSketchGame?.setColor(hex);
+                });
+            });
+        }
+        if (this.ssSizesEl) {
+            this.ssSizesEl.innerHTML = sizes
+                .map((sz, idx) => {
+                    const dotPx = idx === 0 ? 5 : idx === 1 ? 8 : 12;
+                    return `
+                        <button type="button" data-ss-size="${sz}" title="Brush ${idx + 1}" aria-label="Brush size ${idx + 1}"
+                            class="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${idx === 1 ? 'bg-white/20' : 'hover:bg-white/10'}">
+                            <span class="rounded-full bg-[#f5f5f7] block" style="width:${dotPx}px;height:${dotPx}px"></span>
+                        </button>
+                    `;
+                })
+                .join('');
+            this.ssSizesEl.querySelectorAll<HTMLButtonElement>('[data-ss-size]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const sz = Number(btn.dataset.ssSize);
+                    if (Number.isFinite(sz)) this.sandSketchGame?.setBrushSize(sz);
+                });
+            });
+        }
+    }
+
     private bindEvents(): void {
         document.getElementById('btn-close-pocket-console')?.addEventListener('click', () => {
             this.callbacks.onClose();
@@ -519,6 +927,7 @@ export class PocketConsoleModal {
             this.popScreen();
         });
 
+        // Tide Runner controls
         document.getElementById('btn-tide-runner-start')?.addEventListener('click', () => {
             navigator.vibrate?.(6);
             this.audio.init();
@@ -533,23 +942,108 @@ export class PocketConsoleModal {
             this.game?.startRun();
         });
         document.getElementById('btn-tide-runner-ready-board')?.addEventListener('click', () => {
-            this.openLeaderboard(this.activeGameId);
+            this.openLeaderboard('tide_runner');
         });
         document.getElementById('btn-tide-runner-view-board')?.addEventListener('click', () => {
-            this.openLeaderboard(this.activeGameId);
+            this.openLeaderboard('tide_runner');
         });
         document.getElementById('btn-tide-runner-fullscreen')?.addEventListener('click', () => {
             this.setFullscreen(!this.fullscreen);
         });
         document.getElementById('btn-tide-runner-exit-game')?.addEventListener('click', () => {
-            this.screenStack = ['home'];
-            this.setFullscreen(false);
-            this.game?.setActive(false);
-            this.renderHomeLibrary();
-            this.applyScreenVisibility();
-            this.springReveal(this.screenHome);
+            this.exitToHome();
         });
 
+        // Lantern Drop controls
+        document.getElementById('btn-lantern-drop-start')?.addEventListener('click', () => {
+            navigator.vibrate?.(6);
+            this.audio.init();
+            void this.ensureLanternDropInitialized().then((game) => {
+                if (!game || this.disposed || !this.open || this.currentScreen() !== 'play') return;
+                game.startRun();
+            });
+        });
+        document.getElementById('btn-lantern-drop-retry')?.addEventListener('click', () => {
+            navigator.vibrate?.(6);
+            this.audio.init();
+            this.lanternDropGame?.startRun();
+        });
+        document.getElementById('btn-lantern-drop-restart')?.addEventListener('click', () => {
+            navigator.vibrate?.(6);
+            this.audio.init();
+            this.lanternDropGame?.startRun();
+        });
+        document.getElementById('btn-lantern-drop-ready-board')?.addEventListener('click', () => {
+            this.openLeaderboard('lantern_drop');
+        });
+        document.getElementById('btn-lantern-drop-view-board')?.addEventListener('click', () => {
+            this.openLeaderboard('lantern_drop');
+        });
+        document.getElementById('btn-lantern-drop-fullscreen')?.addEventListener('click', () => {
+            this.setFullscreen(!this.fullscreen);
+        });
+        document.getElementById('btn-lantern-drop-exit-game')?.addEventListener('click', () => {
+            this.exitToHome();
+        });
+
+        // Sand Sketch controls
+        document.getElementById('btn-sand-sketch-fullscreen')?.addEventListener('click', () => {
+            this.setFullscreen(!this.fullscreen);
+        });
+        document.getElementById('btn-sand-sketch-exit-game')?.addEventListener('click', () => {
+            this.exitToHome();
+        });
+        document.getElementById('btn-sand-sketch-practice')?.addEventListener('click', () => {
+            navigator.vibrate?.(6);
+            this.audio.init();
+            void this.ensureSandSketchInitialized().then((game) => {
+                if (!game || this.disposed) return;
+                game.startPractice();
+            });
+        });
+        document.getElementById('btn-sand-sketch-refresh-peers')?.addEventListener('click', () => {
+            this.renderSandSketchPeers();
+        });
+        document.getElementById('btn-sand-sketch-accept-inv')?.addEventListener('click', () => {
+            const inv = this.pendingSandInvite;
+            if (!inv) return;
+            this.pendingSandInvite = null;
+            this.renderSandSketchIncomingInvite();
+            this.callbacks.onSandSketchInviteHandled?.();
+            void this.ensureSandSketchInitialized().then((game) => {
+                game?.acceptInvite(inv.fromUserId, inv.fromName, inv.sessionId);
+            });
+        });
+        document.getElementById('btn-sand-sketch-decline-inv')?.addEventListener('click', () => {
+            const inv = this.pendingSandInvite;
+            if (!inv) return;
+            this.pendingSandInvite = null;
+            this.renderSandSketchIncomingInvite();
+            this.callbacks.onSandSketchInviteHandled?.();
+            this.callbacks.sendMinigameMsg?.(inv.fromUserId, 'sand_sketch', {
+                kind: 'invite_decline',
+                sessionId: inv.sessionId,
+            });
+        });
+        document.getElementById('btn-sand-sketch-undo')?.addEventListener('click', () => {
+            this.sandSketchGame?.undoStroke();
+        });
+        document.getElementById('btn-sand-sketch-clear')?.addEventListener('click', () => {
+            this.sandSketchGame?.clearCanvas();
+        });
+        document.getElementById('btn-sand-sketch-reroll')?.addEventListener('click', () => {
+            this.sandSketchGame?.rerollPracticePrompts();
+        });
+        this.ssGuessForm?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (!this.ssGuessInput) return;
+            const val = this.ssGuessInput.value.trim();
+            if (!val) return;
+            this.ssGuessInput.value = '';
+            this.sandSketchGame?.submitGuess(val);
+        });
+
+        // Leaderboard controls
         this.btnBoardRefresh?.addEventListener('click', () => {
             void this.refreshLeaderboard();
         });
@@ -570,7 +1064,7 @@ export class PocketConsoleModal {
             }
         });
 
-        // Continuous swipe recognition directly on the 3D viewport
+        // Continuous swipe recognition directly on Tide Runner's 3D viewport
         if (this.viewport) {
             this.viewport.addEventListener('pointerdown', (e) => {
                 if ((e.target as HTMLElement | null)?.closest('button')) return;
@@ -607,6 +1101,361 @@ export class PocketConsoleModal {
         }
     }
 
+    // -------------------------------------------------------------------------
+    // Lantern Drop UI Sync
+    // -------------------------------------------------------------------------
+
+    private renderLanternDropStats(stats: LanternDropStats): void {
+        if (this.ldScore) this.ldScore.textContent = stats.score.toLocaleString();
+        const fill = this.lanternTierFills[stats.nextTier] ?? '#ffe285';
+        const name = this.lanternTierNames[stats.nextTier] ?? 'Sunmote';
+        if (this.ldNextSwatch) this.ldNextSwatch.style.background = fill;
+        if (this.ldNextName) this.ldNextName.textContent = name;
+        if (this.ldComboPill) {
+            const showCombo = stats.combo > 1;
+            this.ldComboPill.classList.toggle('hidden', !showCombo);
+            this.ldComboPill.classList.toggle('inline-flex', showCombo);
+            if (showCombo) this.ldComboPill.textContent = `${stats.combo}×`;
+        }
+    }
+
+    private renderLanternDropState(state: LanternDropState): void {
+        this.ldReadyOverlay?.classList.toggle('hidden', state !== 'ready');
+        this.ldGameOverOverlay?.classList.toggle('hidden', state !== 'gameover');
+        this.ldHud?.classList.toggle('hidden', state === 'ready');
+        this.ldHud?.classList.toggle('flex', state !== 'ready');
+        if (state === 'gameover') {
+            this.springReveal(this.ldGameOverOverlay);
+        }
+    }
+
+    private async handleLanternDropGameOver(stats: LanternDropStats): Promise<void> {
+        const prev = this.callbacks.getGameRecord('lantern_drop');
+        const isNewLocalBest = stats.score > prev.bestScore && stats.score > 0;
+        const nowIso = new Date().toISOString();
+        const updatedRecord: LocalMinigameRecord = {
+            bestScore: Math.max(prev.bestScore, stats.score),
+            bestDistance:
+                stats.score >= prev.bestScore
+                    ? Math.max(prev.bestDistance, stats.merges)
+                    : prev.bestDistance,
+            bestSunmotes:
+                stats.score >= prev.bestScore
+                    ? Math.max(prev.bestSunmotes, stats.maxTier)
+                    : prev.bestSunmotes,
+            recentScore: stats.score,
+            recentDistance: stats.merges,
+            recentSunmotes: stats.maxTier,
+            recentPlayedAt: nowIso,
+        };
+        this.callbacks.onGameRecordUpdated('lantern_drop', updatedRecord);
+        if (isNewLocalBest) {
+            this.audio.playMilestoneCue();
+        }
+        this.syncBestDisplays();
+
+        if (this.ldOverScore) this.ldOverScore.textContent = stats.score.toLocaleString();
+        if (this.ldOverMerges) this.ldOverMerges.textContent = String(stats.merges);
+        if (this.ldOverTier) {
+            this.ldOverTier.textContent = this.lanternTierNames[stats.maxTier] ?? 'Dewdrop';
+        }
+        this.ldOverBestBadge?.classList.toggle('hidden', !isNewLocalBest);
+        this.ldOverBestBadge?.classList.toggle('inline-flex', isNewLocalBest);
+
+        const { userId } = this.callbacks.getSessionUser();
+        if (!userId) {
+            if (this.ldOverSyncNote) this.ldOverSyncNote.textContent = 'Saved locally';
+            return;
+        }
+
+        if (this.ldOverSyncNote) this.ldOverSyncNote.textContent = 'Syncing…';
+        const res = await submitMinigameScore(
+            'lantern_drop',
+            stats.score,
+            stats.merges,
+            stats.maxTier,
+        );
+        if (res.error) {
+            if (this.ldOverSyncNote) this.ldOverSyncNote.textContent = `Saved locally (${res.error})`;
+            return;
+        }
+        if (this.ldOverSyncNote) {
+            this.ldOverSyncNote.textContent = res.isNewBest ? 'Record synced' : 'Synced';
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Sand Sketch UI Sync
+    // -------------------------------------------------------------------------
+
+    private renderSandSketchIncomingInvite(): void {
+        if (!this.ssIncomingBox || !this.ssIncomingText) return;
+        if (!this.pendingSandInvite) {
+            this.ssIncomingBox.classList.add('hidden');
+            return;
+        }
+        this.ssIncomingText.textContent = `${this.pendingSandInvite.fromName} invited you to Sand Sketch`;
+        this.ssIncomingBox.classList.remove('hidden');
+    }
+
+    private renderSandSketchPeers(): void {
+        if (!this.ssPeerList) return;
+        const peers = this.callbacks.getOnlinePeers?.() ?? [];
+        if (peers.length === 0) {
+            this.ssPeerList.innerHTML = `
+                <div class="rounded-xl px-3 py-2.5 bg-white/[0.04] border border-white/8 text-[12px] text-white/45 text-center">
+                    No other wanderers in your room yet
+                </div>
+            `;
+            return;
+        }
+        this.ssPeerList.innerHTML = peers
+            .map((p) => {
+                const swatch = getCloakSwatchHex(p.cloakColor);
+                return `
+                    <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.06] border border-white/10">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/25" style="background:${swatch}"></span>
+                            <span class="text-[12.5px] font-medium text-[#f5f5f7] truncate">${escapeHtml(p.displayName)}</span>
+                        </div>
+                        <button type="button" data-invite-peer="${escapeHtml(p.userId)}"
+                            class="h-7 px-3 rounded-full bg-[#f5f5f7] text-[#111318] text-[11.5px] font-semibold cursor-pointer shrink-0">
+                            Invite
+                        </button>
+                    </div>
+                `;
+            })
+            .join('');
+
+        this.ssPeerList.querySelectorAll<HTMLButtonElement>('[data-invite-peer]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const uid = btn.dataset.invitePeer;
+                const peer = peers.find((p) => p.userId === uid);
+                if (!peer) return;
+                navigator.vibrate?.(6);
+                this.audio.init();
+                void this.ensureSandSketchInitialized().then((game) => {
+                    game?.invitePeer(peer);
+                });
+            });
+        });
+    }
+
+    private renderSandSketchSnapshot(snap: SandSketchSnapshot): void {
+        const isLobby = snap.phase === 'lobby';
+        const isPractice = snap.phase === 'practice';
+        const isStateOverlay =
+            snap.phase === 'inviting' ||
+            snap.phase === 'picking' ||
+            snap.phase === 'round_end' ||
+            snap.phase === 'match_end';
+
+        this.ssLobbyOverlay?.classList.toggle('hidden', !isLobby);
+        this.ssStateOverlay?.classList.toggle('hidden', !isStateOverlay);
+        this.ssPracticeBar?.classList.toggle('hidden', !isPractice);
+        this.ssPracticeBar?.classList.toggle('flex', isPractice);
+
+        if (isLobby) {
+            this.renderSandSketchPeers();
+            this.renderSandSketchIncomingInvite();
+            if (this.ssLobbyNote) {
+                this.ssLobbyNote.textContent =
+                    snap.roundBanner ?? 'Invite someone in your room to draw & guess, or sketch solo.';
+            }
+        }
+
+        // Top HUD bar
+        if (this.ssRoundBadge) {
+            this.ssRoundBadge.textContent = isPractice
+                ? 'Practice'
+                : isLobby
+                  ? 'Lobby'
+                  : `R${snap.round}/${snap.totalRounds}`;
+        }
+        if (this.ssWordDisplay) {
+            if (isPractice) {
+                this.ssWordDisplay.textContent = (snap.activeWord ?? 'Free Sketch').toUpperCase();
+            } else if (snap.phase === 'drawing') {
+                this.ssWordDisplay.textContent = snap.maskedWord || '_ _ _';
+            } else if (snap.revealedWord) {
+                this.ssWordDisplay.textContent = snap.revealedWord.toUpperCase();
+            } else {
+                this.ssWordDisplay.textContent = 'SAND SKETCH';
+            }
+        }
+
+        const showTimer = snap.phase === 'drawing' || (snap.phase === 'picking' && snap.role === 'drawer');
+        this.ssTimerWrap?.classList.toggle('hidden', !showTimer);
+        this.ssTimerWrap?.classList.toggle('inline-flex', showTimer);
+        if (this.ssTimer && showTimer) {
+            this.ssTimer.textContent = `${snap.timeLeftSec}s`;
+        }
+
+        const showScores = !isLobby && !isPractice;
+        this.ssScorePill?.classList.toggle('hidden', !showScores);
+        this.ssScorePill?.classList.toggle('sm:inline-flex', showScores);
+        if (this.ssScores && showScores) {
+            this.ssScores.textContent = `You ${snap.selfScore} · ${snap.peerName ?? 'Friend'} ${snap.peerScore}`;
+        }
+
+        // Practice prompt chips
+        if (isPractice && this.ssPracticeChips) {
+            this.ssPracticeChips.innerHTML = snap.promptChoices
+                .map((w) => {
+                    const selected = w === snap.activeWord;
+                    return `
+                        <button type="button" data-practice-word="${escapeHtml(w)}"
+                            class="px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition ${selected ? 'bg-[#f5f5f7] text-[#111318]' : 'text-white/75 hover:bg-white/10'}">
+                            ${escapeHtml(w)}
+                        </button>
+                    `;
+                })
+                .join('');
+            this.ssPracticeChips
+                .querySelectorAll<HTMLButtonElement>('[data-practice-word]')
+                .forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const w = btn.dataset.practiceWord;
+                        if (w) this.sandSketchGame?.pickPracticePrompt(w);
+                    });
+                });
+        }
+
+        // Bottom dock: Draw tools vs Guesser input
+        const showDrawTools = isPractice || (snap.phase === 'drawing' && snap.role === 'drawer');
+        const showGuessForm = snap.phase === 'drawing' && snap.role === 'guesser';
+        this.ssDrawTools?.classList.toggle('hidden', !showDrawTools);
+        this.ssDrawTools?.classList.toggle('flex', showDrawTools);
+        this.ssGuessForm?.classList.toggle('hidden', !showGuessForm);
+        this.ssGuessForm?.classList.toggle('flex', showGuessForm);
+
+        // Highlight selected color & brush size
+        this.ssPaletteEl?.querySelectorAll<HTMLButtonElement>('[data-ss-color]').forEach((btn) => {
+            const active = btn.dataset.ssColor === snap.selectedColor;
+            btn.classList.toggle('ring-2', active);
+            btn.classList.toggle('ring-white', active);
+            btn.classList.toggle('scale-110', active);
+            btn.classList.toggle('ring-1', !active);
+            btn.classList.toggle('ring-white/25', !active);
+        });
+        this.ssSizesEl?.querySelectorAll<HTMLButtonElement>('[data-ss-size]').forEach((btn) => {
+            const active = Number(btn.dataset.ssSize) === snap.selectedSize;
+            btn.classList.toggle('bg-white/20', active);
+        });
+
+        // Floating guess feed
+        if (this.ssGuessFeed) {
+            const recent = snap.guesses.slice(-5);
+            this.ssGuessFeed.innerHTML = recent
+                .map((g) => {
+                    const cls =
+                        g.kind === 'correct'
+                            ? 'bg-[#2e9e91]/90 text-white'
+                            : g.kind === 'close'
+                              ? 'bg-[#d99a26]/90 text-[#111318] font-semibold'
+                              : 'bg-[#131820]/75 text-[#f5f5f7]';
+                    return `
+                        <div class="px-2.5 py-1 rounded-lg text-[11.5px] leading-snug backdrop-blur-sm ${cls}">
+                            <span class="opacity-70 mr-1">${escapeHtml(g.sender)}:</span>${escapeHtml(g.text)}
+                        </div>
+                    `;
+                })
+                .join('');
+        }
+
+        // State overlay (Inviting / Picking / Round End / Match End)
+        if (isStateOverlay && this.ssStateTitle && this.ssStateSub && this.ssPromptPicks && this.ssStateActions) {
+            this.ssPromptPicks.innerHTML = '';
+            this.ssPromptPicks.classList.add('hidden');
+            this.ssStateActions.innerHTML = '';
+
+            if (snap.phase === 'inviting') {
+                this.ssStateTitle.textContent = 'Invite Sent';
+                this.ssStateSub.textContent = snap.roundBanner ?? `Waiting for ${snap.peerName ?? 'Friend'}…`;
+                this.ssStateActions.innerHTML = `
+                    <button type="button" data-ss-action="cancel" class="h-9 px-5 rounded-full bg-white/12 text-[#f5f5f7] text-[12.5px] font-medium cursor-pointer">
+                        Cancel
+                    </button>
+                `;
+            } else if (snap.phase === 'picking') {
+                if (snap.role === 'drawer') {
+                    this.ssStateTitle.textContent = `Round ${snap.round} · Your Turn`;
+                    this.ssStateSub.textContent = `Pick a prompt to sketch (${snap.timeLeftSec}s)`;
+                    this.ssPromptPicks.classList.remove('hidden');
+                    this.ssPromptPicks.innerHTML = snap.promptChoices
+                        .map(
+                            (w) => `
+                            <button type="button" data-ss-pick="${escapeHtml(w)}"
+                                class="w-full h-10 rounded-xl bg-white/10 hover:bg-white/18 border border-white/15 text-[13.5px] font-medium text-[#f5f5f7] capitalize cursor-pointer">
+                                ${escapeHtml(w)}
+                            </button>
+                        `,
+                        )
+                        .join('');
+                    this.ssPromptPicks
+                        .querySelectorAll<HTMLButtonElement>('[data-ss-pick]')
+                        .forEach((btn) => {
+                            btn.addEventListener('click', () => {
+                                const w = btn.dataset.ssPick;
+                                if (w) this.sandSketchGame?.pickWord(w);
+                            });
+                        });
+                } else {
+                    this.ssStateTitle.textContent = `Round ${snap.round} · Get Ready`;
+                    this.ssStateSub.textContent = snap.roundBanner ?? `${snap.peerName ?? 'Friend'} is picking a word…`;
+                }
+            } else if (snap.phase === 'round_end') {
+                this.ssStateTitle.textContent = (snap.revealedWord ?? '').toUpperCase() || 'Round Over';
+                this.ssStateSub.textContent = snap.roundBanner ?? '';
+            } else if (snap.phase === 'match_end') {
+                this.ssStateTitle.textContent = snap.roundBanner ?? 'Match Complete';
+                this.ssStateSub.textContent = `You ${snap.selfScore} · ${snap.peerName ?? 'Friend'} ${snap.peerScore}`;
+                this.ssStateActions.innerHTML = `
+                    <button type="button" data-ss-action="rematch" class="console-primary-pill h-10 px-5 text-[12.5px] font-semibold cursor-pointer">
+                        Play Again
+                    </button>
+                    <button type="button" data-ss-action="lobby" class="h-10 px-4 rounded-full bg-white/12 text-[#f5f5f7] text-[12.5px] font-medium cursor-pointer">
+                        Lobby
+                    </button>
+                `;
+            }
+
+            this.ssStateActions.querySelector<HTMLButtonElement>('[data-ss-action="cancel"]')?.addEventListener('click', () => {
+                this.sandSketchGame?.leaveMatch(true);
+            });
+            this.ssStateActions.querySelector<HTMLButtonElement>('[data-ss-action="rematch"]')?.addEventListener('click', () => {
+                this.sandSketchGame?.requestRematch();
+            });
+            this.ssStateActions.querySelector<HTMLButtonElement>('[data-ss-action="lobby"]')?.addEventListener('click', () => {
+                this.sandSketchGame?.leaveMatch(true);
+            });
+        }
+    }
+
+    private async handleSandSketchFinish(score: number, roundsWon: number): Promise<void> {
+        const prev = this.callbacks.getGameRecord('sand_sketch');
+        const nowIso = new Date().toISOString();
+        const updatedRecord: LocalMinigameRecord = {
+            bestScore: Math.max(prev.bestScore, score),
+            bestDistance: score >= prev.bestScore ? Math.max(prev.bestDistance, roundsWon) : prev.bestDistance,
+            bestSunmotes: prev.bestSunmotes,
+            recentScore: score,
+            recentDistance: roundsWon,
+            recentSunmotes: 0,
+            recentPlayedAt: nowIso,
+        };
+        this.callbacks.onGameRecordUpdated('sand_sketch', updatedRecord);
+
+        const { userId } = this.callbacks.getSessionUser();
+        if (userId && score > 0) {
+            await submitMinigameScore('sand_sketch', score, roundsWon, 0);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Tide Runner UI Sync
+    // -------------------------------------------------------------------------
+
     private pulseScorePill(kind: 'sunmote' | 'starlight'): void {
         if (!this.elScorePill || this.prefersReducedMotion) return;
         this.elScorePill.style.transform = kind === 'starlight' ? 'scale(1.13)' : 'scale(1.06)';
@@ -632,12 +1481,11 @@ export class PocketConsoleModal {
         }, 2600);
     }
 
-    private syncBestDisplays(): void {
-        const rec = this.callbacks.getGameRecord(this.activeGameId);
-        if (!this.elReadyStats) return;
+    private buildReadyStatsHtml(gameId: ConsoleGameId): string {
+        const rec = this.callbacks.getGameRecord(gameId);
         const bestText = rec.bestScore > 0 ? rec.bestScore.toLocaleString() : '—';
         const recentText = rec.recentScore > 0 ? rec.recentScore.toLocaleString() : '—';
-        this.elReadyStats.innerHTML = `
+        return `
             <span class="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-white/[0.08] border border-white/10 text-[#f5f5f7] leading-none" title="Best Score">
                 <span class="w-3.5 h-3.5 block opacity-80">${CONSOLE_ICONS.trophy}</span>
                 <span class="text-[12.5px] font-medium tabular-nums">${bestText}</span>
@@ -647,6 +1495,15 @@ export class PocketConsoleModal {
                 <span class="text-[12.5px] font-normal tabular-nums">${recentText}</span>
             </span>
         `;
+    }
+
+    private syncBestDisplays(): void {
+        if (this.elReadyStats) {
+            this.elReadyStats.innerHTML = this.buildReadyStatsHtml('tide_runner');
+        }
+        if (this.ldReadyStats) {
+            this.ldReadyStats.innerHTML = this.buildReadyStatsHtml('lantern_drop');
+        }
     }
 
     private renderStats(stats: TideRunnerStats): void {
@@ -672,7 +1529,7 @@ export class PocketConsoleModal {
     }
 
     private async handleGameOver(result: TideRunnerStats): Promise<void> {
-        const prev = this.callbacks.getGameRecord(this.activeGameId);
+        const prev = this.callbacks.getGameRecord('tide_runner');
         const isNewLocalBest = result.score > prev.bestScore && result.score > 0;
         const nowIso = new Date().toISOString();
         const updatedRecord: LocalMinigameRecord = {
@@ -690,7 +1547,7 @@ export class PocketConsoleModal {
             recentSunmotes: result.sunmotes,
             recentPlayedAt: nowIso,
         };
-        this.callbacks.onGameRecordUpdated(this.activeGameId, updatedRecord);
+        this.callbacks.onGameRecordUpdated('tide_runner', updatedRecord);
         if (isNewLocalBest) {
             this.audio.playMilestoneCue();
         }
@@ -710,7 +1567,7 @@ export class PocketConsoleModal {
 
         if (this.elOverSyncNote) this.elOverSyncNote.textContent = 'Syncing…';
         const res = await submitMinigameScore(
-            this.activeGameId,
+            'tide_runner',
             result.score,
             result.distance,
             result.sunmotes,
@@ -720,7 +1577,7 @@ export class PocketConsoleModal {
             return;
         }
         if (typeof res.highScore === 'number' && res.highScore > updatedRecord.bestScore) {
-            this.callbacks.onGameRecordUpdated(this.activeGameId, {
+            this.callbacks.onGameRecordUpdated('tide_runner', {
                 ...updatedRecord,
                 bestScore: res.highScore,
             });
@@ -730,6 +1587,10 @@ export class PocketConsoleModal {
             this.elOverSyncNote.textContent = res.isNewBest ? 'Record synced' : 'Synced';
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Friends Leaderboard
+    // -------------------------------------------------------------------------
 
     private async refreshLeaderboard(): Promise<void> {
         if (!this.elBoardList || this.loadingBoard) return;

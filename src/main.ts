@@ -967,7 +967,9 @@ let glassFlatsOfferedWisps = saveData.glassFlatsOfferedWisps ?? 0;
 let valleyOfferedWisps = saveData.valleyOfferedWisps ?? 0;
 const unlockedValleyBells = new Set<string>(saveData.unlockedValleyBells ?? []);
 const valleyArtifactsFound = new Set<string>(saveData.valleyArtifactsFound ?? []);
-let pocketConsoleUnlocked = Boolean(saveData.pocketConsoleUnlocked);
+let pocketConsoleUnlocked =
+    Boolean(saveData.pocketConsoleUnlocked) ||
+    (import.meta.env.DEV && new URLSearchParams(window.location.search).get('console') === '1');
 let tideRunnerBestScore = Math.max(0, Math.floor(saveData.tideRunnerBestScore ?? 0));
 const minigameRecords: Record<string, LocalMinigameRecord> = {};
 function normalizeMinigameRecord(raw: unknown): LocalMinigameRecord {
@@ -1936,7 +1938,30 @@ const ensurePocketConsoleModal = (): Promise<PocketConsoleModal> => {
                         }
                         persist();
                     },
+                    getOnlinePeers: () =>
+                        remoteWanderers
+                            .getAllPlayerIds()
+                            .map((uid) => {
+                                const p = remoteWanderers.getPlayer(uid);
+                                if (!p) return null;
+                                return {
+                                    userId: uid,
+                                    displayName: p.displayName,
+                                    cloakColor: p.cloakColor,
+                                };
+                            })
+                            .filter((p): p is { userId: string; displayName: string; cloakColor: CloakId } => p !== null),
+                    sendMinigameMsg: (toUserId, gameId, payload) => {
+                        roomClient.sendMinigameMsg(toUserId, gameId, payload);
+                    },
+                    onSandSketchInviteHandled: () => {
+                        incomingSandSketchInvite = null;
+                        syncActiveCoopBanner();
+                    },
                 });
+                if (incomingSandSketchInvite) {
+                    pocketConsoleModal.setPendingSandSketchInvite(incomingSandSketchInvite);
+                }
             }
             return pocketConsoleModal;
         })
@@ -4882,6 +4907,12 @@ const syncFriendshipModalVoiceUi = (): void => {
     );
 };
 
+let incomingSandSketchInvite: {
+    readonly fromUserId: string;
+    readonly fromName: string;
+    readonly sessionId: string;
+} | null = null;
+
 const syncActiveCoopBanner = (): void => {
     if (incomingCoopOffer) {
         const sender = remoteWanderers.getPlayer(incomingCoopOffer.fromUserId);
@@ -4898,6 +4929,10 @@ const syncActiveCoopBanner = (): void => {
     }
     if (incomingVoiceInvite) {
         coopBanner.showIncoming(incomingVoiceInvite.fromName, 'Voice Chat');
+        return;
+    }
+    if (incomingSandSketchInvite) {
+        coopBanner.showIncoming(incomingSandSketchInvite.fromName, 'Sand Sketch');
         return;
     }
     if (outgoingCoopOffer) {
@@ -5323,6 +5358,20 @@ const coopBanner = new CoopBanner({
             clearIncomingVoiceInvite();
             roomClient.sendVoiceResponse(voiceInv.fromUserId, voiceInv.inviteId, true);
             hud.showToast('Joining voice room…');
+            return;
+        }
+
+        const sketchInv = incomingSandSketchInvite;
+        if (sketchInv) {
+            incomingSandSketchInvite = null;
+            syncActiveCoopBanner();
+            closeAllDrawers();
+            wanderer.clearPath();
+            joystick.reset();
+            const modal = await ensurePocketConsoleModal();
+            modal.acceptSandSketchInvite(sketchInv.fromUserId, sketchInv.fromName, sketchInv.sessionId);
+            syncInterfaceChrome();
+            hud.revealMobileHud();
         }
     },
     onDeclineOrCancel: () => {
@@ -5336,6 +5385,17 @@ const coopBanner = new CoopBanner({
             const voiceInv = incomingVoiceInvite;
             clearIncomingVoiceInvite();
             roomClient.sendVoiceResponse(voiceInv.fromUserId, voiceInv.inviteId, false);
+            return;
+        }
+        if (incomingSandSketchInvite) {
+            const sketchInv = incomingSandSketchInvite;
+            incomingSandSketchInvite = null;
+            syncActiveCoopBanner();
+            pocketConsoleModal?.setPendingSandSketchInvite(null);
+            roomClient.sendMinigameMsg(sketchInv.fromUserId, 'sand_sketch', {
+                kind: 'invite_decline',
+                sessionId: sketchInv.sessionId,
+            });
             return;
         }
         if (outgoingCoopOffer) {
@@ -8391,6 +8451,23 @@ const roomClient = new RoomClient({
         }
         audio.playResourceChime('starlight');
         hud.showToast(`${sender} unlocked ${label} with you!`);
+    },
+    onMinigameMsg: (fromUserId, fromName, gameId, payload) => {
+        const sender = remoteWanderers.getPlayer(fromUserId)?.displayName || fromName || 'Friend';
+        if (gameId === 'sand_sketch' && payload.kind === 'invite' && typeof payload.sessionId === 'string') {
+            incomingSandSketchInvite = {
+                fromUserId,
+                fromName: sender,
+                sessionId: payload.sessionId,
+            };
+            pocketConsoleModal?.setPendingSandSketchInvite(incomingSandSketchInvite);
+            syncActiveCoopBanner();
+            audio.init();
+            audio.playLanternTone(true);
+            hud.showToast(`${sender} invited you to Sand Sketch`);
+            return;
+        }
+        pocketConsoleModal?.handleMinigameMsg(fromUserId, sender, gameId, payload);
     },
 });
 

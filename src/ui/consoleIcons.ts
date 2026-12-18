@@ -26,6 +26,12 @@ export const CONSOLE_ICONS = {
     sunset: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M12 10V3"/><path d="m5.3 10.9 1.4 1.4"/><path d="M2.5 18h2"/><path d="M19.5 18h2"/><path d="m18.7 10.9-1.4 1.4"/><path d="M21.5 21.5H2.5"/><path d="M16 18a4 4 0 0 0-8 0"/></svg>`,
     moon: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
     cartridge: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 7h8"/><rect x="8" y="11" width="8" height="6" rx="1.2"/></svg>`,
+    lantern: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M9 3h6"/><path d="M10 3v2.5"/><path d="M14 3v2.5"/><rect x="6.5" y="5.5" width="11" height="13" rx="4.5"/><path d="M9.5 18.5h5"/><path d="M12 18.5V21"/><path d="M12 9.5v5"/></svg>`,
+    pencil: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m14.5 5.5 4 4"/></svg>`,
+    undo: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>`,
+    trash: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>`,
+    users: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+    send: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`,
 } as const;
 
 export function getTimeIconSvg(timeLabel: string): string {

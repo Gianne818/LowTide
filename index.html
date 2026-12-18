@@ -1854,7 +1854,7 @@
                             <rect x="8" y="11" width="8" height="6" rx="1.2" />
                         </svg>
                     </span>
-                    <span class="text-[12.5px] font-normal truncate">02 · Empty Slot</span>
+                    <span class="text-[12.5px] font-normal truncate">04 · Empty Slot</span>
                 </div>
                 <span class="w-1.5 h-1.5 rounded-full bg-white/20 shrink-0"></span>
             </div>
@@ -2066,6 +2066,317 @@
                             </button>
                         </div>
                     </div>
+                </div>
+            </div>
+
+            <!-- Game 02: Lantern Drop (Suika Tide-Jar Merge) -->
+            <div id="lantern-drop-viewport"
+                class="hidden console-viewport relative rounded-2xl overflow-hidden bg-[#0b1824] border border-white/10 aspect-[4/5] sm:aspect-[16/10] w-full select-none touch-none">
+                <canvas id="lantern-drop-canvas" class="block w-full h-full"></canvas>
+
+                <!-- Unified Top Bar -->
+                <div class="console-top-bar pointer-events-none absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2">
+                    <div id="lantern-drop-hud" class="hidden flex items-center gap-1.5 min-w-0">
+                        <div id="lantern-drop-score-pill" class="console-hud-pill h-9 px-3.5 gap-3">
+                            <span class="inline-flex items-center gap-1.5 text-[#f5f5f7]">
+                                <span class="w-3.5 h-3.5 block opacity-80">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M12 3l2.3 5.7L20 11l-5.7 2.3L12 19l-2.3-5.7L4 11l5.7-2.3L12 3z" />
+                                    </svg>
+                                </span>
+                                <span id="lantern-drop-score" class="text-[14px] font-semibold tabular-nums leading-none">0</span>
+                            </span>
+                            <span class="w-px h-3.5 bg-white/15"></span>
+                            <span class="inline-flex items-center gap-1.5 text-white/80" title="Next Orb">
+                                <span class="text-[11px] text-white/50 uppercase tracking-wider leading-none">Next</span>
+                                <span id="lantern-drop-next-swatch" class="w-3 h-3 rounded-full shrink-0 ring-1 ring-white/30" style="background:#ffe285"></span>
+                                <span id="lantern-drop-next-name" class="hidden sm:inline text-[12px] font-medium leading-none">Sunmote</span>
+                            </span>
+                        </div>
+                        <div id="lantern-drop-combo-pill" class="hidden console-hud-pill h-9 px-3 text-[#f5c84c] text-[12px] font-semibold tabular-nums leading-none">
+                            2×
+                        </div>
+                    </div>
+
+                    <div class="pointer-events-auto flex items-center gap-1.5 ml-auto shrink-0">
+                        <button id="btn-lantern-drop-restart" type="button" aria-label="Restart" title="Restart"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                                    <path d="M3 3v5h5" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-lantern-drop-fullscreen" type="button" aria-label="Toggle Expanded View" title="Expand / Compact"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="console-fs-expand w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                                </svg>
+                            </span>
+                            <span class="console-fs-compress hidden w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M21 8h-3a2 2 0 0 1-2-2V3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" /><path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-lantern-drop-exit-game" type="button" aria-label="Game Library" title="Game Library"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" />
+                                </svg>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Ready Overlay -->
+                <div id="lantern-drop-ready-overlay"
+                    class="absolute inset-0 z-10 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[3px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-7 py-7 max-w-[290px] w-full">
+                        <div class="w-11 h-11 rounded-2xl bg-white/10 border border-white/12 text-[#f5c84c] flex items-center justify-center mb-3.5">
+                            <span class="w-5 h-5 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M9 3h6" /><path d="M10 3v2.5" /><path d="M14 3v2.5" /><rect x="6.5" y="5.5" width="11" height="13" rx="4.5" /><path d="M9.5 18.5h5" /><path d="M12 18.5V21" /><path d="M12 9.5v5" />
+                                </svg>
+                            </span>
+                        </div>
+                        <h3 class="serif-title text-[30px] font-medium text-[#f5f5f7] leading-none tracking-[-0.025em] mb-2">
+                            Lantern Drop
+                        </h3>
+                        <p class="text-[12px] text-white/60 mb-3.5 leading-snug">
+                            Drag to aim, release to drop. Fuse matching tiers up to a Moon Lantern.
+                        </p>
+                        <div id="lantern-drop-ready-stats" class="flex items-center justify-center gap-2 mb-5"></div>
+                        <div class="flex items-center justify-center gap-2.5">
+                            <button id="btn-lantern-drop-start" type="button" aria-label="Start Lantern Drop" title="Start"
+                                class="console-primary-pill h-11 px-7 flex items-center justify-center cursor-pointer">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24"><polygon points="8.5 5 19.5 12 8.5 19 8.5 5" fill="currentColor" /></svg>
+                                </span>
+                            </button>
+                            <button id="btn-lantern-drop-ready-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                class="console-icon-btn w-11 h-11">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M5 21h14" /><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" /><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" /><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                    </svg>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Game Over Overlay -->
+                <div id="lantern-drop-gameover-overlay"
+                    class="hidden absolute inset-0 z-10 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[5px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-6 py-6 max-w-[300px] w-full">
+                        <div id="lantern-drop-over-best-badge"
+                            class="hidden items-center gap-1.5 text-[11px] font-medium px-3 py-1 rounded-full bg-white/12 text-[#f5f5f7] mb-3">
+                            <span>New Best</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 w-full mb-3.5">
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1">
+                                <span class="text-[10px] uppercase tracking-wider text-white/50">Score</span>
+                                <div id="lantern-drop-over-score" class="text-[15px] font-semibold tabular-nums text-[#f5f5f7] leading-none">0</div>
+                            </div>
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1">
+                                <span class="text-[10px] uppercase tracking-wider text-white/50">Merges</span>
+                                <div id="lantern-drop-over-merges" class="text-[15px] font-medium tabular-nums text-white/90 leading-none">0</div>
+                            </div>
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1">
+                                <span class="text-[10px] uppercase tracking-wider text-white/50">Highest</span>
+                                <div id="lantern-drop-over-tier" class="text-[12px] font-medium text-[#f5c84c] leading-tight truncate max-w-full">Dewdrop</div>
+                            </div>
+                        </div>
+                        <p id="lantern-drop-over-sync-note" class="text-[11px] text-white/50 mb-4 min-h-[15px] leading-none"></p>
+                        <div class="flex items-center justify-center gap-2.5">
+                            <button id="btn-lantern-drop-retry" type="button" aria-label="Play Again" title="Play Again"
+                                class="console-primary-pill h-11 px-6 flex items-center justify-center cursor-pointer">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+                                    </svg>
+                                </span>
+                            </button>
+                            <button id="btn-lantern-drop-view-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                class="console-icon-btn w-11 h-11">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M5 21h14" /><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" /><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" /><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                    </svg>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Game 03: Sand Sketch (2P Draw & Guess) -->
+            <div id="sand-sketch-viewport"
+                class="hidden console-viewport relative rounded-2xl overflow-hidden bg-[#e8d7b6] border border-white/10 aspect-[4/5] sm:aspect-[16/10] w-full select-none flex flex-col">
+                <!-- Top Bar -->
+                <div class="console-top-bar relative z-20 flex items-center justify-between gap-2 px-3 pt-3 pb-2 bg-gradient-to-b from-[#131820]/70 to-transparent shrink-0">
+                    <div id="sand-sketch-hud" class="flex items-center gap-1.5 min-w-0">
+                        <div class="console-hud-pill h-9 px-3 gap-2.5 min-w-0">
+                            <span id="sand-sketch-round-badge" class="text-[11px] font-semibold uppercase tracking-wider text-white/60 shrink-0">Practice</span>
+                            <span class="w-px h-3.5 bg-white/15 shrink-0"></span>
+                            <span id="sand-sketch-word-display" class="text-[13px] font-semibold tracking-[0.08em] text-[#f5f5f7] truncate">SAND SKETCH</span>
+                            <span id="sand-sketch-timer-wrap" class="hidden items-center gap-1 text-[#f5c84c] text-[12.5px] font-semibold tabular-nums shrink-0">
+                                <span class="w-px h-3.5 bg-white/15 mr-1"></span>
+                                <span id="sand-sketch-timer">60s</span>
+                            </span>
+                        </div>
+                        <div id="sand-sketch-score-pill" class="hidden console-hud-pill h-9 px-3 gap-2 items-center text-[12px] tabular-nums leading-none text-white/85 shrink-0">
+                            <span id="sand-sketch-scores">You 0 · Friend 0</span>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 ml-auto shrink-0">
+                        <button id="btn-sand-sketch-fullscreen" type="button" aria-label="Toggle Expanded View" title="Expand / Compact"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="console-fs-expand w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                                </svg>
+                            </span>
+                            <span class="console-fs-compress hidden w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M21 8h-3a2 2 0 0 1-2-2V3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" /><path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-sand-sketch-exit-game" type="button" aria-label="Game Library" title="Game Library"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" />
+                                </svg>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Drawing Canvas Area -->
+                <div class="relative flex-1 min-h-0 w-full touch-none">
+                    <canvas id="sand-sketch-canvas" class="block w-full h-full cursor-crosshair"></canvas>
+
+                    <!-- Floating Guess Feed (top-left over canvas during multiplayer draw/guess) -->
+                    <div id="sand-sketch-guess-feed"
+                        class="pointer-events-none absolute left-2.5 bottom-2.5 max-w-[240px] flex flex-col gap-1 z-10"></div>
+
+                    <!-- Practice Prompt Switcher Pill -->
+                    <div id="sand-sketch-practice-bar"
+                        class="hidden absolute top-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#131820]/75 border border-white/15 backdrop-blur-md">
+                        <div id="sand-sketch-practice-chips" class="flex items-center gap-1"></div>
+                        <button id="btn-sand-sketch-reroll" type="button"
+                            class="px-2.5 py-1 rounded-full bg-white/12 hover:bg-white/20 text-[11px] font-medium text-[#f5f5f7] cursor-pointer">
+                            New
+                        </button>
+                    </div>
+
+                    <!-- Lobby / Invite Overlay -->
+                    <div id="sand-sketch-lobby-overlay"
+                        class="absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[4px]">
+                        <div class="console-overlay-card flex flex-col items-center text-center px-5 py-5 max-w-[330px] w-full max-h-full overflow-y-auto cozy-scroll">
+                            <div class="w-10 h-10 rounded-2xl bg-white/10 border border-white/12 text-[#89b8ff] flex items-center justify-center mb-3">
+                                <span class="w-5 h-5 block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m14.5 5.5 4 4" />
+                                    </svg>
+                                </span>
+                            </div>
+                            <h3 class="serif-title text-[28px] font-medium text-[#f5f5f7] leading-none tracking-[-0.025em] mb-1.5">
+                                Sand Sketch
+                            </h3>
+                            <p id="sand-sketch-lobby-note" class="text-[12px] text-white/60 mb-3.5 leading-snug">
+                                Invite someone in your room to draw & guess, or sketch solo.
+                            </p>
+
+                            <!-- Pending incoming invite banner inside lobby -->
+                            <div id="sand-sketch-incoming-box" class="hidden w-full rounded-xl bg-[#89b8ff]/15 border border-[#89b8ff]/35 p-2.5 mb-3 text-left">
+                                <div id="sand-sketch-incoming-text" class="text-[12px] text-[#f5f5f7] font-medium mb-2"></div>
+                                <div class="flex items-center gap-2">
+                                    <button id="btn-sand-sketch-accept-inv" type="button"
+                                        class="flex-1 h-8 rounded-lg bg-[#f5f5f7] text-[#111318] text-[12px] font-semibold cursor-pointer">
+                                        Join Match
+                                    </button>
+                                    <button id="btn-sand-sketch-decline-inv" type="button"
+                                        class="h-8 px-3 rounded-lg bg-white/10 text-white/80 text-[12px] cursor-pointer">
+                                        Decline
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Online room players -->
+                            <div class="w-full text-left mb-3">
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[11px] font-medium uppercase tracking-wider text-white/45">In Your Room</span>
+                                    <button id="btn-sand-sketch-refresh-peers" type="button"
+                                        class="text-[11px] text-[#89b8ff] hover:underline cursor-pointer">Refresh</button>
+                                </div>
+                                <div id="sand-sketch-peer-list" class="space-y-1.5 max-h-[120px] overflow-y-auto cozy-scroll"></div>
+                            </div>
+
+                            <button id="btn-sand-sketch-practice" type="button"
+                                class="w-full h-10 rounded-full bg-white/10 hover:bg-white/15 border border-white/12 text-[12.5px] font-medium text-[#f5f5f7] cursor-pointer">
+                                Solo Practice Sketch
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Inviting / Picking / Round End / Match End Overlay -->
+                    <div id="sand-sketch-state-overlay"
+                        class="hidden absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[4px]">
+                        <div class="console-overlay-card flex flex-col items-center text-center px-6 py-6 max-w-[310px] w-full">
+                            <div id="sand-sketch-state-title" class="serif-title text-[26px] font-medium text-[#f5f5f7] leading-tight mb-2">
+                                Pick a word
+                            </div>
+                            <p id="sand-sketch-state-sub" class="text-[12.5px] text-white/65 mb-4 leading-snug"></p>
+                            <div id="sand-sketch-prompt-picks" class="hidden flex flex-col gap-2 w-full mb-3"></div>
+                            <div id="sand-sketch-state-actions" class="flex items-center justify-center gap-2 w-full"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bottom Dock: Drawing Tools OR Guess Input -->
+                <div id="sand-sketch-bottom-dock" class="relative z-20 shrink-0 px-3 py-2 bg-[#141820]/90 border-t border-white/10">
+                    <!-- Drawer Tools -->
+                    <div id="sand-sketch-draw-tools" class="flex items-center justify-between gap-2 flex-wrap">
+                        <div id="sand-sketch-palette" class="flex items-center gap-1.5"></div>
+                        <div class="flex items-center gap-1.5 ml-auto">
+                            <div id="sand-sketch-sizes" class="flex items-center gap-1 bg-white/[0.06] rounded-full p-0.5 border border-white/10"></div>
+                            <button id="btn-sand-sketch-undo" type="button" aria-label="Undo" title="Undo"
+                                class="console-icon-btn w-8 h-8">
+                                <span class="w-4 h-4 block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+                                    </svg>
+                                </span>
+                            </button>
+                            <button id="btn-sand-sketch-clear" type="button" aria-label="Clear Sand" title="Clear"
+                                class="console-icon-btn w-8 h-8">
+                                <span class="w-4 h-4 block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                    </svg>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Guesser Input -->
+                    <form id="sand-sketch-guess-form" class="hidden flex items-center gap-2">
+                        <input id="sand-sketch-guess-input" type="text" maxlength="48" autocomplete="off"
+                            placeholder="Type your guess…"
+                            class="flex-1 h-9 px-3.5 rounded-full bg-white/10 border border-white/15 text-[13px] text-[#f5f5f7] placeholder:text-white/40 outline-none focus:border-[#89b8ff]/70" />
+                        <button type="submit" aria-label="Send Guess"
+                            class="console-primary-pill h-9 px-4 text-[12.5px] font-semibold flex items-center justify-center cursor-pointer shrink-0">
+                            Guess
+                        </button>
+                    </form>
                 </div>
             </div>
         </div>

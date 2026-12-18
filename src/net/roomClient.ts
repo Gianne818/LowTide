@@ -148,6 +148,12 @@ export interface RoomClientCallbacks {
         endedReason?: string,
     ) => void;
     readonly onMailNotify?: (fromUserId: string, fromName: string) => void;
+    readonly onMinigameMsg?: (
+        fromUserId: string,
+        fromName: string,
+        gameId: string,
+        payload: Record<string, unknown>,
+    ) => void;
     readonly onFriendshipUnlocked?: (fromUserId: string, nodeId: string) => void;
     readonly onWorldState?: (world: RoomWorldState) => void;
     readonly onWorldLantern?: (fromUserId: string, zoneId: string, lanternId: string, lit: boolean) => void;
@@ -391,6 +397,14 @@ export class RoomClient {
 
     public sendMailNotify(toUserId: string): void {
         this.sendRaw({ type: 'mail_notify', toUserId });
+    }
+
+    public sendMinigameMsg(
+        toUserId: string,
+        gameId: string,
+        payload: Record<string, unknown>,
+    ): void {
+        this.sendRaw({ type: 'minigame_msg', toUserId, gameId, payload });
     }
 
     public sendFriendshipUnlocked(toUserId: string, nodeId: string): void {
@@ -802,6 +816,22 @@ export class RoomClient {
                     this.callbacks.onMailNotify?.(
                         msg.fromUserId,
                         typeof msg.fromName === 'string' ? msg.fromName : 'Friend',
+                    );
+                }
+                break;
+            }
+            case 'minigame_msg': {
+                if (
+                    typeof msg.fromUserId === 'string' &&
+                    typeof msg.gameId === 'string' &&
+                    msg.payload &&
+                    typeof msg.payload === 'object'
+                ) {
+                    this.callbacks.onMinigameMsg?.(
+                        msg.fromUserId,
+                        typeof msg.fromName === 'string' ? msg.fromName : 'Friend',
+                        msg.gameId,
+                        msg.payload as Record<string, unknown>,
                     );
                 }
                 break;
