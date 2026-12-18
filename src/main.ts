@@ -137,6 +137,7 @@ import { JourneyDrawer } from './ui/JourneyDrawer';
 import type { PocketConsoleModal } from './ui/PocketConsoleModal';
 import type { TreeDecoratorModal } from './ui/TreeDecoratorModal';
 import {
+    CONSOLE_GAMES,
     createEmptyMinigameRecord,
     type ConsoleGameId,
     type LocalMinigameRecord,
@@ -976,6 +977,14 @@ function normalizeMinigameRecord(raw: unknown): LocalMinigameRecord {
     const base = createEmptyMinigameRecord();
     if (!raw || typeof raw !== 'object') return base;
     const r = raw as Partial<LocalMinigameRecord>;
+    const maxUnlocked =
+        typeof r.maxUnlockedLevel === 'number' && Number.isFinite(r.maxUnlockedLevel)
+            ? Math.max(1, Math.floor(r.maxUnlockedLevel))
+            : 1;
+    const curLvl =
+        typeof r.currentLevel === 'number' && Number.isFinite(r.currentLevel)
+            ? Math.max(1, Math.floor(r.currentLevel))
+            : 1;
     return {
         bestScore: typeof r.bestScore === 'number' && Number.isFinite(r.bestScore) ? Math.max(0, Math.floor(r.bestScore)) : 0,
         bestDistance: typeof r.bestDistance === 'number' && Number.isFinite(r.bestDistance) ? Math.max(0, Math.floor(r.bestDistance)) : 0,
@@ -984,6 +993,8 @@ function normalizeMinigameRecord(raw: unknown): LocalMinigameRecord {
         recentDistance: typeof r.recentDistance === 'number' && Number.isFinite(r.recentDistance) ? Math.max(0, Math.floor(r.recentDistance)) : 0,
         recentSunmotes: typeof r.recentSunmotes === 'number' && Number.isFinite(r.recentSunmotes) ? Math.max(0, Math.floor(r.recentSunmotes)) : 0,
         recentPlayedAt: typeof r.recentPlayedAt === 'string' ? r.recentPlayedAt : null,
+        currentLevel: curLvl,
+        maxUnlockedLevel: Math.max(maxUnlocked, curLvl),
     };
 }
 for (const [gid, rec] of Object.entries(saveData.minigameRecords ?? {})) {
@@ -4653,6 +4664,13 @@ function hydrateFromCloudSave(raw: Record<string, unknown>, cloudSunmotes: numbe
                 recentDistance: useIncomingRecent ? incoming.recentDistance : cur.recentDistance,
                 recentSunmotes: useIncomingRecent ? incoming.recentSunmotes : cur.recentSunmotes,
                 recentPlayedAt: useIncomingRecent ? incoming.recentPlayedAt : cur.recentPlayedAt,
+                currentLevel: useIncomingRecent
+                    ? (incoming.currentLevel ?? cur.currentLevel ?? 1)
+                    : (cur.currentLevel ?? incoming.currentLevel ?? 1),
+                maxUnlockedLevel: Math.max(
+                    cur.maxUnlockedLevel ?? 1,
+                    incoming.maxUnlockedLevel ?? 1,
+                ),
             };
         }
     }
@@ -4908,9 +4926,11 @@ const syncFriendshipModalVoiceUi = (): void => {
 };
 
 let incomingSandSketchInvite: {
+    readonly gameId: ConsoleGameId;
     readonly fromUserId: string;
     readonly fromName: string;
     readonly sessionId: string;
+    readonly cloakColor?: string;
 } | null = null;
 
 const syncActiveCoopBanner = (): void => {
@@ -4932,7 +4952,9 @@ const syncActiveCoopBanner = (): void => {
         return;
     }
     if (incomingSandSketchInvite) {
-        coopBanner.showIncoming(incomingSandSketchInvite.fromName, 'Sand Sketch');
+        const gameLabel =
+            CONSOLE_GAMES.find((g) => g.id === incomingSandSketchInvite?.gameId)?.title ?? 'Pocket Console';
+        coopBanner.showIncoming(incomingSandSketchInvite.fromName, gameLabel);
         return;
     }
     if (outgoingCoopOffer) {
@@ -5369,7 +5391,13 @@ const coopBanner = new CoopBanner({
             wanderer.clearPath();
             joystick.reset();
             const modal = await ensurePocketConsoleModal();
-            modal.acceptSandSketchInvite(sketchInv.fromUserId, sketchInv.fromName, sketchInv.sessionId);
+            modal.acceptMultiplayerInvite(
+                sketchInv.gameId,
+                sketchInv.fromUserId,
+                sketchInv.fromName,
+                sketchInv.sessionId,
+                sketchInv.cloakColor,
+            );
             syncInterfaceChrome();
             hud.revealMobileHud();
         }
@@ -5392,7 +5420,7 @@ const coopBanner = new CoopBanner({
             incomingSandSketchInvite = null;
             syncActiveCoopBanner();
             pocketConsoleModal?.setPendingSandSketchInvite(null);
-            roomClient.sendMinigameMsg(sketchInv.fromUserId, 'sand_sketch', {
+            roomClient.sendMinigameMsg(sketchInv.fromUserId, sketchInv.gameId, {
                 kind: 'invite_decline',
                 sessionId: sketchInv.sessionId,
             });
@@ -8454,17 +8482,23 @@ const roomClient = new RoomClient({
     },
     onMinigameMsg: (fromUserId, fromName, gameId, payload) => {
         const sender = remoteWanderers.getPlayer(fromUserId)?.displayName || fromName || 'Friend';
-        if (gameId === 'sand_sketch' && payload.kind === 'invite' && typeof payload.sessionId === 'string') {
+        const gameDef = CONSOLE_GAMES.find((g) => g.id === gameId);
+        if (gameDef?.multiplayer && payload.kind === 'invite' && typeof payload.sessionId === 'string') {
             incomingSandSketchInvite = {
+                gameId: gameDef.id,
                 fromUserId,
                 fromName: sender,
                 sessionId: payload.sessionId,
+                cloakColor:
+                    typeof payload.cloakColor === 'string'
+                        ? payload.cloakColor
+                        : remoteWanderers.getPlayer(fromUserId)?.cloakColor,
             };
             pocketConsoleModal?.setPendingSandSketchInvite(incomingSandSketchInvite);
             syncActiveCoopBanner();
             audio.init();
             audio.playLanternTone(true);
-            hud.showToast(`${sender} invited you to Sand Sketch`);
+            hud.showToast(`${sender} invited you to ${gameDef.title}`);
             return;
         }
         pocketConsoleModal?.handleMinigameMsg(fromUserId, sender, gameId, payload);

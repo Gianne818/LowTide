@@ -1542,6 +1542,7 @@
                             </div>
                         </div>
                     </div>
+
                 </div>
             </div>
         </div>
@@ -1854,7 +1855,7 @@
                             <rect x="8" y="11" width="8" height="6" rx="1.2" />
                         </svg>
                     </span>
-                    <span class="text-[12.5px] font-normal truncate">04 · Empty Slot</span>
+                    <span class="text-[12.5px] font-normal truncate">11 · Empty Slot</span>
                 </div>
                 <span class="w-1.5 h-1.5 rounded-full bg-white/20 shrink-0"></span>
             </div>
@@ -1867,7 +1868,7 @@
                 <canvas id="tide-runner-canvas" class="block w-full h-full"></canvas>
 
                 <!-- Unified Top Bar: Left Telemetry & Right Action Icons Share Exact 36px Centerline -->
-                <div class="console-top-bar pointer-events-none absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2">
+                <div class="console-top-bar pointer-events-none absolute inset-x-3 top-3 z-30 flex items-center justify-between gap-2">
                     <!-- Left: Event-Driven Symbol Telemetry Pill -->
                     <div id="tide-runner-hud" class="hidden flex items-center gap-1.5 min-w-0">
                         <div id="tide-runner-score-pill" class="console-hud-pill h-9 px-3.5 gap-3">
@@ -2067,6 +2068,7 @@
                         </div>
                     </div>
                 </div>
+
             </div>
 
             <!-- Game 02: Lantern Drop (Suika Tide-Jar Merge) -->
@@ -2075,7 +2077,7 @@
                 <canvas id="lantern-drop-canvas" class="block w-full h-full"></canvas>
 
                 <!-- Unified Top Bar -->
-                <div class="console-top-bar pointer-events-none absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2">
+                <div class="console-top-bar pointer-events-none absolute inset-x-3 top-3 z-30 flex items-center justify-between gap-2">
                     <div id="lantern-drop-hud" class="hidden flex items-center gap-1.5 min-w-0">
                         <div id="lantern-drop-score-pill" class="console-hud-pill h-9 px-3.5 gap-3">
                             <span class="inline-flex items-center gap-1.5 text-[#f5f5f7]">
@@ -2212,13 +2214,14 @@
                         </div>
                     </div>
                 </div>
+
             </div>
 
             <!-- Game 03: Sand Sketch (2P Draw & Guess) -->
             <div id="sand-sketch-viewport"
                 class="hidden console-viewport relative rounded-2xl overflow-hidden bg-[#e8d7b6] border border-white/10 aspect-[4/5] sm:aspect-[16/10] w-full select-none flex flex-col">
                 <!-- Top Bar -->
-                <div class="console-top-bar relative z-20 flex items-center justify-between gap-2 px-3 pt-3 pb-2 bg-gradient-to-b from-[#131820]/70 to-transparent shrink-0">
+                <div class="console-top-bar relative z-30 flex items-center justify-between gap-2 px-3 pt-3 pb-2 bg-gradient-to-b from-[#131820]/70 to-transparent shrink-0">
                     <div id="sand-sketch-hud" class="flex items-center gap-1.5 min-w-0">
                         <div class="console-hud-pill h-9 px-3 gap-2.5 min-w-0">
                             <span id="sand-sketch-round-badge" class="text-[11px] font-semibold uppercase tracking-wider text-white/60 shrink-0">Practice</span>
@@ -2377,6 +2380,485 @@
                             Guess
                         </button>
                     </form>
+                </div>
+            </div>
+
+            <!-- Game 04: Pier Stack (One-Tap Tower) -->
+            <div id="pier-stack-viewport"
+                class="hidden console-viewport relative rounded-2xl overflow-hidden bg-[#122238] border border-white/10 aspect-[4/5] sm:aspect-[16/10] w-full select-none touch-none">
+                <canvas id="pier-stack-canvas" class="block w-full h-full"></canvas>
+
+                <div class="console-top-bar pointer-events-none absolute inset-x-3 top-3 z-30 flex items-center justify-between gap-2">
+                    <div id="pier-stack-hud" class="hidden items-center gap-1.5 min-w-0">
+                        <div class="console-hud-pill h-9 px-3.5 gap-3">
+                            <span class="inline-flex items-center gap-1.5 text-[#f5f5f7]">
+                                <span id="pier-stack-score" class="text-[14px] font-semibold tabular-nums leading-none">0</span>
+                            </span>
+                            <span class="w-px h-3.5 bg-white/15"></span>
+                            <span class="inline-flex items-center gap-1 text-white/75 text-[12.5px] tabular-nums leading-none">
+                                <span id="pier-stack-height">0</span>
+                                <span class="text-white/45">tiers</span>
+                            </span>
+                        </div>
+                        <div id="pier-stack-streak-pill" class="hidden console-hud-pill h-9 px-3 text-[#f5c84c] text-[12px] font-semibold tabular-nums leading-none">
+                            Perfect ×2
+                        </div>
+                    </div>
+
+                    <div class="pointer-events-auto flex items-center gap-1.5 ml-auto shrink-0">
+                        <button id="btn-pier-stack-fullscreen" type="button" aria-label="Toggle Expanded View" title="Expand / Compact"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="console-fs-expand w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                                </svg>
+                            </span>
+                            <span class="console-fs-compress hidden w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M21 8h-3a2 2 0 0 1-2-2V3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" /><path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-pier-stack-exit-game" type="button" aria-label="Game Library" title="Game Library"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" />
+                                </svg>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Ready Overlay -->
+                <div id="pier-stack-ready-overlay"
+                    class="absolute inset-0 z-10 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[3px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-7 py-7 max-w-[290px] w-full">
+                        <div class="w-11 h-11 rounded-2xl bg-white/10 border border-white/12 text-[#e8a87c] flex items-center justify-center mb-3.5">
+                            <span class="w-5 h-5 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="m12 3 8.5 4.5L12 12 3.5 7.5 12 3Z" /><path d="m3.5 12 8.5 4.5L20.5 12" /><path d="m3.5 16.5 8.5 4.5 8.5-4.5" />
+                                </svg>
+                            </span>
+                        </div>
+                        <h3 class="serif-title text-[30px] font-medium text-[#f5f5f7] leading-none tracking-[-0.025em] mb-2">
+                            Pier Stack
+                        </h3>
+                        <p class="text-[12px] text-white/60 mb-3.5 leading-snug">
+                            Tap or press Space to drop planks cleanly. 5× perfect streaks widen the pier.
+                        </p>
+                        <div id="pier-stack-ready-stats" class="flex items-center justify-center gap-2 mb-5"></div>
+                        <div class="flex items-center justify-center gap-2.5">
+                            <button id="btn-pier-stack-start" type="button" aria-label="Start Pier Stack" title="Start"
+                                class="console-primary-pill h-11 px-7 flex items-center justify-center cursor-pointer">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24"><polygon points="8.5 5 19.5 12 8.5 19 8.5 5" fill="currentColor" /></svg>
+                                </span>
+                            </button>
+                            <button id="btn-pier-stack-ready-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                class="console-icon-btn w-11 h-11">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M5 21h14" /><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" /><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" /><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                    </svg>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Game Over Overlay -->
+                <div id="pier-stack-gameover-overlay"
+                    class="hidden absolute inset-0 z-10 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[5px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-6 py-6 max-w-[300px] w-full">
+                        <div id="pier-stack-over-best-badge"
+                            class="hidden items-center gap-1.5 text-[11px] font-medium px-3 py-1 rounded-full bg-white/12 text-[#f5f5f7] mb-3">
+                            <span>New Best</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 w-full mb-3.5">
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1">
+                                <span class="text-[10px] uppercase tracking-wider text-white/50">Score</span>
+                                <div id="pier-stack-over-score" class="text-[15px] font-semibold tabular-nums text-[#f5f5f7] leading-none">0</div>
+                            </div>
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1">
+                                <span class="text-[10px] uppercase tracking-wider text-white/50">Height</span>
+                                <div id="pier-stack-over-height" class="text-[15px] font-medium tabular-nums text-white/90 leading-none">0</div>
+                            </div>
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1">
+                                <span class="text-[10px] uppercase tracking-wider text-white/50">Perfects</span>
+                                <div id="pier-stack-over-perfects" class="text-[15px] font-medium tabular-nums text-[#f5c84c] leading-none">0</div>
+                            </div>
+                        </div>
+                        <p id="pier-stack-over-sync-note" class="text-[11px] text-white/50 mb-4 min-h-[15px] leading-none"></p>
+                        <div class="flex items-center justify-center gap-2.5">
+                            <button id="btn-pier-stack-retry" type="button" aria-label="Play Again" title="Play Again"
+                                class="console-primary-pill h-11 px-6 flex items-center justify-center cursor-pointer">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+                                    </svg>
+                                </span>
+                            </button>
+                            <button id="btn-pier-stack-view-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                class="console-icon-btn w-11 h-11">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M5 21h14" /><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" /><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" /><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                    </svg>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Game 05: Tide Sort (Water Sort Color Vials) -->
+            <div id="tide-sort-viewport"
+                class="hidden console-viewport relative rounded-2xl overflow-hidden bg-[#0d1c29] border border-white/10 aspect-[4/5] sm:aspect-[16/10] w-full select-none touch-none">
+                <canvas id="tide-sort-canvas" class="block w-full h-full"></canvas>
+
+                <div class="console-top-bar pointer-events-none absolute inset-x-3 top-3 z-30 flex items-center justify-between gap-2">
+                    <div class="pointer-events-auto console-hud-pill h-9 px-3.5 gap-3">
+                        <button id="btn-tide-sort-levels" type="button" title="Select Level" aria-label="Select Level"
+                            class="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#7ce3d2] hover:text-white tabular-nums leading-none cursor-pointer">
+                            <span>Lv <span id="tide-sort-level">1</span></span>
+                            <span class="text-[10px] opacity-75">▾</span>
+                        </button>
+                        <span class="w-px h-3.5 bg-white/15"></span>
+                        <span class="text-[12.5px] text-white/80 tabular-nums leading-none">
+                            <span id="tide-sort-moves">0</span> moves
+                        </span>
+                        <span class="w-px h-3.5 bg-white/15"></span>
+                        <span id="tide-sort-score" class="text-[13px] font-semibold text-[#f5f5f7] tabular-nums leading-none">0</span>
+                    </div>
+
+                    <div class="pointer-events-auto flex items-center gap-1.5 ml-auto shrink-0">
+                        <button id="btn-tide-sort-undo" type="button" aria-label="Undo Pour" title="Undo"
+                            class="console-glass-btn w-9 h-9 disabled:opacity-35">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-tide-sort-restart" type="button" aria-label="Restart Level" title="Restart Level"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-tide-sort-fullscreen" type="button" aria-label="Toggle Expanded View" title="Expand / Compact"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="console-fs-expand w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                                </svg>
+                            </span>
+                            <span class="console-fs-compress hidden w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M21 8h-3a2 2 0 0 1-2-2V3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" /><path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-tide-sort-exit-game" type="button" aria-label="Game Library" title="Game Library"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" />
+                                </svg>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Level Clear Overlay -->
+                <div id="tide-sort-clear-overlay"
+                    class="hidden absolute inset-0 z-10 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[4px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-6 py-6 max-w-[290px] w-full">
+                        <div class="text-[11px] uppercase tracking-widest text-[#7ce3d2] font-semibold mb-1.5">Vials Sorted</div>
+                        <h3 id="tide-sort-clear-title" class="serif-title text-[28px] font-medium text-[#f5f5f7] leading-none mb-2">
+                            Level 1 Clear
+                        </h3>
+                        <p id="tide-sort-clear-sub" class="text-[12.5px] text-white/65 mb-5 tabular-nums"></p>
+                        <div class="flex items-center justify-center gap-2.5">
+                            <button id="btn-tide-sort-next" type="button"
+                                class="console-primary-pill h-10 px-6 text-[13px] font-semibold cursor-pointer">
+                                Next Level
+                            </button>
+                            <button id="btn-tide-sort-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                class="console-icon-btn w-10 h-10">
+                                <span class="w-[17px] h-[17px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M5 21h14" /><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" /><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" /><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                    </svg>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Level Selector Overlay -->
+                <div id="tide-sort-levels-overlay"
+                    class="hidden absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[4px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-5 py-5 max-w-[310px] w-full max-h-full overflow-y-auto cozy-scroll">
+                        <div class="text-[11px] uppercase tracking-widest text-[#7ce3d2] font-semibold mb-1">Tide Sort</div>
+                        <h3 class="serif-title text-[25px] font-medium text-[#f5f5f7] leading-none mb-3.5">Select Level</h3>
+                        <div id="tide-sort-levels-grid" class="grid grid-cols-5 gap-1.5 w-full mb-4"></div>
+                        <div class="flex items-center justify-center gap-2 w-full">
+                            <button id="btn-tide-sort-reset-lv1" type="button"
+                                class="h-9 px-3.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-[12px] text-white/80 cursor-pointer">
+                                Reset to Lv 1
+                            </button>
+                            <button id="btn-tide-sort-levels-close" type="button"
+                                class="console-primary-pill h-9 px-5 text-[12.5px] font-semibold cursor-pointer">
+                                Done
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Game 06: Tide Flood (Flood-It Color Mosaic) -->
+            <div id="tide-flood-viewport"
+                class="hidden console-viewport relative rounded-2xl overflow-hidden bg-[#0f1c28] border border-white/10 aspect-[4/5] sm:aspect-[16/10] w-full select-none flex flex-col">
+                <div class="console-top-bar relative z-30 flex items-center justify-between gap-2 px-3 pt-3 pb-1 shrink-0">
+                    <div class="console-hud-pill h-9 px-3.5 gap-3">
+                        <button id="btn-tide-flood-levels" type="button" title="Select Board" aria-label="Select Board"
+                            class="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#f5a9b8] hover:text-white tabular-nums leading-none cursor-pointer">
+                            <span>Board <span id="tide-flood-board">1</span></span>
+                            <span class="text-[10px] opacity-75">▾</span>
+                        </button>
+                        <span class="w-px h-3.5 bg-white/15"></span>
+                        <span class="text-[12.5px] text-white/85 tabular-nums leading-none">
+                            <span id="tide-flood-moves">0/22</span>
+                        </span>
+                        <span class="w-px h-3.5 bg-white/15"></span>
+                        <span id="tide-flood-score" class="text-[13px] font-semibold text-[#f5f5f7] tabular-nums leading-none">0</span>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 ml-auto shrink-0">
+                        <button id="btn-tide-flood-restart" type="button" aria-label="New Run" title="New Run"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-tide-flood-fullscreen" type="button" aria-label="Toggle Expanded View" title="Expand / Compact"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="console-fs-expand w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                                </svg>
+                            </span>
+                            <span class="console-fs-compress hidden w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M21 8h-3a2 2 0 0 1-2-2V3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" /><path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-tide-flood-exit-game" type="button" aria-label="Game Library" title="Game Library"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" />
+                                </svg>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="relative flex-1 min-h-0 w-full touch-none">
+                    <canvas id="tide-flood-canvas" class="block w-full h-full cursor-pointer"></canvas>
+
+                    <!-- Win / Lose Overlay -->
+                    <div id="tide-flood-end-overlay"
+                        class="hidden absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[4px]">
+                        <div class="console-overlay-card flex flex-col items-center text-center px-6 py-6 max-w-[290px] w-full">
+                            <div id="tide-flood-end-kicker" class="text-[11px] uppercase tracking-widest text-[#f5a9b8] font-semibold mb-1.5">Unified</div>
+                            <h3 id="tide-flood-end-title" class="serif-title text-[28px] font-medium text-[#f5f5f7] leading-none mb-2">
+                                Board Cleared
+                            </h3>
+                            <p id="tide-flood-end-sub" class="text-[12.5px] text-white/65 mb-5 tabular-nums"></p>
+                            <div class="flex items-center justify-center gap-2.5">
+                                <button id="btn-tide-flood-action" type="button"
+                                    class="console-primary-pill h-10 px-6 text-[13px] font-semibold cursor-pointer">
+                                    Next Board
+                                </button>
+                                <button id="btn-tide-flood-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                    class="console-icon-btn w-10 h-10">
+                                    <span class="w-[17px] h-[17px] block">
+                                        <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                            <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M5 21h14" /><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" /><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" /><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                        </svg>
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Board Selector Overlay -->
+                    <div id="tide-flood-levels-overlay"
+                        class="hidden absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[4px]">
+                        <div class="console-overlay-card flex flex-col items-center text-center px-5 py-5 max-w-[310px] w-full max-h-full overflow-y-auto cozy-scroll">
+                            <div class="text-[11px] uppercase tracking-widest text-[#f5a9b8] font-semibold mb-1">Tide Flood</div>
+                            <h3 class="serif-title text-[25px] font-medium text-[#f5f5f7] leading-none mb-3.5">Select Board</h3>
+                            <div id="tide-flood-levels-grid" class="grid grid-cols-5 gap-1.5 w-full mb-4"></div>
+                            <div class="flex items-center justify-center gap-2 w-full">
+                                <button id="btn-tide-flood-reset-b1" type="button"
+                                    class="h-9 px-3.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-[12px] text-white/80 cursor-pointer">
+                                    Reset to Board 1
+                                </button>
+                                <button id="btn-tide-flood-levels-close" type="button"
+                                    class="console-primary-pill h-9 px-5 text-[12.5px] font-semibold cursor-pointer">
+                                    Done
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 6-Pigment Swatch Dock -->
+                <div class="relative z-20 shrink-0 px-3 py-2.5 bg-[#121e2a]/90 border-t border-white/10 flex items-center justify-center gap-2.5">
+                    <div id="tide-flood-swatches" class="flex items-center justify-center gap-2.5"></div>
+                </div>
+            </div>
+
+            <!-- Shared 2P Arena Viewport (Shell Smash, Tide Flip, Pearl Four, Tide Fleet) -->
+            <div id="mp-arena-viewport"
+                class="hidden console-viewport relative rounded-2xl overflow-hidden bg-[#0c1a27] border border-white/10 aspect-[4/5] sm:aspect-[16/10] w-full select-none touch-none">
+                <canvas id="mp-arena-canvas" class="block w-full h-full"></canvas>
+
+                <!-- Top HUD Bar -->
+                <div class="console-top-bar pointer-events-none absolute inset-x-3 top-3 z-30 flex items-center justify-between gap-2">
+                    <div class="pointer-events-auto flex items-center gap-1.5 min-w-0">
+                        <div class="console-hud-pill h-9 px-3.5 gap-2.5 min-w-0">
+                            <span id="mp-arena-status" class="text-[12.5px] font-semibold text-[#f5f5f7] truncate leading-none">Ready</span>
+                            <span id="mp-arena-score-sep" class="hidden w-px h-3.5 bg-white/15 shrink-0"></span>
+                            <span id="mp-arena-score" class="hidden text-[12px] text-white/80 tabular-nums leading-none shrink-0"></span>
+                        </div>
+                        <button id="btn-mp-arena-secondary" type="button"
+                            class="hidden console-glass-btn h-9 px-3 rounded-full text-[12px] font-medium text-white/90 cursor-pointer shrink-0">
+                            Shuffle
+                        </button>
+                        <button id="btn-mp-arena-primary" type="button"
+                            class="hidden console-primary-pill h-9 px-3.5 text-[12px] font-semibold cursor-pointer shrink-0">
+                            Set Sail
+                        </button>
+                    </div>
+
+                    <div class="pointer-events-auto flex items-center gap-1.5 ml-auto shrink-0">
+                        <button id="btn-mp-arena-fullscreen" type="button" aria-label="Toggle Expanded View" title="Expand / Compact"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="console-fs-expand w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                                </svg>
+                            </span>
+                            <span class="console-fs-compress hidden w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M21 8h-3a2 2 0 0 1-2-2V3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" /><path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-mp-arena-exit-game" type="button" aria-label="Game Library" title="Game Library"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" />
+                                </svg>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Lobby Overlay -->
+                <div id="mp-arena-lobby-overlay"
+                    class="absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/48 backdrop-blur-[4px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-5 py-5 max-w-[330px] w-full max-h-full overflow-y-auto cozy-scroll">
+                        <div id="mp-arena-lobby-icon" class="w-10 h-10 rounded-2xl bg-white/10 border border-white/12 flex items-center justify-center mb-3"></div>
+                        <h3 id="mp-arena-lobby-title" class="serif-title text-[28px] font-medium text-[#f5f5f7] leading-none tracking-[-0.025em] mb-1.5">
+                            Multiplayer
+                        </h3>
+                        <p id="mp-arena-lobby-note" class="text-[12px] text-white/60 mb-3.5 leading-snug"></p>
+
+                        <!-- Pending incoming invite -->
+                        <div id="mp-arena-incoming-box" class="hidden w-full rounded-xl bg-[#89b8ff]/15 border border-[#89b8ff]/35 p-2.5 mb-3 text-left">
+                            <div id="mp-arena-incoming-text" class="text-[12px] text-[#f5f5f7] font-medium mb-2"></div>
+                            <div class="flex items-center gap-2">
+                                <button id="btn-mp-arena-accept-inv" type="button"
+                                    class="flex-1 h-8 rounded-lg bg-[#f5f5f7] text-[#111318] text-[12px] font-semibold cursor-pointer">
+                                    Join Match
+                                </button>
+                                <button id="btn-mp-arena-decline-inv" type="button"
+                                    class="h-8 px-3 rounded-lg bg-white/10 text-white/80 text-[12px] cursor-pointer">
+                                    Decline
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Online room players -->
+                        <div class="w-full text-left mb-3">
+                            <div class="flex items-center justify-between mb-1.5">
+                                <span class="text-[11px] font-medium uppercase tracking-wider text-white/45">In Your Room</span>
+                                <button id="btn-mp-arena-refresh-peers" type="button"
+                                    class="text-[11px] text-[#89b8ff] hover:underline cursor-pointer">Refresh</button>
+                            </div>
+                            <div id="mp-arena-peer-list" class="space-y-1.5 max-h-[120px] overflow-y-auto cozy-scroll"></div>
+                        </div>
+
+                        <!-- Bot Difficulty Selector -->
+                        <div class="w-full mb-3">
+                            <div class="flex items-center justify-between mb-1.5">
+                                <span class="text-[11px] font-medium uppercase tracking-wider text-white/45">Bot Difficulty</span>
+                            </div>
+                            <div id="mp-arena-bot-diff" class="grid grid-cols-3 gap-1 p-1 rounded-full bg-white/[0.06] border border-white/10">
+                                <button type="button" data-bot-diff="easy"
+                                    class="h-7 rounded-full text-[11.5px] font-medium text-white/70 hover:text-white cursor-pointer transition">
+                                    Chill
+                                </button>
+                                <button type="button" data-bot-diff="medium"
+                                    class="h-7 rounded-full text-[11.5px] font-semibold bg-white/16 text-[#f5f5f7] cursor-pointer transition">
+                                    Balanced
+                                </button>
+                                <button type="button" data-bot-diff="hard"
+                                    class="h-7 rounded-full text-[11.5px] font-medium text-white/70 hover:text-white cursor-pointer transition">
+                                    Clever
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2 w-full">
+                            <button id="btn-mp-arena-solo-bot" type="button"
+                                class="console-primary-pill flex-1 h-10 text-[12.5px] font-semibold cursor-pointer">
+                                Play Solo vs Bot
+                            </button>
+                            <button id="btn-mp-arena-lobby-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                class="console-icon-btn w-10 h-10 shrink-0">
+                                <span class="w-[17px] h-[17px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M5 21h14" /><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" /><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" /><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                    </svg>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Inviting / Ended Overlay -->
+                <div id="mp-arena-state-overlay"
+                    class="hidden absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[4px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-6 py-6 max-w-[300px] w-full">
+                        <h3 id="mp-arena-state-title" class="serif-title text-[28px] font-medium text-[#f5f5f7] leading-tight mb-2">
+                            Match Over
+                        </h3>
+                        <p id="mp-arena-state-sub" class="text-[12.5px] text-white/65 mb-5 leading-snug"></p>
+                        <div id="mp-arena-state-actions" class="flex items-center justify-center gap-2 w-full"></div>
+                    </div>
                 </div>
             </div>
         </div>

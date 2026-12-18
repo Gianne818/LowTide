@@ -13,16 +13,36 @@ import type {
     LanternDropStats,
 } from '../minigames/LanternDropGame';
 import type {
+    BotDifficulty,
+    MultiplayerCanvasGame,
+    MultiplayerHudSnapshot,
+} from '../minigames/multiplayerTypes';
+import type {
+    PierStackGame,
+    PierStackState,
+    PierStackStats,
+} from '../minigames/PierStackGame';
+import type {
     SandSketchGame,
     SandSketchPeer,
     SandSketchSnapshot,
 } from '../minigames/SandSketchGame';
+import type {
+    TideFloodGame,
+    TideFloodState,
+    TideFloodStats,
+} from '../minigames/TideFloodGame';
 import type {
     TideRunnerGame,
     TideRunnerMilestone,
     TideRunnerState,
     TideRunnerStats,
 } from '../minigames/TideRunnerGame';
+import type {
+    TideSortGame,
+    TideSortState,
+    TideSortStats,
+} from '../minigames/TideSortGame';
 import {
     fetchFriendsMinigameLeaderboard,
     submitMinigameScore,
@@ -46,9 +66,17 @@ export interface PocketConsoleCallbacks {
 }
 
 export interface PendingSandSketchInvite {
+    readonly gameId?: ConsoleGameId;
     readonly fromUserId: string;
     readonly fromName: string;
     readonly sessionId: string;
+    readonly cloakColor?: string;
+}
+
+type ArenaGameId = 'shell_smash' | 'tide_flip' | 'pearl_four' | 'tide_fleet';
+
+function isArenaGameId(id: ConsoleGameId): id is ArenaGameId {
+    return id === 'shell_smash' || id === 'tide_flip' || id === 'pearl_four' || id === 'tide_fleet';
 }
 
 type ConsoleScreen = 'home' | 'play' | 'board';
@@ -157,6 +185,70 @@ export class PocketConsoleModal {
     private readonly ssGuessForm: HTMLFormElement | null;
     private readonly ssGuessInput: HTMLInputElement | null;
 
+    // Pier Stack DOM
+    private readonly psViewport: HTMLElement | null;
+    private readonly psCanvas: HTMLCanvasElement | null;
+    private readonly psHud: HTMLElement | null;
+    private readonly psScore: HTMLElement | null;
+    private readonly psHeight: HTMLElement | null;
+    private readonly psStreakPill: HTMLElement | null;
+    private readonly psReadyOverlay: HTMLElement | null;
+    private readonly psReadyStats: HTMLElement | null;
+    private readonly psGameOverOverlay: HTMLElement | null;
+    private readonly psOverBestBadge: HTMLElement | null;
+    private readonly psOverScore: HTMLElement | null;
+    private readonly psOverHeight: HTMLElement | null;
+    private readonly psOverPerfects: HTMLElement | null;
+    private readonly psOverSyncNote: HTMLElement | null;
+
+    // Tide Sort DOM
+    private readonly tsViewport: HTMLElement | null;
+    private readonly tsCanvas: HTMLCanvasElement | null;
+    private readonly tsLevel: HTMLElement | null;
+    private readonly tsMoves: HTMLElement | null;
+    private readonly tsScore: HTMLElement | null;
+    private readonly btnTsUndo: HTMLButtonElement | null;
+    private readonly tsClearOverlay: HTMLElement | null;
+    private readonly tsClearTitle: HTMLElement | null;
+    private readonly tsClearSub: HTMLElement | null;
+    private readonly tsLevelsOverlay: HTMLElement | null;
+    private readonly tsLevelsGrid: HTMLElement | null;
+
+    // Tide Flood DOM
+    private readonly tfViewport: HTMLElement | null;
+    private readonly tfCanvas: HTMLCanvasElement | null;
+    private readonly tfBoard: HTMLElement | null;
+    private readonly tfMoves: HTMLElement | null;
+    private readonly tfScore: HTMLElement | null;
+    private readonly tfSwatches: HTMLElement | null;
+    private readonly tfEndOverlay: HTMLElement | null;
+    private readonly tfEndKicker: HTMLElement | null;
+    private readonly tfEndTitle: HTMLElement | null;
+    private readonly tfEndSub: HTMLElement | null;
+    private readonly btnTfAction: HTMLButtonElement | null;
+    private readonly tfLevelsOverlay: HTMLElement | null;
+    private readonly tfLevelsGrid: HTMLElement | null;
+
+    // Shared 2P Arena DOM
+    private readonly mpViewport: HTMLElement | null;
+    private readonly mpCanvas: HTMLCanvasElement | null;
+    private readonly mpStatus: HTMLElement | null;
+    private readonly mpScoreSep: HTMLElement | null;
+    private readonly mpScore: HTMLElement | null;
+    private readonly btnMpPrimary: HTMLButtonElement | null;
+    private readonly btnMpSecondary: HTMLButtonElement | null;
+    private readonly mpLobbyOverlay: HTMLElement | null;
+    private readonly mpLobbyIcon: HTMLElement | null;
+    private readonly mpLobbyTitle: HTMLElement | null;
+    private readonly mpLobbyNote: HTMLElement | null;
+    private readonly mpIncomingBox: HTMLElement | null;
+    private readonly mpIncomingText: HTMLElement | null;
+    private readonly mpPeerList: HTMLElement | null;
+    private readonly mpStateOverlay: HTMLElement | null;
+    private readonly mpStateTitle: HTMLElement | null;
+    private readonly mpStateSub: HTMLElement | null;
+    private readonly mpStateActions: HTMLElement | null;
+
     // Leaderboard DOM
     private readonly elBoardGames: HTMLElement | null;
     private readonly elBoardList: HTMLElement | null;
@@ -205,6 +297,22 @@ export class PocketConsoleModal {
     private sandSketchGame: SandSketchGame | null = null;
     private sandSketchLoadPromise: Promise<SandSketchGame | null> | null = null;
     private pendingSandInvite: PendingSandSketchInvite | null = null;
+
+    private pierStackGame: PierStackGame | null = null;
+    private pierStackLoadPromise: Promise<PierStackGame | null> | null = null;
+
+    private tideSortGame: TideSortGame | null = null;
+    private tideSortLoadPromise: Promise<TideSortGame | null> | null = null;
+
+    private tideFloodGame: TideFloodGame | null = null;
+    private tideFloodLoadPromise: Promise<TideFloodGame | null> | null = null;
+    private tideFloodLastState: TideFloodState = 'playing';
+
+    private readonly mpGames = new Map<ArenaGameId, MultiplayerCanvasGame>();
+    private readonly mpLoadPromises = new Map<ArenaGameId, Promise<MultiplayerCanvasGame | null>>();
+    private activeArenaGameId: ArenaGameId | null = null;
+    private readonly pendingArenaInvites = new Map<ArenaGameId, PendingSandSketchInvite>();
+    private botDifficulty: BotDifficulty = 'medium';
 
     private disposed = false;
     private screenStack: ConsoleScreen[] = ['home'];
@@ -322,6 +430,70 @@ export class PocketConsoleModal {
         this.ssGuessForm = document.getElementById('sand-sketch-guess-form') as HTMLFormElement | null;
         this.ssGuessInput = document.getElementById('sand-sketch-guess-input') as HTMLInputElement | null;
 
+        // Pier Stack
+        this.psViewport = document.getElementById('pier-stack-viewport');
+        this.psCanvas = document.getElementById('pier-stack-canvas') as HTMLCanvasElement | null;
+        this.psHud = document.getElementById('pier-stack-hud');
+        this.psScore = document.getElementById('pier-stack-score');
+        this.psHeight = document.getElementById('pier-stack-height');
+        this.psStreakPill = document.getElementById('pier-stack-streak-pill');
+        this.psReadyOverlay = document.getElementById('pier-stack-ready-overlay');
+        this.psReadyStats = document.getElementById('pier-stack-ready-stats');
+        this.psGameOverOverlay = document.getElementById('pier-stack-gameover-overlay');
+        this.psOverBestBadge = document.getElementById('pier-stack-over-best-badge');
+        this.psOverScore = document.getElementById('pier-stack-over-score');
+        this.psOverHeight = document.getElementById('pier-stack-over-height');
+        this.psOverPerfects = document.getElementById('pier-stack-over-perfects');
+        this.psOverSyncNote = document.getElementById('pier-stack-over-sync-note');
+
+        // Tide Sort
+        this.tsViewport = document.getElementById('tide-sort-viewport');
+        this.tsCanvas = document.getElementById('tide-sort-canvas') as HTMLCanvasElement | null;
+        this.tsLevel = document.getElementById('tide-sort-level');
+        this.tsMoves = document.getElementById('tide-sort-moves');
+        this.tsScore = document.getElementById('tide-sort-score');
+        this.btnTsUndo = document.getElementById('btn-tide-sort-undo') as HTMLButtonElement | null;
+        this.tsClearOverlay = document.getElementById('tide-sort-clear-overlay');
+        this.tsClearTitle = document.getElementById('tide-sort-clear-title');
+        this.tsClearSub = document.getElementById('tide-sort-clear-sub');
+        this.tsLevelsOverlay = document.getElementById('tide-sort-levels-overlay');
+        this.tsLevelsGrid = document.getElementById('tide-sort-levels-grid');
+
+        // Tide Flood
+        this.tfViewport = document.getElementById('tide-flood-viewport');
+        this.tfCanvas = document.getElementById('tide-flood-canvas') as HTMLCanvasElement | null;
+        this.tfBoard = document.getElementById('tide-flood-board');
+        this.tfMoves = document.getElementById('tide-flood-moves');
+        this.tfScore = document.getElementById('tide-flood-score');
+        this.tfSwatches = document.getElementById('tide-flood-swatches');
+        this.tfEndOverlay = document.getElementById('tide-flood-end-overlay');
+        this.tfEndKicker = document.getElementById('tide-flood-end-kicker');
+        this.tfEndTitle = document.getElementById('tide-flood-end-title');
+        this.tfEndSub = document.getElementById('tide-flood-end-sub');
+        this.btnTfAction = document.getElementById('btn-tide-flood-action') as HTMLButtonElement | null;
+        this.tfLevelsOverlay = document.getElementById('tide-flood-levels-overlay');
+        this.tfLevelsGrid = document.getElementById('tide-flood-levels-grid');
+
+        // Shared 2P Arena
+        this.mpViewport = document.getElementById('mp-arena-viewport');
+        this.mpCanvas = document.getElementById('mp-arena-canvas') as HTMLCanvasElement | null;
+        this.mpStatus = document.getElementById('mp-arena-status');
+        this.mpScoreSep = document.getElementById('mp-arena-score-sep');
+        this.mpScore = document.getElementById('mp-arena-score');
+        this.btnMpPrimary = document.getElementById('btn-mp-arena-primary') as HTMLButtonElement | null;
+        this.btnMpSecondary = document.getElementById('btn-mp-arena-secondary') as HTMLButtonElement | null;
+        this.mpLobbyOverlay = document.getElementById('mp-arena-lobby-overlay');
+        this.mpLobbyIcon = document.getElementById('mp-arena-lobby-icon');
+        this.mpLobbyTitle = document.getElementById('mp-arena-lobby-title');
+        this.mpLobbyNote = document.getElementById('mp-arena-lobby-note');
+        this.mpIncomingBox = document.getElementById('mp-arena-incoming-box');
+        this.mpIncomingText = document.getElementById('mp-arena-incoming-text');
+        this.mpPeerList = document.getElementById('mp-arena-peer-list');
+        this.mpStateOverlay = document.getElementById('mp-arena-state-overlay');
+        this.mpStateTitle = document.getElementById('mp-arena-state-title');
+        this.mpStateSub = document.getElementById('mp-arena-state-sub');
+        this.mpStateActions = document.getElementById('mp-arena-state-actions');
+
         // Leaderboard
         this.elBoardGames = document.getElementById('console-board-games');
         this.elBoardList = document.getElementById('console-leaderboard-list');
@@ -334,6 +506,7 @@ export class PocketConsoleModal {
         this.iconFsCompress = document.getElementById('icon-fs-compress');
 
         this.bindEvents();
+        this.loadSavedBotDifficulty();
         window.addEventListener('keyup', this.handleKeyUpBound);
     }
 
@@ -342,11 +515,45 @@ export class PocketConsoleModal {
     }
 
     public setPendingSandSketchInvite(invite: PendingSandSketchInvite | null): void {
+        if (!invite) {
+            this.pendingSandInvite = null;
+            this.pendingArenaInvites.clear();
+            this.renderSandSketchIncomingInvite();
+            this.renderArenaIncomingInvite();
+            return;
+        }
+        const gid = invite.gameId ?? 'sand_sketch';
+        if (isArenaGameId(gid)) {
+            this.pendingArenaInvites.set(gid, invite);
+            this.renderArenaIncomingInvite();
+            return;
+        }
         this.pendingSandInvite = invite;
         this.renderSandSketchIncomingInvite();
     }
 
     public acceptSandSketchInvite(fromUserId: string, fromName: string, sessionId: string): void {
+        this.acceptMultiplayerInvite('sand_sketch', fromUserId, fromName, sessionId);
+    }
+
+    public acceptMultiplayerInvite(
+        gameId: ConsoleGameId,
+        fromUserId: string,
+        fromName: string,
+        sessionId: string,
+        peerCloakColor?: string,
+    ): void {
+        if (isArenaGameId(gameId)) {
+            this.pendingArenaInvites.delete(gameId);
+            this.renderArenaIncomingInvite();
+            this.setOpen(true);
+            this.launchGame(gameId);
+            void this.ensureArenaGameInitialized(gameId).then((game) => {
+                if (!game || this.disposed) return;
+                game.acceptInvite(fromUserId, fromName, sessionId, peerCloakColor);
+            });
+            return;
+        }
         this.pendingSandInvite = null;
         this.renderSandSketchIncomingInvite();
         this.setOpen(true);
@@ -363,18 +570,36 @@ export class PocketConsoleModal {
         gameId: string,
         payload: Record<string, unknown>,
     ): void {
-        if (gameId !== 'sand_sketch') return;
         const kind = typeof payload.kind === 'string' ? payload.kind : '';
-        if (kind === 'invite' && typeof payload.sessionId === 'string') {
-            this.pendingSandInvite = {
-                fromUserId,
-                fromName,
-                sessionId: payload.sessionId,
-            };
-            this.renderSandSketchIncomingInvite();
+        if (gameId === 'sand_sketch') {
+            if (kind === 'invite' && typeof payload.sessionId === 'string') {
+                this.pendingSandInvite = {
+                    gameId: 'sand_sketch',
+                    fromUserId,
+                    fromName,
+                    sessionId: payload.sessionId,
+                };
+                this.renderSandSketchIncomingInvite();
+                return;
+            }
+            this.sandSketchGame?.handlePeerMsg(fromUserId, fromName, payload);
             return;
         }
-        this.sandSketchGame?.handlePeerMsg(fromUserId, fromName, payload);
+        if (isArenaGameId(gameId as ConsoleGameId)) {
+            const gid = gameId as ArenaGameId;
+            if (kind === 'invite' && typeof payload.sessionId === 'string') {
+                this.pendingArenaInvites.set(gid, {
+                    gameId: gid,
+                    fromUserId,
+                    fromName,
+                    sessionId: payload.sessionId,
+                    cloakColor: typeof payload.cloakColor === 'string' ? payload.cloakColor : undefined,
+                });
+                this.renderArenaIncomingInvite();
+                return;
+            }
+            this.mpGames.get(gid)?.handlePeerMsg(fromUserId, fromName, payload);
+        }
     }
 
     private currentScreen(): ConsoleScreen {
@@ -508,6 +733,20 @@ export class PocketConsoleModal {
             return true;
         }
 
+        if (this.activeGameId === 'pier_stack' && this.pierStackGame) {
+            if (this.pierStackGame.handleKeyDown(e.code)) {
+                e.preventDefault();
+            }
+            return true;
+        }
+
+        if (this.activeGameId === 'tide_flood' && this.tideFloodGame) {
+            if (this.tideFloodGame.handleKeyDown(e.code)) {
+                e.preventDefault();
+            }
+            return true;
+        }
+
         return true;
     }
 
@@ -526,18 +765,38 @@ export class PocketConsoleModal {
         this.sandSketchGame?.dispose();
         this.sandSketchGame = null;
         this.sandSketchLoadPromise = null;
+        this.pierStackGame?.dispose();
+        this.pierStackGame = null;
+        this.pierStackLoadPromise = null;
+        this.tideSortGame?.dispose();
+        this.tideSortGame = null;
+        this.tideSortLoadPromise = null;
+        this.tideFloodGame?.dispose();
+        this.tideFloodGame = null;
+        this.tideFloodLoadPromise = null;
+        for (const g of this.mpGames.values()) g.dispose();
+        this.mpGames.clear();
+        this.mpLoadPromises.clear();
     }
 
     private pauseAllGames(): void {
         this.game?.setActive(false);
         this.lanternDropGame?.setActive(false);
         this.sandSketchGame?.setActive(false);
+        this.pierStackGame?.setActive(false);
+        this.tideSortGame?.setActive(false);
+        this.tideFloodGame?.setActive(false);
+        for (const g of this.mpGames.values()) g.setActive(false);
     }
 
     private resizeActiveGame(): void {
         if (this.activeGameId === 'tide_runner') this.game?.resize();
         else if (this.activeGameId === 'lantern_drop') this.lanternDropGame?.resize();
         else if (this.activeGameId === 'sand_sketch') this.sandSketchGame?.resize();
+        else if (this.activeGameId === 'pier_stack') this.pierStackGame?.resize();
+        else if (this.activeGameId === 'tide_sort') this.tideSortGame?.resize();
+        else if (this.activeGameId === 'tide_flood') this.tideFloodGame?.resize();
+        else if (isArenaGameId(this.activeGameId)) this.mpGames.get(this.activeGameId)?.resize();
     }
 
     private activateActiveGame(): void {
@@ -553,6 +812,21 @@ export class PocketConsoleModal {
             this.sandSketchGame?.resize();
             this.renderSandSketchPeers();
             this.renderSandSketchIncomingInvite();
+        } else if (this.activeGameId === 'pier_stack') {
+            this.pierStackGame?.setActive(true);
+            this.pierStackGame?.resize();
+        } else if (this.activeGameId === 'tide_sort') {
+            this.tideSortGame?.setActive(true);
+            this.tideSortGame?.resize();
+        } else if (this.activeGameId === 'tide_flood') {
+            this.tideFloodGame?.setActive(true);
+            this.tideFloodGame?.resize();
+        } else if (isArenaGameId(this.activeGameId)) {
+            const g = this.mpGames.get(this.activeGameId);
+            g?.setActive(true);
+            g?.resize();
+            this.renderArenaPeers();
+            this.renderArenaIncomingInvite();
         }
     }
 
@@ -560,6 +834,10 @@ export class PocketConsoleModal {
         this.viewport?.classList.toggle('hidden', this.activeGameId !== 'tide_runner');
         this.ldViewport?.classList.toggle('hidden', this.activeGameId !== 'lantern_drop');
         this.ssViewport?.classList.toggle('hidden', this.activeGameId !== 'sand_sketch');
+        this.psViewport?.classList.toggle('hidden', this.activeGameId !== 'pier_stack');
+        this.tsViewport?.classList.toggle('hidden', this.activeGameId !== 'tide_sort');
+        this.tfViewport?.classList.toggle('hidden', this.activeGameId !== 'tide_flood');
+        this.mpViewport?.classList.toggle('hidden', !isArenaGameId(this.activeGameId));
     }
 
     private launchGame(gameId: ConsoleGameId): void {
@@ -621,6 +899,74 @@ export class PocketConsoleModal {
                     game.setActive(true);
                 });
             });
+            return;
+        }
+
+        if (gameId === 'pier_stack') {
+            void this.ensurePierStackInitialized().then((game) => {
+                if (!game || this.disposed) return;
+                if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'pier_stack') {
+                    game.setActive(false);
+                    return;
+                }
+                requestAnimationFrame(() => {
+                    if (this.disposed) return;
+                    game.resize();
+                    game.setActive(true);
+                });
+            });
+            return;
+        }
+
+        if (gameId === 'tide_sort') {
+            void this.ensureTideSortInitialized().then((game) => {
+                if (!game || this.disposed) return;
+                if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'tide_sort') {
+                    game.setActive(false);
+                    return;
+                }
+                requestAnimationFrame(() => {
+                    if (this.disposed) return;
+                    game.resize();
+                    game.setActive(true);
+                });
+            });
+            return;
+        }
+
+        if (gameId === 'tide_flood') {
+            void this.ensureTideFloodInitialized().then((game) => {
+                if (!game || this.disposed) return;
+                if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'tide_flood') {
+                    game.setActive(false);
+                    return;
+                }
+                requestAnimationFrame(() => {
+                    if (this.disposed) return;
+                    game.resize();
+                    game.setActive(true);
+                });
+            });
+            return;
+        }
+
+        if (isArenaGameId(gameId)) {
+            this.activeArenaGameId = gameId;
+            this.prepareArenaLobbyHeader(gameId);
+            this.renderArenaPeers();
+            this.renderArenaIncomingInvite();
+            void this.ensureArenaGameInitialized(gameId).then((game) => {
+                if (!game || this.disposed) return;
+                if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== gameId) {
+                    game.setActive(false);
+                    return;
+                }
+                requestAnimationFrame(() => {
+                    if (this.disposed) return;
+                    game.resize();
+                    game.setActive(true);
+                });
+            });
         }
     }
 
@@ -664,6 +1010,8 @@ export class PocketConsoleModal {
     private exitToHome(): void {
         if (this.activeGameId === 'sand_sketch') {
             this.sandSketchGame?.leaveMatch(true);
+        } else if (isArenaGameId(this.activeGameId)) {
+            this.mpGames.get(this.activeGameId)?.leaveMatch(true);
         }
         this.screenStack = ['home'];
         this.setFullscreen(false);
@@ -703,7 +1051,7 @@ export class PocketConsoleModal {
             const recentText = rec.recentScore > 0 ? rec.recentScore.toLocaleString() : '—';
             const iconSvg = CONSOLE_ICONS[g.iconKey] ?? CONSOLE_ICONS.wave;
             const mpBadge = g.multiplayer
-                ? `<span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#89b8ff]/18 border border-[#89b8ff]/30 text-[10px] font-medium text-[#cfe2ff] align-middle">2P</span>`
+                ? `<span class="inline-flex items-center justify-center h-[19px] px-2 rounded-full bg-[#89b8ff]/18 border border-[#89b8ff]/35 font-sans text-[10px] font-semibold tracking-[0.04em] leading-none text-[#cfe2ff] shrink-0">2P</span>`
                 : '';
             return `
                 <div class="rounded-2xl p-4 border border-white/10 bg-white/[0.05] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition hover:bg-white/[0.075]">
@@ -713,9 +1061,12 @@ export class PocketConsoleModal {
                                 <span class="w-5 h-5 block">${iconSvg}</span>
                             </div>
                             <div class="min-w-0">
-                                <h3 class="serif-title text-[22px] font-medium text-[#f5f5f7] leading-none tracking-[-0.02em] truncate">
-                                    ${escapeHtml(g.title)}${mpBadge}
-                                </h3>
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <h3 class="serif-title text-[22px] font-medium text-[#f5f5f7] leading-none tracking-[-0.02em] truncate">
+                                        ${escapeHtml(g.title)}
+                                    </h3>
+                                    ${mpBadge}
+                                </div>
                                 <div class="flex items-center gap-3 mt-2 text-[12px] tabular-nums leading-none">
                                     <span class="inline-flex items-center gap-1.5 text-white/85" title="Best Score">
                                         <span class="w-3.5 h-3.5 block opacity-75">${CONSOLE_ICONS.trophy}</span>
@@ -872,6 +1223,125 @@ export class PocketConsoleModal {
                 return null;
             });
         return this.sandSketchLoadPromise;
+    }
+
+    private ensurePierStackInitialized(): Promise<PierStackGame | null> {
+        if (this.pierStackGame) return Promise.resolve(this.pierStackGame);
+        if (!this.psCanvas || this.disposed) return Promise.resolve(null);
+        if (this.pierStackLoadPromise) return this.pierStackLoadPromise;
+
+        this.pierStackLoadPromise = import('../minigames/PierStackGame')
+            .then(({ PierStackGame: GameCtor }) => {
+                if (this.disposed || !this.psCanvas) return null;
+                if (!this.pierStackGame) {
+                    this.pierStackGame = new GameCtor(this.psCanvas, this.audio, {
+                        onStats: (stats) => this.renderPierStackStats(stats),
+                        onStateChange: (state) => this.renderPierStackState(state),
+                        onGameOver: (stats) => void this.handlePierStackGameOver(stats),
+                    });
+                }
+                return this.pierStackGame;
+            })
+            .catch(() => {
+                this.pierStackLoadPromise = null;
+                return null;
+            });
+        return this.pierStackLoadPromise;
+    }
+
+    private ensureTideSortInitialized(): Promise<TideSortGame | null> {
+        if (this.tideSortGame) return Promise.resolve(this.tideSortGame);
+        if (!this.tsCanvas || this.disposed) return Promise.resolve(null);
+        if (this.tideSortLoadPromise) return this.tideSortLoadPromise;
+
+        this.tideSortLoadPromise = import('../minigames/TideSortGame')
+            .then(({ TideSortGame: GameCtor }) => {
+                if (this.disposed || !this.tsCanvas) return null;
+                if (!this.tideSortGame) {
+                    const savedLevel = this.callbacks.getGameRecord('tide_sort').currentLevel ?? 1;
+                    this.tideSortGame = new GameCtor(
+                        this.tsCanvas,
+                        this.audio,
+                        {
+                            onStats: (stats) => this.renderTideSortStats(stats),
+                            onStateChange: (state) => this.renderTideSortState(state),
+                            onScoreUpdated: (score, level, moves) => {
+                                void this.syncSimpleMinigameScore('tide_sort', score, level, moves);
+                            },
+                            onLevelChange: (curLvl, unlockedLvl) => {
+                                this.saveLevelProgress('tide_sort', curLvl, unlockedLvl);
+                            },
+                        },
+                        savedLevel,
+                    );
+                }
+                return this.tideSortGame;
+            })
+            .catch(() => {
+                this.tideSortLoadPromise = null;
+                return null;
+            });
+        return this.tideSortLoadPromise;
+    }
+
+    private ensureTideFloodInitialized(): Promise<TideFloodGame | null> {
+        if (this.tideFloodGame) return Promise.resolve(this.tideFloodGame);
+        if (!this.tfCanvas || this.disposed) return Promise.resolve(null);
+        if (this.tideFloodLoadPromise) return this.tideFloodLoadPromise;
+
+        this.tideFloodLoadPromise = import('../minigames/TideFloodGame')
+            .then(({ TideFloodGame: GameCtor, FLOOD_PALETTE }) => {
+                if (this.disposed || !this.tfCanvas) return null;
+                this.buildTideFloodSwatches(FLOOD_PALETTE);
+                if (!this.tideFloodGame) {
+                    const savedBoard = this.callbacks.getGameRecord('tide_flood').currentLevel ?? 1;
+                    this.tideFloodGame = new GameCtor(
+                        this.tfCanvas,
+                        this.audio,
+                        {
+                            onStats: (stats) => this.renderTideFloodStats(stats),
+                            onStateChange: (state) => this.renderTideFloodState(state),
+                            onScoreUpdated: (score, boardNum, movesLeft) => {
+                                void this.syncSimpleMinigameScore('tide_flood', score, boardNum, movesLeft);
+                            },
+                            onBoardChange: (curBoard, unlockedBoard) => {
+                                this.saveLevelProgress('tide_flood', curBoard, unlockedBoard);
+                            },
+                        },
+                        savedBoard,
+                    );
+                }
+                return this.tideFloodGame;
+            })
+            .catch(() => {
+                this.tideFloodLoadPromise = null;
+                return null;
+            });
+        return this.tideFloodLoadPromise;
+    }
+
+    private buildTideFloodSwatches(
+        palette: readonly { readonly name: string; readonly hex: string }[],
+    ): void {
+        if (!this.tfSwatches) return;
+        this.tfSwatches.innerHTML = palette
+            .map(
+                (c, idx) => `
+                <button type="button" data-tf-color="${idx}" title="${escapeHtml(c.name)} (${idx + 1})" aria-label="${escapeHtml(c.name)}"
+                    class="w-10 h-10 sm:w-11 sm:h-11 rounded-full cursor-pointer transition-transform ring-1 ring-white/25 hover:scale-105 active:scale-95"
+                    style="background:${c.hex}"></button>
+            `,
+            )
+            .join('');
+        this.tfSwatches.querySelectorAll<HTMLButtonElement>('[data-tf-color]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const idx = Number(btn.dataset.tfColor);
+                if (Number.isFinite(idx)) {
+                    this.audio.init();
+                    this.tideFloodGame?.pickColor(idx);
+                }
+            });
+        });
     }
 
     private buildSandSketchPaletteUi(
@@ -1041,6 +1511,168 @@ export class PocketConsoleModal {
             if (!val) return;
             this.ssGuessInput.value = '';
             this.sandSketchGame?.submitGuess(val);
+        });
+
+        // Pier Stack controls
+        document.getElementById('btn-pier-stack-start')?.addEventListener('click', () => {
+            navigator.vibrate?.(6);
+            this.audio.init();
+            void this.ensurePierStackInitialized().then((game) => {
+                if (!game || this.disposed || !this.open || this.currentScreen() !== 'play') return;
+                game.startRun();
+            });
+        });
+        document.getElementById('btn-pier-stack-retry')?.addEventListener('click', () => {
+            navigator.vibrate?.(6);
+            this.audio.init();
+            this.pierStackGame?.startRun();
+        });
+        document.getElementById('btn-pier-stack-ready-board')?.addEventListener('click', () => {
+            this.openLeaderboard('pier_stack');
+        });
+        document.getElementById('btn-pier-stack-view-board')?.addEventListener('click', () => {
+            this.openLeaderboard('pier_stack');
+        });
+        document.getElementById('btn-pier-stack-fullscreen')?.addEventListener('click', () => {
+            this.setFullscreen(!this.fullscreen);
+        });
+        document.getElementById('btn-pier-stack-exit-game')?.addEventListener('click', () => {
+            this.exitToHome();
+        });
+
+        // Tide Sort controls
+        this.btnTsUndo?.addEventListener('click', () => {
+            this.tideSortGame?.undo();
+        });
+        document.getElementById('btn-tide-sort-restart')?.addEventListener('click', () => {
+            navigator.vibrate?.(5);
+            this.tideSortGame?.restartLevel();
+        });
+        document.getElementById('btn-tide-sort-next')?.addEventListener('click', () => {
+            navigator.vibrate?.(6);
+            this.audio.init();
+            this.tideSortGame?.nextLevel();
+        });
+        document.getElementById('btn-tide-sort-board')?.addEventListener('click', () => {
+            this.openLeaderboard('tide_sort');
+        });
+        document.getElementById('btn-tide-sort-fullscreen')?.addEventListener('click', () => {
+            this.setFullscreen(!this.fullscreen);
+        });
+        document.getElementById('btn-tide-sort-exit-game')?.addEventListener('click', () => {
+            this.tsLevelsOverlay?.classList.add('hidden');
+            this.exitToHome();
+        });
+        document.getElementById('btn-tide-sort-levels')?.addEventListener('click', () => {
+            this.openLevelSelector('tide_sort');
+        });
+        document.getElementById('btn-tide-sort-levels-close')?.addEventListener('click', () => {
+            this.tsLevelsOverlay?.classList.add('hidden');
+        });
+        document.getElementById('btn-tide-sort-reset-lv1')?.addEventListener('click', () => {
+            this.tsLevelsOverlay?.classList.add('hidden');
+            this.saveLevelProgress('tide_sort', 1, 1);
+            this.tideSortGame?.startLevel(1, true);
+        });
+
+        // Tide Flood controls
+        document.getElementById('btn-tide-flood-restart')?.addEventListener('click', () => {
+            navigator.vibrate?.(5);
+            this.tideFloodGame?.restartCurrentBoard();
+        });
+        this.btnTfAction?.addEventListener('click', () => {
+            navigator.vibrate?.(6);
+            this.audio.init();
+            if (this.tideFloodLastState === 'won') this.tideFloodGame?.nextBoard();
+            else this.tideFloodGame?.restartCurrentBoard();
+        });
+        document.getElementById('btn-tide-flood-board')?.addEventListener('click', () => {
+            this.openLeaderboard('tide_flood');
+        });
+        document.getElementById('btn-tide-flood-fullscreen')?.addEventListener('click', () => {
+            this.setFullscreen(!this.fullscreen);
+        });
+        document.getElementById('btn-tide-flood-exit-game')?.addEventListener('click', () => {
+            this.tfLevelsOverlay?.classList.add('hidden');
+            this.exitToHome();
+        });
+        document.getElementById('btn-tide-flood-levels')?.addEventListener('click', () => {
+            this.openLevelSelector('tide_flood');
+        });
+        document.getElementById('btn-tide-flood-levels-close')?.addEventListener('click', () => {
+            this.tfLevelsOverlay?.classList.add('hidden');
+        });
+        document.getElementById('btn-tide-flood-reset-b1')?.addEventListener('click', () => {
+            this.tfLevelsOverlay?.classList.add('hidden');
+            this.saveLevelProgress('tide_flood', 1, 1);
+            this.tideFloodGame?.startBoard(1, true);
+        });
+
+        // Shared 2P Arena controls
+        document.getElementById('btn-mp-arena-fullscreen')?.addEventListener('click', () => {
+            this.setFullscreen(!this.fullscreen);
+        });
+        document.getElementById('btn-mp-arena-exit-game')?.addEventListener('click', () => {
+            this.exitToHome();
+        });
+        document.getElementById('btn-mp-arena-solo-bot')?.addEventListener('click', () => {
+            const gid = this.activeArenaGameId;
+            if (!gid) return;
+            navigator.vibrate?.(6);
+            this.audio.init();
+            const diff = this.botDifficulty;
+            void this.ensureArenaGameInitialized(gid).then((game) => {
+                game?.startBotMatch(diff);
+            });
+        });
+        document.querySelectorAll<HTMLButtonElement>('#mp-arena-bot-diff [data-bot-diff]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const raw = btn.dataset.botDiff;
+                if (raw === 'easy' || raw === 'medium' || raw === 'hard') {
+                    this.setBotDifficulty(raw);
+                }
+            });
+        });
+        document.getElementById('btn-mp-arena-lobby-board')?.addEventListener('click', () => {
+            if (this.activeArenaGameId) this.openLeaderboard(this.activeArenaGameId);
+        });
+        document.getElementById('btn-mp-arena-refresh-peers')?.addEventListener('click', () => {
+            this.renderArenaPeers();
+        });
+        document.getElementById('btn-mp-arena-accept-inv')?.addEventListener('click', () => {
+            const gid = this.activeArenaGameId;
+            if (!gid) return;
+            const inv = this.pendingArenaInvites.get(gid);
+            if (!inv) return;
+            this.pendingArenaInvites.delete(gid);
+            this.renderArenaIncomingInvite();
+            this.callbacks.onSandSketchInviteHandled?.();
+            void this.ensureArenaGameInitialized(gid).then((game) => {
+                game?.acceptInvite(inv.fromUserId, inv.fromName, inv.sessionId, inv.cloakColor);
+            });
+        });
+        document.getElementById('btn-mp-arena-decline-inv')?.addEventListener('click', () => {
+            const gid = this.activeArenaGameId;
+            if (!gid) return;
+            const inv = this.pendingArenaInvites.get(gid);
+            if (!inv) return;
+            this.pendingArenaInvites.delete(gid);
+            this.renderArenaIncomingInvite();
+            this.callbacks.onSandSketchInviteHandled?.();
+            this.callbacks.sendMinigameMsg?.(inv.fromUserId, gid, {
+                kind: 'invite_decline',
+                sessionId: inv.sessionId,
+            });
+        });
+        this.btnMpPrimary?.addEventListener('click', () => {
+            if (!this.activeArenaGameId) return;
+            this.audio.init();
+            this.mpGames.get(this.activeArenaGameId)?.handlePrimaryAction?.();
+        });
+        this.btnMpSecondary?.addEventListener('click', () => {
+            if (!this.activeArenaGameId) return;
+            this.audio.init();
+            this.mpGames.get(this.activeArenaGameId)?.handleSecondaryAction?.();
         });
 
         // Leaderboard controls
@@ -1503,6 +2135,424 @@ export class PocketConsoleModal {
         }
         if (this.ldReadyStats) {
             this.ldReadyStats.innerHTML = this.buildReadyStatsHtml('lantern_drop');
+        }
+        if (this.psReadyStats) {
+            this.psReadyStats.innerHTML = this.buildReadyStatsHtml('pier_stack');
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Pier Stack, Tide Sort & Tide Flood UI Sync
+    // -------------------------------------------------------------------------
+
+    private renderPierStackStats(stats: PierStackStats): void {
+        if (this.psScore) this.psScore.textContent = stats.score.toLocaleString();
+        if (this.psHeight) this.psHeight.textContent = String(stats.height);
+        if (this.psStreakPill) {
+            const show = stats.streak >= 2;
+            this.psStreakPill.classList.toggle('hidden', !show);
+            this.psStreakPill.classList.toggle('inline-flex', show);
+            if (show) this.psStreakPill.textContent = `Perfect ×${stats.streak}`;
+        }
+    }
+
+    private renderPierStackState(state: PierStackState): void {
+        this.psReadyOverlay?.classList.toggle('hidden', state !== 'ready');
+        this.psGameOverOverlay?.classList.toggle('hidden', state !== 'gameover');
+        this.psHud?.classList.toggle('hidden', state === 'ready');
+        this.psHud?.classList.toggle('flex', state !== 'ready');
+        if (state === 'gameover') {
+            this.springReveal(this.psGameOverOverlay);
+        }
+    }
+
+    private async handlePierStackGameOver(stats: PierStackStats): Promise<void> {
+        const prev = this.callbacks.getGameRecord('pier_stack');
+        const isNewLocalBest = stats.score > prev.bestScore && stats.score > 0;
+        await this.syncSimpleMinigameScore('pier_stack', stats.score, stats.height, stats.perfects);
+        if (isNewLocalBest) this.audio.playMilestoneCue();
+
+        if (this.psOverScore) this.psOverScore.textContent = stats.score.toLocaleString();
+        if (this.psOverHeight) this.psOverHeight.textContent = String(stats.height);
+        if (this.psOverPerfects) this.psOverPerfects.textContent = String(stats.perfects);
+        this.psOverBestBadge?.classList.toggle('hidden', !isNewLocalBest);
+        this.psOverBestBadge?.classList.toggle('inline-flex', isNewLocalBest);
+        if (this.psOverSyncNote) {
+            const { userId } = this.callbacks.getSessionUser();
+            this.psOverSyncNote.textContent = userId ? 'Synced' : 'Saved locally';
+        }
+    }
+
+    private renderTideSortStats(stats: TideSortStats): void {
+        if (this.tsLevel) this.tsLevel.textContent = String(stats.level);
+        if (this.tsMoves) this.tsMoves.textContent = String(stats.moves);
+        if (this.tsScore) this.tsScore.textContent = stats.score.toLocaleString();
+        if (this.btnTsUndo) this.btnTsUndo.disabled = !stats.canUndo;
+        if (this.tsClearTitle) this.tsClearTitle.textContent = `Level ${stats.level} Clear`;
+        if (this.tsClearSub) {
+            this.tsClearSub.textContent = `${stats.moves} moves · Total ${stats.score.toLocaleString()} pts`;
+        }
+    }
+
+    private renderTideSortState(state: TideSortState): void {
+        const showClear = state === 'level_clear';
+        this.tsClearOverlay?.classList.toggle('hidden', !showClear);
+        if (showClear) this.springReveal(this.tsClearOverlay);
+    }
+
+    private renderTideFloodStats(stats: TideFloodStats): void {
+        if (this.tfBoard) this.tfBoard.textContent = String(stats.boardNum);
+        if (this.tfMoves) this.tfMoves.textContent = `${stats.movesUsed}/${stats.maxMoves}`;
+        if (this.tfScore) this.tfScore.textContent = stats.score.toLocaleString();
+        this.tfSwatches?.querySelectorAll<HTMLButtonElement>('[data-tf-color]').forEach((btn) => {
+            const isCurrent = Number(btn.dataset.tfColor) === stats.activeColor;
+            btn.classList.toggle('ring-2', isCurrent);
+            btn.classList.toggle('ring-white', isCurrent);
+            btn.classList.toggle('opacity-45', isCurrent);
+            btn.classList.toggle('ring-1', !isCurrent);
+            btn.classList.toggle('ring-white/25', !isCurrent);
+        });
+        if (this.tfEndSub) {
+            this.tfEndSub.textContent = `Board ${stats.boardNum} · ${stats.movesUsed}/${stats.maxMoves} moves · ${stats.score.toLocaleString()} pts`;
+        }
+    }
+
+    private renderTideFloodState(state: TideFloodState): void {
+        this.tideFloodLastState = state;
+        const showEnd = state === 'won' || state === 'lost';
+        this.tfEndOverlay?.classList.toggle('hidden', !showEnd);
+        if (showEnd) {
+            if (this.tfEndKicker) this.tfEndKicker.textContent = state === 'won' ? 'Unified' : 'Tide Receded';
+            if (this.tfEndTitle) this.tfEndTitle.textContent = state === 'won' ? 'Board Cleared' : 'Out of Moves';
+            if (this.btnTfAction) this.btnTfAction.textContent = state === 'won' ? 'Next Board' : 'Try Again';
+            this.springReveal(this.tfEndOverlay);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Shared 2P Arena (Shell Smash, Tide Flip, Pearl Four, Tide Fleet)
+    // -------------------------------------------------------------------------
+
+    private loadSavedBotDifficulty(): void {
+        try {
+            const raw = localStorage.getItem('lowtide_bot_difficulty_v1');
+            if (raw === 'easy' || raw === 'medium' || raw === 'hard') {
+                this.botDifficulty = raw;
+            }
+        } catch {
+            // ignore storage errors
+        }
+        this.syncBotDifficultyButtons();
+    }
+
+    private setBotDifficulty(next: BotDifficulty): void {
+        this.botDifficulty = next;
+        try {
+            localStorage.setItem('lowtide_bot_difficulty_v1', next);
+        } catch {
+            // ignore storage errors
+        }
+        this.syncBotDifficultyButtons();
+    }
+
+    private syncBotDifficultyButtons(): void {
+        document
+            .querySelectorAll<HTMLButtonElement>('#mp-arena-bot-diff [data-bot-diff]')
+            .forEach((btn) => {
+                const active = btn.dataset.botDiff === this.botDifficulty;
+                btn.classList.toggle('bg-white/16', active);
+                btn.classList.toggle('text-[#f5f5f7]', active);
+                btn.classList.toggle('font-semibold', active);
+                btn.classList.toggle('text-white/70', !active);
+                btn.classList.toggle('font-medium', !active);
+            });
+    }
+
+    private prepareArenaLobbyHeader(gameId: ArenaGameId): void {
+        const def = CONSOLE_GAMES.find((g) => g.id === gameId);
+        if (!def) return;
+        if (this.mpLobbyTitle) this.mpLobbyTitle.textContent = def.title;
+        if (this.mpLobbyNote) this.mpLobbyNote.textContent = def.subtitle;
+        if (this.mpLobbyIcon) {
+            this.mpLobbyIcon.style.color = def.accentHex;
+            this.mpLobbyIcon.innerHTML = `<span class="w-5 h-5 block">${CONSOLE_ICONS[def.iconKey]}</span>`;
+        }
+        if (this.mpStatus) this.mpStatus.textContent = def.title;
+        this.mpScoreSep?.classList.add('hidden');
+        this.mpScore?.classList.add('hidden');
+        this.btnMpPrimary?.classList.add('hidden');
+        this.btnMpSecondary?.classList.add('hidden');
+        this.mpStateOverlay?.classList.add('hidden');
+        this.mpLobbyOverlay?.classList.remove('hidden');
+    }
+
+    private ensureArenaGameInitialized(gameId: ArenaGameId): Promise<MultiplayerCanvasGame | null> {
+        const existing = this.mpGames.get(gameId);
+        if (existing) return Promise.resolve(existing);
+        if (!this.mpCanvas || this.disposed) return Promise.resolve(null);
+        const pending = this.mpLoadPromises.get(gameId);
+        if (pending) return pending;
+
+        const cbs = {
+            getSelfUser: () => {
+                const u = this.callbacks.getSessionUser();
+                const { cloakId } = this.callbacks.getAppearance();
+                return { userId: u.userId, displayName: u.displayName, cloakColor: cloakId };
+            },
+            sendPeerMsg: (toUserId: string, payload: Record<string, unknown>) => {
+                this.callbacks.sendMinigameMsg?.(toUserId, gameId, payload);
+            },
+            onSnapshot: (snap: MultiplayerHudSnapshot) => {
+                if (this.activeArenaGameId === gameId) {
+                    this.renderArenaSnapshot(gameId, snap);
+                }
+            },
+            onMatchFinish: (score: number, won: boolean) => {
+                void this.syncSimpleMinigameScore(gameId, score, won ? 1 : 0, 0);
+            },
+        };
+
+        const loader = (async (): Promise<MultiplayerCanvasGame | null> => {
+            if (!this.mpCanvas || this.disposed) return null;
+            let instance: MultiplayerCanvasGame;
+            if (gameId === 'shell_smash') {
+                const { ShellSmashGame } = await import('../minigames/ShellSmashGame');
+                instance = new ShellSmashGame(this.mpCanvas, this.audio, cbs);
+            } else if (gameId === 'tide_flip') {
+                const { TideFlipGame } = await import('../minigames/TideFlipGame');
+                instance = new TideFlipGame(this.mpCanvas, this.audio, cbs);
+            } else if (gameId === 'pearl_four') {
+                const { PearlFourGame } = await import('../minigames/PearlFourGame');
+                instance = new PearlFourGame(this.mpCanvas, this.audio, cbs);
+            } else {
+                const { TideFleetGame } = await import('../minigames/TideFleetGame');
+                instance = new TideFleetGame(this.mpCanvas, this.audio, cbs);
+            }
+            if (this.disposed) {
+                instance.dispose();
+                return null;
+            }
+            this.mpGames.set(gameId, instance);
+            return instance;
+        })().catch(() => {
+            this.mpLoadPromises.delete(gameId);
+            return null;
+        });
+
+        this.mpLoadPromises.set(gameId, loader);
+        return loader;
+    }
+
+    private renderArenaIncomingInvite(): void {
+        if (!this.mpIncomingBox || !this.mpIncomingText) return;
+        const gid = this.activeArenaGameId;
+        const inv = gid ? this.pendingArenaInvites.get(gid) : null;
+        if (!inv) {
+            this.mpIncomingBox.classList.add('hidden');
+            return;
+        }
+        const title = CONSOLE_GAMES.find((g) => g.id === gid)?.title ?? 'a match';
+        this.mpIncomingText.textContent = `${inv.fromName} invited you to ${title}`;
+        this.mpIncomingBox.classList.remove('hidden');
+    }
+
+    private renderArenaPeers(): void {
+        if (!this.mpPeerList) return;
+        const gid = this.activeArenaGameId;
+        const peers = this.callbacks.getOnlinePeers?.() ?? [];
+        if (peers.length === 0) {
+            this.mpPeerList.innerHTML = `
+                <div class="rounded-xl px-3 py-2.5 bg-white/[0.04] border border-white/8 text-[12px] text-white/45 text-center">
+                    No other wanderers in your room yet
+                </div>
+            `;
+            return;
+        }
+        this.mpPeerList.innerHTML = peers
+            .map((p) => {
+                const swatch = getCloakSwatchHex(p.cloakColor);
+                return `
+                    <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.06] border border-white/10">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/25" style="background:${swatch}"></span>
+                            <span class="text-[12.5px] font-medium text-[#f5f5f7] truncate">${escapeHtml(p.displayName)}</span>
+                        </div>
+                        <button type="button" data-arena-invite="${escapeHtml(p.userId)}"
+                            class="h-7 px-3 rounded-full bg-[#f5f5f7] text-[#111318] text-[11.5px] font-semibold cursor-pointer shrink-0">
+                            Invite
+                        </button>
+                    </div>
+                `;
+            })
+            .join('');
+
+        this.mpPeerList.querySelectorAll<HTMLButtonElement>('[data-arena-invite]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (!gid) return;
+                const uid = btn.dataset.arenaInvite;
+                const peer = peers.find((p) => p.userId === uid);
+                if (!peer) return;
+                navigator.vibrate?.(6);
+                this.audio.init();
+                void this.ensureArenaGameInitialized(gid).then((game) => {
+                    game?.invitePeer(peer);
+                });
+            });
+        });
+    }
+
+    private renderArenaSnapshot(gameId: ArenaGameId, snap: MultiplayerHudSnapshot): void {
+        const isLobby = snap.phase === 'lobby';
+        const isOverlay = snap.phase === 'inviting' || snap.phase === 'ended';
+
+        this.mpLobbyOverlay?.classList.toggle('hidden', !isLobby);
+        this.mpStateOverlay?.classList.toggle('hidden', !isOverlay);
+
+        if (isLobby) {
+            this.prepareArenaLobbyHeader(gameId);
+            this.renderArenaPeers();
+            this.renderArenaIncomingInvite();
+            if (snap.bannerSub && this.mpLobbyNote) {
+                this.mpLobbyNote.textContent = snap.bannerSub;
+            }
+        }
+
+        if (this.mpStatus) this.mpStatus.textContent = snap.statusText;
+        const hasScore = Boolean(snap.scoreText);
+        this.mpScoreSep?.classList.toggle('hidden', !hasScore);
+        this.mpScore?.classList.toggle('hidden', !hasScore);
+        if (this.mpScore && hasScore) this.mpScore.textContent = snap.scoreText;
+
+        const showPrimary = Boolean(snap.actionLabel) && snap.phase === 'playing';
+        this.btnMpPrimary?.classList.toggle('hidden', !showPrimary);
+        if (this.btnMpPrimary && snap.actionLabel) {
+            this.btnMpPrimary.textContent = snap.actionLabel;
+        }
+        const showSecondary = Boolean(snap.secondaryActionLabel) && snap.phase === 'playing';
+        this.btnMpSecondary?.classList.toggle('hidden', !showSecondary);
+        if (this.btnMpSecondary && snap.secondaryActionLabel) {
+            this.btnMpSecondary.textContent = snap.secondaryActionLabel;
+        }
+
+        if (isOverlay && this.mpStateTitle && this.mpStateSub && this.mpStateActions) {
+            this.mpStateTitle.textContent =
+                snap.bannerTitle ?? (snap.phase === 'inviting' ? 'Invite Sent' : 'Match Complete');
+            this.mpStateSub.textContent = snap.bannerSub ?? '';
+            if (snap.phase === 'inviting') {
+                this.mpStateActions.innerHTML = `
+                    <button type="button" data-mp-act="cancel" class="h-9 px-5 rounded-full bg-white/12 text-[#f5f5f7] text-[12.5px] font-medium cursor-pointer">
+                        Cancel
+                    </button>
+                `;
+            } else {
+                this.mpStateActions.innerHTML = `
+                    ${
+                        snap.canRematch
+                            ? `<button type="button" data-mp-act="rematch" class="console-primary-pill h-10 px-5 text-[12.5px] font-semibold cursor-pointer">Play Again</button>`
+                            : ''
+                    }
+                    <button type="button" data-mp-act="lobby" class="h-10 px-4 rounded-full bg-white/12 text-[#f5f5f7] text-[12.5px] font-medium cursor-pointer">
+                        Lobby
+                    </button>
+                `;
+            }
+            this.mpStateActions.querySelector<HTMLButtonElement>('[data-mp-act="cancel"]')?.addEventListener('click', () => {
+                this.mpGames.get(gameId)?.leaveMatch(true);
+            });
+            this.mpStateActions.querySelector<HTMLButtonElement>('[data-mp-act="rematch"]')?.addEventListener('click', () => {
+                this.mpGames.get(gameId)?.requestRematch();
+            });
+            this.mpStateActions.querySelector<HTMLButtonElement>('[data-mp-act="lobby"]')?.addEventListener('click', () => {
+                this.mpGames.get(gameId)?.leaveMatch(true);
+            });
+        }
+    }
+
+    private saveLevelProgress(
+        gameId: ConsoleGameId,
+        currentLevel: number,
+        unlockedLevel: number,
+    ): void {
+        const prev = this.callbacks.getGameRecord(gameId);
+        const cur = Math.max(1, Math.floor(currentLevel));
+        const maxU = Math.max(prev.maxUnlockedLevel ?? 1, Math.floor(unlockedLevel), cur);
+        this.callbacks.onGameRecordUpdated(gameId, {
+            ...prev,
+            currentLevel: cur,
+            maxUnlockedLevel: maxU,
+        });
+    }
+
+    private openLevelSelector(gameId: 'tide_sort' | 'tide_flood'): void {
+        const rec = this.callbacks.getGameRecord(gameId);
+        const cur = rec.currentLevel ?? 1;
+        const maxUnlocked = Math.max(rec.maxUnlockedLevel ?? 1, cur);
+        const totalShown = Math.max(15, maxUnlocked + 3);
+        const overlay = gameId === 'tide_sort' ? this.tsLevelsOverlay : this.tfLevelsOverlay;
+        const grid = gameId === 'tide_sort' ? this.tsLevelsGrid : this.tfLevelsGrid;
+        if (!overlay || !grid) return;
+
+        grid.innerHTML = Array.from({ length: totalShown }, (_, i) => {
+            const lvl = i + 1;
+            const isCurrent = lvl === cur;
+            const isCleared = lvl < maxUnlocked;
+            const cls = isCurrent
+                ? 'bg-[#f5f5f7] text-[#111318] font-semibold border-white'
+                : isCleared
+                  ? 'bg-white/14 text-[#f5f5f7] border-white/20 hover:bg-white/22'
+                  : 'bg-white/[0.06] text-white/75 border-white/10 hover:bg-white/14';
+            return `
+                <button type="button" data-pick-level="${lvl}"
+                    class="h-9 rounded-xl border text-[12.5px] tabular-nums cursor-pointer transition ${cls}">
+                    ${lvl}
+                </button>
+            `;
+        }).join('');
+
+        grid.querySelectorAll<HTMLButtonElement>('[data-pick-level]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const lvl = Number(btn.dataset.pickLevel);
+                if (!Number.isFinite(lvl) || lvl < 1) return;
+                overlay.classList.add('hidden');
+                navigator.vibrate?.(5);
+                this.audio.init();
+                if (gameId === 'tide_sort') {
+                    this.tideSortGame?.startLevel(lvl, false);
+                } else {
+                    this.tideFloodGame?.startBoard(lvl, false);
+                }
+            });
+        });
+
+        overlay.classList.remove('hidden');
+        this.springReveal(overlay);
+    }
+
+    private async syncSimpleMinigameScore(
+        gameId: ConsoleGameId,
+        score: number,
+        metricA: number,
+        metricB: number,
+    ): Promise<void> {
+        const prev = this.callbacks.getGameRecord(gameId);
+        const nowIso = new Date().toISOString();
+        const updatedRecord: LocalMinigameRecord = {
+            bestScore: Math.max(prev.bestScore, score),
+            bestDistance: score >= prev.bestScore ? Math.max(prev.bestDistance, metricA) : prev.bestDistance,
+            bestSunmotes: score >= prev.bestScore ? Math.max(prev.bestSunmotes, metricB) : prev.bestSunmotes,
+            recentScore: score,
+            recentDistance: metricA,
+            recentSunmotes: metricB,
+            recentPlayedAt: nowIso,
+            currentLevel: prev.currentLevel ?? 1,
+            maxUnlockedLevel: prev.maxUnlockedLevel ?? 1,
+        };
+        this.callbacks.onGameRecordUpdated(gameId, updatedRecord);
+        this.syncBestDisplays();
+
+        const { userId } = this.callbacks.getSessionUser();
+        if (userId && score > 0) {
+            await submitMinigameScore(gameId, score, metricA, metricB);
         }
     }
 

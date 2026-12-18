@@ -1,6 +1,26 @@
-export type ConsoleGameId = 'tide_runner' | 'lantern_drop' | 'sand_sketch';
+export type ConsoleGameId =
+    | 'tide_runner'
+    | 'lantern_drop'
+    | 'sand_sketch'
+    | 'pier_stack'
+    | 'tide_sort'
+    | 'tide_flood'
+    | 'shell_smash'
+    | 'tide_flip'
+    | 'pearl_four'
+    | 'tide_fleet';
 
-export type ConsoleGameIconKey = 'wave' | 'lantern' | 'pencil';
+export type ConsoleGameIconKey =
+    | 'wave'
+    | 'lantern'
+    | 'pencil'
+    | 'layers'
+    | 'flask'
+    | 'droplet'
+    | 'puck'
+    | 'flip'
+    | 'four'
+    | 'ship';
 
 export interface ConsoleGameDefinition {
     readonly id: ConsoleGameId;
@@ -23,6 +43,8 @@ export interface LocalMinigameRecord {
     recentDistance: number;
     recentSunmotes: number;
     recentPlayedAt: string | null;
+    currentLevel?: number;
+    maxUnlockedLevel?: number;
 }
 
 export const CONSOLE_GAMES: readonly ConsoleGameDefinition[] = [
@@ -63,6 +85,94 @@ export const CONSOLE_GAMES: readonly ConsoleGameDefinition[] = [
         controlsHint: 'Draw on sand · Type guesses · Quick-pick prompts',
         multiplayer: true,
     },
+    {
+        id: 'pier_stack',
+        cartridgeNo: '04',
+        iconKey: 'layers',
+        title: 'Pier Stack',
+        subtitle: 'One-tap coastal tower builder',
+        description:
+            'Drop drifting driftwood planks into the twilight sky. Overhang slices away; perfect drops chime, boost streaks, and widen your pier.',
+        accentHex: '#e8a87c',
+        badge: 'Timing Arcade',
+        controlsHint: 'Tap / Click / Space to drop plank',
+    },
+    {
+        id: 'tide_sort',
+        cartridgeNo: '05',
+        iconKey: 'flask',
+        title: 'Tide Sort',
+        subtitle: 'Bioluminescent tide-vial color sort',
+        description:
+            'Pour glowing sea-glass liquids between tide vials until every vial holds one pure color. Relaxing infinite levels with undo.',
+        accentHex: '#7ce3d2',
+        badge: 'Color Puzzle',
+        controlsHint: 'Tap a vial to pick up · Tap another to pour',
+    },
+    {
+        id: 'tide_flood',
+        cartridgeNo: '06',
+        iconKey: 'droplet',
+        title: 'Tide Flood',
+        subtitle: 'Coastal mosaic color-flood puzzle',
+        description:
+            'Tap coastal pigments to flood-fill from the top-left corner and unify the entire mosaic before running out of moves.',
+        accentHex: '#f5a9b8',
+        badge: 'Color Strategy',
+        controlsHint: 'Tap pigment swatches (or keys 1–6) to flood',
+    },
+    {
+        id: 'shell_smash',
+        cartridgeNo: '07',
+        iconKey: 'puck',
+        title: 'Shell Smash',
+        subtitle: '1v1 tidepool air hockey duel',
+        description:
+            'Real-time paddle duel on a glowing tidepool rink. Bank the pearl puck off the rails — first to 7 goals wins.',
+        accentHex: '#7cf7e4',
+        badge: '2P · Real-Time',
+        controlsHint: 'Drag paddle on your half to strike the puck',
+        multiplayer: true,
+    },
+    {
+        id: 'tide_flip',
+        cartridgeNo: '08',
+        iconKey: 'flip',
+        title: 'Tide Flip',
+        subtitle: 'Coastal Othello / Reversi',
+        description:
+            'Outflank and flip light & dark shells across an 8×8 driftwood board. Most shells when the board fills wins.',
+        accentHex: '#f5c84c',
+        badge: '2P · Strategy',
+        controlsHint: 'Tap a highlighted square to place & flip shells',
+        multiplayer: true,
+    },
+    {
+        id: 'pearl_four',
+        cartridgeNo: '09',
+        iconKey: 'four',
+        title: 'Pearl Four',
+        subtitle: 'Cloak-tinted Connect Four',
+        description:
+            'Drop glowing pearls tinted in your LowTide cloak color. First wanderer to link 4 in a row wins.',
+        accentHex: '#f7a69c',
+        badge: '2P · Classic',
+        controlsHint: 'Tap any column to drop your pearl',
+        multiplayer: true,
+    },
+    {
+        id: 'tide_fleet',
+        cartridgeNo: '10',
+        iconKey: 'ship',
+        title: 'Tide Fleet',
+        subtitle: 'Fog-of-war coastal Battleship',
+        description:
+            'Hide your coastal boats in the mist and launch lantern flares to sink your rival’s fleet first.',
+        accentHex: '#89b8ff',
+        badge: '2P · Tactics',
+        controlsHint: 'Arrange fleet · Tap enemy fog grid to fire flares',
+        multiplayer: true,
+    },
 ] as const;
 
 export function createEmptyMinigameRecord(): LocalMinigameRecord {
@@ -74,5 +184,7 @@ export function createEmptyMinigameRecord(): LocalMinigameRecord {
         recentDistance: 0,
         recentSunmotes: 0,
         recentPlayedAt: null,
+        currentLevel: 1,
+        maxUnlockedLevel: 1,
     };
 }
