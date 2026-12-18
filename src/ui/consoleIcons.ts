@@ -39,6 +39,7 @@ export const CONSOLE_ICONS = {
     flip: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><circle cx="9.5" cy="12" r="5.5"/><path d="M14.5 6.8a5.5 5.5 0 0 1 0 10.4" fill="currentColor" stroke="none"/><circle cx="14.5" cy="12" r="5.5"/></svg>`,
     four: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="15.5" cy="14.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="8.5" cy="14.5" r="1.4"/></svg>`,
     ship: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M3 15.5 5.5 19h13l2.5-3.5H3Z"/><path d="M12 4.5v11"/><path d="M12 5.5 18 12.5h-6"/><path d="M12 7.5 7 12.5h5"/></svg>`,
+    help: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.6 2.6 0 0 1 5 1c0 1.7-2.5 2.2-2.5 3.5"/><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none"/></svg>`,
 } as const;
 
 export function getTimeIconSvg(timeLabel: string): string {

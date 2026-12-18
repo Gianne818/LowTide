@@ -1862,7 +1862,7 @@
         </div>
 
         <!-- Screen 2: Pure Edge-to-Edge 3D Game Viewport (Zero Bottom Controls) -->
-        <div id="console-screen-play" class="hidden console-play-panel">
+        <div id="console-screen-play" class="hidden relative console-play-panel">
             <div id="tide-runner-viewport"
                 class="console-viewport relative rounded-2xl overflow-hidden bg-[#79c2d4] border border-white/10 aspect-[4/3] sm:aspect-[16/10] w-full select-none touch-none">
                 <canvas id="tide-runner-canvas" class="block w-full h-full"></canvas>
@@ -2101,6 +2101,14 @@
                     </div>
 
                     <div class="pointer-events-auto flex items-center gap-1.5 ml-auto shrink-0">
+                        <button type="button" data-open-guide aria-label="How to Play" title="How to Play"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.6 2.6 0 0 1 5 1c0 1.7-2.5 2.2-2.5 3.5" /><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none" />
+                                </svg>
+                            </span>
+                        </button>
                         <button id="btn-lantern-drop-restart" type="button" aria-label="Restart" title="Restart"
                             class="console-glass-btn w-9 h-9">
                             <span class="w-4 h-4 block">
@@ -2534,6 +2542,14 @@
                     </div>
 
                     <div class="pointer-events-auto flex items-center gap-1.5 ml-auto shrink-0">
+                        <button type="button" data-open-guide aria-label="How to Play" title="How to Play"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.6 2.6 0 0 1 5 1c0 1.7-2.5 2.2-2.5 3.5" /><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none" />
+                                </svg>
+                            </span>
+                        </button>
                         <button id="btn-tide-sort-undo" type="button" aria-label="Undo Pour" title="Undo"
                             class="console-glass-btn w-9 h-9 disabled:opacity-35">
                             <span class="w-4 h-4 block">
@@ -2640,6 +2656,14 @@
                     </div>
 
                     <div class="flex items-center gap-1.5 ml-auto shrink-0">
+                        <button type="button" data-open-guide aria-label="How to Play" title="How to Play"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.6 2.6 0 0 1 5 1c0 1.7-2.5 2.2-2.5 3.5" /><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none" />
+                                </svg>
+                            </span>
+                        </button>
                         <button id="btn-tide-flood-restart" type="button" aria-label="New Run" title="New Run"
                             class="console-glass-btn w-9 h-9">
                             <span class="w-4 h-4 block">
@@ -2752,6 +2776,14 @@
                     </div>
 
                     <div class="pointer-events-auto flex items-center gap-1.5 ml-auto shrink-0">
+                        <button id="btn-mp-arena-guide" type="button" data-open-guide aria-label="How to Play" title="How to Play"
+                            class="hidden console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.6 2.6 0 0 1 5 1c0 1.7-2.5 2.2-2.5 3.5" /><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none" />
+                                </svg>
+                            </span>
+                        </button>
                         <button id="btn-mp-arena-fullscreen" type="button" aria-label="Toggle Expanded View" title="Expand / Compact"
                             class="console-glass-btn w-9 h-9">
                             <span class="console-fs-expand w-4 h-4 block">
@@ -2859,6 +2891,33 @@
                         <p id="mp-arena-state-sub" class="text-[12.5px] text-white/65 mb-5 leading-snug"></p>
                         <div id="mp-arena-state-actions" class="flex items-center justify-center gap-2 w-full"></div>
                     </div>
+                </div>
+            </div>
+
+            <!-- Shared Interactive Guide Overlay (Lantern Drop, Tide Sort, Tide Flood, Tide Flip, Tide Fleet) -->
+            <div id="console-guide-overlay"
+                class="hidden absolute inset-0 z-40 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[4px]">
+                <div class="console-overlay-card relative flex flex-col items-center text-center px-6 py-5 max-w-[320px] w-full max-h-full overflow-y-auto cozy-scroll">
+                    <button id="btn-console-guide-close" type="button" aria-label="Close Guide" title="Close"
+                        class="console-icon-btn w-8 h-8 absolute top-3 right-3">
+                        <span class="w-4 h-4 block">
+                            <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+                            </svg>
+                        </span>
+                    </button>
+                    <div class="text-[10.5px] uppercase tracking-widest text-white/50 font-semibold mb-1">How to Play</div>
+                    <h3 id="console-guide-title" class="serif-title text-[26px] font-medium text-[#f5f5f7] leading-none mb-2">
+                        Guide
+                    </h3>
+                    <p id="console-guide-goal" class="text-[12px] text-white/65 leading-snug mb-3"></p>
+                    <div id="console-guide-stage"
+                        class="w-full min-h-[104px] rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center px-3 py-2 mb-3"></div>
+                    <p id="console-guide-hint" class="text-[12px] text-[#7cf7e4] leading-snug mb-4 min-h-[32px]"></p>
+                    <button id="btn-console-guide-done" type="button"
+                        class="console-primary-pill h-10 px-6 text-[13px] font-semibold cursor-pointer">
+                        Skip
+                    </button>
                 </div>
             </div>
         </div>

@@ -48,6 +48,7 @@ import {
     submitMinigameScore,
     type MinigameLeaderboardEntry,
 } from '../net/supabaseClient';
+import { ConsoleGuideOverlay, hasInteractiveGuide } from './ConsoleGuideOverlay';
 import { CONSOLE_ICONS, getTimeIconSvg } from './consoleIcons';
 
 export interface PocketConsoleCallbacks {
@@ -248,6 +249,7 @@ export class PocketConsoleModal {
     private readonly mpStateTitle: HTMLElement | null;
     private readonly mpStateSub: HTMLElement | null;
     private readonly mpStateActions: HTMLElement | null;
+    private readonly btnMpGuide: HTMLButtonElement | null;
 
     // Leaderboard DOM
     private readonly elBoardGames: HTMLElement | null;
@@ -263,6 +265,7 @@ export class PocketConsoleModal {
     private readonly audio: AudioEngine;
     private readonly callbacks: PocketConsoleCallbacks;
     private readonly prefersReducedMotion: boolean;
+    private readonly guideOverlay: ConsoleGuideOverlay;
 
     private game: TideRunnerGame | null = null;
     private gameLoadPromise: Promise<TideRunnerGame | null> | null = null;
@@ -493,6 +496,7 @@ export class PocketConsoleModal {
         this.mpStateTitle = document.getElementById('mp-arena-state-title');
         this.mpStateSub = document.getElementById('mp-arena-state-sub');
         this.mpStateActions = document.getElementById('mp-arena-state-actions');
+        this.btnMpGuide = document.getElementById('btn-mp-arena-guide') as HTMLButtonElement | null;
 
         // Leaderboard
         this.elBoardGames = document.getElementById('console-board-games');
@@ -505,6 +509,7 @@ export class PocketConsoleModal {
         this.iconFsExpand = document.getElementById('icon-fs-expand');
         this.iconFsCompress = document.getElementById('icon-fs-compress');
 
+        this.guideOverlay = new ConsoleGuideOverlay(audio);
         this.bindEvents();
         this.loadSavedBotDifficulty();
         window.addEventListener('keyup', this.handleKeyUpBound);
@@ -633,6 +638,7 @@ export class PocketConsoleModal {
             this.springReveal(this.screenHome);
             window.addEventListener('resize', this.handleResizeBound);
         } else {
+            this.guideOverlay.close();
             this.setFullscreen(false);
             this.pauseAllGames();
             window.removeEventListener('resize', this.handleResizeBound);
@@ -679,6 +685,11 @@ export class PocketConsoleModal {
         }
 
         if (e.key === 'Escape') {
+            if (this.guideOverlay.isOpen()) {
+                e.preventDefault();
+                this.guideOverlay.close();
+                return true;
+            }
             if (screen === 'play' && this.fullscreen) {
                 e.preventDefault();
                 this.setFullscreen(false);
@@ -929,6 +940,7 @@ export class PocketConsoleModal {
                     if (this.disposed) return;
                     game.resize();
                     game.setActive(true);
+                    this.guideOverlay.openIfUnseen('tide_sort');
                 });
             });
             return;
@@ -945,6 +957,7 @@ export class PocketConsoleModal {
                     if (this.disposed) return;
                     game.resize();
                     game.setActive(true);
+                    this.guideOverlay.openIfUnseen('tide_flood');
                 });
             });
             return;
@@ -990,6 +1003,7 @@ export class PocketConsoleModal {
         if (this.screenStack.length > 1) {
             this.screenStack.pop();
         }
+        this.guideOverlay.close();
         const top = this.currentScreen();
         if (top !== 'play') {
             this.setFullscreen(false);
@@ -1008,6 +1022,7 @@ export class PocketConsoleModal {
     }
 
     private exitToHome(): void {
+        this.guideOverlay.close();
         if (this.activeGameId === 'sand_sketch') {
             this.sandSketchGame?.leaveMatch(true);
         } else if (isArenaGameId(this.activeGameId)) {
@@ -1431,6 +1446,7 @@ export class PocketConsoleModal {
             void this.ensureLanternDropInitialized().then((game) => {
                 if (!game || this.disposed || !this.open || this.currentScreen() !== 'play') return;
                 game.startRun();
+                this.guideOverlay.openIfUnseen('lantern_drop');
             });
         });
         document.getElementById('btn-lantern-drop-retry')?.addEventListener('click', () => {
@@ -1608,6 +1624,15 @@ export class PocketConsoleModal {
             this.tideFloodGame?.startBoard(1, true);
         });
 
+        // Shared interactive guide buttons
+        this.modal?.querySelectorAll<HTMLButtonElement>('[data-open-guide]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                navigator.vibrate?.(5);
+                this.audio.init();
+                this.guideOverlay.open(this.activeGameId);
+            });
+        });
+
         // Shared 2P Arena controls
         document.getElementById('btn-mp-arena-fullscreen')?.addEventListener('click', () => {
             this.setFullscreen(!this.fullscreen);
@@ -1623,6 +1648,7 @@ export class PocketConsoleModal {
             const diff = this.botDifficulty;
             void this.ensureArenaGameInitialized(gid).then((game) => {
                 game?.startBotMatch(diff);
+                this.guideOverlay.openIfUnseen(gid);
             });
         });
         document.querySelectorAll<HTMLButtonElement>('#mp-arena-bot-diff [data-bot-diff]').forEach((btn) => {
@@ -1649,6 +1675,7 @@ export class PocketConsoleModal {
             this.callbacks.onSandSketchInviteHandled?.();
             void this.ensureArenaGameInitialized(gid).then((game) => {
                 game?.acceptInvite(inv.fromUserId, inv.fromName, inv.sessionId, inv.cloakColor);
+                this.guideOverlay.openIfUnseen(gid);
             });
         });
         document.getElementById('btn-mp-arena-decline-inv')?.addEventListener('click', () => {
@@ -2284,6 +2311,7 @@ export class PocketConsoleModal {
         this.btnMpSecondary?.classList.add('hidden');
         this.mpStateOverlay?.classList.add('hidden');
         this.mpLobbyOverlay?.classList.remove('hidden');
+        this.btnMpGuide?.classList.toggle('hidden', !hasInteractiveGuide(gameId));
     }
 
     private ensureArenaGameInitialized(gameId: ArenaGameId): Promise<MultiplayerCanvasGame | null> {
