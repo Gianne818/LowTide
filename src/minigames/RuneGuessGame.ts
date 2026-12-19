@@ -1,5 +1,11 @@
 import type { AudioEngine } from '../environment/AudioEngine';
 import { CLOAK_IDS, CLOAK_PALETTES, isCloakId } from '../assets/palettes/cosmetics';
+import {
+    TACTILE_PALETTE,
+    drawMinimalBackdrop,
+    drawTactileTray,
+    studioRoundRect,
+} from './studioCraft';
 import type {
     BotDifficulty,
     MultiplayerCanvasGame,
@@ -35,15 +41,6 @@ interface Particle {
     maxLife: number;
     r: number;
     color: string;
-}
-
-interface AmbientMote {
-    x: number;
-    y: number;
-    r: number;
-    speed: number;
-    phase: number;
-    alpha: number;
 }
 
 const TOTAL_ROUNDS = 4;
@@ -188,11 +185,6 @@ function pickBotCloakHex(selfHex: string): string {
     return normalizedSelf === FALLBACK_P2_HEX ? FALLBACK_P1_HEX : FALLBACK_P2_HEX;
 }
 
-function hexWithAlpha(hex: string, alpha: number): string {
-    const [r, g, b] = parseHexRgb(hex);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
 function sanitizeWord(raw: unknown): string {
     if (typeof raw !== 'string') return '';
     return raw.toUpperCase().replace(/[^A-Z]/g, '').slice(0, MAX_WORD_LEN);
@@ -208,22 +200,36 @@ function generateSessionId(): string {
     return `rg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function drawRoundedRectPath(
+function measureTrackedText(
     ctx: CanvasRenderingContext2D,
+    text: string,
+    tracking: number,
+): number {
+    if (text.length === 0) return 0;
+    let total = 0;
+    for (let i = 0; i < text.length; i++) {
+        total += ctx.measureText(text[i]).width;
+        if (i < text.length - 1) total += tracking;
+    }
+    return total;
+}
+
+function drawTrackedText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
     x: number,
     y: number,
-    w: number,
-    h: number,
-    radius: number,
+    tracking: number,
 ): void {
-    const r = Math.min(radius, w * 0.5, h * 0.5);
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
+    const prevAlign = ctx.textAlign;
+    ctx.textAlign = 'left';
+    let cursor = x;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        ctx.fillText(ch, cursor, y);
+        cursor += ctx.measureText(ch).width + tracking;
+    }
+    ctx.textAlign = prevAlign;
 }
 
 export class RuneGuessGame implements MultiplayerCanvasGame {
@@ -288,7 +294,6 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
 
     private botTimer: number | null = null;
     private particles: Particle[] = [];
-    private motes: AmbientMote[] = [];
 
     private readonly onPointerDown = (e: PointerEvent) => this.handlePointerDown(e);
     private readonly onPointerMove = (e: PointerEvent) => this.handlePointerMove(e);
@@ -310,7 +315,6 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
         this.audio = audio;
         this.callbacks = callbacks;
 
-        this.seedMotes();
         this.dealQuickChoices();
         this.canvas.addEventListener('pointerdown', this.onPointerDown);
         this.canvas.addEventListener('pointermove', this.onPointerMove);
@@ -683,12 +687,12 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
             const count = this.secretWord.split('').filter((c) => c === letter).length;
             this.tilePopTimes.set(letter, this.elapsedSec);
             this.audio.playGlassKalimbaNote(67 + Math.min(12, this.guessedLetters.size));
-            this.spawnBurst(this.width * 0.52, this.height * 0.44, count >= 2 ? '#e9c983' : '#7cf7e4', 10 + count * 4);
+            this.spawnBurst(this.width * 0.52, this.height * 0.44, count >= 2 ? '#F4C14E' : '#4DB5A6', 10 + count * 4);
         } else {
             this.mistakes = Math.min(MAX_MISTAKES, this.mistakes + 1);
             this.waveRipple = 1.0;
             this.audio.playWaterPlop(0.95 - this.mistakes * 0.05, 0.22);
-            this.spawnBurst(this.width * 0.24, this.height * 0.42, '#89b8ff', 10);
+            this.spawnBurst(this.width * 0.24, this.height * 0.42, '#9AD6D2', 10);
         }
 
         const allRevealed = this.secretWord
@@ -721,14 +725,14 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
             this.roundPointsAwarded = pts;
             this.roundPointsTo = guesser;
             this.audio.playMilestoneCue();
-            this.spawnBurst(this.width * 0.5, this.height * 0.42, '#e9c983', 24);
+            this.spawnBurst(this.width * 0.5, this.height * 0.42, '#F4C14E', 24);
         } else {
             const pts = 120;
             this.scores[keeper - 1] += pts;
             this.roundPointsAwarded = pts;
             this.roundPointsTo = keeper;
             this.audio.playWaterPlop(0.7, 0.28);
-            this.spawnBurst(this.width * 0.5, this.height * 0.48, '#89b8ff', 20);
+            this.spawnBurst(this.width * 0.5, this.height * 0.48, '#9AD6D2', 20);
         }
         this.emitSnapshot();
     }
@@ -1116,20 +1120,6 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
 
     // --- Loop & VFX ---
 
-    private seedMotes(): void {
-        this.motes = [];
-        for (let i = 0; i < 24; i++) {
-            this.motes.push({
-                x: Math.random(),
-                y: Math.random() * 0.72,
-                r: 1 + Math.random() * 1.9,
-                speed: 0.008 + Math.random() * 0.014,
-                phase: Math.random() * Math.PI * 2,
-                alpha: 0.14 + Math.random() * 0.24,
-            });
-        }
-    }
-
     private spawnBurst(x: number, y: number, color: string, count: number): void {
         for (let i = 0; i < count; i++) {
             const ang = Math.random() * Math.PI * 2;
@@ -1260,41 +1250,7 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
     }
 
     private drawBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-        const grad = ctx.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0, '#07111d');
-        grad.addColorStop(0.55, '#0d1f33');
-        grad.addColorStop(1, '#091826');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, w, h);
-
-        // Soft moonlight halo
-        const moonX = w * 0.82;
-        const moonY = Math.max(TOP_HUD_HEADROOM + 26, h * 0.18);
-        const moonR = Math.min(w, h) * 0.055;
-        const halo = ctx.createRadialGradient(moonX, moonY, moonR * 0.3, moonX, moonY, moonR * 3.8);
-        halo.addColorStop(0, 'rgba(233, 201, 131, 0.24)');
-        halo.addColorStop(0.45, 'rgba(137, 184, 255, 0.09)');
-        halo.addColorStop(1, 'rgba(137, 184, 255, 0)');
-        ctx.fillStyle = halo;
-        ctx.beginPath();
-        ctx.arc(moonX, moonY, moonR * 3.8, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = 'rgba(252, 248, 238, 0.9)';
-        ctx.beginPath();
-        ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Ambient starlight motes
-        for (const m of this.motes) {
-            const mx = (m.x + Math.sin(this.elapsedSec * m.speed * 10 + m.phase) * 0.02 + 1) % 1;
-            const my = (m.y + Math.cos(this.elapsedSec * m.speed * 6 + m.phase) * 0.015 + 1) % 0.72;
-            const twinkle = 0.6 + 0.4 * Math.sin(this.elapsedSec * 2 + m.phase);
-            ctx.fillStyle = `rgba(252, 248, 238, ${m.alpha * twinkle})`;
-            ctx.beginPath();
-            ctx.arc(mx * w, my * h, m.r, 0, Math.PI * 2);
-            ctx.fill();
-        }
+        drawMinimalBackdrop(ctx, w, h, 'alabaster');
     }
 
     private drawAmbientTowerPreview(ctx: CanvasRenderingContext2D, w: number, h: number): void {
@@ -1322,11 +1278,11 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.font = '600 16px system-ui, -apple-system, sans-serif';
-        ctx.fillStyle = '#fcf8ee';
+        ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
         ctx.fillText(`${this.peerName ?? 'Rival'} is carving a secret word…`, centerX, textY);
 
         ctx.font = '500 12px system-ui, -apple-system, sans-serif';
-        ctx.fillStyle = 'rgba(252, 248, 238, 0.58)';
+        ctx.fillStyle = TACTILE_PALETTE.inkSecondary;
         ctx.fillText('Get ready to guess letters before high tide', centerX, textY + 24);
     }
 
@@ -1341,36 +1297,37 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.font = `600 ${isNarrow ? 14 : 15.5}px system-ui, -apple-system, sans-serif`;
-        ctx.fillStyle = '#fcf8ee';
+        ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
         ctx.fillText('Set the secret word', centerX, top + 12);
 
-        // Tab pills: Quick Pick | Custom Word
+        // Segmented tabs: Quick Pick | Custom Word (borderless soft light track)
         const tabW = Math.min(272, availW);
-        const tabH = 34;
+        const tabH = 36;
         const tabX = centerX - tabW * 0.5;
         const tabY = top + 28;
-        drawRoundedRectPath(ctx, tabX, tabY, tabW, tabH, 17);
-        ctx.fillStyle = 'rgba(252, 248, 238, 0.06)';
+        studioRoundRect(ctx, tabX, tabY, tabW, tabH, 18);
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.06)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(252, 248, 238, 0.14)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
 
-        const halfW = tabW * 0.5 - 3;
-        this.tabQuickRect = { x: tabX + 3, y: tabY + 3, w: halfW, h: tabH - 6 };
-        this.tabCustomRect = { x: tabX + tabW * 0.5, y: tabY + 3, w: halfW, h: tabH - 6 };
+        const inset = 3;
+        const halfW = (tabW - inset * 2) * 0.5;
+        this.tabQuickRect = { x: tabX + inset, y: tabY + inset, w: halfW, h: tabH - inset * 2 };
+        this.tabCustomRect = { x: tabX + inset + halfW, y: tabY + inset, w: halfW, h: tabH - inset * 2 };
 
         const activeTab = this.pickMode === 'quick' ? this.tabQuickRect : this.tabCustomRect;
-        drawRoundedRectPath(ctx, activeTab.x, activeTab.y, activeTab.w, activeTab.h, 14);
-        ctx.fillStyle = 'rgba(137, 184, 255, 0.28)';
+        // Whisper-light contact shadow beneath active white pill
+        studioRoundRect(ctx, activeTab.x, activeTab.y + 1.5, activeTab.w, activeTab.h, 15);
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.075)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(137, 184, 255, 0.6)';
-        ctx.stroke();
+        studioRoundRect(ctx, activeTab.x, activeTab.y, activeTab.w, activeTab.h, 15);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
 
-        ctx.font = '600 12px system-ui, -apple-system, sans-serif';
-        ctx.fillStyle = this.pickMode === 'quick' ? '#fcf8ee' : 'rgba(252, 248, 238, 0.62)';
+        ctx.font = `${this.pickMode === 'quick' ? 600 : 500} 12px system-ui, -apple-system, sans-serif`;
+        ctx.fillStyle = this.pickMode === 'quick' ? TACTILE_PALETTE.inkPrimary : TACTILE_PALETTE.inkSecondary;
         ctx.fillText('Quick Pick', this.tabQuickRect.x + this.tabQuickRect.w * 0.5, tabY + tabH * 0.5 + 0.5);
-        ctx.fillStyle = this.pickMode === 'custom' ? '#fcf8ee' : 'rgba(252, 248, 238, 0.62)';
+        ctx.font = `${this.pickMode === 'custom' ? 600 : 500} 12px system-ui, -apple-system, sans-serif`;
+        ctx.fillStyle = this.pickMode === 'custom' ? TACTILE_PALETTE.inkPrimary : TACTILE_PALETTE.inkSecondary;
         ctx.fillText('Custom Word', this.tabCustomRect.x + this.tabCustomRect.w * 0.5, tabY + tabH * 0.5 + 0.5);
 
         const bodyTop = tabY + tabH + 14;
@@ -1394,31 +1351,34 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
                 this.choiceRects.push({ rect, entry });
 
                 const hovered = this.hoverChoiceIdx === i;
-                drawRoundedRectPath(ctx, rx, ry, cardW, cardH, 14);
-                ctx.fillStyle = hovered ? 'rgba(137, 184, 255, 0.18)' : 'rgba(252, 248, 238, 0.06)';
-                ctx.fill();
-                ctx.strokeStyle = hovered ? 'rgba(233, 201, 131, 0.8)' : 'rgba(252, 248, 238, 0.18)';
-                ctx.lineWidth = hovered ? 1.5 : 1;
-                ctx.stroke();
+                const liftY = hovered ? ry - 1.5 : ry;
+                drawTactileTray(ctx, rx, liftY, cardW, cardH, 14, {
+                    fill: '#FFFFFF',
+                    lipColor: hovered ? '#D6CFC1' : '#E4DFD4',
+                    borderColor: 'rgba(42, 54, 62, 0.05)',
+                    lipDepth: 2,
+                    shadowOffsetY: hovered ? 6 : 4,
+                });
 
                 ctx.textAlign = 'center';
                 ctx.font = `700 ${vertical ? 17 : 18}px system-ui, -apple-system, sans-serif`;
-                ctx.fillStyle = '#fcf8ee';
-                ctx.fillText(entry.word, rx + cardW * 0.5, ry + cardH * (vertical ? 0.38 : 0.42));
+                ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
+                ctx.fillText(entry.word, rx + cardW * 0.5, liftY + cardH * (vertical ? 0.39 : 0.43));
 
                 ctx.font = '500 11.5px system-ui, -apple-system, sans-serif';
-                ctx.fillStyle = '#e9c983';
-                ctx.fillText(`Hint: ${entry.hint} · ${entry.word.length} letters`, rx + cardW * 0.5, ry + cardH * (vertical ? 0.72 : 0.7));
+                ctx.fillStyle = TACTILE_PALETTE.inkSecondary;
+                ctx.fillText(`${entry.hint} · ${entry.word.length} letters`, rx + cardW * 0.5, liftY + cardH * (vertical ? 0.72 : 0.71));
             }
 
             ctx.font = '500 11.5px system-ui, -apple-system, sans-serif';
-            ctx.fillStyle = 'rgba(252, 248, 238, 0.52)';
-            ctx.fillText('Tap a card to send it to your rival', centerX, startY + totalH + 20);
+            ctx.fillStyle = TACTILE_PALETTE.inkMuted;
+            ctx.fillText('Tap a card to send it to your rival', centerX, startY + totalH + 22);
         } else {
-            // Custom word input preview
+            // Custom word input preview — crisp matte white tiles
             const slotCount = Math.max(MIN_WORD_LEN, Math.min(MAX_WORD_LEN, this.customWord.length + (this.customWord.length < MAX_WORD_LEN ? 1 : 0)));
             const slotGap = 5;
             const slotSize = Math.min(34, (availW - slotGap * (slotCount - 1)) / Math.max(6, slotCount));
+            const slotH = slotSize + 4;
             const rowW = slotCount * slotSize + (slotCount - 1) * slotGap;
             const slotX = centerX - rowW * 0.5;
             const slotY = bodyTop + 4;
@@ -1427,30 +1387,43 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
                 const x = slotX + i * (slotSize + slotGap);
                 const ch = this.customWord[i] ?? '';
                 const isCursor = i === this.customWord.length;
-                drawRoundedRectPath(ctx, x, slotY, slotSize, slotSize + 4, 8);
-                ctx.fillStyle = ch ? 'rgba(124, 247, 228, 0.14)' : 'rgba(252, 248, 238, 0.05)';
+
+                // Subtle contact shadow
+                studioRoundRect(ctx, x, slotY + 2, slotSize, slotH, 8);
+                ctx.fillStyle = 'rgba(42, 54, 62, 0.05)';
                 ctx.fill();
-                ctx.strokeStyle = isCursor
-                    ? 'rgba(233, 201, 131, 0.85)'
-                    : ch
-                      ? 'rgba(124, 247, 228, 0.55)'
-                      : 'rgba(252, 248, 238, 0.18)';
-                ctx.lineWidth = isCursor ? 1.5 : 1;
-                ctx.stroke();
+
+                // 2px bottom lip
+                studioRoundRect(ctx, x, slotY + 2, slotSize, slotH - 1, 8);
+                ctx.fillStyle = '#E2DCD0';
+                ctx.fill();
+
+                // Crisp matte white face
+                studioRoundRect(ctx, x, slotY, slotSize, slotH - 1, 8);
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fill();
 
                 if (ch) {
                     ctx.font = `700 ${Math.round(slotSize * 0.54)}px system-ui, -apple-system, sans-serif`;
-                    ctx.fillStyle = '#fcf8ee';
-                    ctx.fillText(ch, x + slotSize * 0.5, slotY + (slotSize + 4) * 0.5 + 1);
+                    ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
+                    ctx.fillText(ch, x + slotSize * 0.5, slotY + (slotH - 1) * 0.5 + 1);
+                } else {
+                    ctx.fillStyle = isCursor ? '#4DB5A6' : '#C8C0B2';
+                    ctx.fillRect(
+                        x + slotSize * 0.24,
+                        slotY + slotH - 8,
+                        slotSize * 0.52,
+                        isCursor ? 2.5 : 2,
+                    );
                 }
             }
 
-            // Hint category chips
-            const chipY = slotY + slotSize + 14;
+            // Hint category chips — clean borderless tactile selectors
+            const chipY = slotY + slotSize + 16;
             const chipGap = 6;
             const cols = isNarrow ? 3 : 6;
             const chipW = Math.min(82, (availW - chipGap * (cols - 1)) / cols);
-            const chipH = 24;
+            const chipH = 26;
             const rows = Math.ceil(CUSTOM_HINT_CHIPS.length / cols);
             for (let i = 0; i < CUSTOM_HINT_CHIPS.length; i++) {
                 const hint = CUSTOM_HINT_CHIPS[i];
@@ -1463,15 +1436,21 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
                 this.hintChipRects.push({ rect: { x, y, w: chipW, h: chipH }, hint });
 
                 const selected = this.customHint === hint;
-                drawRoundedRectPath(ctx, x, y, chipW, chipH, 12);
-                ctx.fillStyle = selected ? 'rgba(233, 201, 131, 0.24)' : 'rgba(252, 248, 238, 0.05)';
-                ctx.fill();
-                ctx.strokeStyle = selected ? 'rgba(233, 201, 131, 0.8)' : 'rgba(252, 248, 238, 0.14)';
-                ctx.lineWidth = 1;
-                ctx.stroke();
+                if (selected) {
+                    studioRoundRect(ctx, x, y + 1.5, chipW, chipH, 13);
+                    ctx.fillStyle = '#3C998B';
+                    ctx.fill();
+                    studioRoundRect(ctx, x, y, chipW, chipH, 13);
+                    ctx.fillStyle = '#4DB5A6';
+                    ctx.fill();
+                } else {
+                    studioRoundRect(ctx, x, y, chipW, chipH, 13);
+                    ctx.fillStyle = 'rgba(42, 54, 62, 0.055)';
+                    ctx.fill();
+                }
 
-                ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
-                ctx.fillStyle = selected ? '#fff3cf' : 'rgba(252, 248, 238, 0.65)';
+                ctx.font = `${selected ? 600 : 500} 10.5px system-ui, -apple-system, sans-serif`;
+                ctx.fillStyle = selected ? '#FFFFFF' : TACTILE_PALETTE.inkSecondary;
                 ctx.fillText(hint, x + chipW * 0.5, y + chipH * 0.5 + 0.5);
             }
 
@@ -1508,23 +1487,40 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
         const wordAreaY = isNarrow ? towerY + towerH + 14 : top + 12;
         const wordAreaH = isNarrow ? Math.max(70, stageH - towerH - 16) : stageH - 20;
 
-        // Hint badge
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const hintLabel = `HINT · ${this.secretHint.toUpperCase()}`;
-        ctx.font = '600 11px system-ui, -apple-system, sans-serif';
-        const hintW = Math.min(wordAreaW, ctx.measureText(hintLabel).width + 24);
-        const hintY = wordAreaY + (isNarrow ? 6 : Math.max(8, wordAreaH * 0.14));
-        drawRoundedRectPath(ctx, wordCenterX - hintW * 0.5, hintY, hintW, 24, 12);
-        ctx.fillStyle = 'rgba(233, 201, 131, 0.14)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(233, 201, 131, 0.42)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.fillStyle = '#e9c983';
-        ctx.fillText(hintLabel, wordCenterX, hintY + 12.5);
+        // Hint label — clean borderless uppercase tracked typography (zero capsule/border)
+        const hintY = wordAreaY + (isNarrow ? 14 : Math.max(18, wordAreaH * 0.16));
+        const prefixText = 'HINT';
+        const sepText = '·';
+        const valueText = this.secretHint.toUpperCase();
 
-        // Word tiles
+        ctx.textBaseline = 'middle';
+        ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
+        const prefixW = measureTrackedText(ctx, prefixText, 1.8);
+        ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+        const sepW = ctx.measureText(sepText).width;
+        ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+        const valueW = measureTrackedText(ctx, valueText, 1.4);
+        const spaceGap = 8;
+        const totalHintW = prefixW + spaceGap + sepW + spaceGap + valueW;
+        let hintX = wordCenterX - totalHintW * 0.5;
+
+        ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = TACTILE_PALETTE.inkSecondary;
+        drawTrackedText(ctx, prefixText, hintX, hintY, 1.8);
+        hintX += prefixW + spaceGap;
+
+        ctx.textAlign = 'left';
+        ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = '#B8B2A6';
+        ctx.fillText(sepText, hintX, hintY);
+        hintX += sepW + spaceGap;
+
+        ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
+        drawTrackedText(ctx, valueText, hintX, hintY, 1.4);
+        ctx.textAlign = 'center';
+
+        // Word tiles — clean white matte letter slot tiles with 2px lip
         const len = Math.max(1, this.secretWord.length);
         const tileGap = len >= 9 ? 4 : 6;
         const maxTileW = (wordAreaW - tileGap * (len - 1)) / len;
@@ -1532,7 +1528,7 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
         const tileH = Math.min(isNarrow ? 42 : 52, Math.max(28, tileW * 1.24));
         const totalWordW = len * tileW + (len - 1) * tileGap;
         const startX = wordCenterX - totalWordW * 0.5;
-        const tilesY = hintY + 36 + (isNarrow ? 0 : Math.max(0, (wordAreaH - 110) * 0.3));
+        const tilesY = hintY + 24 + (isNarrow ? 0 : Math.max(0, (wordAreaH - 110) * 0.3));
 
         for (let i = 0; i < len; i++) {
             const ch = this.secretWord[i];
@@ -1545,42 +1541,65 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
             ctx.save();
             ctx.translate(tx + tileW * 0.5, tilesY + tileH * 0.5);
             ctx.scale(popScale, popScale);
-            drawRoundedRectPath(ctx, -tileW * 0.5, -tileH * 0.5, tileW, tileH, 8);
+
+            let faceColor = '#FFFFFF';
+            let lipColor = '#E2DCD0';
+            let letterColor: string = TACTILE_PALETTE.inkPrimary;
 
             if (this.roundPhase === 'reveal' && !guessed) {
-                ctx.fillStyle = this.roundSolved ? 'rgba(124, 247, 228, 0.15)' : 'rgba(245, 169, 184, 0.22)';
-                ctx.strokeStyle = this.roundSolved ? 'rgba(124, 247, 228, 0.55)' : 'rgba(245, 169, 184, 0.72)';
-            } else if (guessed) {
-                ctx.fillStyle = 'rgba(124, 247, 228, 0.18)';
-                ctx.strokeStyle = 'rgba(124, 247, 228, 0.72)';
-            } else {
-                ctx.fillStyle = 'rgba(252, 248, 238, 0.06)';
-                ctx.strokeStyle = 'rgba(252, 248, 238, 0.22)';
+                if (this.roundSolved) {
+                    faceColor = '#F1FAF8';
+                    lipColor = '#C4E4DF';
+                    letterColor = '#2F8F81';
+                } else {
+                    faceColor = '#FFF3F1';
+                    lipColor = '#E8C5C0';
+                    letterColor = '#C45547';
+                }
+            } else if (!guessed && showLetter) {
+                // Keeper peeking at unguessed letter
+                letterColor = TACTILE_PALETTE.inkMuted;
             }
+
+            // Whisper-light contact shadow
+            studioRoundRect(ctx, -tileW * 0.5, -tileH * 0.5 + 3.5, tileW, tileH, 9);
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.055)';
             ctx.fill();
-            ctx.lineWidth = guessed ? 1.5 : 1;
+
+            // 2px bottom tactile lip
+            studioRoundRect(ctx, -tileW * 0.5, -tileH * 0.5 + 2, tileW, tileH, 9);
+            ctx.fillStyle = lipColor;
+            ctx.fill();
+
+            // Crisp matte tile face
+            studioRoundRect(ctx, -tileW * 0.5, -tileH * 0.5, tileW, tileH, 9);
+            ctx.fillStyle = faceColor;
+            ctx.fill();
+
+            // Subtle hairline edge
+            ctx.strokeStyle = 'rgba(42, 54, 62, 0.045)';
+            ctx.lineWidth = 1;
+            studioRoundRect(ctx, -tileW * 0.5 + 0.5, -tileH * 0.5 + 0.5, tileW - 1, tileH - 1, 9);
             ctx.stroke();
 
             if (showLetter) {
                 ctx.font = `700 ${Math.max(13, Math.round(tileW * 0.54))}px system-ui, -apple-system, sans-serif`;
-                ctx.fillStyle = guessed
-                    ? '#fcf8ee'
-                    : this.roundPhase === 'reveal' && !this.roundSolved
-                      ? '#ffd4dc'
-                      : 'rgba(252, 248, 238, 0.48)';
+                ctx.fillStyle = letterColor;
                 ctx.fillText(ch, 0, 1);
             } else {
-                ctx.fillStyle = 'rgba(233, 201, 131, 0.45)';
-                ctx.fillRect(-tileW * 0.24, tileH * 0.26, tileW * 0.48, 2);
+                // Subtle #C8C0B2 rounded underline when blank
+                ctx.fillStyle = '#C8C0B2';
+                studioRoundRect(ctx, -tileW * 0.25, tileH * 0.25, tileW * 0.5, 2, 1);
+                ctx.fill();
             }
             ctx.restore();
         }
 
         // Sub-caption under word
-        const subY = tilesY + tileH + 18;
+        const subY = tilesY + tileH + 20;
         ctx.font = '500 12px system-ui, -apple-system, sans-serif';
         if (this.roundPhase === 'guess') {
-            ctx.fillStyle = 'rgba(252, 248, 238, 0.62)';
+            ctx.fillStyle = TACTILE_PALETTE.inkSecondary;
             ctx.fillText(
                 isKeeper
                     ? `Watching ${this.peerName ?? 'rival'} guess…`
@@ -1599,15 +1618,16 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
             const cardH = 54;
             const cx = w * 0.5 - cardW * 0.5;
             const cy = bottomTop + (kbReserve - cardH) * 0.4;
-            drawRoundedRectPath(ctx, cx, cy, cardW, cardH, 14);
-            ctx.fillStyle = this.roundSolved ? 'rgba(124, 247, 228, 0.14)' : 'rgba(245, 169, 184, 0.14)';
-            ctx.fill();
-            ctx.strokeStyle = this.roundSolved ? 'rgba(124, 247, 228, 0.55)' : 'rgba(245, 169, 184, 0.55)';
-            ctx.lineWidth = 1;
-            ctx.stroke();
+            drawTactileTray(ctx, cx, cy, cardW, cardH, 14, {
+                fill: '#FFFFFF',
+                lipColor: this.roundSolved ? '#C4E4DF' : '#E8C5C0',
+                borderColor: 'rgba(42, 54, 62, 0.05)',
+                lipDepth: 2,
+                shadowOffsetY: 4,
+            });
 
             ctx.font = '700 14.5px system-ui, -apple-system, sans-serif';
-            ctx.fillStyle = '#fcf8ee';
+            ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
             ctx.fillText(
                 this.roundSolved ? 'Solved before high tide!' : 'Washed away by the tide',
                 w * 0.5,
@@ -1616,8 +1636,8 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
 
             const winnerLabel =
                 this.roundPointsTo === this.selfPlayer ? 'You' : this.peerName ?? 'Rival';
-            ctx.font = '500 11.5px system-ui, -apple-system, sans-serif';
-            ctx.fillStyle = '#e9c983';
+            ctx.font = '600 11.5px system-ui, -apple-system, sans-serif';
+            ctx.fillStyle = this.roundSolved ? '#369688' : '#C45547';
             ctx.fillText(
                 `${winnerLabel} +${this.roundPointsAwarded} pts · Next round in ${Math.max(1, Math.ceil(this.revealTimer))}s`,
                 w * 0.5,
@@ -1640,97 +1660,209 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
         mistakes: number,
     ): void {
         ctx.save();
-        drawRoundedRectPath(ctx, x, y, w, h, 16);
-        ctx.fillStyle = 'rgba(7, 17, 29, 0.58)';
+
+        // Ambient card housing shadow + 2px lip (zero shadowBlur)
+        studioRoundRect(ctx, x, y + 6, w, h + 2, 18);
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.06)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(137, 184, 255, 0.22)';
+        studioRoundRect(ctx, x, y + 2, w, h, 18);
+        ctx.fillStyle = '#E0DAD0';
+        ctx.fill();
+
+        // Airy sunlit backdrop inside the tower window
+        studioRoundRect(ctx, x, y, w, h, 18);
+        const skyGrad = ctx.createLinearGradient(0, y, 0, y + h);
+        skyGrad.addColorStop(0, '#FBF9F4');
+        skyGrad.addColorStop(1, '#EFEBE1');
+        ctx.fillStyle = skyGrad;
+        ctx.fill();
+
+        // Hairline frame edge
+        ctx.strokeStyle = 'rgba(42, 54, 62, 0.06)';
         ctx.lineWidth = 1;
+        studioRoundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 18);
         ctx.stroke();
+
+        // Clip interior scenery
+        studioRoundRect(ctx, x, y, w, h, 18);
         ctx.clip();
 
-        // Sand shoal at bottom
-        ctx.fillStyle = 'rgba(201, 173, 128, 0.28)';
+        // Soft sunlit distant horizon hills
+        ctx.fillStyle = '#E9E3D7';
         ctx.beginPath();
-        ctx.ellipse(x + w * 0.5, y + h * 0.98, w * 0.62, h * 0.14, 0, Math.PI, Math.PI * 2);
+        ctx.ellipse(x + w * 0.25, y + h * 0.94, w * 0.65, h * 0.22, 0, Math.PI, Math.PI * 2);
         ctx.fill();
 
-        // Driftwood tower post & crossbeams
-        const postX = x + w * 0.5;
-        const postTop = y + h * 0.14;
-        const postBot = y + h * 0.93;
-        ctx.strokeStyle = 'rgba(164, 130, 96, 0.85)';
-        ctx.lineWidth = Math.max(4, w * 0.045);
-        ctx.lineCap = 'round';
+        // Warm sand shoal base
+        ctx.fillStyle = '#DFD5C2';
         ctx.beginPath();
-        ctx.moveTo(postX, postBot);
-        ctx.lineTo(postX, postTop);
-        ctx.stroke();
+        ctx.ellipse(x + w * 0.5, y + h * 0.99, w * 0.62, h * 0.13, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
 
-        // 6 lanterns stacked vertically (bottom dims first as tide rises!)
-        const lanternSpan = postBot - postTop - h * 0.08;
+        // Clean architectural birch / ivory lantern tower
+        const cx = x + w * 0.5;
+        const towerTop = y + h * 0.15;
+        const towerBot = y + h * 0.93;
+        const topHalfW = Math.max(8, w * 0.095);
+        const botHalfW = Math.max(13, w * 0.155);
+
+        // Soft tower contact shadow on shoal
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.07)';
+        ctx.beginPath();
+        ctx.ellipse(cx + 3, towerBot + 1, botHalfW * 1.28, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tower left sunlit ivory facet
+        ctx.fillStyle = '#F7F3EA';
+        ctx.beginPath();
+        ctx.moveTo(cx - topHalfW, towerTop);
+        ctx.lineTo(cx, towerTop);
+        ctx.lineTo(cx, towerBot);
+        ctx.lineTo(cx - botHalfW, towerBot);
+        ctx.closePath();
+        ctx.fill();
+
+        // Tower right warm-stone shadow facet (Monument Valley two-tone)
+        ctx.fillStyle = '#E8E1D3';
+        ctx.beginPath();
+        ctx.moveTo(cx, towerTop);
+        ctx.lineTo(cx + topHalfW, towerTop);
+        ctx.lineTo(cx + botHalfW, towerBot);
+        ctx.lineTo(cx, towerBot);
+        ctx.closePath();
+        ctx.fill();
+
+        // Subtle architectural plinth trim
+        ctx.fillStyle = '#D5C9B3';
+        studioRoundRect(ctx, cx - botHalfW - 3, towerBot - 6, (botHalfW + 3) * 2, 7, 3);
+        ctx.fill();
+
+        // Recessed arched doorway at base
+        const doorW = Math.max(6, botHalfW * 0.52);
+        const doorH = Math.max(10, h * 0.085);
+        ctx.fillStyle = '#CFC6B6';
+        ctx.beginPath();
+        ctx.arc(cx, towerBot - 6 - doorH + doorW * 0.5, doorW * 0.5, Math.PI, 0);
+        ctx.lineTo(cx + doorW * 0.5, towerBot - 6);
+        ctx.lineTo(cx - doorW * 0.5, towerBot - 6);
+        ctx.closePath();
+        ctx.fill();
+
+        // Birch roof gallery cornice & pitched cap
+        const capW = topHalfW * 2 + 12;
+        ctx.fillStyle = '#D5C7AE';
+        studioRoundRect(ctx, cx - capW * 0.5, towerTop - 4, capW, 6, 3);
+        ctx.fill();
+
+        // Minimalist pitched roof cap
+        ctx.fillStyle = '#C9B99F';
+        ctx.beginPath();
+        ctx.moveTo(cx, towerTop - 16);
+        ctx.lineTo(cx + topHalfW + 4, towerTop - 4);
+        ctx.lineTo(cx - topHalfW - 4, towerTop - 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#DBCDAE';
+        ctx.beginPath();
+        ctx.moveTo(cx, towerTop - 16);
+        ctx.lineTo(cx, towerTop - 4);
+        ctx.lineTo(cx - topHalfW - 4, towerTop - 4);
+        ctx.closePath();
+        ctx.fill();
+
+        // Tiny finial sphere
+        ctx.fillStyle = '#C9B99F';
+        ctx.beginPath();
+        ctx.arc(cx, towerTop - 18, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 6 tactile lantern pips (bottom dims first as tide rises, zero neon glow)
+        const lanternSpan = towerBot - towerTop - h * 0.14;
+        const pipR = Math.max(4.5, Math.min(7.2, w * 0.05));
         for (let i = 0; i < MAX_MISTAKES; i++) {
             const frac = (i + 0.5) / MAX_MISTAKES;
-            const ly = postBot - h * 0.05 - frac * lanternSpan;
+            const ly = towerBot - h * 0.11 - frac * lanternSpan;
             const side = i % 2 === 0 ? -1 : 1;
-            const lx = postX + side * (w * 0.17);
+            const anchorT = (ly - towerTop) / (towerBot - towerTop);
+            const shaftHalf = topHalfW + (botHalfW - topHalfW) * anchorT;
+            const lx = cx + side * (shaftHalf + w * 0.115);
             const lit = i >= mistakes;
 
-            // Small arm
-            ctx.strokeStyle = 'rgba(164, 130, 96, 0.72)';
+            // Clean horizontal birch bracket arm
+            ctx.strokeStyle = '#CFC1A8';
             ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
             ctx.beginPath();
-            ctx.moveTo(postX, ly - 3);
-            ctx.lineTo(lx, ly - 3);
+            ctx.moveTo(cx + side * (shaftHalf - 1), ly - 2);
+            ctx.lineTo(lx, ly - 2);
             ctx.stroke();
 
-            // Lantern glow
-            const lr = Math.max(4.5, Math.min(7.5, w * 0.052));
-            if (lit) {
-                const pulse = 0.88 + 0.12 * Math.sin(this.elapsedSec * 2.4 + i);
-                const g = ctx.createRadialGradient(lx, ly + 3, 1, lx, ly + 3, lr * 2.9);
-                g.addColorStop(0, `rgba(233, 201, 131, ${0.42 * pulse})`);
-                g.addColorStop(1, 'rgba(233, 201, 131, 0)');
-                ctx.fillStyle = g;
-                ctx.beginPath();
-                ctx.arc(lx, ly + 3, lr * 2.9, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.fillStyle = '#f5c84c';
-            } else {
-                ctx.fillStyle = 'rgba(137, 184, 255, 0.18)';
-            }
-
+            // Slender hanger cord
+            ctx.lineWidth = 1.5;
             ctx.beginPath();
-            ctx.arc(lx, ly + 3, lr, 0, Math.PI * 2);
+            ctx.moveTo(lx, ly - 2);
+            ctx.lineTo(lx, ly + 2);
+            ctx.stroke();
+
+            // Subtle tactile bottom contact lip beneath pip
+            ctx.fillStyle = lit ? '#D7A32F' : '#C8C1B2';
+            ctx.beginPath();
+            ctx.arc(lx, ly + 4.5, pipR, 0, Math.PI * 2);
             ctx.fill();
+
+            // Main lantern pip sphere (warm gold when lit, cool stone when dimmed)
+            ctx.fillStyle = lit ? '#F4C14E' : '#DCD6C8';
+            ctx.beginPath();
+            ctx.arc(lx, ly + 3, pipR, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Subtle studio specular dot on lit pips
+            if (lit) {
+                ctx.fillStyle = 'rgba(255, 252, 236, 0.72)';
+                ctx.beginPath();
+                ctx.arc(lx - pipR * 0.3, ly + 3 - pipR * 0.32, Math.max(1.2, pipR * 0.28), 0, Math.PI * 2);
+                ctx.fill();
+            }
         }
 
-        // Rising animated tide wave
-        const clampedTide = Math.max(0.06, Math.min(0.96, tideLevel * 0.86 + 0.08));
+        // Rising animated pastel aqua tide waves (#CBECE9 back / #9AD6D2 front)
+        const clampedTide = Math.max(0.06, Math.min(0.95, tideLevel * 0.85 + 0.08));
         const waterY = y + h * (1 - clampedTide);
-        const amp = 3.5 + this.waveRipple * 5.5;
+        const amp = 3 + this.waveRipple * 5;
 
-        const wGrad = ctx.createLinearGradient(0, waterY - 6, 0, y + h);
-        wGrad.addColorStop(0, 'rgba(124, 247, 228, 0.42)');
-        wGrad.addColorStop(0.28, 'rgba(56, 138, 178, 0.62)');
-        wGrad.addColorStop(1, 'rgba(14, 48, 76, 0.85)');
-        ctx.fillStyle = wGrad;
-
+        // Back wave layer (lighter #CBECE9)
+        ctx.fillStyle = '#CBECE9';
         ctx.beginPath();
         ctx.moveTo(x, y + h);
-        for (let px = 0; px <= w + 6; px += 8) {
-            const wy = waterY + Math.sin(px * 0.075 + this.elapsedSec * 2.8) * amp;
+        for (let px = 0; px <= w + 6; px += 6) {
+            const wy = waterY - 3.5 + Math.sin(px * 0.065 + this.elapsedSec * 2.1 + 1.4) * (amp * 0.9);
             ctx.lineTo(x + px, wy);
         }
         ctx.lineTo(x + w, y + h);
         ctx.closePath();
         ctx.fill();
 
-        // Crest foam line
-        ctx.strokeStyle = 'rgba(220, 250, 248, 0.65)';
-        ctx.lineWidth = 1.6;
+        // Front wave layer (#9AD6D2 gently deepened at base)
+        const wGrad = ctx.createLinearGradient(0, waterY - 4, 0, y + h);
+        wGrad.addColorStop(0, '#9AD6D2');
+        wGrad.addColorStop(1, '#7FC2BE');
+        ctx.fillStyle = wGrad;
         ctx.beginPath();
-        for (let px = 0; px <= w + 6; px += 8) {
-            const wy = waterY + Math.sin(px * 0.075 + this.elapsedSec * 2.8) * amp;
+        ctx.moveTo(x, y + h);
+        for (let px = 0; px <= w + 6; px += 6) {
+            const wy = waterY + Math.sin(px * 0.075 + this.elapsedSec * 2.7) * amp;
+            ctx.lineTo(x + px, wy);
+        }
+        ctx.lineTo(x + w, y + h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Delicate white sunlit crest line
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let px = 0; px <= w + 6; px += 6) {
+            const wy = waterY + Math.sin(px * 0.075 + this.elapsedSec * 2.7) * amp;
             if (px === 0) ctx.moveTo(x + px, wy);
             else ctx.lineTo(x + px, wy);
         }
@@ -1758,21 +1890,30 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
         const boxW = Math.min(w, 420);
         const bx = x + (w - boxW) * 0.5;
         const by = y + (h - 68) * 0.5;
-        drawRoundedRectPath(ctx, bx, by, boxW, 68, 12);
-        ctx.fillStyle = 'rgba(252, 248, 238, 0.05)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(252, 248, 238, 0.14)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        drawTactileTray(ctx, bx, by, boxW, 68, 12, {
+            fill: '#FFFFFF',
+            lipColor: '#E4DFD4',
+            borderColor: 'rgba(42, 54, 62, 0.05)',
+            lipDepth: 2,
+            shadowOffsetY: 3,
+        });
 
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.font = '600 11.5px system-ui, -apple-system, sans-serif';
-        ctx.fillStyle = '#7cf7e4';
-        ctx.fillText(`Hits:  ${hits.length ? hits.join('  ') : '—'}`, bx + 16, by + 23);
 
-        ctx.fillStyle = '#f5a9b8';
-        ctx.fillText(`Misses:  ${misses.length ? misses.join('  ') : '—'}`, bx + 16, by + 46);
+        ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = TACTILE_PALETTE.inkSecondary;
+        drawTrackedText(ctx, 'HITS', bx + 16, by + 23, 1.2);
+        ctx.font = '700 12.5px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = hits.length ? '#369688' : TACTILE_PALETTE.inkMuted;
+        ctx.fillText(hits.length ? hits.join('  ') : '—', bx + 84, by + 23);
+
+        ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = TACTILE_PALETTE.inkSecondary;
+        drawTrackedText(ctx, 'MISSES', bx + 16, by + 46, 1.2);
+        ctx.font = '700 12.5px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = misses.length ? '#C45547' : TACTILE_PALETTE.inkMuted;
+        ctx.fillText(misses.length ? misses.join('  ') : '—', bx + 84, by + 46);
     }
 
     private drawKeyboard(
@@ -1811,28 +1952,41 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
                 const isMiss = guessed && !isHit;
                 const hovered = this.hoverKey === ch;
 
-                drawRoundedRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 7);
-                if (isHit) {
-                    ctx.fillStyle = hexWithAlpha(this.selfPlayer === 1 ? this.p1Color : this.p2Color, 0.28);
-                    ctx.strokeStyle = 'rgba(124, 247, 228, 0.72)';
-                } else if (isMiss) {
-                    ctx.fillStyle = 'rgba(252, 248, 238, 0.03)';
-                    ctx.strokeStyle = 'rgba(252, 248, 238, 0.08)';
-                } else {
-                    ctx.fillStyle = hovered ? 'rgba(233, 201, 131, 0.24)' : 'rgba(252, 248, 238, 0.09)';
-                    ctx.strokeStyle = hovered ? 'rgba(233, 201, 131, 0.78)' : 'rgba(252, 248, 238, 0.2)';
-                }
-                ctx.fill();
-                ctx.lineWidth = 1;
-                ctx.stroke();
+                const pressY = isMiss ? rect.y + 1 : hovered ? rect.y - 1 : rect.y;
 
-                ctx.font = `600 ${baseKeyW < 30 ? 11.5 : 13}px system-ui, -apple-system, sans-serif`;
+                if (isHit) {
+                    // Teal #4DB5A6 correct guess keycap
+                    studioRoundRect(ctx, rect.x, pressY + 2, rect.w, rect.h - 1, 7);
+                    ctx.fillStyle = '#3C998B';
+                    ctx.fill();
+                    studioRoundRect(ctx, rect.x, pressY, rect.w, rect.h - 1, 7);
+                    ctx.fillStyle = '#4DB5A6';
+                    ctx.fill();
+                } else if (isMiss) {
+                    // Muted stone #E4DFD4 wrong guess keycap
+                    studioRoundRect(ctx, rect.x, pressY, rect.w, rect.h - 1, 7);
+                    ctx.fillStyle = '#E4DFD4';
+                    ctx.fill();
+                } else {
+                    // Tactile light matte white keycap (#FFFFFF, #DDD6C8 lip)
+                    studioRoundRect(ctx, rect.x, pressY + 3, rect.w, rect.h - 1, 7);
+                    ctx.fillStyle = 'rgba(42, 54, 62, 0.05)';
+                    ctx.fill();
+                    studioRoundRect(ctx, rect.x, pressY + 2, rect.w, rect.h - 1, 7);
+                    ctx.fillStyle = hovered ? '#D1C9BA' : '#DDD6C8';
+                    ctx.fill();
+                    studioRoundRect(ctx, rect.x, pressY, rect.w, rect.h - 1, 7);
+                    ctx.fillStyle = hovered ? '#FCFBF8' : '#FFFFFF';
+                    ctx.fill();
+                }
+
+                ctx.font = `${isHit ? 700 : 600} ${baseKeyW < 30 ? 11.5 : 13}px system-ui, -apple-system, sans-serif`;
                 ctx.fillStyle = isMiss
-                    ? 'rgba(252, 248, 238, 0.24)'
+                    ? '#8A949A'
                     : isHit
-                      ? '#e9fffb'
-                      : '#fcf8ee';
-                ctx.fillText(ch, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5 + 0.5);
+                      ? '#FFFFFF'
+                      : TACTILE_PALETTE.inkPrimary;
+                ctx.fillText(ch, rect.x + rect.w * 0.5, pressY + (rect.h - 1) * 0.5 + 0.5);
 
                 cursorX += baseKeyW + gap;
             }
@@ -1842,16 +1996,21 @@ export class RuneGuessGame implements MultiplayerCanvasGame {
                 const rect: HitRect = { x: cursorX, y: ky, w: bw, h: keyH };
                 this.keyRects.push({ rect, key: 'BACK' });
                 const hovered = this.hoverKey === 'BACK';
+                const pressY = hovered ? rect.y - 1 : rect.y;
 
-                drawRoundedRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 7);
-                ctx.fillStyle = hovered ? 'rgba(245, 169, 184, 0.28)' : 'rgba(252, 248, 238, 0.1)';
+                studioRoundRect(ctx, rect.x, pressY + 3, rect.w, rect.h - 1, 7);
+                ctx.fillStyle = 'rgba(42, 54, 62, 0.05)';
                 ctx.fill();
-                ctx.strokeStyle = hovered ? 'rgba(245, 169, 184, 0.7)' : 'rgba(252, 248, 238, 0.22)';
-                ctx.stroke();
+                studioRoundRect(ctx, rect.x, pressY + 2, rect.w, rect.h - 1, 7);
+                ctx.fillStyle = hovered ? '#CFC7B7' : '#DDD6C8';
+                ctx.fill();
+                studioRoundRect(ctx, rect.x, pressY, rect.w, rect.h - 1, 7);
+                ctx.fillStyle = hovered ? '#EDE9DF' : '#F3EFE6';
+                ctx.fill();
 
                 ctx.font = '600 13px system-ui, -apple-system, sans-serif';
-                ctx.fillStyle = '#fcf8ee';
-                ctx.fillText('⌫', rect.x + rect.w * 0.5, rect.y + rect.h * 0.5 + 0.5);
+                ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
+                ctx.fillText('⌫', rect.x + rect.w * 0.5, pressY + (rect.h - 1) * 0.5 + 0.5);
             }
         }
     }

@@ -1,34 +1,41 @@
 import type { AudioEngine } from '../environment/AudioEngine';
 import type { SoloCanvasGame, SoloGameCallbacks, SoloGameState } from './soloTypes';
+import {
+    TACTILE_PALETTE,
+    drawMinimalBackdrop,
+    drawTactilePill,
+    drawTactileTray,
+    studioRoundRect,
+} from './studioCraft';
 
 type Direction = 'left' | 'right' | 'up' | 'down';
 
 interface TileStyle {
     readonly bg: string;
     readonly bgDeep: string;
+    readonly lip: string;
     readonly fg: string;
-    readonly glow?: string;
 }
 
 const TILE_STYLES: Readonly<Record<number, TileStyle>> = {
-    2: { bg: '#e8e0cf', bgDeep: '#d6cbb5', fg: '#2b2a26' },
-    4: { bg: '#d7e8e3', bgDeep: '#bdd6ce', fg: '#1e3531' },
-    8: { bg: '#7ce3d2', bgDeep: '#48b8a8', fg: '#0d2e2a' },
-    16: { bg: '#6db2f2', bgDeep: '#4283cc', fg: '#f8fcff' },
-    32: { bg: '#8a92e8', bgDeep: '#5e65bf', fg: '#f7f8ff' },
-    64: { bg: '#e88b7d', bgDeep: '#c76052', fg: '#fff9f5' },
-    128: { bg: '#f2c866', bgDeep: '#d49d35', fg: '#2e2107', glow: 'rgba(242,200,102,0.45)' },
-    256: { bg: '#f5b04c', bgDeep: '#d68222', fg: '#fffdf7', glow: 'rgba(245,176,76,0.55)' },
-    512: { bg: '#f5926e', bgDeep: '#d15a3b', fg: '#fffdf8', glow: 'rgba(245,146,110,0.6)' },
-    1024: { bg: '#89b8ff', bgDeep: '#4f7be0', fg: '#ffffff', glow: 'rgba(137,184,255,0.68)' },
-    2048: { bg: '#fff3c4', bgDeep: '#f5c84c', fg: '#332200', glow: 'rgba(255,220,105,0.82)' },
+    2: { bg: '#FFFFFF', bgDeep: '#F6F3EC', lip: '#DFD8CB', fg: '#2A363E' },
+    4: { bg: '#F4ECDA', bgDeep: '#EAE0C9', lip: '#CFC2A8', fg: '#2A363E' },
+    8: { bg: '#BEE5DA', bgDeep: '#9AD4C5', lip: '#72B2A2', fg: '#1D3E37' },
+    16: { bg: '#8FD4D1', bgDeep: '#62BBB7', lip: '#449693', fg: '#123636' },
+    32: { bg: '#F2A092', bgDeep: '#E27A6A', lip: '#BC5A4C', fg: '#FFFFFF' },
+    64: { bg: '#E6835C', bgDeep: '#D1623B', lip: '#A94626', fg: '#FFFFFF' },
+    128: { bg: '#F7D272', bgDeep: '#EBB944', lip: '#C49424', fg: '#3A2A0A' },
+    256: { bg: '#F5BA4F', bgDeep: '#E49B26', lip: '#BA7A14', fg: '#FFFFFF' },
+    512: { bg: '#72A5E3', bgDeep: '#4B82CA', lip: '#35629E', fg: '#FFFFFF' },
+    1024: { bg: '#7884CC', bgDeep: '#5662AE', lip: '#3C468A', fg: '#FFFFFF' },
+    2048: { bg: '#FFF6D8', bgDeep: '#F5D26E', lip: '#C99B2C', fg: '#3D2A05' },
 };
 
 const DEFAULT_HIGH_STYLE: TileStyle = {
-    bg: '#f2d8ff',
-    bgDeep: '#9d6de8',
-    fg: '#ffffff',
-    glow: 'rgba(210,165,255,0.78)',
+    bg: '#C6B3E6',
+    bgDeep: '#9A7FD0',
+    lip: '#7259A6',
+    fg: '#FFFFFF',
 };
 
 interface TileEntity {
@@ -65,22 +72,80 @@ const GRID = 4;
 const MOVE_ANIM_SEC = 0.13;
 const SWIPE_DEADZONE = 26;
 
-function roundRect(
+function drawTileMotif(
     ctx: CanvasRenderingContext2D,
+    value: number,
     x: number,
     y: number,
-    w: number,
-    h: number,
-    r: number,
+    tileSize: number,
+    color: string,
 ): void {
-    const rad = Math.min(r, w * 0.5, h * 0.5);
-    ctx.beginPath();
-    ctx.moveTo(x + rad, y);
-    ctx.arcTo(x + w, y, x + w, y + h, rad);
-    ctx.arcTo(x + w, y + h, x, y + h, rad);
-    ctx.arcTo(x, y + h, x, y, rad);
-    ctx.arcTo(x, y, x + w, y, rad);
-    ctx.closePath();
+    const r = Math.max(2.2, tileSize * 0.052);
+    const gx = x + Math.max(7, tileSize * 0.16);
+    const gy = y + Math.max(7, tileSize * 0.16);
+
+    ctx.save();
+    ctx.globalAlpha = value >= 128 ? 0.3 : 0.22;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, tileSize * 0.018);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (value <= 4) {
+        // Minimal dot
+        ctx.beginPath();
+        ctx.arc(gx, gy, r * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+    } else if (value <= 16) {
+        // Minimal wave
+        ctx.beginPath();
+        ctx.moveTo(gx - r * 1.1, gy + r * 0.12);
+        ctx.quadraticCurveTo(gx - r * 0.45, gy - r * 0.62, gx, gy);
+        ctx.quadraticCurveTo(gx + r * 0.45, gy + r * 0.62, gx + r * 1.1, gy - r * 0.12);
+        ctx.stroke();
+    } else if (value <= 64) {
+        // Minimal arc
+        ctx.beginPath();
+        ctx.arc(gx, gy + r * 0.45, r * 0.98, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+    } else if (value <= 256) {
+        // Minimal 4-point star
+        const outer = r * 1.1;
+        const inner = r * 0.34;
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+            const ang = (i * Math.PI) / 4 - Math.PI * 0.5;
+            const rad = i % 2 === 0 ? outer : inner;
+            const px = gx + Math.cos(ang) * rad;
+            const py = gy + Math.sin(ang) * rad;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+    } else if (value <= 1024) {
+        // Minimal diamond
+        ctx.beginPath();
+        ctx.moveTo(gx, gy - r * 1.05);
+        ctx.lineTo(gx + r * 0.78, gy);
+        ctx.lineTo(gx, gy + r * 1.05);
+        ctx.lineTo(gx - r * 0.78, gy);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(gx, gy, r * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+    } else {
+        // Minimal crescent
+        ctx.beginPath();
+        ctx.arc(gx, gy, r * 0.94, Math.PI * 0.25, Math.PI * 1.65);
+        ctx.quadraticCurveTo(gx - r * 0.1, gy + r * 0.08, gx + r * 0.66, gy + r * 0.66);
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    ctx.restore();
 }
 
 export class TideSlideGame implements SoloCanvasGame {
@@ -492,6 +557,10 @@ export class TideSlideGame implements SoloCanvasGame {
         const cy = this.boardY + this.gap + row * (this.cellSize + this.gap) + this.cellSize * 0.5;
         const style = TILE_STYLES[value] ?? DEFAULT_HIGH_STYLE;
         const count = value >= 128 ? 14 : 8;
+        const palette =
+            value >= 128
+                ? [TACTILE_PALETTE.accentGold, '#F7D272', style.bg, '#FFFFFF']
+                : [style.bgDeep, TACTILE_PALETTE.accentTeal, '#FFFFFF', TACTILE_PALETTE.accentGold];
         for (let i = 0; i < count; i++) {
             const ang = (Math.PI * 2 * i) / count + Math.random() * 0.35;
             const spd = 45 + Math.random() * (value >= 128 ? 115 : 70);
@@ -501,7 +570,7 @@ export class TideSlideGame implements SoloCanvasGame {
                 vx: Math.cos(ang) * spd,
                 vy: Math.sin(ang) * spd,
                 r: 2 + Math.random() * 2.5,
-                color: i % 2 === 0 ? style.bg : '#fff6d8',
+                color: palette[i % palette.length]!,
                 life: 0,
                 maxLife: 0.36 + Math.random() * 0.22,
             });
@@ -585,47 +654,50 @@ export class TideSlideGame implements SoloCanvasGame {
         const w = this.cssW;
         const h = this.cssH;
 
-        const bg = ctx.createLinearGradient(0, 0, 0, h);
-        bg.addColorStop(0, '#0f2233');
-        bg.addColorStop(0.58, '#173042');
-        bg.addColorStop(1, '#10212e');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
+        // Pure sunlit matte alabaster backdrop
+        drawMinimalBackdrop(ctx, w, h, 'alabaster');
 
-        // Soft drifting moonlight glow
-        const moonGlow = ctx.createRadialGradient(
-            w * 0.5,
-            this.boardY + this.boardSize * 0.35,
-            10,
-            w * 0.5,
-            this.boardY + this.boardSize * 0.45,
-            this.boardSize * 0.95,
-        );
-        moonGlow.addColorStop(0, 'rgba(124,247,228,0.08)');
-        moonGlow.addColorStop(1, 'rgba(124,247,228,0)');
-        ctx.fillStyle = moonGlow;
-        ctx.fillRect(0, 0, w, h);
+        // Sculpted warm stone 4×4 board tray
+        drawTactileTray(ctx, this.boardX, this.boardY, this.boardSize, this.boardSize, 16, {
+            fill: '#E5DFD2',
+            lipColor: '#D2C9B8',
+            lipDepth: 4,
+            shadowOffsetY: 8,
+        });
 
-        // Board frame
-        roundRect(ctx, this.boardX, this.boardY, this.boardSize, this.boardSize, 18);
-        ctx.fillStyle = 'rgba(9, 19, 28, 0.84)';
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = 'rgba(233, 201, 131, 0.24)';
-        ctx.stroke();
-
-        // Empty wet-slate cells
+        // Clean recessed matte tile sockets
+        const socketR = 11;
         for (let r = 0; r < GRID; r++) {
             for (let c = 0; c < GRID; c++) {
                 const x = this.boardX + this.gap + c * (this.cellSize + this.gap);
                 const y = this.boardY + this.gap + r * (this.cellSize + this.gap);
-                roundRect(ctx, x, y, this.cellSize, this.cellSize, 12);
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
+
+                ctx.save();
+                studioRoundRect(ctx, x, y, this.cellSize, this.cellSize, socketR);
+                ctx.fillStyle = '#D8D1C2';
                 ctx.fill();
+                ctx.clip();
+
+                // Subtle inner top edge recess
+                ctx.strokeStyle = 'rgba(42, 54, 62, 0.08)';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(x + socketR * 0.5, y + 0.75);
+                ctx.lineTo(x + this.cellSize - socketR * 0.5, y + 0.75);
+                ctx.stroke();
+
+                // Crisp 1px lower highlight edge
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(x + socketR * 0.5, y + this.cellSize - 0.5);
+                ctx.lineTo(x + this.cellSize - socketR * 0.5, y + this.cellSize - 0.5);
+                ctx.stroke();
+                ctx.restore();
             }
         }
 
-        // Tiles
+        // Smooth tactile ceramic tiles
         for (const t of this.entities) {
             const ease = 1 - Math.pow(1 - t.animT, 3);
             const col = t.fromCol + (t.col - t.fromCol) * ease;
@@ -644,61 +716,146 @@ export class TideSlideGame implements SoloCanvasGame {
             const s = this.cellSize * scale;
             const x = cx - s * 0.5;
             const y = cy - s * 0.5;
+            const rad = Math.max(7, 11 * scale);
+            const lipDepth = Math.max(2, Math.min(3.5, 3 * scale));
+            const faceH = s - lipDepth;
 
             ctx.save();
-            if (style.glow) {
-                ctx.shadowColor = style.glow;
-                ctx.shadowBlur = t.value >= 1024 ? 16 + Math.sin(elapsed * 4) * 4 : 12;
-            }
-            const grad = ctx.createLinearGradient(x, y, x, y + s);
+
+            // Soft clean contact shadow (zero shadowBlur)
+            studioRoundRect(ctx, x, y + 2.5 * scale, s, s, rad);
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.12)';
+            ctx.fill();
+
+            // Solid bottom depth lip peeking underneath
+            studioRoundRect(ctx, x, y, s, s, rad);
+            ctx.fillStyle = style.lip;
+            ctx.fill();
+
+            // Smooth matte face rounded rect
+            const grad = ctx.createLinearGradient(x, y, x, y + faceH);
             grad.addColorStop(0, style.bg);
             grad.addColorStop(1, style.bgDeep);
-            roundRect(ctx, x, y, s, s, Math.max(8, 12 * scale));
+            studioRoundRect(ctx, x, y, s, faceH, rad);
             ctx.fillStyle = grad;
             ctx.fill();
-            ctx.shadowBlur = 0;
 
-            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            // Clipped crisp top-edge highlight & subtle 2048 sunlit sheen
+            ctx.save();
+            studioRoundRect(ctx, x, y, s, faceH, rad);
+            ctx.clip();
+
+            if (t.value >= 2048) {
+                const phase = (elapsed * 0.38) % 2.4;
+                if (phase < 1.1) {
+                    const sweepX = x - s * 0.6 + phase * s * 2.1;
+                    const glint = ctx.createLinearGradient(sweepX - 16, y, sweepX + 16, y + faceH);
+                    glint.addColorStop(0, 'rgba(255, 255, 255, 0)');
+                    glint.addColorStop(0.5, 'rgba(255, 255, 255, 0.35)');
+                    glint.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                    ctx.fillStyle = glint;
+                    ctx.fillRect(x, y, s, faceH);
+                }
+            }
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
             ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x + rad, y + 0.75);
+            ctx.lineTo(x + s - rad, y + 0.75);
             ctx.stroke();
+            ctx.restore();
 
+            // Fine gold rim for 128+ / double rim for 2048
+            if (t.value >= 2048) {
+                studioRoundRect(ctx, x + 0.75, y + 0.75, s - 1.5, faceH - 1.5, Math.max(4, rad - 0.5));
+                ctx.strokeStyle = TACTILE_PALETTE.accentGold;
+                ctx.lineWidth = 1.6;
+                ctx.stroke();
+                if (s > 36) {
+                    studioRoundRect(ctx, x + 3.5, y + 3.5, s - 7, faceH - 7, Math.max(3, rad - 2.6));
+                    ctx.strokeStyle = 'rgba(201, 155, 44, 0.65)';
+                    ctx.lineWidth = 0.9;
+                    ctx.stroke();
+                }
+            } else if (t.value >= 128) {
+                studioRoundRect(ctx, x + 0.75, y + 0.75, s - 1.5, faceH - 1.5, Math.max(4, rad - 0.5));
+                ctx.strokeStyle = TACTILE_PALETTE.accentGold;
+                ctx.lineWidth = 1.3;
+                ctx.stroke();
+            } else {
+                studioRoundRect(ctx, x + 0.5, y + 0.5, s - 1, faceH - 1, Math.max(4, rad - 0.25));
+                ctx.strokeStyle = 'rgba(42, 54, 62, 0.08)';
+                ctx.lineWidth = 0.8;
+                ctx.stroke();
+            }
+
+            // Minimalist geometric corner emblem
+            if (s >= 34) {
+                drawTileMotif(ctx, t.value, x, y, s, style.fg);
+            }
+
+            // Razor-sharp centered bold numerals
             const text = String(t.value);
-            const fontScale = text.length >= 4 ? 0.3 : text.length === 3 ? 0.36 : 0.43;
+            const fontScale = text.length >= 4 ? 0.29 : text.length === 3 ? 0.35 : 0.42;
             ctx.font = `700 ${Math.round(s * fontScale)}px 'Plus Jakarta Sans', system-ui, sans-serif`;
             ctx.fillStyle = style.fg;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(text, cx, cy + 1);
+            ctx.fillText(text, cx, y + faceH * 0.5 + 0.5);
             ctx.restore();
         }
 
-        // Sparks
-        for (const sp of this.sparks) {
+        // Crisp flat geometric confetti circles & diamonds
+        for (let i = 0; i < this.sparks.length; i++) {
+            const sp = this.sparks[i]!;
             const alpha = Math.max(0, 1 - sp.life / sp.maxLife);
-            ctx.globalAlpha = alpha;
+            const sz = sp.r * (0.45 + alpha * 0.65);
+            ctx.save();
+            ctx.globalAlpha = alpha * 0.92;
             ctx.fillStyle = sp.color;
-            ctx.beginPath();
-            ctx.arc(sp.x, sp.y, sp.r * alpha, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.translate(sp.x, sp.y);
+            if (i % 3 === 0) {
+                ctx.rotate(sp.life * 7 + i);
+                ctx.beginPath();
+                ctx.moveTo(0, -sz * 1.15);
+                ctx.lineTo(sz * 0.8, 0);
+                ctx.lineTo(0, sz * 1.15);
+                ctx.lineTo(-sz * 0.8, 0);
+                ctx.closePath();
+                ctx.fill();
+            } else {
+                ctx.beginPath();
+                ctx.arc(0, 0, sz * 0.85, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
         }
-        ctx.globalAlpha = 1;
 
-        // Celebration banner
+        // Clean frosted-white milestone pill with crisp gold rim
         if (this.bannerText && this.bannerTimer > 0) {
             const a = Math.min(1, this.bannerTimer * 1.6);
+            const bw = 184;
+            const bh = 30;
+            const bx = w * 0.5 - bw * 0.5;
+            const by = Math.max(8, this.boardY - 46);
+
             ctx.save();
             ctx.globalAlpha = a;
-            roundRect(ctx, w * 0.5 - 88, this.boardY - 40, 176, 30, 15);
-            ctx.fillStyle = 'rgba(245, 200, 76, 0.24)';
+
+            drawTactilePill(ctx, bx, by, bw, bh, 'rgba(255, 255, 255, 0.94)', TACTILE_PALETTE.accentGold);
+
+            ctx.fillStyle = TACTILE_PALETTE.accentGold;
+            ctx.beginPath();
+            ctx.arc(bx + 13, by + bh * 0.5, 2, 0, Math.PI * 2);
+            ctx.arc(bx + bw - 13, by + bh * 0.5, 2, 0, Math.PI * 2);
             ctx.fill();
-            ctx.strokeStyle = 'rgba(245, 200, 76, 0.65)';
-            ctx.lineWidth = 1.2;
-            ctx.stroke();
-            ctx.font = `600 12.5px 'Plus Jakarta Sans', system-ui, sans-serif`;
-            ctx.fillStyle = '#fff5cf';
+
+            ctx.font = `700 12.5px 'Plus Jakarta Sans', system-ui, sans-serif`;
+            ctx.fillStyle = '#2A363E';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(this.bannerText, w * 0.5, this.boardY - 25);
+            ctx.fillText(this.bannerText, w * 0.5, by + bh * 0.5 + 0.5);
             ctx.restore();
         }
     }

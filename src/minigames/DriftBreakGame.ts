@@ -1,5 +1,11 @@
 import type { AudioEngine } from '../environment/AudioEngine';
 import type { SoloCanvasGame, SoloGameCallbacks, SoloGameState } from './soloTypes';
+import {
+    TACTILE_PALETTE,
+    drawMinimalBackdrop,
+    drawTactileTray,
+    studioRoundRect,
+} from './studioCraft';
 
 type PowerUpKind = 'wide' | 'multi' | 'pierce';
 
@@ -11,7 +17,7 @@ interface Brick {
     hp: number;
     maxHp: number;
     color: string;
-    colorHi: string;
+    lipColor: string;
     powerUp: PowerUpKind | null;
 }
 
@@ -41,6 +47,9 @@ interface Spark {
     color: string;
     life: number;
     maxLife: number;
+    shape: 'circle' | 'diamond';
+    rot: number;
+    vRot: number;
 }
 
 interface Mote {
@@ -49,6 +58,7 @@ interface Mote {
     r: number;
     speed: number;
     phase: number;
+    teal: boolean;
 }
 
 const LOGICAL_W = 480;
@@ -60,32 +70,14 @@ const BALL_R = 7.5;
 const TOP_MARGIN = 58;
 
 const SEA_COLORS = [
-    { main: '#58d9c8', hi: '#a3f7ec' },
-    { main: '#639cf5', hi: '#a8cbff' },
-    { main: '#8a92e8', hi: '#c2c7ff' },
-    { main: '#e8a87c', hi: '#ffd4b5' },
+    { main: '#68C9BC', lip: '#4BA69A' }, // Seafoam
+    { main: '#6DA5E6', lip: '#4E82C2' }, // Sky
+    { main: '#9E8CE0', lip: '#7B69BE' }, // Lavender
+    { main: '#EE9F6E', lip: '#CA7E4E' }, // Apricot
 ] as const;
 
-const CORAL_COLOR = { main: '#e06e62', hi: '#ffa59b' };
-const GOLD_COLOR = { main: '#f2c14e', hi: '#fff0ad' };
-
-function roundRect(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    r: number,
-): void {
-    const rad = Math.min(r, w * 0.5, h * 0.5);
-    ctx.beginPath();
-    ctx.moveTo(x + rad, y);
-    ctx.arcTo(x + w, y, x + w, y + h, rad);
-    ctx.arcTo(x + w, y + h, x, y + h, rad);
-    ctx.arcTo(x, y + h, x, y, rad);
-    ctx.arcTo(x, y, x + w, y, rad);
-    ctx.closePath();
-}
+const CORAL_COLOR = { main: '#EA7668', lip: '#C5574B' };
+const GOLD_COLOR = { main: '#F4C44E', lip: '#CF9F2D' };
 
 export class DriftBreakGame implements SoloCanvasGame {
     private readonly canvas: HTMLCanvasElement;
@@ -164,9 +156,10 @@ export class DriftBreakGame implements SoloCanvasGame {
             this.motes.push({
                 x: Math.random() * LOGICAL_W,
                 y: Math.random() * LOGICAL_H,
-                r: 1.1 + Math.random() * 1.9,
+                r: 1.8 + Math.random() * 2.4,
                 speed: 8 + Math.random() * 14,
                 phase: Math.random() * Math.PI * 2,
+                teal: i % 2 === 1,
             });
         }
 
@@ -362,7 +355,7 @@ export class DriftBreakGame implements SoloCanvasGame {
                     hp: isGold ? 1 : hp,
                     maxHp: isGold ? 1 : hp,
                     color: palette.main,
-                    colorHi: palette.hi,
+                    lipColor: palette.lip,
                     powerUp,
                 });
             }
@@ -394,10 +387,13 @@ export class DriftBreakGame implements SoloCanvasGame {
                 y,
                 vx: Math.cos(ang) * spd,
                 vy: Math.sin(ang) * spd,
-                r: 1.8 + Math.random() * 2.4,
+                r: 2.0 + Math.random() * 2.4,
                 color,
                 life: 0,
                 maxLife: 0.3 + Math.random() * 0.25,
+                shape: i % 2 === 0 ? 'circle' : 'diamond',
+                rot: Math.random() * Math.PI,
+                vRot: (Math.random() - 0.5) * 6,
             });
         }
     }
@@ -466,6 +462,7 @@ export class DriftBreakGame implements SoloCanvasGame {
             s.x += s.vx * dt;
             s.y += s.vy * dt;
             s.vy += 120 * dt;
+            s.rot += s.vRot * dt;
         }
         if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
 
@@ -490,7 +487,7 @@ export class DriftBreakGame implements SoloCanvasGame {
             const d = this.drops[i]!;
             d.y += d.vy * dt;
             if (d.y >= PADDLE_Y - 10 && d.y <= PADDLE_Y + PADDLE_H + 8 && Math.abs(d.x - this.paddleX) <= halfW + 10) {
-                this.spawnSparks(d.x, d.y, '#ffe18c', 10);
+                this.spawnSparks(d.x, d.y, '#F4C44E', 10);
                 this.applyPowerUp(d.kind);
                 this.drops.splice(i, 1);
                 continue;
@@ -547,7 +544,7 @@ export class DriftBreakGame implements SoloCanvasGame {
                 b.y = PADDLE_Y - b.r - 1;
                 this.combo = 0;
                 this.audio.playWaterPlop(1.12, 0.12);
-                this.spawnSparks(b.x, PADDLE_Y, '#7cf7e4', 5);
+                this.spawnSparks(b.x, PADDLE_Y, '#68C9BC', 5);
             }
 
             // Brick collisions
@@ -570,7 +567,7 @@ export class DriftBreakGame implements SoloCanvasGame {
                 if (br.hp <= 0) {
                     this.bricksBroken += 1;
                     this.score += 20 + Math.min(40, this.combo * 4);
-                    this.spawnSparks(br.x + br.w * 0.5, br.y + br.h * 0.5, br.colorHi, 9);
+                    this.spawnSparks(br.x + br.w * 0.5, br.y + br.h * 0.5, br.color, 9);
                     if (br.powerUp) {
                         this.drops.push({
                             x: br.x + br.w * 0.5,
@@ -584,7 +581,7 @@ export class DriftBreakGame implements SoloCanvasGame {
                     this.emitSnapshot();
                 } else {
                     this.score += 10;
-                    this.spawnSparks(nearX, nearY, '#ffd4c9', 5);
+                    this.spawnSparks(nearX, nearY, '#F2A499', 5);
                     this.emitSnapshot();
                 }
                 if (!piercing) break;
@@ -637,12 +634,7 @@ export class DriftBreakGame implements SoloCanvasGame {
         const w = this.cssW;
         const h = this.cssH;
 
-        const bg = ctx.createLinearGradient(0, 0, 0, h);
-        bg.addColorStop(0, '#0b1926');
-        bg.addColorStop(0.6, '#10283a');
-        bg.addColorStop(1, '#0c1f2c');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
+        drawMinimalBackdrop(ctx, w, h, 'sky');
 
         ctx.save();
         const shakeX = this.shakeTime > 0 ? (Math.random() - 0.5) * 4 : 0;
@@ -650,132 +642,249 @@ export class DriftBreakGame implements SoloCanvasGame {
         ctx.translate(this.offsetX + shakeX, this.offsetY + shakeY);
         ctx.scale(this.scale, this.scale);
 
-        // Arena border
-        roundRect(ctx, 4, 4, LOGICAL_W - 8, LOGICAL_H - 8, 12);
-        ctx.strokeStyle = 'rgba(137, 184, 255, 0.16)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+        // Sculpted frosted-white/sky arena tray
+        drawTactileTray(ctx, 4, 4, LOGICAL_W - 8, LOGICAL_H - 8, 16, {
+            fill: '#F7FAF9',
+            lipColor: '#DCE5E6',
+            borderColor: 'rgba(42, 54, 62, 0.08)',
+            lipDepth: 3,
+            shadowOffsetY: 6,
+        });
 
-        // Drifting bioluminescent motes
+        // Clip interior playfield cleanly inside the arena tray
+        ctx.save();
+        studioRoundRect(ctx, 4, 4, LOGICAL_W - 8, LOGICAL_H - 8, 16);
+        ctx.clip();
+
+        // Soft pastel floating ambient dots
         for (const m of this.motes) {
-            const alpha = 0.14 + Math.sin(this.elapsed * 2 + m.phase) * 0.08;
-            ctx.fillStyle = `rgba(124,247,228,${alpha.toFixed(3)})`;
+            const pulse = 0.72 + Math.sin(this.elapsed * 2 + m.phase) * 0.28;
+            const alpha = (m.teal ? 0.22 : 0.5) * pulse;
+            ctx.fillStyle = m.teal
+                ? `rgba(110,185,180,${alpha.toFixed(3)})`
+                : `rgba(255,255,255,${alpha.toFixed(3)})`;
             ctx.beginPath();
             ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
             ctx.fill();
         }
 
-        // Bricks
+        // Subtle recessed paddle rail track
+        ctx.fillStyle = 'rgba(95, 113, 122, 0.09)';
+        studioRoundRect(ctx, 18, PADDLE_Y + PADDLE_H * 0.5 - 2, LOGICAL_W - 36, 4, 2);
+        ctx.fill();
+
+        // Matte coastal pastel bricks
         for (const br of this.bricks) {
-            const grad = ctx.createLinearGradient(br.x, br.y, br.x, br.y + br.h);
-            grad.addColorStop(0, br.colorHi);
-            grad.addColorStop(1, br.color);
-            roundRect(ctx, br.x, br.y, br.w, br.h, 5);
-            ctx.fillStyle = grad;
+            const r = 5.5;
+
+            // Whisper ambient contact shadow under each brick
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.08)';
+            studioRoundRect(ctx, br.x, br.y + 2, br.w, br.h, r);
             ctx.fill();
 
-            ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+            // Crisp 2.5px darker bottom depth lip
+            ctx.fillStyle = br.lipColor;
+            studioRoundRect(ctx, br.x, br.y, br.w, br.h, r);
+            ctx.fill();
+
+            // Smooth matte brick face
+            ctx.fillStyle = br.color;
+            studioRoundRect(ctx, br.x, br.y, br.w, br.h - 2.5, r);
+            ctx.fill();
+
+            // Subtle 1px top highlight
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
             ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(br.x + r, br.y + 1);
+            ctx.lineTo(br.x + br.w - r, br.y + 1);
             ctx.stroke();
 
+            // Multi-HP pips or hairline crack when damaged
             if (br.hp >= 2) {
-                ctx.fillStyle = 'rgba(255,255,255,0.45)';
-                ctx.fillRect(br.x + 6, br.y + 3, br.w - 12, 2);
-            } else if (br.maxHp >= 2) {
-                ctx.strokeStyle = 'rgba(20,10,10,0.48)';
-                ctx.lineWidth = 1.3;
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
                 ctx.beginPath();
-                ctx.moveTo(br.x + br.w * 0.35, br.y + 3);
-                ctx.lineTo(br.x + br.w * 0.48, br.y + br.h * 0.55);
-                ctx.lineTo(br.x + br.w * 0.62, br.y + br.h - 3);
+                ctx.arc(br.x + 7, br.y + 6, 1.5, 0, Math.PI * 2);
+                ctx.arc(br.x + br.w - 7, br.y + 6, 1.5, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (br.maxHp >= 2) {
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+                ctx.lineWidth = 1.1;
+                ctx.beginPath();
+                ctx.moveTo(br.x + br.w * 0.36 + 0.8, br.y + 2.5);
+                ctx.lineTo(br.x + br.w * 0.49 + 0.8, br.y + (br.h - 2.5) * 0.52);
+                ctx.lineTo(br.x + br.w * 0.61 + 0.8, br.y + br.h - 4.5);
+                ctx.stroke();
+
+                ctx.strokeStyle = 'rgba(42, 54, 62, 0.34)';
+                ctx.lineWidth = 1.15;
+                ctx.beginPath();
+                ctx.moveTo(br.x + br.w * 0.36, br.y + 2.5);
+                ctx.lineTo(br.x + br.w * 0.49, br.y + (br.h - 2.5) * 0.52);
+                ctx.lineTo(br.x + br.w * 0.61, br.y + br.h - 4.5);
                 ctx.stroke();
             }
+
             if (br.powerUp) {
-                ctx.fillStyle = 'rgba(60, 42, 0, 0.72)';
-                ctx.font = `700 10px 'Plus Jakarta Sans', system-ui, sans-serif`;
+                ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
+                ctx.font = `700 10.5px 'Plus Jakarta Sans', system-ui, sans-serif`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                ctx.fillText(br.powerUp === 'wide' ? '↔' : br.powerUp === 'multi' ? '×3' : '★', br.x + br.w * 0.5, br.y + br.h * 0.5 + 0.5);
+                ctx.fillText(
+                    br.powerUp === 'wide' ? '↔' : br.powerUp === 'multi' ? '×3' : '★',
+                    br.x + br.w * 0.5,
+                    br.y + (br.h - 2.5) * 0.5 + 0.5,
+                );
             }
         }
 
-        // Falling power-ups
+        // Falling power-up drops (solid matte coastal capsules)
         for (const d of this.drops) {
-            const color = d.kind === 'wide' ? '#7cf7e4' : d.kind === 'multi' ? '#f5c84c' : '#89b8ff';
-            ctx.save();
-            ctx.shadowColor = color;
-            ctx.shadowBlur = 10;
-            roundRect(ctx, d.x - 14, d.y - 9, 28, 18, 9);
-            ctx.fillStyle = color;
+            const topColor =
+                d.kind === 'wide' ? '#52C2B3' : d.kind === 'multi' ? '#E8B339' : '#5B97E2';
+            const lipColor =
+                d.kind === 'wide' ? '#3A9B8E' : d.kind === 'multi' ? '#C79224' : '#3E76BD';
+            const dx = d.x - 14;
+            const dy = d.y - 9;
+
+            // Whisper ambient drop shadow
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.12)';
+            studioRoundRect(ctx, dx, dy + 2.5, 28, 18, 9);
             ctx.fill();
-            ctx.shadowBlur = 0;
-            ctx.fillStyle = '#0c1b24';
+
+            // Capsule bottom lip
+            ctx.fillStyle = lipColor;
+            studioRoundRect(ctx, dx, dy, 28, 18, 9);
+            ctx.fill();
+
+            // Capsule matte face
+            ctx.fillStyle = topColor;
+            studioRoundRect(ctx, dx, dy, 28, 15.5, 8);
+            ctx.fill();
+
+            // Subtle top highlight
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(dx + 8, dy + 1);
+            ctx.lineTo(dx + 20, dy + 1);
+            ctx.stroke();
+
+            ctx.fillStyle = '#FFFFFF';
             ctx.font = `700 10.5px 'Plus Jakarta Sans', system-ui, sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(d.kind === 'wide' ? '↔' : d.kind === 'multi' ? '×3' : '★', d.x, d.y + 0.5);
-            ctx.restore();
+            ctx.fillText(
+                d.kind === 'wide' ? '↔' : d.kind === 'multi' ? '×3' : '★',
+                d.x,
+                dy + 8.5,
+            );
         }
 
-        // Driftwood skiff paddle
+        // Matte birch/gold paddle capsule
         const px = this.paddleX - this.paddleW * 0.5;
-        ctx.save();
-        if (this.wideTimer > 0) {
-            ctx.shadowColor = 'rgba(124,247,228,0.6)';
-            ctx.shadowBlur = 12;
-        }
-        const pg = ctx.createLinearGradient(px, PADDLE_Y, px, PADDLE_Y + PADDLE_H);
-        pg.addColorStop(0, this.wideTimer > 0 ? '#a8fff2' : '#f2d39b');
-        pg.addColorStop(1, this.wideTimer > 0 ? '#3aa899' : '#b87d4b');
-        roundRect(ctx, px, PADDLE_Y, this.paddleW, PADDLE_H, 6);
-        ctx.fillStyle = pg;
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.restore();
+        const paddleTop = this.wideTimer > 0 ? '#52C2B3' : '#E8B339';
+        const paddleLip = this.wideTimer > 0 ? '#3A9B8E' : '#C79224';
 
-        // Balls & trails
+        // Soft ambient shadow
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.13)';
+        studioRoundRect(ctx, px, PADDLE_Y + 3, this.paddleW, PADDLE_H, 6);
+        ctx.fill();
+
+        // Bottom depth lip
+        ctx.fillStyle = paddleLip;
+        studioRoundRect(ctx, px, PADDLE_Y, this.paddleW, PADDLE_H, 6);
+        ctx.fill();
+
+        // Matte top face
+        ctx.fillStyle = paddleTop;
+        studioRoundRect(ctx, px, PADDLE_Y, this.paddleW, PADDLE_H - 2.5, 5.5);
+        ctx.fill();
+
+        // Crisp 1px top highlight
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(px + 6, PADDLE_Y + 1);
+        ctx.lineTo(px + this.paddleW - 6, PADDLE_Y + 1);
+        ctx.stroke();
+
+        // Balls & gentle fading trails
         const piercing = this.pierceTimer > 0;
         for (const b of this.balls) {
             for (let i = 0; i < b.trail.length; i++) {
                 const pt = b.trail[i]!;
                 const t = (i + 1) / b.trail.length;
                 ctx.fillStyle = piercing
-                    ? `rgba(137,184,255,${(t * 0.35).toFixed(3)})`
-                    : `rgba(255,232,158,${(t * 0.3).toFixed(3)})`;
+                    ? `rgba(78,143,224,${(t * 0.24).toFixed(3)})`
+                    : `rgba(232,106,88,${(t * 0.22).toFixed(3)})`;
                 ctx.beginPath();
-                ctx.arc(pt.x, pt.y, b.r * (0.4 + t * 0.5), 0, Math.PI * 2);
+                ctx.arc(pt.x, pt.y, b.r * (0.38 + t * 0.48), 0, Math.PI * 2);
                 ctx.fill();
             }
-            ctx.save();
-            ctx.shadowColor = piercing ? '#89b8ff' : '#f5c84c';
-            ctx.shadowBlur = 14;
-            ctx.fillStyle = piercing ? '#d9e8ff' : '#fff5cf';
+
+            // Soft ambient shadow
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.16)';
+            ctx.beginPath();
+            ctx.arc(b.x, b.y + 2.5, b.r, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Subtle crisp ring when piercing
+            if (piercing) {
+                ctx.strokeStyle = 'rgba(78, 143, 224, 0.32)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.r + 2.5, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            // Matte pearl ball core
+            ctx.fillStyle = piercing ? '#4E8FE0' : '#E86A58';
             ctx.beginPath();
             ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
             ctx.fill();
-            ctx.restore();
+
+            // Sunlit top-left highlight
+            ctx.fillStyle = '#FFF6DC';
+            ctx.beginPath();
+            ctx.arc(b.x - b.r * 0.32, b.y - b.r * 0.32, b.r * 0.32, 0, Math.PI * 2);
+            ctx.fill();
         }
 
         // Launch hint while stuck
         if (this.state === 'playing' && this.balls.some((b) => b.stuck)) {
-            ctx.font = `500 11.5px 'Plus Jakarta Sans', system-ui, sans-serif`;
-            ctx.fillStyle = 'rgba(252,248,238,0.68)';
+            ctx.font = `600 11.5px 'Plus Jakarta Sans', system-ui, sans-serif`;
+            ctx.fillStyle = TACTILE_PALETTE.inkSecondary;
             ctx.textAlign = 'center';
             ctx.fillText('Tap or Space to launch', LOGICAL_W * 0.5, PADDLE_Y - 26);
         }
 
-        // Sparks
+        // Flat matte pastel confetti sparks (circles & diamonds)
         for (const sp of this.sparks) {
             const alpha = Math.max(0, 1 - sp.life / sp.maxLife);
+            const size = sp.r * (0.45 + alpha * 0.65);
+            ctx.save();
             ctx.globalAlpha = alpha;
             ctx.fillStyle = sp.color;
-            ctx.beginPath();
-            ctx.arc(sp.x, sp.y, sp.r * alpha, 0, Math.PI * 2);
-            ctx.fill();
+            if (sp.shape === 'diamond') {
+                ctx.translate(sp.x, sp.y);
+                ctx.rotate(sp.rot);
+                ctx.beginPath();
+                ctx.moveTo(0, -size * 1.15);
+                ctx.lineTo(size * 0.85, 0);
+                ctx.lineTo(0, size * 1.15);
+                ctx.lineTo(-size * 0.85, 0);
+                ctx.closePath();
+                ctx.fill();
+            } else {
+                ctx.beginPath();
+                ctx.arc(sp.x, sp.y, size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
         }
-        ctx.globalAlpha = 1;
+
+        ctx.restore(); // end playfield clip
         ctx.restore();
     }
 }

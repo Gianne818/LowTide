@@ -34,6 +34,7 @@ import {
     PROP_ICONS,
     UTILITY_ICONS,
 } from './lowtideIcons';
+import { animatePanelReveal, syncSlidingThumb } from './segMotion';
 
 export interface CustomizationDrawerCallbacks {
     readonly onClose?: () => void;
@@ -271,16 +272,26 @@ export class CustomizationDrawer {
         this.renderInstruments();
     }
 
-    private setTab(tab: CustomizeTab): void {
+    private setTab(tab: CustomizeTab, shouldAnimate = true): void {
+        const changed = this.activeTab !== tab;
         this.activeTab = tab;
+        let activeBtn: HTMLButtonElement | null = null;
         for (const btn of this.tabBtns) {
             const selected = btn.dataset.customizeTab === tab;
             btn.classList.toggle('selected', selected);
             btn.setAttribute('aria-selected', String(selected));
+            if (selected) activeBtn = btn;
+        }
+        const track = activeBtn?.parentElement ?? this.tabBtns[0]?.parentElement;
+        if (activeBtn && track) {
+            syncSlidingThumb(track, activeBtn, shouldAnimate && changed);
         }
         for (const panel of this.tabPanels) {
             const visible = panel.dataset.customizePanel === tab;
             panel.classList.toggle('hidden', !visible);
+            if (visible && shouldAnimate && changed) {
+                animatePanelReveal(panel);
+            }
         }
     }
 
@@ -751,9 +762,13 @@ export class CustomizationDrawer {
             this.showSectionHint(this.elAccessoryHint, null);
             this.showSectionHint(this.elInstrumentHint, null);
             this.showSectionHint(this.elPropHint, null);
-            this.setTab(this.activeTab);
+            this.setTab(this.activeTab, false);
             this.refresh();
             this.elDrawer.scrollTop = 0;
+            requestAnimationFrame(() => {
+                const activeBtn = this.tabBtns.find((b) => b.dataset.customizeTab === this.activeTab);
+                syncSlidingThumb(activeBtn?.parentElement, activeBtn, false);
+            });
         }
     }
 }

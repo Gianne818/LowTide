@@ -1,5 +1,10 @@
 import type { AudioEngine } from '../environment/AudioEngine';
 import { CLOAK_IDS, CLOAK_PALETTES, isCloakId } from '../assets/palettes/cosmetics';
+import {
+    TACTILE_PALETTE,
+    drawMinimalBackdrop,
+    studioRoundRect,
+} from './studioCraft';
 import type {
     BotDifficulty,
     MultiplayerCanvasGame,
@@ -32,15 +37,6 @@ interface FallingPearl {
     vy: number; // row-units per second
     bounces: number;
     landed: boolean;
-}
-
-interface AmbientMote {
-    x: number;
-    y: number;
-    r: number;
-    speed: number;
-    phase: number;
-    alpha: number;
 }
 
 interface BoardMetrics {
@@ -115,24 +111,6 @@ function generateSessionId(): string {
     return `pf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function drawRoundedRectPath(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    radius: number,
-): void {
-    const r = Math.min(radius, w * 0.5, h * 0.5);
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
-}
-
 export class PearlFourGame implements MultiplayerCanvasGame {
     private readonly canvas: HTMLCanvasElement;
     private readonly ctx: CanvasRenderingContext2D;
@@ -182,8 +160,6 @@ export class PearlFourGame implements MultiplayerCanvasGame {
     private fallingPearl: FallingPearl | null = null;
     private botTimerId: number | null = null;
 
-    private readonly motes: AmbientMote[] = [];
-
     private readonly onPointerMoveBound: (e: PointerEvent) => void;
     private readonly onPointerDownBound: (e: PointerEvent) => void;
     private readonly onPointerLeaveBound: () => void;
@@ -202,17 +178,6 @@ export class PearlFourGame implements MultiplayerCanvasGame {
         this.ctx = ctx;
         this.audio = audio;
         this.callbacks = callbacks;
-
-        for (let i = 0; i < 22; i++) {
-            this.motes.push({
-                x: Math.random(),
-                y: Math.random(),
-                r: 1.2 + Math.random() * 2.2,
-                speed: 0.012 + Math.random() * 0.022,
-                phase: Math.random() * Math.PI * 2,
-                alpha: 0.14 + Math.random() * 0.24,
-            });
-        }
 
         this.onPointerMoveBound = (e: PointerEvent) => this.handlePointerMove(e);
         this.onPointerDownBound = (e: PointerEvent) => this.handlePointerDown(e);
@@ -990,15 +955,6 @@ export class PearlFourGame implements MultiplayerCanvasGame {
     }
 
     private update(dt: number): void {
-        // Drift ambient coastal motes
-        for (const mote of this.motes) {
-            mote.y -= mote.speed * dt;
-            if (mote.y < -0.05) {
-                mote.y = 1.05;
-                mote.x = Math.random();
-            }
-        }
-
         // Smooth gravity-drop bounce animation
         if (this.fallingPearl && !this.fallingPearl.landed) {
             const fp = this.fallingPearl;
@@ -1028,52 +984,18 @@ export class PearlFourGame implements MultiplayerCanvasGame {
         ctx.save();
         ctx.scale(this.dpr, this.dpr);
 
-        this.drawBackground(ctx);
+        drawMinimalBackdrop(ctx, this.width, this.height, 'alabaster');
 
         const m = this.getBoardMetrics();
         this.drawBoardShadowAndStand(ctx, m);
-        this.drawHoverColumnAndPreview(ctx, m);
-        this.drawBoardInteriorAndPearls(ctx, m);
-        this.drawSeaGlassWoodFrame(ctx, m);
-        this.drawWinningShimmer(ctx, m);
+        this.drawBoardBacking(ctx, m);
+        this.drawHoverColumnGuide(ctx, m);
+        this.drawPearls(ctx, m);
+        this.drawCeruleanRackFrame(ctx, m);
+        this.drawPreviewPearl(ctx, m);
+        this.drawWinningHighlight(ctx, m);
 
         ctx.restore();
-    }
-
-    private drawBackground(ctx: CanvasRenderingContext2D): void {
-        const grad = ctx.createLinearGradient(0, 0, 0, this.height);
-        grad.addColorStop(0, '#0c1b2a');
-        grad.addColorStop(0.52, '#132a3c');
-        grad.addColorStop(1, '#183747');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, this.width, this.height);
-
-        // Soft moonlit glow behind board center
-        const glow = ctx.createRadialGradient(
-            this.width * 0.5,
-            this.height * 0.54,
-            12,
-            this.width * 0.5,
-            this.height * 0.54,
-            Math.max(this.width, this.height) * 0.55,
-        );
-        glow.addColorStop(0, 'rgba(124, 247, 228, 0.11)');
-        glow.addColorStop(0.55, 'rgba(92, 168, 196, 0.05)');
-        glow.addColorStop(1, 'rgba(12, 27, 42, 0)');
-        ctx.fillStyle = glow;
-        ctx.fillRect(0, 0, this.width, this.height);
-
-        // Ambient floating tide motes
-        for (const mote of this.motes) {
-            const x =
-                mote.x * this.width + Math.sin(this.elapsedSec * 0.9 + mote.phase) * 10;
-            const y = mote.y * this.height;
-            const pulse = 0.65 + 0.35 * Math.sin(this.elapsedSec * 1.7 + mote.phase);
-            ctx.beginPath();
-            ctx.arc(x, y, mote.r, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(218, 246, 242, ${(mote.alpha * pulse).toFixed(3)})`;
-            ctx.fill();
-        }
     }
 
     private drawBoardShadowAndStand(ctx: CanvasRenderingContext2D, m: BoardMetrics): void {
@@ -1082,91 +1004,144 @@ export class PearlFourGame implements MultiplayerCanvasGame {
         const fy = m.boardY - framePad;
         const fw = m.boardW + framePad * 2;
         const fh = m.boardH + framePad * 2;
+        const outerR = Math.min(18, Math.max(12, Math.round(framePad * 1.45)));
+        const lipDepth = Math.max(5, Math.round(m.cellSize * 0.12));
 
-        // Ground shadow
+        const footW = Math.max(22, Math.round(m.cellSize * 0.62));
+        const footH = Math.max(10, Math.round(m.cellSize * 0.24));
+        const footLip = Math.max(3, Math.round(footH * 0.3));
+        const footY = fy + fh + lipDepth - Math.round(footH * 0.38);
+        const leftFootX = fx - Math.round(footW * 0.22);
+        const rightFootX = fx + fw - Math.round(footW * 0.78);
+        const footR = Math.max(4, Math.round(footH * 0.42));
+
         ctx.save();
-        ctx.fillStyle = 'rgba(4, 12, 20, 0.45)';
+
+        // Soft layered ambient floor contact shadow (zero shadowBlur)
+        const shadowCy = footY + footH + footLip + 2;
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.045)';
         ctx.beginPath();
         ctx.ellipse(
             this.width * 0.5,
-            fy + fh + Math.max(8, framePad * 0.8),
-            fw * 0.52,
-            Math.max(8, framePad * 0.7),
+            shadowCy + 2,
+            fw * 0.58,
+            Math.max(10, framePad * 0.85),
             0,
             0,
             Math.PI * 2,
         );
         ctx.fill();
 
-        // Driftwood base feet
-        const footW = Math.max(18, m.cellSize * 0.48);
-        const footH = Math.max(10, m.cellSize * 0.24);
-        const footY = fy + fh - 3;
-        const footGrad = ctx.createLinearGradient(0, footY, 0, footY + footH);
-        footGrad.addColorStop(0, '#6e4e35');
-        footGrad.addColorStop(1, '#3f2b1c');
-        ctx.fillStyle = footGrad;
-
-        drawRoundedRectPath(ctx, fx - footW * 0.25, footY, footW, footH, 5);
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.08)';
+        ctx.beginPath();
+        ctx.ellipse(
+            this.width * 0.5,
+            shadowCy,
+            fw * 0.52,
+            Math.max(6, framePad * 0.5),
+            0,
+            0,
+            Math.PI * 2,
+        );
         ctx.fill();
-        drawRoundedRectPath(ctx, fx + fw - footW * 0.75, footY, footW, footH, 5);
+
+        // Matte pale-birch pedestal feet (#E8DFCE top face / #CFC0A6 depth lip)
+        const drawFoot = (x: number): void => {
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.075)';
+            studioRoundRect(ctx, x - 2, footY + footLip + 3, footW + 4, footH, footR + 1);
+            ctx.fill();
+
+            ctx.fillStyle = '#CFC0A6';
+            studioRoundRect(ctx, x, footY + footLip, footW, footH, footR);
+            ctx.fill();
+
+            ctx.fillStyle = '#E8DFCE';
+            studioRoundRect(ctx, x, footY, footW, footH, footR);
+            ctx.fill();
+
+            ctx.strokeStyle = 'rgba(42, 54, 62, 0.09)';
+            ctx.lineWidth = 1;
+            studioRoundRect(ctx, x + 0.5, footY + 0.5, footW - 1, footH - 1, footR);
+            ctx.stroke();
+
+            ctx.save();
+            studioRoundRect(ctx, x, footY, footW, footH, footR);
+            ctx.clip();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x + footR * 0.7, footY + 1);
+            ctx.lineTo(x + footW - footR * 0.7, footY + 1);
+            ctx.stroke();
+            ctx.restore();
+        };
+
+        drawFoot(leftFootX);
+        drawFoot(rightFootX);
+
+        // Soft rack backing ambient drop shadow
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.06)';
+        studioRoundRect(ctx, fx - 3, fy + lipDepth + 5, fw + 6, fh, outerR + 2);
+        ctx.fill();
+
+        // Physical bottom depth lip for the coastal cerulean-teal frame (#447E8C)
+        ctx.fillStyle = '#447E8C';
+        studioRoundRect(ctx, fx, fy + lipDepth, fw, fh, outerR);
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    private drawBoardBacking(ctx: CanvasRenderingContext2D, m: BoardMetrics): void {
+        const innerR = Math.min(12, Math.max(8, Math.round(m.cellSize * 0.2)));
+        ctx.save();
+        studioRoundRect(ctx, m.boardX - 1, m.boardY - 1, m.boardW + 2, m.boardH + 2, innerR);
+        ctx.fillStyle = '#E4DFD4';
         ctx.fill();
         ctx.restore();
     }
 
-    private drawHoverColumnAndPreview(ctx: CanvasRenderingContext2D, m: BoardMetrics): void {
+    private drawHoverColumnGuide(ctx: CanvasRenderingContext2D, m: BoardMetrics): void {
         if (this.phase !== 'playing' || this.currentTurn !== this.selfPlayer) return;
 
         const col = Math.max(0, Math.min(COLS - 1, this.hoverCol));
-        const canDrop = this.findDropRow(col) >= 0;
+        const dropRow = this.findDropRow(col);
+        if (dropRow < 0) return;
+
         const colX = m.boardX + col * m.cellSize;
-        const cx = colX + m.cellSize * 0.5;
         const selfHex = this.getPlayerHex(this.selfPlayer);
 
-        // Subtle column guide shimmer behind the sea-glass slots
-        if (canDrop) {
-            ctx.save();
-            const beamGrad = ctx.createLinearGradient(0, m.boardY, 0, m.boardY + m.boardH);
-            beamGrad.addColorStop(0, hexWithAlpha(selfHex, this.pointerInside ? 0.16 : 0.08));
-            beamGrad.addColorStop(1, hexWithAlpha(selfHex, 0.02));
-            ctx.fillStyle = beamGrad;
-            ctx.fillRect(colX + 2, m.boardY, m.cellSize - 4, m.boardH);
-            ctx.restore();
-        }
-
-        // Floating preview pearl above the hovered column
-        const bob = Math.sin(this.elapsedSec * 4.2) * Math.max(2, m.cellSize * 0.055);
-        const pearlRadius = m.cellSize * 0.38;
         ctx.save();
-        ctx.globalAlpha = canDrop ? 0.96 : 0.32;
-        this.drawPearl(ctx, cx, m.previewY + bob, pearlRadius, selfHex, true);
+        // Subtle sunlit tint down the active column visible inside the circular cutouts
+        ctx.fillStyle = hexWithAlpha(selfHex, this.pointerInside ? 0.14 : 0.07);
+        ctx.fillRect(colX + 2, m.boardY, m.cellSize - 4, m.boardH);
 
-        // Tiny downward indicator chevron
-        if (canDrop) {
-            const triY = m.previewY + pearlRadius + bob + 5;
-            ctx.fillStyle = hexWithAlpha(selfHex, 0.75);
-            ctx.beginPath();
-            ctx.moveTo(cx - 4.5, triY - 2);
-            ctx.lineTo(cx + 4.5, triY - 2);
-            ctx.lineTo(cx, triY + 3.5);
-            ctx.closePath();
-            ctx.fill();
-        }
+        // Quiet dashed/solid target ring inside the landing slot on the warm-stone backing
+        const cx = colX + m.cellSize * 0.5;
+        const cy = m.boardY + (dropRow + 0.5) * m.cellSize;
+        const targetR = m.cellSize * 0.34;
+        ctx.beginPath();
+        ctx.arc(cx, cy, targetR, 0, Math.PI * 2);
+        ctx.strokeStyle = hexWithAlpha(selfHex, this.pointerInside ? 0.58 : 0.34);
+        ctx.lineWidth = Math.max(1.5, m.cellSize * 0.042);
+        ctx.setLineDash([Math.max(4, m.cellSize * 0.11), Math.max(3, m.cellSize * 0.08)]);
+        ctx.stroke();
+        ctx.setLineDash([]);
         ctx.restore();
     }
 
-    private drawBoardInteriorAndPearls(ctx: CanvasRenderingContext2D, m: BoardMetrics): void {
-        const radius = m.cellSize * 0.39;
+    private drawPearls(ctx: CanvasRenderingContext2D, m: BoardMetrics): void {
+        const radius = m.cellSize * 0.385;
 
-        // Dark tidepool backing behind the slots
         ctx.save();
-        drawRoundedRectPath(ctx, m.boardX - 2, m.boardY - 2, m.boardW + 4, m.boardH + 4, 12);
-        ctx.fillStyle = '#0a1824';
-        ctx.fill();
-
-        // Clip falling pearl to board vertical channel (allowing entry from top edge)
+        // Clip falling pearl to board vertical channel (allowing smooth entry from top edge)
         ctx.beginPath();
-        ctx.rect(m.boardX - 4, m.boardY - m.cellSize * 0.45, m.boardW + 8, m.boardH + m.cellSize * 0.45 + 4);
+        ctx.rect(
+            m.boardX - 2,
+            m.boardY - m.cellSize * 0.42,
+            m.boardW + 4,
+            m.boardH + m.cellSize * 0.42 + 2,
+        );
         ctx.clip();
 
         // Draw settled pearls (skip the cell currently occupied by the falling pearl animation)
@@ -1189,7 +1164,7 @@ export class PearlFourGame implements MultiplayerCanvasGame {
                     this.lastDroppedCell.row === r &&
                     this.lastDroppedCell.col === c &&
                     this.winningCells.length === 0;
-                this.drawPearl(ctx, cx, cy, radius, this.getPlayerHex(cell), isLast);
+                this.drawPearl(ctx, cx, cy, radius, this.getPlayerHex(cell), isLast, true);
             }
         }
 
@@ -1198,29 +1173,30 @@ export class PearlFourGame implements MultiplayerCanvasGame {
             const fp = this.fallingPearl;
             const cx = m.boardX + (fp.col + 0.5) * m.cellSize;
             const cy = m.boardY + (fp.y + 0.5) * m.cellSize;
-            this.drawPearl(ctx, cx, cy, radius, this.getPlayerHex(fp.player), true);
+            this.drawPearl(ctx, cx, cy, radius, this.getPlayerHex(fp.player), false, true);
         }
 
         ctx.restore();
     }
 
-    private drawSeaGlassWoodFrame(ctx: CanvasRenderingContext2D, m: BoardMetrics): void {
+    private drawCeruleanRackFrame(ctx: CanvasRenderingContext2D, m: BoardMetrics): void {
         const framePad = Math.max(8, Math.round(m.cellSize * 0.18));
         const fx = m.boardX - framePad;
         const fy = m.boardY - framePad;
         const fw = m.boardW + framePad * 2;
         const fh = m.boardH + framePad * 2;
-        const holeRadius = m.cellSize * 0.395;
+        const outerR = Math.min(18, Math.max(12, Math.round(framePad * 1.45)));
+        const holeRadius = m.cellSize * 0.39;
 
-        // Sea-glass perforated front panel (even-odd cutouts for the 7×6 slots)
         ctx.save();
+
+        // Sculpted matte coastal cerulean-teal front plate with even-odd circular cutouts
         ctx.beginPath();
-        const r = Math.min(14, fw * 0.05);
-        ctx.moveTo(m.boardX + r, m.boardY);
-        ctx.arcTo(m.boardX + m.boardW, m.boardY, m.boardX + m.boardW, m.boardY + m.boardH, r);
-        ctx.arcTo(m.boardX + m.boardW, m.boardY + m.boardH, m.boardX, m.boardY + m.boardH, r);
-        ctx.arcTo(m.boardX, m.boardY + m.boardH, m.boardX, m.boardY, r);
-        ctx.arcTo(m.boardX, m.boardY, m.boardX + m.boardW, m.boardY, r);
+        ctx.moveTo(fx + outerR, fy);
+        ctx.arcTo(fx + fw, fy, fx + fw, fy + fh, outerR);
+        ctx.arcTo(fx + fw, fy + fh, fx, fy + fh, outerR);
+        ctx.arcTo(fx, fy + fh, fx, fy, outerR);
+        ctx.arcTo(fx, fy, fx + fw, fy, outerR);
         ctx.closePath();
 
         for (let row = 0; row < ROWS; row++) {
@@ -1232,63 +1208,105 @@ export class PearlFourGame implements MultiplayerCanvasGame {
             }
         }
 
-        const glassGrad = ctx.createLinearGradient(m.boardX, m.boardY, m.boardX, m.boardY + m.boardH);
-        glassGrad.addColorStop(0, 'rgba(44, 118, 128, 0.92)');
-        glassGrad.addColorStop(0.5, 'rgba(30, 92, 106, 0.94)');
-        glassGrad.addColorStop(1, 'rgba(20, 68, 84, 0.96)');
-        ctx.fillStyle = glassGrad;
+        ctx.fillStyle = '#5B9AA8';
         ctx.fill('evenodd');
 
-        // Subtle frosted bevel rings around each slot
+        // Clean recessed edge shading & bottom-lip daylight bevel around each cutout
         for (let row = 0; row < ROWS; row++) {
             for (let col = 0; col < COLS; col++) {
                 const cx = m.boardX + (col + 0.5) * m.cellSize;
                 const cy = m.boardY + (row + 0.5) * m.cellSize;
+
+                // Subtle recessed inner wall (top edge darker teal simulating thickness)
                 ctx.beginPath();
-                ctx.arc(cx, cy, holeRadius + 0.7, 0, Math.PI * 2);
-                ctx.strokeStyle = 'rgba(176, 238, 234, 0.24)';
-                ctx.lineWidth = 1.4;
+                ctx.arc(cx, cy, holeRadius, Math.PI * 1.08, Math.PI * 1.92);
+                ctx.strokeStyle = 'rgba(42, 74, 84, 0.30)';
+                ctx.lineWidth = Math.max(2, m.cellSize * 0.048);
                 ctx.stroke();
 
+                // Soft daylight catchlight along bottom rim of the circular aperture
                 ctx.beginPath();
-                ctx.arc(cx, cy, holeRadius - 0.5, Math.PI * 0.15, Math.PI * 0.85);
-                ctx.strokeStyle = 'rgba(6, 22, 32, 0.42)';
-                ctx.lineWidth = 1.6;
+                ctx.arc(cx, cy, holeRadius + 0.6, Math.PI * 0.14, Math.PI * 0.86);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.30)';
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+
+                // Crisp hairline ring defining the clean cutout contour
+                ctx.beginPath();
+                ctx.arc(cx, cy, holeRadius, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(42, 74, 84, 0.16)';
+                ctx.lineWidth = 1;
                 ctx.stroke();
             }
         }
 
-        // Outer driftwood timber border
-        drawRoundedRectPath(ctx, fx, fy, fw, fh, 16);
-        const woodGrad = ctx.createLinearGradient(fx, fy, fx + fw, fy + fh);
-        woodGrad.addColorStop(0, '#966d48');
-        woodGrad.addColorStop(0.45, '#785437');
-        woodGrad.addColorStop(1, '#583b25');
-        ctx.strokeStyle = woodGrad;
-        ctx.lineWidth = Math.max(7, framePad * 1.15);
+        // Crisp subtle outer contour hairline
+        studioRoundRect(ctx, fx + 0.5, fy + 0.5, fw - 1, fh - 1, outerR);
+        ctx.strokeStyle = 'rgba(42, 74, 84, 0.16)';
+        ctx.lineWidth = 1;
         ctx.stroke();
 
-        // Warm highlight inner trim on driftwood frame
-        drawRoundedRectPath(ctx, fx + 2, fy + 2, fw - 4, fh - 4, 14);
-        ctx.strokeStyle = 'rgba(246, 222, 186, 0.28)';
-        ctx.lineWidth = 1.2;
+        // Crisp 1px top-edge daylight highlight on the cerulean frame
+        ctx.save();
+        studioRoundRect(ctx, fx, fy, fw, fh, outerR);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.60)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(fx + outerR * 0.65, fy + 1);
+        ctx.lineTo(fx + fw - outerR * 0.65, fy + 1);
         ctx.stroke();
+        ctx.restore();
 
-        // Brass corner rivets
-        const rivetOffset = Math.max(5, framePad * 0.52);
-        const corners: ReadonlyArray<readonly [number, number]> = [
-            [fx + rivetOffset, fy + rivetOffset],
-            [fx + fw - rivetOffset, fy + rivetOffset],
-            [fx + rivetOffset, fy + fh - rivetOffset],
-            [fx + fw - rivetOffset, fy + fh - rivetOffset],
-        ];
-        for (const [rx, ry] of corners) {
+        ctx.restore();
+    }
+
+    private drawPreviewPearl(ctx: CanvasRenderingContext2D, m: BoardMetrics): void {
+        if (this.phase !== 'playing' || this.currentTurn !== this.selfPlayer) return;
+
+        const col = Math.max(0, Math.min(COLS - 1, this.hoverCol));
+        const canDrop = this.findDropRow(col) >= 0;
+        const cx = m.boardX + (col + 0.5) * m.cellSize;
+        const selfHex = this.getPlayerHex(this.selfPlayer);
+
+        const bob = Math.sin(this.elapsedSec * 3.8) * Math.max(1.8, m.cellSize * 0.048);
+        const pearlRadius = m.cellSize * 0.365;
+        const py = m.previewY + bob;
+
+        ctx.save();
+        ctx.globalAlpha = canDrop ? 1 : 0.32;
+
+        // Soft grounded shadow ellipse hovering beneath the preview pearl (zero shadowBlur)
+        if (canDrop) {
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.08)';
             ctx.beginPath();
-            ctx.arc(rx, ry, Math.max(2.3, framePad * 0.2), 0, Math.PI * 2);
-            ctx.fillStyle = '#e5c17b';
+            ctx.ellipse(
+                cx,
+                m.previewY + pearlRadius + Math.max(3, m.cellSize * 0.08),
+                pearlRadius * (0.64 - bob * 0.015),
+                Math.max(2, pearlRadius * 0.14),
+                0,
+                0,
+                Math.PI * 2,
+            );
             ctx.fill();
-            ctx.strokeStyle = 'rgba(56, 36, 18, 0.65)';
-            ctx.lineWidth = 1;
+        }
+
+        this.drawPearl(ctx, cx, py, pearlRadius, selfHex, true, false);
+
+        // Crisp minimal downward chevron indicator
+        if (canDrop) {
+            const triY = py + pearlRadius + Math.max(4, m.cellSize * 0.09);
+            const halfW = Math.max(4, m.cellSize * 0.095);
+            const triH = Math.max(3.5, m.cellSize * 0.075);
+            ctx.strokeStyle = 'rgba(42, 54, 62, 0.42)';
+            ctx.lineWidth = Math.max(1.5, m.cellSize * 0.036);
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.moveTo(cx - halfW, triY - triH * 0.5);
+            ctx.lineTo(cx, triY + triH * 0.5);
+            ctx.lineTo(cx + halfW, triY - triH * 0.5);
             ctx.stroke();
         }
 
@@ -1302,63 +1320,72 @@ export class PearlFourGame implements MultiplayerCanvasGame {
         radius: number,
         hex: string,
         emphasized: boolean,
+        inSlot: boolean,
     ): void {
         ctx.save();
 
-        // Subtle aura glow
-        if (emphasized) {
-            ctx.shadowColor = hexWithAlpha(hex, 0.55);
-            ctx.shadowBlur = Math.max(8, radius * 0.45);
+        // Soft grounded contact shadow inside recessed slot (zero shadowBlur)
+        if (inSlot) {
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.14)';
+            ctx.beginPath();
+            ctx.arc(cx + radius * 0.04, cy + radius * 0.1, radius * 0.96, 0, Math.PI * 2);
+            ctx.fill();
         }
 
-        // Main lustrous pearl body
+        // Smooth matte tactile body shaded by soft top-left daylight
         const bodyGrad = ctx.createRadialGradient(
-            cx - radius * 0.3,
-            cy - radius * 0.32,
+            cx - radius * 0.28,
+            cy - radius * 0.3,
             radius * 0.1,
             cx,
             cy,
             radius,
         );
-        bodyGrad.addColorStop(0, mixHex(hex, [255, 252, 245], 0.72));
-        bodyGrad.addColorStop(0.38, hex);
-        bodyGrad.addColorStop(0.82, mixHex(hex, [14, 24, 34], 0.34));
-        bodyGrad.addColorStop(1, mixHex(hex, [8, 16, 24], 0.56));
+        bodyGrad.addColorStop(0, mixHex(hex, [255, 255, 255], 0.38));
+        bodyGrad.addColorStop(0.55, hex);
+        bodyGrad.addColorStop(1, mixHex(hex, [42, 54, 62], 0.18));
 
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.fillStyle = bodyGrad;
         ctx.fill();
 
-        ctx.shadowBlur = 0;
-
-        // Soft inner iridescent rim
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius * 0.92, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255, 252, 242, 0.24)';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-
-        // Specular pearl glint
+        // Soft matte daylight oval highlight top-left
         ctx.beginPath();
         ctx.ellipse(
             cx - radius * 0.3,
             cy - radius * 0.32,
-            radius * 0.27,
-            radius * 0.16,
+            radius * 0.26,
+            radius * 0.14,
             -Math.PI / 4,
             0,
             Math.PI * 2,
         );
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
         ctx.fill();
+
+        // Crisp subtle rim for sharp figure-ground separation across all cloak tints
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius - 0.5, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(42, 54, 62, 0.16)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Crisp delicate highlight ring for the most recently dropped or previewed pearl
+        if (emphasized) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius * (inSlot ? 0.8 : 0.94), 0, Math.PI * 2);
+            ctx.strokeStyle = inSlot ? 'rgba(255, 255, 255, 0.82)' : 'rgba(255, 255, 255, 0.65)';
+            ctx.lineWidth = Math.max(1.5, radius * 0.09);
+            ctx.stroke();
+        }
 
         ctx.restore();
     }
 
-    private drawWinningShimmer(ctx: CanvasRenderingContext2D, m: BoardMetrics): void {
+    private drawWinningHighlight(ctx: CanvasRenderingContext2D, m: BoardMetrics): void {
         if (this.winningCells.length < 4) return;
-        // Wait until the winning pearl has landed before lighting up the shimmer ring
+        // Wait until the winning pearl has landed before showing the winning line & rings
         if (this.fallingPearl && !this.fallingPearl.landed) return;
 
         const first = this.winningCells[0];
@@ -1368,42 +1395,55 @@ export class PearlFourGame implements MultiplayerCanvasGame {
         const x2 = m.boardX + (last.col + 0.5) * m.cellSize;
         const y2 = m.boardY + (last.row + 0.5) * m.cellSize;
 
-        const pulse = 0.72 + 0.28 * Math.sin(this.elapsedSec * 5.2);
+        const pulse = 0.5 + 0.5 * Math.sin(this.elapsedSec * 4.6);
 
         ctx.save();
         ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
 
-        // Connecting golden shimmer beam
-        ctx.shadowColor = 'rgba(247, 212, 108, 0.9)';
-        ctx.shadowBlur = 16;
-        ctx.strokeStyle = `rgba(255, 232, 148, ${(0.55 + 0.35 * pulse).toFixed(3)})`;
-        ctx.lineWidth = Math.max(4, m.cellSize * 0.12);
+        // Clean smooth connecting line: soft white casing + crisp gold core (zero shadowBlur)
+        const baseLineW = Math.max(4, m.cellSize * 0.11);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+        ctx.lineWidth = baseLineW + 4;
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.lineTo(x2, y2);
         ctx.stroke();
 
-        // Shimmering golden rings around each winning pearl
-        const ringR = m.cellSize * 0.43;
-        for (let i = 0; i < this.winningCells.length; i++) {
-            const cell = this.winningCells[i];
+        ctx.strokeStyle = TACTILE_PALETTE.accentGold;
+        ctx.lineWidth = baseLineW;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        // Crisp pulsing white/gold ring highlights around each winning pearl
+        const ringBaseR = m.cellSize * 0.405;
+        const outerPulseR = ringBaseR + (2 + pulse * 3);
+        for (const cell of this.winningCells) {
             const cx = m.boardX + (cell.col + 0.5) * m.cellSize;
             const cy = m.boardY + (cell.row + 0.5) * m.cellSize;
 
+            // Gentle expanding matte gold pulse ring (no blur)
             ctx.beginPath();
-            ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(255, 224, 120, ${(0.72 + 0.28 * pulse).toFixed(3)})`;
-            ctx.lineWidth = Math.max(2.6, m.cellSize * 0.065);
+            ctx.arc(cx, cy, outerPulseR, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(232, 179, 57, ${(0.22 + (1 - pulse) * 0.36).toFixed(3)})`;
+            ctx.lineWidth = Math.max(2, m.cellSize * 0.045);
             ctx.stroke();
 
-            // Orbiting golden sparkle dot
-            const angle = this.elapsedSec * 3.2 + i * 1.4;
-            const sx = cx + Math.cos(angle) * ringR;
-            const sy = cy + Math.sin(angle) * ringR;
+            // Crisp solid white inner halo
             ctx.beginPath();
-            ctx.arc(sx, sy, Math.max(2.2, m.cellSize * 0.055), 0, Math.PI * 2);
-            ctx.fillStyle = '#fff9df';
-            ctx.fill();
+            ctx.arc(cx, cy, ringBaseR, 0, Math.PI * 2);
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = Math.max(3.6, m.cellSize * 0.095);
+            ctx.stroke();
+
+            // Crisp gold primary ring
+            ctx.beginPath();
+            ctx.arc(cx, cy, ringBaseR, 0, Math.PI * 2);
+            ctx.strokeStyle = TACTILE_PALETTE.accentGold;
+            ctx.lineWidth = Math.max(2, m.cellSize * 0.048);
+            ctx.stroke();
         }
 
         ctx.restore();

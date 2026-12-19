@@ -1,5 +1,11 @@
 import type { AudioEngine } from '../environment/AudioEngine';
 import { CLOAK_IDS, CLOAK_PALETTES, isCloakId } from '../assets/palettes/cosmetics';
+import {
+    TACTILE_PALETTE,
+    drawMinimalBackdrop,
+    drawTactileTray,
+    studioRoundRect,
+} from './studioCraft';
 import type {
     BotDifficulty,
     MultiplayerCanvasGame,
@@ -64,8 +70,8 @@ const SIZE = 8;
 const TOP_HUD_HEADROOM = 54;
 const MOVE_ANIM_SEC = 0.18;
 const MAX_QUIET_MOVES = 40;
-const FALLBACK_P1_HEX = '#7cf7e4';
-const FALLBACK_P2_HEX = '#f5c84c';
+const FALLBACK_P1_HEX: string = TACTILE_PALETTE.accentTeal;
+const FALLBACK_P2_HEX: string = TACTILE_PALETTE.accentGold;
 
 function resolveCloakHex(raw?: string | null): string {
     if (raw && isCloakId(raw)) {
@@ -80,7 +86,7 @@ function resolveCloakHex(raw?: string | null): string {
 function parseHexRgb(hex: string): [number, number, number] {
     const clean = hex.replace('#', '');
     const n = parseInt(clean, 16);
-    if (Number.isNaN(n)) return [124, 247, 228];
+    if (Number.isNaN(n)) return [63, 180, 166];
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
@@ -101,11 +107,6 @@ function pickBotCloakHex(selfHex: string): string {
     return normalizedSelf === FALLBACK_P2_HEX ? FALLBACK_P1_HEX : FALLBACK_P2_HEX;
 }
 
-function hexWithAlpha(hex: string, alpha: number): string {
-    const [r, g, b] = parseHexRgb(hex);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
 function mixHex(hex: string, target: [number, number, number], amount: number): string {
     const [r, g, b] = parseHexRgb(hex);
     const t = Math.max(0, Math.min(1, amount));
@@ -114,24 +115,6 @@ function mixHex(hex: string, target: [number, number, number], amount: number): 
 
 function generateSessionId(): string {
     return `dc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function drawRoundedRectPath(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    radius: number,
-): void {
-    const r = Math.min(radius, w * 0.5, h * 0.5);
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
 }
 
 function createInitialBoard(): BoardCell[][] {
@@ -686,7 +669,7 @@ export class DriftCheckersGame implements MultiplayerCanvasGame {
             this.ripples.push({
                 r: step.toR,
                 c: step.toC,
-                color: '#e9c983',
+                color: TACTILE_PALETTE.accentGold,
                 elapsed: 0,
                 duration: 0.55,
             });
@@ -1074,34 +1057,32 @@ export class DriftCheckersGame implements MultiplayerCanvasGame {
         ctx.save();
         ctx.scale(this.dpr, this.dpr);
 
-        // Background water slate gradient
-        const bg = ctx.createLinearGradient(0, 0, 0, h);
-        bg.addColorStop(0, '#071320');
-        bg.addColorStop(1, '#0c1f2e');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
+        // Warm sunlit coastal sand backdrop
+        drawMinimalBackdrop(ctx, w, h, 'sand');
 
         const m = this.getBoardMetrics();
-        const framePad = 8;
+        const framePad = 10;
 
-        // Driftwood board shadow & frame
-        drawRoundedRectPath(
+        // Sculpted tactile stone-linen board frame
+        drawTactileTray(
             ctx,
             m.boardX - framePad,
             m.boardY - framePad,
             m.boardSize + framePad * 2,
             m.boardSize + framePad * 2,
             14,
+            {
+                fill: '#EFE9DC',
+                lipColor: '#D6CCBA',
+                borderColor: 'rgba(42, 54, 62, 0.08)',
+                lipDepth: 3.5,
+                shadowOffsetY: 7,
+            },
         );
-        ctx.fillStyle = '#251e18';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(233, 201, 131, 0.28)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
 
-        // Clip inner board
+        // Clip inner 8×8 board
         ctx.save();
-        drawRoundedRectPath(ctx, m.boardX, m.boardY, m.boardSize, m.boardSize, 9);
+        studioRoundRect(ctx, m.boardX, m.boardY, m.boardSize, m.boardSize, 8);
         ctx.clip();
 
         // Compute legal moves for highlighting during self turn
@@ -1113,56 +1094,75 @@ export class DriftCheckersGame implements MultiplayerCanvasGame {
                 ? legal.filter((mv) => mv.fromR === this.selected!.r && mv.fromC === this.selected!.c)
                 : [];
 
-        // Squares
+        // Alternating warm ivory & soft coastal slate-sage squares
         for (let r = 0; r < SIZE; r++) {
             for (let c = 0; c < SIZE; c++) {
                 const sc = this.boardToScreenCell(r, c);
                 const x = m.boardX + sc.c * m.cellSize;
                 const y = m.boardY + sc.r * m.cellSize;
-                const dark = (r + c) % 2 === 1;
+                const playable = (r + c) % 2 === 1;
 
-                ctx.fillStyle = dark ? '#162f40' : '#d5c7af';
+                ctx.fillStyle = playable ? '#B5D2CE' : '#FAF7F0';
                 ctx.fillRect(x, y, m.cellSize + 0.5, m.cellSize + 0.5);
 
-                // Subtle last-move tint
+                // Subtle warm sand-gold last-move tint
                 if (
                     this.lastMove &&
                     ((this.lastMove.fromR === r && this.lastMove.fromC === c) ||
                         (this.lastMove.toR === r && this.lastMove.toC === c))
                 ) {
-                    ctx.fillStyle = 'rgba(233, 201, 131, 0.16)';
+                    ctx.fillStyle = 'rgba(232, 179, 57, 0.22)';
                     ctx.fillRect(x, y, m.cellSize, m.cellSize);
                 }
 
-                // Hover tint on playable dark squares
+                // Soft sunlit hover sheen on playable squares
                 if (
                     selfTurn &&
-                    dark &&
+                    playable &&
                     this.hoverCell &&
                     this.hoverCell.r === r &&
                     this.hoverCell.c === c
                 ) {
-                    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
                     ctx.fillRect(x, y, m.cellSize, m.cellSize);
                 }
             }
         }
 
-        // Destination highlights for selected piece
-        const pulse = 0.55 + 0.45 * Math.sin(this.elapsedSec * 5.2);
+        // Calm crisp destination hints for selected piece
+        const pulse = 0.5 + 0.5 * Math.sin(this.elapsedSec * 4.2);
         for (const mv of selectedMoves) {
             const sc = this.boardToScreenCell(mv.toR, mv.toC);
             const cx = m.boardX + (sc.c + 0.5) * m.cellSize;
             const cy = m.boardY + (sc.r + 0.5) * m.cellSize;
-            ctx.fillStyle = mv.isJump
-                ? `rgba(233, 201, 131, ${0.24 + 0.12 * pulse})`
-                : `rgba(124, 247, 228, ${0.2 + 0.1 * pulse})`;
-            ctx.beginPath();
-            ctx.arc(cx, cy, m.cellSize * (mv.isJump ? 0.34 : 0.24), 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = mv.isJump ? '#e9c983' : '#7cf7e4';
-            ctx.lineWidth = 2;
-            ctx.stroke();
+            if (mv.isJump) {
+                ctx.fillStyle = `rgba(232, 179, 57, ${0.18 + 0.08 * pulse})`;
+                ctx.beginPath();
+                ctx.arc(cx, cy, m.cellSize * 0.31, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = `rgba(201, 149, 32, ${0.72 + 0.2 * pulse})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(cx, cy, m.cellSize * 0.31, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.fillStyle = '#C99520';
+                ctx.beginPath();
+                ctx.arc(cx, cy, m.cellSize * 0.1, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                ctx.strokeStyle = `rgba(42, 54, 62, ${0.2 + 0.08 * pulse})`;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.arc(cx, cy, m.cellSize * 0.22, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.fillStyle = `rgba(42, 54, 62, ${0.32 + 0.1 * pulse})`;
+                ctx.beginPath();
+                ctx.arc(cx, cy, m.cellSize * 0.1, 0, Math.PI * 2);
+                ctx.fill();
+            }
         }
 
         // Capture / crown ripples
@@ -1171,11 +1171,11 @@ export class DriftCheckersGame implements MultiplayerCanvasGame {
             const sc = this.boardToScreenCell(rip.r, rip.c);
             const cx = m.boardX + (sc.c + 0.5) * m.cellSize;
             const cy = m.boardY + (sc.r + 0.5) * m.cellSize;
-            ctx.globalAlpha = 1 - t;
+            ctx.globalAlpha = (1 - t) * 0.72;
             ctx.strokeStyle = rip.color;
-            ctx.lineWidth = 2.5 * (1 - t) + 0.8;
+            ctx.lineWidth = 2 * (1 - t) + 0.8;
             ctx.beginPath();
-            ctx.arc(cx, cy, m.cellSize * (0.2 + t * 0.55), 0, Math.PI * 2);
+            ctx.arc(cx, cy, m.cellSize * (0.2 + t * 0.52), 0, Math.PI * 2);
             ctx.stroke();
         }
         ctx.globalAlpha = 1;
@@ -1197,7 +1197,7 @@ export class DriftCheckersGame implements MultiplayerCanvasGame {
                     hasJump &&
                     legal.some((mv) => mv.fromR === r && mv.fromC === c);
 
-                this.drawDisc(ctx, cx, cy, m.cellSize * 0.37, p, isSelected, isMandatory, pulse);
+                this.drawDisc(ctx, cx, cy, m.cellSize * 0.37, p, isSelected, isMandatory, pulse, 0);
             }
         }
 
@@ -1211,7 +1211,9 @@ export class DriftCheckersGame implements MultiplayerCanvasGame {
             const fy = m.boardY + (sFrom.r + 0.5) * m.cellSize;
             const tx = m.boardX + (sTo.c + 0.5) * m.cellSize;
             const ty = m.boardY + (sTo.r + 0.5) * m.cellSize;
-            const arcLift = this.hopAnim.isJump ? Math.sin(t * Math.PI) * m.cellSize * 0.42 : Math.sin(t * Math.PI) * m.cellSize * 0.14;
+            const arcLift = this.hopAnim.isJump
+                ? Math.sin(t * Math.PI) * m.cellSize * 0.42
+                : Math.sin(t * Math.PI) * m.cellSize * 0.14;
             this.drawDisc(
                 ctx,
                 fx + (tx - fx) * ease,
@@ -1221,10 +1223,18 @@ export class DriftCheckersGame implements MultiplayerCanvasGame {
                 false,
                 false,
                 0,
+                arcLift,
             );
         }
 
         ctx.restore();
+
+        // Crisp hairline inner recessed border around the 8×8 grid
+        ctx.strokeStyle = 'rgba(42, 54, 62, 0.10)';
+        ctx.lineWidth = 1;
+        studioRoundRect(ctx, m.boardX + 0.5, m.boardY + 0.5, m.boardSize - 1, m.boardSize - 1, 8);
+        ctx.stroke();
+
         ctx.restore();
     }
 
@@ -1237,88 +1247,126 @@ export class DriftCheckersGame implements MultiplayerCanvasGame {
         isSelected: boolean,
         isMandatory: boolean,
         pulse: number,
+        lift = 0,
     ): void {
         const baseHex = piece.owner === 1 ? this.p1Color : this.p2Color;
+        const lipDepth = 2.5;
+        const topY = cy - 1.2;
 
-        // Mandatory jump golden ring
+        // Mandatory jump calm gold indicator ring
         if (isMandatory && !isSelected) {
-            ctx.strokeStyle = `rgba(233, 201, 131, ${0.45 + 0.45 * pulse})`;
-            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = `rgba(218, 165, 38, ${0.52 + 0.34 * pulse})`;
+            ctx.lineWidth = 2.2;
             ctx.beginPath();
-            ctx.arc(cx, cy, radius + 4, 0, Math.PI * 2);
+            ctx.arc(cx, topY + lipDepth * 0.4, radius + 3.8, 0, Math.PI * 2);
             ctx.stroke();
         }
 
-        // Selected glow ring
+        // Clean subtle selection ring (white + whisper hairline for contrast on ivory)
         if (isSelected) {
-            ctx.strokeStyle = '#fcf8ee';
-            ctx.lineWidth = 2.6;
+            ctx.strokeStyle = 'rgba(42, 54, 62, 0.22)';
+            ctx.lineWidth = 4.2;
             ctx.beginPath();
-            ctx.arc(cx, cy, radius + 4.5, 0, Math.PI * 2);
+            ctx.arc(cx, topY + lipDepth * 0.4, radius + 3.8, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.arc(cx, topY + lipDepth * 0.4, radius + 3.8, 0, Math.PI * 2);
             ctx.stroke();
         }
 
-        // Ground shadow
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+        // Soft offset ambient contact shadow on the board surface
+        const liftFactor = Math.max(0.45, 1 - lift * 0.012);
+        ctx.fillStyle = `rgba(42, 54, 62, ${0.14 * liftFactor})`;
         ctx.beginPath();
-        ctx.ellipse(cx, cy + 3.5, radius * 0.98, radius * 0.92, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Disc rim
-        ctx.fillStyle = mixHex(baseHex, [10, 18, 28], 0.42);
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Sea-glass inner dome
-        const grad = ctx.createRadialGradient(
-            cx - radius * 0.32,
-            cy - radius * 0.34,
-            radius * 0.1,
-            cx,
-            cy,
-            radius * 0.95,
+        ctx.ellipse(
+            cx + 0.6,
+            topY + lipDepth + 2.8 + lift * 0.92,
+            radius * (0.98 - Math.min(0.14, lift * 0.003)),
+            radius * (0.92 - Math.min(0.14, lift * 0.003)),
+            0,
+            0,
+            Math.PI * 2,
         );
-        grad.addColorStop(0, mixHex(baseHex, [255, 255, 255], 0.45));
-        grad.addColorStop(0.55, baseHex);
-        grad.addColorStop(1, mixHex(baseHex, [14, 24, 34], 0.35));
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(cx, cy - 0.8, radius * 0.86, 0, Math.PI * 2);
         ctx.fill();
 
-        // Specular crescent
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
-        ctx.lineWidth = 1.6;
+        // Physical 2.5px darker bottom depth lip
+        ctx.fillStyle = mixHex(baseHex, [42, 54, 62], 0.32);
         ctx.beginPath();
-        ctx.arc(cx, cy - 0.8, radius * 0.64, Math.PI * 1.12, Math.PI * 1.62);
-        ctx.stroke();
+        ctx.arc(cx, topY + lipDepth, radius, 0, Math.PI * 2);
+        ctx.fill();
 
-        // Subtle dark bevel ring
-        ctx.strokeStyle = hexWithAlpha(baseHex, 0.25);
+        // Sculpted matte disc face
+        const faceGrad = ctx.createLinearGradient(cx, topY - radius, cx, topY + radius);
+        faceGrad.addColorStop(0, mixHex(baseHex, [255, 255, 255], 0.16));
+        faceGrad.addColorStop(0.55, baseHex);
+        faceGrad.addColorStop(1, mixHex(baseHex, [42, 54, 62], 0.08));
+        ctx.fillStyle = faceGrad;
+        ctx.beginPath();
+        ctx.arc(cx, topY, radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle outer hairline border for crispness on light squares
+        ctx.strokeStyle = 'rgba(42, 54, 62, 0.14)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.arc(cx, cy - 0.8, radius * 0.86, 0, Math.PI * 2);
+        ctx.arc(cx, topY, radius - 0.5, 0, Math.PI * 2);
         ctx.stroke();
 
-        // King crown emblem
+        // Whisper top-edge studio highlight
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(cx, topY, radius - 1.4, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+
+        // Clean subtle concentric inner groove ring
+        ctx.strokeStyle = mixHex(baseHex, [42, 54, 62], 0.22);
+        ctx.globalAlpha = 0.42;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(cx, topY - 0.3, radius * 0.68, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, topY + 0.7, radius * 0.68, Math.PI * 0.18, Math.PI * 0.82);
+        ctx.stroke();
+
+        // Minimal geometric gold crown inlay for kings
         if (piece.king) {
-            const cw = radius * 0.78;
-            const ch = radius * 0.5;
-            const topY = cy - ch * 0.52;
-            const botY = cy + ch * 0.48;
-            ctx.fillStyle = '#f5d98a';
-            ctx.strokeStyle = '#3b2c12';
-            ctx.lineWidth = 1.2;
+            const cw = radius * 0.68;
+            const ch = radius * 0.44;
+            const crownTop = topY - ch * 0.52;
+            const crownBot = topY + ch * 0.38;
+            const barH = Math.max(2, ch * 0.2);
+
+            const crownGrad = ctx.createLinearGradient(cx, crownTop, cx, crownBot + barH);
+            crownGrad.addColorStop(0, '#F6D365');
+            crownGrad.addColorStop(1, '#D8A227');
+
+            ctx.fillStyle = crownGrad;
+            ctx.strokeStyle = 'rgba(86, 58, 12, 0.42)';
+            ctx.lineWidth = 1;
+            ctx.lineJoin = 'round';
             ctx.beginPath();
-            ctx.moveTo(cx - cw * 0.5, botY);
-            ctx.lineTo(cx - cw * 0.56, topY + ch * 0.16);
-            ctx.lineTo(cx - cw * 0.22, topY + ch * 0.56);
-            ctx.lineTo(cx, topY);
-            ctx.lineTo(cx + cw * 0.22, topY + ch * 0.56);
-            ctx.lineTo(cx + cw * 0.56, topY + ch * 0.16);
-            ctx.lineTo(cx + cw * 0.5, botY);
+            ctx.moveTo(cx - cw * 0.5, crownBot);
+            ctx.lineTo(cx - cw * 0.5, crownTop + ch * 0.22);
+            ctx.lineTo(cx - cw * 0.18, crownTop + ch * 0.58);
+            ctx.lineTo(cx, crownTop);
+            ctx.lineTo(cx + cw * 0.18, crownTop + ch * 0.58);
+            ctx.lineTo(cx + cw * 0.5, crownTop + ch * 0.22);
+            ctx.lineTo(cx + cw * 0.5, crownBot);
             ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Clean flat geometric crown base bar
+            studioRoundRect(ctx, cx - cw * 0.52, crownBot + 1.2, cw * 1.04, barH, barH * 0.45);
             ctx.fill();
             ctx.stroke();
         }

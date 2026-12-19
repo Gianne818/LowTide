@@ -7,6 +7,13 @@ import type {
     MultiplayerPeer,
     MultiplayerPhase,
 } from './multiplayerTypes';
+import {
+    TACTILE_PALETTE,
+    drawMinimalBackdrop,
+    drawTactilePill,
+    drawTactileTray,
+    studioRoundRect,
+} from './studioCraft';
 
 type CellValue = 0 | 1 | 2; // 0 = empty, 1 = Pearl Ivory (Host), 2 = Deep Obsidian Teal (Guest / Bot)
 
@@ -612,7 +619,7 @@ export class TideFlipGame implements MultiplayerCanvasGame {
         this.ripples.push({
             r,
             c,
-            color: player === 1 ? 'rgba(255, 244, 214, 0.72)' : 'rgba(116, 232, 224, 0.68)',
+            color: player === 1 ? 'rgba(255, 253, 247, 0.88)' : 'rgba(54, 75, 89, 0.28)',
             elapsed: 0,
             duration: 0.55,
         });
@@ -871,49 +878,15 @@ export class TideFlipGame implements MultiplayerCanvasGame {
 
         ctx.clearRect(0, 0, w, h);
 
-        this.drawWaterBackdrop(ctx, w, h);
-        this.drawDriftwoodBoard(ctx);
+        drawMinimalBackdrop(ctx, w, h, 'sand');
+        this.drawTactileBoard(ctx);
         this.drawLegalHints(ctx);
         this.drawRipples(ctx);
         this.drawDiscs(ctx);
         this.drawPassPill(ctx);
     }
 
-    private drawWaterBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-        const bg = ctx.createRadialGradient(
-            w * 0.5,
-            h * 0.45,
-            24,
-            w * 0.5,
-            h * 0.5,
-            Math.max(w, h) * 0.78,
-        );
-        bg.addColorStop(0, '#133742');
-        bg.addColorStop(0.58, '#0c232d');
-        bg.addColorStop(1, '#07141b');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
-
-        // Soft drifting coastal caustic ribbons
-        ctx.save();
-        ctx.globalAlpha = 0.08;
-        ctx.strokeStyle = '#7ce3d2';
-        ctx.lineWidth = 1.5;
-        const t = this.elapsedSec * 0.45;
-        for (let i = 0; i < 4; i++) {
-            const baseY = TOP_HEADROOM + ((h - TOP_HEADROOM) * (i + 0.5)) / 4;
-            ctx.beginPath();
-            for (let x = 0; x <= w; x += 28) {
-                const y = baseY + Math.sin(x * 0.014 + t + i * 1.4) * 10;
-                if (x === 0) ctx.moveTo(x, y);
-                else ctx.lineTo(x, y);
-            }
-            ctx.stroke();
-        }
-        ctx.restore();
-    }
-
-    private drawDriftwoodBoard(ctx: CanvasRenderingContext2D): void {
+    private drawTactileBoard(ctx: CanvasRenderingContext2D): void {
         const bx = this.boardX;
         const by = this.boardY;
         const bp = this.boardPx;
@@ -921,85 +894,42 @@ export class TideFlipGame implements MultiplayerCanvasGame {
         const ox = bx - fp;
         const oy = by - fp;
         const outerSize = bp + fp * 2;
-        const outerR = Math.max(12, fp * 1.15);
+        const outerR = Math.max(14, fp * 1.25);
 
-        // Soft outer shadow on water
+        // Sculpted warm matte sand tray frame
+        drawTactileTray(ctx, ox, oy, outerSize, outerSize, outerR, {
+            fill: '#EFE9DC',
+            lipColor: '#D6CCBA',
+            borderColor: 'rgba(42, 54, 62, 0.08)',
+            lipDepth: 4,
+            shadowOffsetY: 8,
+        });
+
+        // Recessed sunlit coastal sage-aqua 8×8 grid
+        const innerR = Math.max(8, outerR - fp * 0.65);
         ctx.save();
-        ctx.shadowColor = 'rgba(2, 9, 14, 0.65)';
-        ctx.shadowBlur = 24;
-        ctx.shadowOffsetY = 10;
-
-        // Driftwood frame gradient
-        const woodGrad = ctx.createLinearGradient(ox, oy, ox + outerSize, oy + outerSize);
-        woodGrad.addColorStop(0, '#6e5846');
-        woodGrad.addColorStop(0.35, '#594637');
-        woodGrad.addColorStop(0.7, '#49392d');
-        woodGrad.addColorStop(1, '#3b2e24');
-        ctx.fillStyle = woodGrad;
-        this.roundRect(ctx, ox, oy, outerSize, outerSize, outerR);
-        ctx.fill();
-        ctx.restore();
-
-        // Subtle weathered driftwood highlight rim
-        ctx.save();
-        ctx.strokeStyle = 'rgba(232, 212, 184, 0.24)';
-        ctx.lineWidth = 1.25;
-        this.roundRect(ctx, ox + 1, oy + 1, outerSize - 2, outerSize - 2, outerR - 1);
-        ctx.stroke();
-
-        // Subtle corner sea-glass rivets on the driftwood frame
-        const rivetOffset = fp * 0.52;
-        const rivets: readonly (readonly [number, number])[] = [
-            [ox + rivetOffset, oy + rivetOffset],
-            [ox + outerSize - rivetOffset, oy + rivetOffset],
-            [ox + rivetOffset, oy + outerSize - rivetOffset],
-            [ox + outerSize - rivetOffset, oy + outerSize - rivetOffset],
-        ];
-        for (const [rx, ry] of rivets) {
-            ctx.beginPath();
-            ctx.arc(rx, ry, Math.max(2.2, fp * 0.19), 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(138, 224, 210, 0.45)';
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(255, 245, 222, 0.35)';
-            ctx.lineWidth = 0.8;
-            ctx.stroke();
-        }
-        ctx.restore();
-
-        // Recessed sea-glass board well
-        const innerR = 6;
-        ctx.save();
-        this.roundRect(ctx, bx, by, bp, bp, innerR);
+        studioRoundRect(ctx, bx, by, bp, bp, innerR);
         ctx.clip();
 
-        const glassGrad = ctx.createLinearGradient(bx, by, bx + bp, by + bp);
-        glassGrad.addColorStop(0, '#1c4f57');
-        glassGrad.addColorStop(0.5, '#17444c');
-        glassGrad.addColorStop(1, '#12373f');
-        ctx.fillStyle = glassGrad;
-        ctx.fillRect(bx, by, bp, bp);
-
-        // Alternating frosted sea-glass cells
+        // Alternating matte sage-aqua squares
         for (let r = 0; r < BOARD_SIZE; r++) {
             for (let c = 0; c < BOARD_SIZE; c++) {
                 const cx = bx + c * this.cellPx;
                 const cy = by + r * this.cellPx;
                 const isLight = (r + c) % 2 === 0;
-                ctx.fillStyle = isLight
-                    ? 'rgba(128, 218, 208, 0.085)'
-                    : 'rgba(10, 32, 39, 0.16)';
-                ctx.fillRect(cx, cy, this.cellPx, this.cellPx);
+                ctx.fillStyle = isLight ? '#D6ECE8' : '#C8E4DF';
+                ctx.fillRect(cx, cy, this.cellPx + 0.5, this.cellPx + 0.5);
 
-                // Highlight last played square
+                // Subtle last-played cell tint
                 if (this.lastMove && this.lastMove.r === r && this.lastMove.c === c) {
-                    ctx.fillStyle = 'rgba(245, 200, 76, 0.14)';
-                    ctx.fillRect(cx + 1, cy + 1, this.cellPx - 2, this.cellPx - 2);
+                    ctx.fillStyle = 'rgba(232, 179, 57, 0.22)';
+                    ctx.fillRect(cx, cy, this.cellPx, this.cellPx);
                 }
             }
         }
 
-        // Crisp sea-glass grid lines
-        ctx.strokeStyle = 'rgba(182, 236, 228, 0.18)';
+        // Crisp hairline grid dividers
+        ctx.strokeStyle = 'rgba(42, 92, 98, 0.12)';
         ctx.lineWidth = 1;
         for (let i = 1; i < BOARD_SIZE; i++) {
             const posX = Math.round(bx + i * this.cellPx) + 0.5;
@@ -1016,24 +946,28 @@ export class TideFlipGame implements MultiplayerCanvasGame {
             ctx.stroke();
         }
 
-        // 4 subtle Othello star-point pearl inlays
+        // 4 subtle Othello star-point markers
         const starPoints = [2, 6];
-        ctx.fillStyle = 'rgba(232, 246, 240, 0.34)';
+        ctx.fillStyle = 'rgba(42, 92, 98, 0.22)';
         for (const sr of starPoints) {
             for (const sc of starPoints) {
                 ctx.beginPath();
-                ctx.arc(bx + sc * this.cellPx, by + sr * this.cellPx, 2.6, 0, Math.PI * 2);
+                ctx.arc(bx + sc * this.cellPx, by + sr * this.cellPx, 2.2, 0, Math.PI * 2);
                 ctx.fill();
             }
         }
 
+        // Gentle recessed top-edge shadow inside the board well
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.06)';
+        ctx.fillRect(bx, by, bp, 2);
+
         ctx.restore();
 
-        // Inner bevel border around sea-glass well
+        // Crisp hairline well border
         ctx.save();
-        ctx.strokeStyle = 'rgba(10, 26, 30, 0.65)';
-        ctx.lineWidth = 1.5;
-        this.roundRect(ctx, bx, by, bp, bp, innerR);
+        ctx.strokeStyle = 'rgba(42, 92, 98, 0.14)';
+        ctx.lineWidth = 1;
+        studioRoundRect(ctx, bx + 0.5, by + 0.5, bp - 1, bp - 1, innerR);
         ctx.stroke();
         ctx.restore();
     }
@@ -1043,8 +977,7 @@ export class TideFlipGame implements MultiplayerCanvasGame {
         const selfPiece = this.getSelfPiece();
         if (this.currentTurn !== selfPiece) return;
 
-        const pulse = 0.5 + 0.5 * Math.sin(this.elapsedSec * 3.6);
-        const dotRadius = Math.max(3.5, this.cellPx * (0.115 + pulse * 0.025));
+        const ringRadius = Math.max(4.5, this.cellPx * 0.155);
 
         for (const m of this.legalMoves) {
             const cx = this.boardX + (m.c + 0.5) * this.cellPx;
@@ -1054,40 +987,25 @@ export class TideFlipGame implements MultiplayerCanvasGame {
             ctx.save();
             if (isHovered) {
                 ctx.fillStyle = selfPiece === 1
-                    ? 'rgba(255, 242, 206, 0.16)'
-                    : 'rgba(116, 232, 224, 0.16)';
+                    ? 'rgba(255, 253, 247, 0.42)'
+                    : 'rgba(54, 75, 89, 0.09)';
                 ctx.fillRect(
-                    this.boardX + m.c * this.cellPx + 1.5,
-                    this.boardY + m.r * this.cellPx + 1.5,
-                    this.cellPx - 3,
-                    this.cellPx - 3,
+                    this.boardX + m.c * this.cellPx,
+                    this.boardY + m.r * this.cellPx,
+                    this.cellPx,
+                    this.cellPx,
                 );
 
-                // Translucent ghost shell preview
-                ctx.globalAlpha = 0.42;
+                // Clean translucent matte disc preview
+                ctx.globalAlpha = 0.4;
                 this.drawShellDisc(ctx, cx, cy, this.cellPx * 0.39, selfPiece, 1, 1, false);
             } else {
-                const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, dotRadius * 2.4);
-                if (selfPiece === 1) {
-                    glow.addColorStop(0, `rgba(255, 244, 210, ${0.72 + pulse * 0.2})`);
-                    glow.addColorStop(0.55, 'rgba(245, 200, 76, 0.28)');
-                    glow.addColorStop(1, 'rgba(245, 200, 76, 0)');
-                } else {
-                    glow.addColorStop(0, `rgba(148, 244, 236, ${0.72 + pulse * 0.2})`);
-                    glow.addColorStop(0.55, 'rgba(72, 206, 198, 0.28)');
-                    glow.addColorStop(1, 'rgba(72, 206, 198, 0)');
-                }
-                ctx.fillStyle = glow;
+                // Subtle tactile ring marker (zero glow)
+                ctx.strokeStyle = 'rgba(42, 54, 62, 0.22)';
+                ctx.lineWidth = 1.6;
                 ctx.beginPath();
-                ctx.arc(cx, cy, dotRadius * 2.4, 0, Math.PI * 2);
-                ctx.fill();
-
-                ctx.fillStyle = selfPiece === 1
-                    ? 'rgba(255, 248, 226, 0.88)'
-                    : 'rgba(156, 246, 238, 0.88)';
-                ctx.beginPath();
-                ctx.arc(cx, cy, dotRadius, 0, Math.PI * 2);
-                ctx.fill();
+                ctx.arc(cx, cy, ringRadius, 0, Math.PI * 2);
+                ctx.stroke();
             }
             ctx.restore();
         }
@@ -1099,12 +1017,12 @@ export class TideFlipGame implements MultiplayerCanvasGame {
             const eased = 1 - Math.pow(1 - t, 3);
             const cx = this.boardX + (rip.c + 0.5) * this.cellPx;
             const cy = this.boardY + (rip.r + 0.5) * this.cellPx;
-            const radius = this.cellPx * (0.24 + eased * 0.42);
+            const radius = this.cellPx * (0.28 + eased * 0.36);
 
             ctx.save();
-            ctx.globalAlpha = (1 - t) * 0.7;
+            ctx.globalAlpha = (1 - t) * 0.65;
             ctx.strokeStyle = rip.color;
-            ctx.lineWidth = Math.max(1.2, 2.5 * (1 - t));
+            ctx.lineWidth = Math.max(1.1, 2.2 * (1 - t));
             ctx.beginPath();
             ctx.arc(cx, cy, radius, 0, Math.PI * 2);
             ctx.stroke();
@@ -1170,110 +1088,88 @@ export class TideFlipGame implements MultiplayerCanvasGame {
         isLastMove: boolean,
         glint = 0,
     ): void {
+        const rimDrop = Math.max(2, radius * 0.11);
+
         ctx.save();
-        ctx.translate(cx, cy);
+        ctx.translate(cx, cy - rimDrop * 0.25);
         ctx.scale(scaleX, scaleY);
 
-        // Contact shadow
+        // Soft layered offset ambient contact shadow (zero shadowBlur)
         ctx.beginPath();
-        ctx.arc(0, radius * 0.12, radius * 1.02, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(3, 12, 16, 0.45)';
+        ctx.arc(0, rimDrop + radius * 0.11, radius * 1.01, 0, Math.PI * 2);
+        ctx.fillStyle = color === 1
+            ? 'rgba(42, 54, 62, 0.08)'
+            : 'rgba(42, 54, 62, 0.11)';
         ctx.fill();
 
-        // Main glossy coastal shell body
-        const grad = ctx.createRadialGradient(
-            -radius * 0.32,
-            -radius * 0.34,
-            radius * 0.08,
-            0,
-            0,
-            radius * 1.05,
-        );
+        ctx.beginPath();
+        ctx.arc(0, rimDrop + radius * 0.04, radius, 0, Math.PI * 2);
+        ctx.fillStyle = color === 1
+            ? 'rgba(42, 54, 62, 0.11)'
+            : 'rgba(42, 54, 62, 0.15)';
+        ctx.fill();
 
+        // Physical bottom depth rim
+        ctx.beginPath();
+        ctx.arc(0, rimDrop, radius, 0, Math.PI * 2);
+        ctx.fillStyle = color === 1 ? '#DED7C8' : '#23333E';
+        ctx.fill();
+
+        // Main tactile matte face
+        const faceGrad = ctx.createLinearGradient(0, -radius, 0, radius);
         if (color === 1) {
-            // Pearl Ivory shell
-            grad.addColorStop(0, '#fffef9');
-            grad.addColorStop(0.42, '#f5ebd6');
-            grad.addColorStop(0.82, '#d8c5a3');
-            grad.addColorStop(1, '#ae9773');
+            faceGrad.addColorStop(0, '#FFFDF7');
+            faceGrad.addColorStop(1, '#F3EDE0');
         } else {
-            // Deep Obsidian Teal shell
-            grad.addColorStop(0, '#3a8691');
-            grad.addColorStop(0.36, '#1a4c56');
-            grad.addColorStop(0.78, '#0c2730');
-            grad.addColorStop(1, '#051319');
+            faceGrad.addColorStop(0, '#364B59');
+            faceGrad.addColorStop(1, '#2B3D49');
         }
 
         ctx.beginPath();
         ctx.arc(0, 0, radius, 0, Math.PI * 2);
-        ctx.fillStyle = grad;
+        ctx.fillStyle = faceGrad;
         ctx.fill();
 
-        // Subtle radial shell ridges (nacre flutes)
-        ctx.save();
+        // Clean concentric subtle inner ring
         ctx.beginPath();
-        ctx.arc(0, 0, radius * 0.86, 0, Math.PI * 2);
-        ctx.clip();
+        ctx.arc(0, 0, radius * 0.72, 0, Math.PI * 2);
         ctx.strokeStyle = color === 1
-            ? 'rgba(176, 148, 108, 0.22)'
-            : 'rgba(126, 232, 224, 0.16)';
-        ctx.lineWidth = 1;
-        for (let i = -2; i <= 2; i++) {
-            const ang = -Math.PI * 0.5 + i * 0.34;
-            ctx.beginPath();
-            ctx.moveTo(0, radius * 0.62);
-            ctx.lineTo(Math.cos(ang) * radius, Math.sin(ang) * radius);
-            ctx.stroke();
-        }
-        ctx.restore();
+            ? 'rgba(42, 54, 62, 0.08)'
+            : 'rgba(255, 255, 255, 0.13)';
+        ctx.lineWidth = Math.max(1, radius * 0.05);
+        ctx.stroke();
 
-        // Inner recessed ring
+        // Crisp subtle top-edge specular arc
         ctx.beginPath();
-        ctx.arc(0, 0, radius * 0.78, 0, Math.PI * 2);
+        ctx.arc(0, 0, radius - 0.8, Math.PI * 1.15, Math.PI * 1.85);
         ctx.strokeStyle = color === 1
-            ? 'rgba(255, 255, 255, 0.52)'
-            : 'rgba(130, 236, 228, 0.24)';
+            ? 'rgba(255, 255, 255, 0.9)'
+            : 'rgba(255, 255, 255, 0.16)';
         ctx.lineWidth = 1.1;
         ctx.stroke();
 
-        // Glossy specular crescent
-        ctx.beginPath();
-        ctx.ellipse(
-            -radius * 0.28,
-            -radius * 0.34,
-            radius * 0.34,
-            radius * 0.17,
-            -Math.PI * 0.22,
-            0,
-            Math.PI * 2,
-        );
-        ctx.fillStyle = color === 1
-            ? 'rgba(255, 255, 255, 0.75)'
-            : 'rgba(176, 248, 242, 0.34)';
-        ctx.fill();
-
-        // Crisp rim
+        // Crisp hairline outer rim
         ctx.beginPath();
         ctx.arc(0, 0, radius, 0, Math.PI * 2);
         ctx.strokeStyle = color === 1
-            ? 'rgba(128, 104, 72, 0.5)'
-            : 'rgba(104, 214, 208, 0.32)';
-        ctx.lineWidth = 1;
+            ? 'rgba(42, 54, 62, 0.10)'
+            : 'rgba(20, 30, 36, 0.24)';
+        ctx.lineWidth = 0.9;
         ctx.stroke();
 
-        // Mid-flip specular flash
+        // Mid-flip subtle matte light catch
         if (glint > 0.15) {
             ctx.beginPath();
             ctx.arc(0, 0, radius, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(255, 252, 235, ${glint * 0.32})`;
+            ctx.fillStyle = `rgba(255, 255, 255, ${glint * 0.22})`;
             ctx.fill();
         }
 
-        // Last-move subtle beacon pip in the center
+        // Last-move subtle center pip
         if (isLastMove) {
             ctx.beginPath();
-            ctx.arc(0, 0, Math.max(2.6, radius * 0.18), 0, Math.PI * 2);
-            ctx.fillStyle = color === 1 ? '#d98c2b' : '#7cf7e4';
+            ctx.arc(0, 0, Math.max(2.5, radius * 0.16), 0, Math.PI * 2);
+            ctx.fillStyle = color === 1 ? TACTILE_PALETTE.accentGold : '#8CD4CC';
             ctx.fill();
         }
 
@@ -1288,40 +1184,25 @@ export class TideFlipGame implements MultiplayerCanvasGame {
         ctx.globalAlpha = alpha;
         ctx.font = '600 12px system-ui, -apple-system, sans-serif';
         const textW = ctx.measureText(this.passNoticeText).width;
-        const pillW = textW + 26;
+        const pillW = textW + 28;
         const pillH = 28;
         const px = (this.cssW - pillW) * 0.5;
-        const py = Math.max(TOP_HEADROOM + 4, this.boardY - this.framePad - pillH - 6);
+        const py = Math.max(TOP_HEADROOM + 4, this.boardY - this.framePad - pillH - 8);
 
-        ctx.fillStyle = 'rgba(8, 26, 34, 0.88)';
-        this.roundRect(ctx, px, py, pillW, pillH, 14);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(245, 200, 76, 0.55)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        drawTactilePill(
+            ctx,
+            px,
+            py,
+            pillW,
+            pillH,
+            'rgba(255, 255, 255, 0.9)',
+            'rgba(42, 54, 62, 0.09)',
+        );
 
-        ctx.fillStyle = '#fff3d6';
+        ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(this.passNoticeText, this.cssW * 0.5, py + pillH * 0.5);
+        ctx.fillText(this.passNoticeText, this.cssW * 0.5, py + pillH * 0.5 + 0.5);
         ctx.restore();
-    }
-
-    private roundRect(
-        ctx: CanvasRenderingContext2D,
-        x: number,
-        y: number,
-        w: number,
-        h: number,
-        r: number,
-    ): void {
-        const rr = Math.min(r, w * 0.5, h * 0.5);
-        ctx.beginPath();
-        ctx.moveTo(x + rr, y);
-        ctx.arcTo(x + w, y, x + w, y + h, rr);
-        ctx.arcTo(x + w, y + h, x, y + h, rr);
-        ctx.arcTo(x, y + h, x, y, rr);
-        ctx.arcTo(x, y, x + w, y, rr);
-        ctx.closePath();
     }
 }

@@ -1,4 +1,5 @@
 import type { AudioEngine } from '../environment/AudioEngine';
+import { TACTILE_PALETTE, studioRoundRect } from './studioCraft';
 
 export type PierStackState = 'ready' | 'playing' | 'gameover';
 
@@ -44,15 +45,38 @@ interface GlowRing {
     maxLife: number;
 }
 
+type SparkShape = 'rect' | 'diamond' | 'dot';
+
 interface Spark {
     x: number;
     y: number;
     vx: number;
     vy: number;
     r: number;
+    angle: number;
+    angVel: number;
+    shape: SparkShape;
     color: string;
     life: number;
     maxLife: number;
+}
+
+interface Cloud {
+    nx: number; // normalized base x (0..1)
+    ny: number; // normalized base y (0..1)
+    scale: number;
+    speed: number; // normalized width per second
+    variant: 0 | 1 | 2;
+}
+
+interface PlankSwatch {
+    readonly top: string;
+    readonly lip: string;
+}
+
+interface SkyPair {
+    readonly top: readonly [number, number, number];
+    readonly bottom: readonly [number, number, number];
 }
 
 const PLANK_H = 26;
@@ -60,6 +84,59 @@ const INITIAL_W = 156;
 const SWING_LIMIT = 148;
 const PERFECT_TOL = 6.5;
 const PENTATONIC = [60, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84, 86, 88];
+
+// Joyful matte coastal pastel & birch cycle (base pier starts on warm sand/birch)
+const PLANK_PALETTE: readonly PlankSwatch[] = [
+    { top: '#E5D7BE', lip: '#C4B395' }, // sand / birch
+    { top: '#92D4CC', lip: '#68B2A9' }, // seafoam
+    { top: '#A9CFAF', lip: '#7EA985' }, // sage
+    { top: '#F2BF94', lip: '#D39869' }, // apricot
+    { top: '#EC9D91', lip: '#CB766A' }, // coral
+    { top: '#96BFE4', lip: '#6A99C5' }, // sky
+    { top: '#BEB2E0', lip: '#9688BD' }, // lavender
+];
+
+// Sunlit daytime sky cycle transitioning smoothly as tower climbs
+const SKY_CYCLE: readonly SkyPair[] = [
+    { top: [226, 241, 246], bottom: [246, 242, 233] }, // Morning sky (#E2F1F6 -> #F6F2E9)
+    { top: [251, 232, 218], bottom: [246, 242, 233] }, // Sunlit peach (#FBE8DA -> #F6F2E9)
+    { top: [223, 241, 238], bottom: [243, 246, 244] }, // Pale seafoam (#DFF1EE -> #F3F6F4)
+    { top: [234, 231, 245], bottom: [246, 242, 244] }, // Soft lavender-daylight (#EAE7F5 -> #F6F2F4)
+];
+
+const CONFETTI_COLORS: readonly string[] = [
+    TACTILE_PALETTE.accentGold,
+    '#FFFFFF',
+    '#EC9D91',
+    '#92D4CC',
+    '#96BFE4',
+    '#BEB2E0',
+];
+
+const CLOUDS: readonly Cloud[] = [
+    { nx: 0.14, ny: 0.16, scale: 1.05, speed: 0.008, variant: 0 },
+    { nx: 0.72, ny: 0.12, scale: 0.85, speed: 0.0055, variant: 1 },
+    { nx: 0.44, ny: 0.28, scale: 0.7, speed: 0.0045, variant: 2 },
+    { nx: 0.88, ny: 0.36, scale: 0.92, speed: 0.0068, variant: 0 },
+    { nx: 0.24, ny: 0.46, scale: 0.62, speed: 0.0038, variant: 1 },
+];
+
+function lerpChannel(a: number, b: number, t: number): number {
+    return Math.round(a + (b - a) * t);
+}
+
+function rgbString(
+    a: readonly [number, number, number],
+    b: readonly [number, number, number],
+    t: number,
+): string {
+    return `rgb(${lerpChannel(a[0], b[0], t)}, ${lerpChannel(a[1], b[1], t)}, ${lerpChannel(a[2], b[2], t)})`;
+}
+
+function getPlankSwatch(colorKey: number): PlankSwatch {
+    const idx = ((Math.round(colorKey) % PLANK_PALETTE.length) + PLANK_PALETTE.length) % PLANK_PALETTE.length;
+    return PLANK_PALETTE[idx];
+}
 
 export class PierStackGame {
     private readonly canvas: HTMLCanvasElement;
@@ -86,7 +163,7 @@ export class PierStackGame {
     private movingW = INITIAL_W;
     private movingDir = 1;
     private movingSpeed = 88;
-    private movingHue = 28;
+    private movingHue = 1;
 
     private cameraY = 0;
     private targetCameraY = 0;
@@ -160,8 +237,8 @@ export class PierStackGame {
 
     public resetToReady(): void {
         this.planks = [
-            { x: -INITIAL_W * 0.5, w: INITIAL_W, y: 0, hue: 28, perfect: false },
-            { x: -INITIAL_W * 0.5, w: INITIAL_W, y: 1, hue: 34, perfect: false },
+            { x: -INITIAL_W * 0.5, w: INITIAL_W, y: 0, hue: 0, perfect: false },
+            { x: -INITIAL_W * 0.5, w: INITIAL_W, y: 1, hue: 1, perfect: false },
         ];
         this.slices = [];
         this.rings = [];
@@ -180,7 +257,7 @@ export class PierStackGame {
 
     public startRun(): void {
         this.planks = [
-            { x: -INITIAL_W * 0.5, w: INITIAL_W, y: 0, hue: 28, perfect: false },
+            { x: -INITIAL_W * 0.5, w: INITIAL_W, y: 0, hue: 0, perfect: false },
         ];
         this.slices = [];
         this.rings = [];
@@ -225,7 +302,7 @@ export class PierStackGame {
         this.movingDir = this.planks.length % 2 === 1 ? 1 : -1;
         this.movingX = this.movingDir > 0 ? -SWING_LIMIT : SWING_LIMIT - this.movingW;
         this.movingSpeed = Math.min(205, 88 + this.height * 2.4);
-        this.movingHue = (28 + this.planks.length * 11) % 360;
+        this.movingHue = this.planks.length % PLANK_PALETTE.length;
         this.targetCameraY = Math.max(0, (this.planks.length - 4) * PLANK_H);
     }
 
@@ -262,7 +339,7 @@ export class PierStackGame {
 
             const worldY = nextY * PLANK_H;
             this.rings.push({ x: placedX, y: worldY, w: placedW, life: 0.55, maxLife: 0.55 });
-            this.spawnSparks(placedX + placedW * 0.5, worldY, 14, '#fff2c2');
+            this.spawnSparks(placedX + placedW * 0.5, worldY, 14, TACTILE_PALETTE.accentGold);
 
             const note = PENTATONIC[Math.min(PENTATONIC.length - 1, this.streak - 1)];
             this.audio.playGlassKalimbaNote(note);
@@ -336,16 +413,22 @@ export class PierStackGame {
     }
 
     private spawnSparks(x: number, y: number, count: number, color: string): void {
+        const shapes: readonly SparkShape[] = ['rect', 'diamond', 'dot'];
         for (let i = 0; i < count; i++) {
             const ang = Math.random() * Math.PI * 2;
             const spd = 40 + Math.random() * 110;
+            const shape = shapes[i % shapes.length];
+            const sparkColor = i % 3 === 0 ? color : CONFETTI_COLORS[i % CONFETTI_COLORS.length];
             this.sparks.push({
                 x: x + (Math.random() - 0.5) * 60,
                 y,
                 vx: Math.cos(ang) * spd,
                 vy: Math.sin(ang) * spd + 45,
-                r: 2 + Math.random() * 2.2,
-                color,
+                r: 2.4 + Math.random() * 2.2,
+                angle: Math.random() * Math.PI * 2,
+                angVel: (Math.random() - 0.5) * 9,
+                shape,
+                color: sparkColor,
                 life: 0.45 + Math.random() * 0.3,
                 maxLife: 0.75,
             });
@@ -420,6 +503,7 @@ export class PierStackGame {
             p.x += p.vx * dt;
             p.vy -= 220 * dt;
             p.y += p.vy * dt;
+            p.angle += p.angVel * dt;
         }
     }
 
@@ -428,50 +512,82 @@ export class PierStackGame {
         const w = this.cssW;
         const h = this.cssH;
 
-        // Sky transitions smoothly from warm coastal dusk -> starlight twilight as tower climbs
-        const climb01 = Math.min(1, this.height / 35);
+        // Smooth airy sunlit daytime pastel sky cycle as height increases
+        const cyclePos = (this.height / 10) % SKY_CYCLE.length;
+        const idxA = Math.floor(cyclePos);
+        const idxB = (idxA + 1) % SKY_CYCLE.length;
+        const blend = cyclePos - idxA;
+        const skyA = SKY_CYCLE[idxA];
+        const skyB = SKY_CYCLE[idxB];
+
         const sky = ctx.createLinearGradient(0, 0, 0, h);
-        sky.addColorStop(0, climb01 > 0.5 ? '#0a1426' : '#122238');
-        sky.addColorStop(0.55, climb01 > 0.5 ? '#162b46' : '#263d54');
-        sky.addColorStop(1, climb01 > 0.5 ? '#20405a' : '#4a5763');
+        sky.addColorStop(0, rgbString(skyA.top, skyB.top, blend));
+        sky.addColorStop(1, rgbString(skyA.bottom, skyB.bottom, blend));
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, w, h);
 
-        // Subtle crescent moon & stars
-        ctx.fillStyle = 'rgba(255, 245, 215, 0.16)';
+        // Soft sunlit disc (flat cream-white)
+        ctx.fillStyle = 'rgba(255, 252, 240, 0.55)';
         ctx.beginPath();
-        ctx.arc(w * 0.78, h * 0.22, Math.min(w, h) * 0.08, 0, Math.PI * 2);
+        ctx.arc(w * 0.8, h * 0.19, Math.min(w, h) * 0.085, 0, Math.PI * 2);
         ctx.fill();
 
-        for (let i = 0; i < 18; i++) {
-            const sx = ((i * 97 + 23) % 100) * 0.01 * w;
-            const sy = ((i * 53 + 11) % 62) * 0.01 * h;
-            const tw = 0.25 + 0.25 * Math.sin(this.elapsed * 2 + i);
-            ctx.fillStyle = `rgba(255, 248, 224, ${tw.toFixed(3)})`;
-            ctx.beginPath();
-            ctx.arc(sx, sy, 1.3, 0, Math.PI * 2);
-            ctx.fill();
+        const scale = Math.min(w / 360, h / 420);
+
+        // Drifting flat-vector white coastal clouds with subtle vertical parallax
+        for (const c of CLOUDS) {
+            const rawX = (c.nx + this.elapsed * c.speed) % 1.32;
+            const cx = (rawX - 0.16) * w;
+            const cy = c.ny * h + (this.cameraY * scale * 0.08) % (h * 0.45);
+            this.drawCloud(ctx, cx, cy, c.scale * Math.max(0.75, scale), c.variant);
         }
 
-        const scale = Math.min(w / 360, h / 420);
         const shakeX = this.shakeTime > 0 ? (Math.random() - 0.5) * 8 : 0;
         const baseScreenY = h * 0.78 + this.cameraY * scale;
         const centerX = w * 0.5 + shakeX;
 
-        // Coastal water line near base
-        const waterY = baseScreenY + PLANK_H * scale * 0.5;
-        if (waterY < h + 40) {
-            const waterGrad = ctx.createLinearGradient(0, waterY, 0, h);
-            waterGrad.addColorStop(0, 'rgba(62, 134, 152, 0.55)');
-            waterGrad.addColorStop(1, 'rgba(15, 38, 52, 0.92)');
-            ctx.fillStyle = waterGrad;
-            ctx.fillRect(0, waterY, w, h - waterY + 40);
+        // Calm pastel aqua coastal sea & warm matte birch pier pilings
+        const deckBottomY = baseScreenY + PLANK_H * scale * 0.5;
+        const waterY = deckBottomY + 22 * scale;
+        if (deckBottomY < h + 40) {
+            // Warm matte birch piling supports visibly holding the pier above the sea
+            const pileW = 11 * scale;
+            const pileTop = deckBottomY - 2 * scale;
+            const pileH = Math.max(0, h - pileTop + 50);
+            const leftPileX = centerX - 58 * scale;
+            const rightPileX = centerX + 47 * scale;
 
-            // Wooden pier pilings under base plank
-            ctx.fillStyle = 'rgba(66, 46, 32, 0.85)';
-            const pileW = 10 * scale;
-            ctx.fillRect(centerX - 58 * scale, waterY - 8 * scale, pileW, h - waterY + 50);
-            ctx.fillRect(centerX + 48 * scale, waterY - 8 * scale, pileW, h - waterY + 50);
+            this.drawPiling(ctx, leftPileX, pileTop, pileW, pileH);
+            this.drawPiling(ctx, rightPileX, pileTop, pileW, pileH);
+
+            if (waterY < h + 40) {
+                // Soft pastel aqua sea strip
+                ctx.fillStyle = '#9EDAD5';
+                ctx.fillRect(0, waterY, w, h - waterY + 40);
+
+                // Subtle calm tide bands
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+                ctx.fillRect(0, waterY + 12 * scale, w, 4 * scale);
+                ctx.fillRect(0, waterY + 26 * scale, w, 2.5 * scale);
+
+                // Crisp 2px white shoreline foam line with gentle ripple
+                ctx.strokeStyle = '#FFFFFF';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                for (let sx = 0; sx <= w; sx += 12) {
+                    const wave = Math.sin(sx * 0.032 + this.elapsed * 1.4) * 1.2;
+                    if (sx === 0) ctx.moveTo(sx, waterY + wave);
+                    else ctx.lineTo(sx, waterY + wave);
+                }
+                ctx.stroke();
+
+                // Delicate white foam ticks where pilings meet the waterline
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                studioRoundRect(ctx, leftPileX - 5 * scale, waterY - 1.5, pileW + 10 * scale, 3, 1.5);
+                ctx.fill();
+                studioRoundRect(ctx, rightPileX - 5 * scale, waterY - 1.5, pileW + 10 * scale, 3, 1.5);
+                ctx.fill();
+            }
         }
 
         const worldToScreenY = (wy: number): number => baseScreenY - wy * scale;
@@ -480,7 +596,17 @@ export class PierStackGame {
         for (const p of this.planks) {
             const sy = worldToScreenY(p.y * PLANK_H);
             if (sy > h + 40 || sy < -60) continue;
-            this.drawPlank(ctx, centerX + p.x * scale, sy, p.w * scale, PLANK_H * scale, p.hue, p.perfect);
+            this.drawPlank(
+                ctx,
+                centerX + p.x * scale,
+                sy,
+                p.w * scale,
+                PLANK_H * scale,
+                p.hue,
+                p.perfect,
+                false,
+                p.y > 0,
+            );
         }
 
         // Draw active moving plank
@@ -496,6 +622,7 @@ export class PierStackGame {
                 this.movingHue,
                 false,
                 true,
+                false,
             );
         }
 
@@ -506,38 +633,134 @@ export class PierStackGame {
             ctx.globalAlpha = Math.max(0, Math.min(1, s.life));
             ctx.translate(centerX + (s.x + s.w * 0.5) * scale, sy);
             ctx.rotate(s.angle);
-            this.drawPlank(ctx, -s.w * 0.5 * scale, 0, s.w * scale, PLANK_H * scale, s.hue, false);
-            ctx.restore();
-        }
-
-        // Expanding golden glow rings on perfect drops
-        for (const r of this.rings) {
-            const t = 1 - r.life / r.maxLife;
-            const sy = worldToScreenY(r.y);
-            const pad = t * 22 * scale;
-            ctx.save();
-            ctx.globalAlpha = (1 - t) * 0.85;
-            ctx.strokeStyle = '#fff3c4';
-            ctx.lineWidth = 2.5;
-            ctx.strokeRect(
-                centerX + r.x * scale - pad,
-                sy - PLANK_H * 0.5 * scale - pad * 0.35,
-                r.w * scale + pad * 2,
-                PLANK_H * scale + pad * 0.7,
+            this.drawPlank(
+                ctx,
+                -s.w * 0.5 * scale,
+                0,
+                s.w * scale,
+                PLANK_H * scale,
+                s.hue,
+                false,
+                false,
+                false,
             );
             ctx.restore();
         }
 
-        // Sparks
+        // Crisp expanding gold/white hairline rings on perfect drops
+        for (const r of this.rings) {
+            const t = 1 - r.life / r.maxLife;
+            const ease = 1 - (1 - t) * (1 - t);
+            const sy = worldToScreenY(r.y);
+            const padX = ease * 20 * scale;
+            const padY = ease * 8 * scale;
+            const rx = centerX + r.x * scale - padX;
+            const ry = sy - PLANK_H * 0.5 * scale - padY;
+            const rw = r.w * scale + padX * 2;
+            const rh = PLANK_H * scale + padY * 2;
+            const rad = Math.min(8, PLANK_H * scale * 0.25 + ease * 3);
+
+            ctx.save();
+            ctx.globalAlpha = (1 - t) * 0.9;
+            ctx.strokeStyle = TACTILE_PALETTE.accentGold;
+            ctx.lineWidth = 1.5;
+            studioRoundRect(ctx, rx, ry, rw, rh, rad);
+            ctx.stroke();
+
+            ctx.globalAlpha = (1 - t) * 0.85;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1;
+            studioRoundRect(ctx, rx + 2.5, ry + 1.5, Math.max(2, rw - 5), Math.max(2, rh - 3), Math.max(1, rad - 1));
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // Clean flat geometric confetti sparks
         for (const p of this.sparks) {
             const alpha = Math.max(0, p.life / p.maxLife);
+            const sx = centerX + p.x * scale;
+            const sy = worldToScreenY(p.y);
+            const size = p.r * scale;
+            ctx.save();
             ctx.globalAlpha = alpha;
             ctx.fillStyle = p.color;
-            ctx.beginPath();
-            ctx.arc(centerX + p.x * scale, worldToScreenY(p.y), p.r * scale, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.translate(sx, sy);
+            ctx.rotate(p.angle);
+            if (p.shape === 'rect') {
+                ctx.fillRect(-size, -size * 0.55, size * 2, size * 1.1);
+            } else if (p.shape === 'diamond') {
+                ctx.beginPath();
+                ctx.moveTo(0, -size * 1.15);
+                ctx.lineTo(size * 0.8, 0);
+                ctx.lineTo(0, size * 1.15);
+                ctx.lineTo(-size * 0.8, 0);
+                ctx.closePath();
+                ctx.fill();
+            } else {
+                ctx.beginPath();
+                ctx.arc(0, 0, size * 0.75, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
         }
         ctx.globalAlpha = 1;
+    }
+
+    private drawCloud(
+        ctx: CanvasRenderingContext2D,
+        x: number,
+        y: number,
+        s: number,
+        variant: 0 | 1 | 2,
+    ): void {
+        ctx.save();
+        ctx.translate(x, y);
+        const w = (variant === 0 ? 74 : variant === 1 ? 58 : 48) * s;
+        const h = (variant === 0 ? 18 : variant === 1 ? 15 : 13) * s;
+
+        // Subtle flat-vector cloud body
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+        studioRoundRect(ctx, -w * 0.5, -h * 0.5, w, h, h * 0.5);
+        ctx.fill();
+
+        ctx.beginPath();
+        if (variant === 0) {
+            ctx.arc(-w * 0.16, -h * 0.45, 13 * s, 0, Math.PI * 2);
+            ctx.arc(w * 0.12, -h * 0.62, 16 * s, 0, Math.PI * 2);
+        } else if (variant === 1) {
+            ctx.arc(-w * 0.08, -h * 0.52, 13 * s, 0, Math.PI * 2);
+            ctx.arc(w * 0.18, -h * 0.32, 9 * s, 0, Math.PI * 2);
+        } else {
+            ctx.arc(0, -h * 0.5, 11 * s, 0, Math.PI * 2);
+        }
+        ctx.fill();
+
+        // Whisper-light underside tint for soft daylight volume
+        ctx.fillStyle = 'rgba(218, 232, 238, 0.28)';
+        studioRoundRect(ctx, -w * 0.46, h * 0.2, w * 0.92, 3 * s, 1.5 * s);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    private drawPiling(
+        ctx: CanvasRenderingContext2D,
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+    ): void {
+        ctx.save();
+        ctx.fillStyle = '#CEBFA6';
+        ctx.fillRect(x, y, w, h);
+
+        // Soft shaded right edge for cylindrical matte birch feel
+        ctx.fillStyle = '#BCAC92';
+        ctx.fillRect(x + w * 0.62, y, w * 0.38, h);
+
+        // Crisp hairline contact shadow right under base plank
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.12)';
+        ctx.fillRect(x, y, w, 4);
+        ctx.restore();
     }
 
     private drawPlank(
@@ -549,33 +772,56 @@ export class PierStackGame {
         hue: number,
         perfect: boolean,
         active = false,
+        castContactShadow = false,
     ): void {
+        const clampedW = Math.max(2, w);
         const topY = cy - h * 0.5;
-        const r = Math.min(5, h * 0.25);
-
-        // Warm coastal palette blending wood amber -> coral -> seafoam -> starlight
-        const sat = 46;
-        const topLight = active ? 72 : 66;
-        const bodyLight = active ? 54 : 48;
-
-        const grad = ctx.createLinearGradient(x, topY, x, topY + h);
-        grad.addColorStop(0, `hsl(${hue}, ${sat}%, ${topLight}%)`);
-        grad.addColorStop(0.28, `hsl(${hue}, ${sat}%, ${bodyLight}%)`);
-        grad.addColorStop(1, `hsl(${hue}, ${sat - 6}%, ${bodyLight - 14}%)`);
+        const r = Math.min(5, h * 0.24);
+        const lipH = Math.min(3, h * 0.22);
+        const swatch = getPlankSwatch(hue);
 
         ctx.save();
-        ctx.beginPath();
-        ctx.roundRect(x, topY, Math.max(2, w), h, r);
-        ctx.fillStyle = grad;
+
+        // Soft flat contact shadow onto the plank below
+        if (castContactShadow) {
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.10)';
+            studioRoundRect(ctx, x + 1, topY + h, Math.max(1, clampedW - 2), 3, 1.5);
+            ctx.fill();
+        } else if (active) {
+            // Subtle flat hover shadow directly underneath moving plank
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.07)';
+            studioRoundRect(ctx, x + 2, topY + h + 3, Math.max(1, clampedW - 4), 3, 1.5);
+            ctx.fill();
+        }
+
+        // Physical 3px shaded underside depth lip
+        ctx.fillStyle = swatch.lip;
+        studioRoundRect(ctx, x, topY, clampedW, h, r);
         ctx.fill();
 
-        // Crisp top specular edge
-        ctx.fillStyle = perfect ? 'rgba(255, 248, 210, 0.52)' : 'rgba(255, 255, 255, 0.22)';
-        ctx.fillRect(x + 2, topY + 1, Math.max(0, w - 4), Math.max(2, h * 0.16));
+        // Sculpted matte top face
+        ctx.fillStyle = swatch.top;
+        studioRoundRect(ctx, x, topY, clampedW, Math.max(2, h - lipH), r);
+        ctx.fill();
 
-        ctx.strokeStyle = perfect ? 'rgba(255, 240, 180, 0.65)' : 'rgba(255, 255, 255, 0.18)';
+        // Clean hairline top highlight (replaces glossy white bar)
+        ctx.save();
+        studioRoundRect(ctx, x, topY, clampedW, Math.max(2, h - lipH), r);
+        ctx.clip();
+        ctx.strokeStyle = perfect ? 'rgba(255, 250, 224, 0.88)' : 'rgba(255, 255, 255, 0.65)';
         ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + r * 0.7, topY + 0.75);
+        ctx.lineTo(x + clampedW - r * 0.7, topY + 0.75);
         ctx.stroke();
+        ctx.restore();
+
+        // Crisp subtle hairline border (delicate gold edge on perfect snaps)
+        ctx.strokeStyle = perfect ? 'rgba(232, 179, 57, 0.78)' : 'rgba(42, 54, 62, 0.10)';
+        ctx.lineWidth = 1;
+        studioRoundRect(ctx, x + 0.5, topY + 0.5, Math.max(1, clampedW - 1), Math.max(1, h - 1), r);
+        ctx.stroke();
+
         ctx.restore();
     }
 }

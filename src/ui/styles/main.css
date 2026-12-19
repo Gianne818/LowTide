@@ -677,13 +677,31 @@ input[type="range"].cozy-slider::-moz-range-thumb {
     }
 }
 
+.cozy-scroll {
+    scrollbar-width: none;
+}
+
+.cozy-scroll.is-scrolling {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+
 .cozy-scroll::-webkit-scrollbar {
     width: 5px;
+    height: 5px;
+}
+
+.cozy-scroll::-webkit-scrollbar-track {
+    background: transparent;
 }
 
 .cozy-scroll::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.18);
+    background: transparent;
     border-radius: 99px;
+}
+
+.cozy-scroll.is-scrolling::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.24);
 }
 
 body > header {
@@ -1308,12 +1326,17 @@ textarea {
     inset: 0;
     z-index: 50;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
     padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
     background:
         radial-gradient(ellipse 68% 58% at 50% 46%, rgba(12, 22, 26, 0.24) 0%, rgba(8, 16, 20, 0.62) 100%);
     overflow-y: auto;
+}
+
+.entry-portal > * {
+    margin-top: auto;
+    margin-bottom: auto;
 }
 
 .entry-portal.hidden {
@@ -1341,6 +1364,10 @@ textarea {
 
     .entry-landing-actions {
         margin-top: 1.25rem;
+    }
+
+    .entry-card {
+        padding: 1rem 1.35rem;
     }
 }
 
@@ -1418,7 +1445,12 @@ textarea {
 .touch-ui .entry-cta-primary:hover:not(:disabled) {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    background: linear-gradient(135deg, rgba(78, 114, 100, 0.92) 0%, rgba(52, 84, 76, 0.95) 100%);
+    background: linear-gradient(
+        135deg,
+        rgba(255, 243, 207, 0.24) 0%,
+        rgba(233, 201, 131, 0.16) 56%,
+        rgba(137, 184, 255, 0.16) 100%
+    );
 }
 
 .entry-cta-secondary {
@@ -2440,17 +2472,69 @@ textarea {
     }
 }
 
-/* Coastal Sea-Glass Pocket Console (Landscape-First, 90/10 Etched Ivory & Gold) */
+/* Coastal Sea-Glass Pocket Console — Unified with LowTide Framed Sea-Glass Theme */
 .console-shell {
-    background: linear-gradient(168deg, rgba(13, 27, 36, 0.9) 0%, rgba(9, 19, 27, 0.94) 100%);
-    backdrop-filter: blur(26px) saturate(145%);
-    -webkit-backdrop-filter: blur(26px) saturate(145%);
-    border: 1px solid rgba(252, 248, 238, 0.13);
-    border-top-color: rgba(233, 201, 131, 0.28);
-    border-radius: 1.35rem;
+    background-color: var(--lt-glass-pure, rgba(26, 48, 56, 0.46));
+    background-image:
+        var(--lt-corner-tl),
+        var(--lt-corner-tr),
+        var(--lt-corner-bl),
+        var(--lt-corner-br);
+    background-position:
+        left 0 top 0,
+        right 0 top 0,
+        left 0 bottom 0,
+        right 0 bottom 0;
+    background-size: 40px 40px;
+    background-repeat: no-repeat;
+    backdrop-filter: blur(24px) saturate(150%);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    border: 1.5px solid rgba(233, 201, 131, 0.46);
+    border-top-color: rgba(255, 243, 207, 0.58);
+    border-radius: 24px;
     box-shadow:
-        inset 0 1px 0 rgba(252, 248, 238, 0.12),
-        0 28px 72px rgba(3, 9, 14, 0.62);
+        inset 0 1px 0 rgba(255, 248, 228, 0.32),
+        0 22px 52px rgba(4, 14, 18, 0.36);
+}
+
+#console-modal-header {
+    position: relative;
+    border-bottom: none;
+    padding-bottom: 0.95rem;
+    margin-bottom: 1.05rem;
+}
+
+#console-modal-header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--lt-rule-celestial);
+    pointer-events: none;
+}
+
+#console-modal-header::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -7.5px;
+    width: 112px;
+    height: 16px;
+    transform: translateX(-50%);
+    background-image: var(--lt-crest);
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 112px 16px;
+    filter: drop-shadow(0 0 8px rgba(137, 184, 255, 0.68));
+    pointer-events: none;
+    z-index: 2;
+}
+
+#console-home-filters {
+    background: var(--lt-glass-well, rgba(12, 26, 33, 0.36));
+    border: 1px solid rgba(255, 246, 224, 0.18);
 }
 
 .console-shell button:focus:not(:focus-visible) {
@@ -2476,17 +2560,18 @@ textarea {
 
 .console-icon-btn {
     border-radius: 9999px;
-    color: rgba(252, 248, 238, 0.84);
-    background: rgba(252, 248, 238, 0.07);
-    border: 1px solid rgba(252, 248, 238, 0.12);
+    color: rgba(252, 248, 238, 0.88);
+    background: rgba(255, 250, 238, 0.08);
+    border: 1px solid rgba(255, 246, 224, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 252, 244, 0.14);
     cursor: pointer;
     transition: transform 95ms ease-out, background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .console-icon-btn:hover {
-    color: #fcf8ee;
-    background: rgba(252, 248, 238, 0.14);
-    border-color: rgba(233, 201, 131, 0.34);
+    color: #fff8e7;
+    background: rgba(233, 201, 131, 0.14);
+    border-color: rgba(233, 201, 131, 0.56);
 }
 
 .console-icon-btn:active {
@@ -2501,20 +2586,20 @@ textarea {
 
 .console-glass-btn {
     border-radius: 9999px;
-    color: rgba(252, 248, 238, 0.92);
-    background: rgba(11, 23, 31, 0.68);
+    color: #fcf8ee;
+    text-shadow: 0 1px 4px rgba(6, 18, 24, 0.35);
+    background: rgba(26, 48, 56, 0.48);
     backdrop-filter: blur(18px) saturate(145%);
     -webkit-backdrop-filter: blur(18px) saturate(145%);
-    border: 1px solid rgba(252, 248, 238, 0.15);
-    border-top-color: rgba(252, 248, 238, 0.25);
-    box-shadow: 0 6px 20px rgba(3, 10, 15, 0.34);
+    border: 1px solid rgba(255, 246, 224, 0.24);
+    box-shadow: 0 4px 14px rgba(4, 14, 18, 0.2);
     cursor: pointer;
     transition: transform 95ms ease-out, background 140ms ease, border-color 140ms ease;
 }
 
 .console-glass-btn:hover {
-    background: rgba(17, 34, 46, 0.82);
-    border-color: rgba(233, 201, 131, 0.36);
+    background: rgba(26, 48, 56, 0.62);
+    border-color: rgba(233, 201, 131, 0.48);
 }
 
 .console-glass-btn:active {
@@ -2528,45 +2613,110 @@ textarea {
 
 .console-hud-pill {
     border-radius: 9999px;
-    background: rgba(11, 23, 31, 0.68);
+    color: #fcf8ee;
+    text-shadow: 0 1px 4px rgba(6, 18, 24, 0.35);
+    background: rgba(26, 48, 56, 0.48);
     backdrop-filter: blur(18px) saturate(145%);
     -webkit-backdrop-filter: blur(18px) saturate(145%);
-    border: 1px solid rgba(252, 248, 238, 0.15);
-    border-top-color: rgba(252, 248, 238, 0.24);
-    box-shadow: 0 6px 20px rgba(3, 10, 15, 0.32);
+    border: 1px solid rgba(255, 246, 224, 0.24);
+    box-shadow: 0 4px 14px rgba(4, 14, 18, 0.2);
     transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+/* Light sunlit HUD pills & icon buttons over all 15 bright 2D canvases */
+#pocket-console-modal .console-viewport:not(#tide-runner-viewport) .console-hud-pill,
+#pocket-console-modal .console-viewport:not(#tide-runner-viewport) .console-glass-btn {
+    color: #2A363E;
+    text-shadow: none;
+    background: rgba(255, 255, 255, 0.84);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(42, 54, 62, 0.08);
+    box-shadow: 0 2px 10px rgba(42, 54, 62, 0.08);
+}
+
+#pocket-console-modal .console-viewport:not(#tide-runner-viewport) .console-glass-btn:hover {
+    background: rgba(255, 255, 255, 0.96);
+    border-color: rgba(42, 54, 62, 0.16);
+}
+
+#pocket-console-modal .console-viewport:not(#tide-runner-viewport) .console-hud-pill .bg-white\/15 {
+    background-color: rgba(42, 54, 62, 0.14);
+}
+
+#pocket-console-modal .console-viewport:not(#tide-runner-viewport) .console-hud-pill :is([class*="text-[#f5f5f7]"], [class*="text-white/9"], [class*="text-white/8"], [class*="text-white/7"]) {
+    color: #2A363E;
+}
+
+#pocket-console-modal .console-viewport:not(#tide-runner-viewport) .console-hud-pill :is([class*="text-white/6"], [class*="text-white/5"], [class*="text-white/4"]) {
+    color: #5F717A;
+}
+
+#pocket-console-modal .console-viewport:not(#tide-runner-viewport) .console-hud-pill [class*="text-[#7ce3d2]"] {
+    color: #2B8A7E;
+}
+
+#pocket-console-modal .console-viewport:not(#tide-runner-viewport) .console-hud-pill [class*="text-[#f5a9b8]"] {
+    color: #B85A6F;
+}
+
+#pocket-console-modal .console-viewport:not(#tide-runner-viewport) .console-hud-pill [class*="text-[#f5c84c]"] {
+    color: #B07C14;
+}
+
+#pocket-console-modal .console-viewport:not(#tide-runner-viewport) .console-primary-pill {
+    color: #2A363E;
+    background: #FFFFFF;
+    border: 1px solid rgba(42, 54, 62, 0.12);
+    box-shadow: 0 2px 10px rgba(42, 54, 62, 0.1);
+}
+
 .console-overlay-card {
-    border-radius: 1.35rem;
-    background: linear-gradient(170deg, rgba(13, 27, 36, 0.88) 0%, rgba(9, 19, 27, 0.93) 100%);
+    border-radius: 22px;
+    background-color: rgba(26, 48, 56, 0.58);
+    background-image:
+        var(--lt-corner-tl),
+        var(--lt-corner-tr),
+        var(--lt-corner-bl),
+        var(--lt-corner-br);
+    background-position:
+        left 0 top 0,
+        right 0 top 0,
+        left 0 bottom 0,
+        right 0 bottom 0;
+    background-size: 36px 36px;
+    background-repeat: no-repeat;
     backdrop-filter: blur(24px) saturate(150%);
     -webkit-backdrop-filter: blur(24px) saturate(150%);
-    border: 1px solid rgba(252, 248, 238, 0.14);
-    border-top-color: rgba(233, 201, 131, 0.28);
+    border: 1px solid rgba(233, 201, 131, 0.36);
     box-shadow:
-        inset 0 1px 0 rgba(252, 248, 238, 0.1),
-        0 24px 60px rgba(3, 9, 14, 0.56);
+        inset 0 1px 0 rgba(255, 248, 228, 0.22),
+        0 18px 44px rgba(4, 14, 18, 0.3);
 }
 
 .console-primary-pill {
     border-radius: 9999px;
-    color: #101d26;
-    background: #f5efe0;
-    border: 1px solid rgba(233, 201, 131, 0.55);
-    box-shadow: 0 6px 20px rgba(3, 10, 15, 0.32);
-    transition: transform 95ms ease-out, background 140ms ease;
+    color: #1f2b2f;
+    background: linear-gradient(180deg, #fffaf0 0%, #f1e4c6 100%);
+    border: 1px solid rgba(233, 201, 131, 0.45);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.75),
+        0 4px 14px rgba(4, 14, 18, 0.18);
+    transition: transform 95ms ease-out, background 140ms ease, box-shadow 140ms ease;
 }
 
 .console-primary-pill:hover {
-    background: #fffaf0;
+    background: linear-gradient(180deg, #fffdf7 0%, #f6ebd1 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.85),
+        0 6px 18px rgba(233, 201, 131, 0.22);
 }
 
 .console-primary-pill:active {
     transform: scale(0.95);
 }
 
-/* Tactile Etched Coastal Cartridge Tile (Direct Tap-to-Play) */
+/* Tactile Sea-Glass Cartridge Tile (matches .lt-glyph-tile) */
 .console-cart-tile {
     position: relative;
     display: flex;
@@ -2574,13 +2724,14 @@ textarea {
     align-items: center;
     justify-content: space-between;
     text-align: center;
-    min-height: 122px;
-    padding: 0.72rem 0.65rem 0.75rem;
-    border-radius: 1rem;
-    background: rgba(252, 248, 238, 0.04);
-    border: 1px solid rgba(252, 248, 238, 0.11);
-    box-shadow: inset 0 1px 0 rgba(252, 248, 238, 0.07);
+    min-height: 126px;
+    padding: 0.62rem 0.6rem 0.7rem;
+    border-radius: 18px;
+    background: var(--lt-glass-tile, rgba(22, 44, 52, 0.44));
+    border: 1px solid rgba(233, 201, 131, 0.26);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 228, 0.16);
     cursor: pointer;
+    overflow: hidden;
     transition: transform 95ms ease-out, background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 
@@ -2588,38 +2739,63 @@ textarea {
     content: '';
     position: absolute;
     inset: 4px;
-    border-radius: 0.75rem;
-    border: 1px solid rgba(252, 248, 238, 0.055);
+    border-radius: 14px;
+    border: 1px solid rgba(255, 246, 224, 0.1);
     pointer-events: none;
     transition: border-color 150ms ease;
 }
 
 .console-cart-tile:hover {
-    background: rgba(252, 248, 238, 0.075);
-    border-color: rgba(233, 201, 131, 0.42);
+    background: linear-gradient(
+        135deg,
+        rgba(233, 201, 131, 0.2) 0%,
+        rgba(22, 44, 52, 0.54) 60%,
+        rgba(137, 184, 255, 0.14) 100%
+    );
+    border-color: rgba(233, 201, 131, 0.72);
     box-shadow:
-        inset 0 1px 0 rgba(252, 248, 238, 0.12),
-        0 8px 22px rgba(4, 12, 18, 0.34);
+        inset 0 1px 0 rgba(255, 248, 224, 0.28),
+        0 8px 22px rgba(4, 14, 18, 0.28);
 }
 
 .console-cart-tile:hover::before {
-    border-color: rgba(233, 201, 131, 0.16);
+    border-color: rgba(233, 201, 131, 0.22);
 }
 
 .console-cart-tile:active {
     transform: scale(0.96);
 }
 
+.console-cart-emblem {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    margin: 0.2rem 0 0.35rem;
+    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.console-cart-emblem svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.console-cart-tile:hover .console-cart-emblem {
+    transform: translateY(-1.5px) scale(1.04);
+}
+
 .console-cart-icon {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     color: #fcf8ee;
-    opacity: 0.92;
+    opacity: 0.9;
     transition: color 150ms ease, transform 150ms ease;
 }
 
 .console-cart-tile:hover .console-cart-icon {
-    color: #e9c983;
+    color: #fff3cf;
     transform: translateY(-1px);
 }
 
@@ -2630,15 +2806,16 @@ textarea {
     letter-spacing: 0.01em;
     line-height: 1.15;
     color: #fcf8ee;
+    text-shadow: 0 1px 6px rgba(6, 18, 24, 0.42);
 }
 
 .console-filter-pill {
     height: 28px;
-    padding: 0 0.75rem;
+    padding: 0 0.78rem;
     border-radius: 9999px;
     font-size: 11.5px;
     font-weight: 500;
-    color: rgba(252, 248, 238, 0.58);
+    color: rgba(252, 248, 238, 0.72);
     background: transparent;
     border: 1px solid transparent;
     cursor: pointer;
@@ -2646,49 +2823,266 @@ textarea {
 }
 
 .console-filter-pill:hover {
-    color: rgba(252, 248, 238, 0.9);
+    color: #fff8e7;
 }
 
 .console-filter-pill.is-active {
-    color: #fcf8ee;
-    background: rgba(233, 201, 131, 0.16);
-    border-color: rgba(233, 201, 131, 0.36);
+    color: #fff8e7;
+    background: linear-gradient(
+        135deg,
+        rgba(255, 243, 207, 0.22) 0%,
+        rgba(233, 201, 131, 0.14) 58%,
+        rgba(137, 184, 255, 0.14) 100%
+    );
+    border-color: rgba(255, 248, 228, 0.28);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.28);
 }
 
 .console-seg-btn {
-    color: rgba(252, 248, 238, 0.5);
-    transition: background 140ms ease, color 140ms ease, transform 95ms ease-out;
+    color: rgba(252, 248, 238, 0.62);
+    border: 1px solid transparent;
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 95ms ease-out;
 }
 
 .console-seg-btn:hover {
-    color: rgba(252, 248, 238, 0.88);
+    color: #fff8e7;
 }
 
 .console-seg-btn.is-active {
-    color: #fcf8ee;
-    background: rgba(233, 201, 131, 0.18);
+    color: #fff8e7;
+    background: linear-gradient(
+        135deg,
+        rgba(255, 243, 207, 0.22) 0%,
+        rgba(233, 201, 131, 0.14) 58%,
+        rgba(137, 184, 255, 0.14) 100%
+    );
+    border-color: rgba(255, 248, 228, 0.28);
 }
 
 .console-tab-btn {
-    color: rgba(252, 248, 238, 0.58);
+    color: rgba(252, 248, 238, 0.68);
     background: transparent;
     border: 1px solid transparent;
-    transition: background 140ms ease, color 140ms ease;
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .console-tab-btn:hover {
-    color: rgba(252, 248, 238, 0.9);
-    background: rgba(252, 248, 238, 0.06);
+    color: #fff8e7;
+    background: rgba(252, 248, 238, 0.08);
 }
 
 .console-tab-btn.is-active {
-    color: #fcf8ee;
-    background: rgba(233, 201, 131, 0.16);
-    border-color: rgba(233, 201, 131, 0.3);
+    color: #fff8e7;
+    font-weight: 600;
+    background: linear-gradient(
+        135deg,
+        rgba(255, 243, 207, 0.22) 0%,
+        rgba(233, 201, 131, 0.14) 58%,
+        rgba(137, 184, 255, 0.14) 100%
+    );
+    border-color: rgba(255, 248, 228, 0.28);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.24);
+}
+
+/* Ensure etched SVG emblems always fit their explicit wrapper inside Pocket Console */
+#pocket-console-modal .lt-glyph-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* Shared sliding segmented thumb (matches EntryPortal Sign In ↔ Create Account) */
+.lt-has-thumb {
+    position: relative;
+}
+
+.lt-seg-thumb {
+    position: absolute;
+    left: 0;
+    top: 2px;
+    box-sizing: border-box;
+    border-radius: 9999px;
+    pointer-events: none;
+    z-index: 0;
+    background: linear-gradient(
+        135deg,
+        rgba(255, 243, 207, 0.24) 0%,
+        rgba(233, 201, 131, 0.14) 58%,
+        rgba(137, 184, 255, 0.14) 100%
+    );
+    border: 1px solid rgba(255, 248, 228, 0.28);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.26);
+    will-change: transform, width;
+}
+
+.lt-has-thumb > :not(.lt-seg-thumb) {
+    position: relative;
+    z-index: 1;
+}
+
+.lt-has-thumb > :is(.selected, .is-active) {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+
+/* Split-Sidebar Leaderboards (matches LowTide Unified Menu) */
+.console-board-layout {
+    display: flex;
+    align-items: stretch;
+    gap: 0.9rem;
+    min-height: 0;
+}
+
+.console-board-sidebar {
+    width: 214px;
+    flex-shrink: 0;
+    height: min(56dvh, 410px);
+    max-height: min(56dvh, 410px);
+    border-radius: 16px;
+    background: var(--lt-glass-side, rgba(16, 34, 42, 0.32));
+    border: 1px solid rgba(255, 246, 224, 0.1);
+    overflow: hidden;
+}
+
+.console-board-group-label {
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: rgba(252, 248, 238, 0.42);
+    padding: 0.55rem 0.65rem 0.25rem;
+}
+
+.console-board-group-label:first-child {
+    padding-top: 0.25rem;
+}
+
+.console-board-nav-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.42rem 0.6rem;
+    border-radius: 11px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: rgba(252, 248, 238, 0.74);
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-align: left;
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 95ms ease-out;
+}
+
+.console-board-nav-item:hover {
+    color: #fff8e7;
+    background: rgba(252, 248, 238, 0.06);
+}
+
+.console-board-nav-item:active {
+    transform: scale(0.98);
+}
+
+.console-board-nav-item.is-active {
+    color: #fff8e7;
+    font-weight: 600;
+    background: linear-gradient(
+        135deg,
+        rgba(255, 243, 207, 0.2) 0%,
+        rgba(233, 201, 131, 0.12) 58%,
+        rgba(137, 184, 255, 0.12) 100%
+    );
+    border-color: rgba(255, 248, 228, 0.24);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.2);
+}
+
+.console-board-nav-icon {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    display: block;
+}
+
+.console-board-nav-icon svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.console-board-sort-track {
+    background: var(--lt-glass-well, rgba(12, 26, 33, 0.34));
+    border: 1px solid rgba(255, 246, 224, 0.14);
+}
+
+.console-board-picker-btn {
+    border-radius: 14px;
+    background: var(--lt-glass-well, rgba(12, 26, 33, 0.34));
+    border: 1px solid rgba(255, 246, 224, 0.16);
+    transition: background 140ms ease, border-color 140ms ease;
+}
+
+.console-board-picker-btn:hover,
+.console-board-picker-btn[aria-expanded="true"] {
+    background: rgba(26, 48, 56, 0.56);
+    border-color: rgba(233, 201, 131, 0.36);
+}
+
+.console-board-picker-btn[aria-expanded="true"] #console-board-picker-chevron {
+    transform: rotate(180deg);
+}
+
+.console-board-mobile-menu {
+    border-radius: 16px;
+    background: rgba(22, 42, 50, 0.94);
+    backdrop-filter: blur(22px) saturate(145%);
+    -webkit-backdrop-filter: blur(22px) saturate(145%);
+    border: 1px solid rgba(255, 246, 224, 0.18);
+    box-shadow: 0 18px 42px rgba(4, 14, 18, 0.44);
+}
+
+.console-board-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: min(52dvh, 346px);
+}
+
+.console-board-row {
+    border-radius: 14px;
+    background: rgba(252, 248, 238, 0.035);
+    border: 1px solid rgba(255, 246, 224, 0.07);
+}
+
+.console-board-row.is-self {
+    background: linear-gradient(
+        135deg,
+        rgba(255, 243, 207, 0.11) 0%,
+        rgba(137, 184, 255, 0.06) 100%
+    );
+    border-color: rgba(233, 201, 131, 0.24);
+}
+
+.console-board-rank {
+    background: rgba(252, 248, 238, 0.06);
+    border: 1px solid rgba(255, 246, 224, 0.1);
+    color: rgba(252, 248, 238, 0.6);
+}
+
+.console-board-rank.is-first {
+    background: rgba(233, 201, 131, 0.2);
+    border-color: rgba(233, 201, 131, 0.36);
+    color: #fff3cf;
 }
 
 /* Landscape-First Compactness on Short Screens (844x390 Mobile Landscape) */
 @media (max-height: 460px) {
+    .console-board-sidebar {
+        width: 192px;
+        max-height: calc(100dvh - 5.5rem);
+    }
+    .console-board-list {
+        max-height: calc(100dvh - 9.2rem);
+    }
     #pocket-console-modal:not(.console-fullscreen) {
         padding: 0.75rem 1rem;
     }
@@ -2697,8 +3091,13 @@ textarea {
         margin-bottom: 0.65rem;
     }
     .console-cart-tile {
-        min-height: 96px;
-        padding: 0.55rem 0.5rem;
+        min-height: 100px;
+        padding: 0.48rem 0.48rem 0.55rem;
+    }
+    .console-cart-emblem {
+        width: 40px;
+        height: 40px;
+        margin: 0.1rem 0 0.22rem;
     }
     .console-cart-icon {
         width: 24px;
@@ -2721,6 +3120,7 @@ textarea {
     border-radius: 1.35rem;
     padding: 0;
     overflow: hidden;
+    background-image: none;
     display: flex;
     flex-direction: column;
     z-index: 60;
@@ -2761,7 +3161,7 @@ textarea {
     .console-glass-btn,
     .console-hud-pill,
     .console-overlay-card {
-        background: rgba(11, 22, 30, 0.96);
+        background-color: rgba(24, 46, 54, 0.94);
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
     }

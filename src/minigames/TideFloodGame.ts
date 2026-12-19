@@ -1,4 +1,9 @@
 import type { AudioEngine } from '../environment/AudioEngine';
+import {
+    drawMinimalBackdrop,
+    drawTactileTray,
+    studioRoundRect,
+} from './studioCraft';
 
 export type TideFloodState = 'playing' | 'won' | 'lost';
 
@@ -19,15 +24,21 @@ export interface TideFloodCallbacks {
 }
 
 export const FLOOD_PALETTE = [
-    { name: 'Seafoam', hex: '#58d9c8', light: '#8ef2e4' },
-    { name: 'Sunmote', hex: '#f2c14e', light: '#ffe18c' },
-    { name: 'Coral', hex: '#e66e63', light: '#ff9d94' },
-    { name: 'Starlight', hex: '#639cf5', light: '#9bc4ff' },
-    { name: 'Lilac', hex: '#a682eb', light: '#ccb2ff' },
-    { name: 'Sand', hex: '#dfd0b4', light: '#f5ead6' },
+    { name: 'Seafoam', hex: '#47BDB0', light: '#82DDD2' },
+    { name: 'Sun Gold', hex: '#F3C04B', light: '#FBE098' },
+    { name: 'Coral', hex: '#E87264', light: '#F5ABA2' },
+    { name: 'Sky', hex: '#5896E2', light: '#99C0EF' },
+    { name: 'Lavender', hex: '#9A7AD8', light: '#C8B4EC' },
+    { name: 'Warm Sand', hex: '#E4D5B8', light: '#F4ECDC' },
 ] as const;
 
 const GRID_SIZE = 12;
+const TILE_GAP = 1.5;
+const TILE_RADIUS = 3;
+const TRAY_PAD = 8;
+const TRAY_RADIUS = 14;
+const TRAY_LIP_DEPTH = 4;
+const TRAY_SHADOW_Y = 8;
 
 export class TideFloodGame {
     private readonly canvas: HTMLCanvasElement;
@@ -104,10 +115,14 @@ export class TideFloodGame {
         }
         this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        const pad = 16;
-        this.boardPx = Math.max(140, Math.min(w - pad * 2, h - pad * 2));
+        const marginX = 14;
+        const marginTop = 12;
+        const marginBottom = 20;
+        const availW = w - (marginX + TRAY_PAD) * 2;
+        const availH = h - marginTop - marginBottom - TRAY_PAD * 2;
+        this.boardPx = Math.max(140, Math.min(availW, availH));
         this.boardX = (w - this.boardPx) * 0.5;
-        this.boardY = (h - this.boardPx) * 0.5;
+        this.boardY = marginTop + TRAY_PAD + (availH - this.boardPx) * 0.5;
     }
 
     public startNewRun(): void {
@@ -241,9 +256,9 @@ export class TideFloodGame {
         const px = e.clientX - rect.left - this.boardX;
         const py = e.clientY - rect.top - this.boardY;
         if (px < 0 || py < 0 || px >= this.boardPx || py >= this.boardPx) return;
-        const cellSize = this.boardPx / GRID_SIZE;
-        const c = Math.floor(px / cellSize);
-        const r = Math.floor(py / cellSize);
+        const tileStep = (this.boardPx + TILE_GAP) / GRID_SIZE;
+        const c = Math.min(GRID_SIZE - 1, Math.max(0, Math.floor(px / tileStep)));
+        const r = Math.min(GRID_SIZE - 1, Math.max(0, Math.floor(py / tileStep)));
         const idx = r * GRID_SIZE + c;
         if (idx >= 0 && idx < this.grid.length) {
             this.audio.init();
@@ -284,54 +299,82 @@ export class TideFloodGame {
         const w = this.cssW;
         const h = this.cssH;
 
-        const bg = ctx.createLinearGradient(0, 0, 0, h);
-        bg.addColorStop(0, '#0f1c28');
-        bg.addColorStop(1, '#182e3e');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
+        drawMinimalBackdrop(ctx, w, h, 'alabaster');
 
-        // Outer glass mosaic frame
+        // Sculpted warm stone mosaic tray
+        const trayX = this.boardX - TRAY_PAD;
+        const trayY = this.boardY - TRAY_PAD;
+        const traySize = this.boardPx + TRAY_PAD * 2;
+        drawTactileTray(ctx, trayX, trayY, traySize, traySize, TRAY_RADIUS, {
+            fill: '#E5DFD2',
+            lipColor: '#D2C9B8',
+            lipDepth: TRAY_LIP_DEPTH,
+            shadowOffsetY: TRAY_SHADOW_Y,
+        });
+
+        const tileStep = (this.boardPx + TILE_GAP) / GRID_SIZE;
+        const tileSize = Math.max(4, tileStep - TILE_GAP);
+        const radius = Math.min(TILE_RADIUS, tileSize * 0.25);
+
         ctx.save();
-        ctx.beginPath();
-        ctx.roundRect(this.boardX - 5, this.boardY - 5, this.boardPx + 10, this.boardPx + 10, 14);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // Clip inside rounded mosaic
-        ctx.beginPath();
-        ctx.roundRect(this.boardX, this.boardY, this.boardPx, this.boardPx, 10);
-        ctx.clip();
-
-        const cell = this.boardPx / GRID_SIZE;
         for (let r = 0; r < GRID_SIZE; r++) {
             for (let c = 0; c < GRID_SIZE; c++) {
                 const idx = r * GRID_SIZE + c;
                 const col = FLOOD_PALETTE[this.grid[idx] % FLOOD_PALETTE.length];
-                const tx = this.boardX + c * cell;
-                const ty = this.boardY + r * cell;
+                const tx = this.boardX + c * tileStep;
+                const ty = this.boardY + r * tileStep;
+
+                // Clean rounded matte pigment tile
                 ctx.fillStyle = col.hex;
-                ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
+                studioRoundRect(ctx, tx, ty, tileSize, tileSize, radius);
+                ctx.fill();
 
-                // Subtle top-left gloss on each mosaic tile
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-                ctx.fillRect(tx + 1, ty + 1, cell - 2, Math.max(2, cell * 0.16));
+                // Whisper hairline outline so Warm Sand stays crisp against the stone tray
+                ctx.strokeStyle = 'rgba(42, 54, 62, 0.08)';
+                ctx.lineWidth = 0.75;
+                studioRoundRect(ctx, tx + 0.375, ty + 0.375, tileSize - 0.75, tileSize - 0.75, radius);
+                ctx.stroke();
 
-                // Capture flash ripple
+                // Subtle 1px top highlight inside rounded corners
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(tx + radius, ty + 0.85);
+                ctx.lineTo(tx + tileSize - radius, ty + 0.85);
+                ctx.stroke();
+
+                // Subtle flash on newly flooded tiles
                 const flash = this.flashTimers[idx];
                 if (flash > 0) {
-                    ctx.fillStyle = `rgba(255, 255, 255, ${(flash * 1.1).toFixed(3)})`;
-                    ctx.fillRect(tx, ty, cell, cell);
+                    const alpha = Math.min(0.68, flash * 1.15);
+                    ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+                    studioRoundRect(ctx, tx, ty, tileSize, tileSize, radius);
+                    ctx.fill();
                 }
             }
         }
 
-        // Origin marker dot at top-left tile so player always sees flood start
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+        // Crisp white origin marker ring + center dot on (0, 0)
+        const ox = this.boardX + tileSize * 0.5;
+        const oy = this.boardY + tileSize * 0.5;
+        const ringR = Math.max(4, tileSize * 0.25);
+        const dotR = Math.max(1.8, tileSize * 0.095);
+
+        ctx.strokeStyle = 'rgba(42, 54, 62, 0.16)';
+        ctx.lineWidth = Math.max(1.2, tileSize * 0.065) + 1.4;
         ctx.beginPath();
-        ctx.arc(this.boardX + cell * 0.5, this.boardY + cell * 0.5, Math.max(3, cell * 0.16), 0, Math.PI * 2);
+        ctx.arc(ox, oy, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+        ctx.lineWidth = Math.max(1.4, tileSize * 0.075);
+        ctx.beginPath();
+        ctx.arc(ox, oy, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(ox, oy, dotR, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.restore();

@@ -1,5 +1,10 @@
 import type { AudioEngine } from '../environment/AudioEngine';
 import { CLOAK_IDS, CLOAK_PALETTES, isCloakId } from '../assets/palettes/cosmetics';
+import {
+    drawMinimalBackdrop,
+    drawTactileTray,
+    studioRoundRect,
+} from './studioCraft';
 import type {
     BotDifficulty,
     MultiplayerCanvasGame,
@@ -37,24 +42,6 @@ function pickBotColor(selfHex: string): string {
 
 function generateSessionId(): string {
     return `dd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function roundRect(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    r: number,
-): void {
-    const rad = Math.min(r, w * 0.5, h * 0.5);
-    ctx.beginPath();
-    ctx.moveTo(x + rad, y);
-    ctx.arcTo(x + w, y, x + w, y + h, rad);
-    ctx.arcTo(x + w, y + h, x, y + h, rad);
-    ctx.arcTo(x, y + h, x, y, rad);
-    ctx.arcTo(x, y, x + w, y, rad);
-    ctx.closePath();
 }
 
 export class DriftDotsGame implements MultiplayerCanvasGame {
@@ -665,22 +652,29 @@ export class DriftDotsGame implements MultiplayerCanvasGame {
         const w = this.width;
         const h = this.height;
 
-        const bg = ctx.createLinearGradient(0, 0, 0, h);
-        bg.addColorStop(0, '#0d1d2d');
-        bg.addColorStop(0.55, '#13293c');
-        bg.addColorStop(1, '#0b1925');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
+        // 1. Sunlit alabaster minimalist backdrop
+        drawMinimalBackdrop(ctx, w, h, 'alabaster');
 
+        // 2. Sculpted warm-white board card
         const boardPx = this.cellSize * BOXES;
-        roundRect(ctx, this.gridX - 22, this.gridY - 22, boardPx + 44, boardPx + 44, 20);
-        ctx.fillStyle = 'rgba(10, 21, 30, 0.72)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(233, 201, 131, 0.18)';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
+        const pad = 24;
+        drawTactileTray(
+            ctx,
+            this.gridX - pad,
+            this.gridY - pad,
+            boardPx + pad * 2,
+            boardPx + pad * 2,
+            22,
+            {
+                fill: '#FAF8F3',
+                lipColor: '#DDD6C8',
+                borderColor: 'rgba(42, 54, 62, 0.08)',
+                lipDepth: 3,
+                shadowOffsetY: 7,
+            },
+        );
 
-        // Claimed lantern boxes
+        // 3. Claimed boxes: soft sunlit pastel fill + crisp centered lantern diamond
         for (let r = 0; r < BOXES; r++) {
             for (let c = 0; c < BOXES; c++) {
                 const owner = this.boxes[r]![c]!;
@@ -689,30 +683,109 @@ export class DriftDotsGame implements MultiplayerCanvasGame {
                 const bx = this.gridX + c * this.cellSize + 7;
                 const by = this.gridY + r * this.cellSize + 7;
                 const bs = this.cellSize - 14;
+                const cx = bx + bs * 0.5;
+                const cy = by + bs * 0.5;
+                const rad = Math.max(6.5, bs * 0.22);
+
                 ctx.save();
-                ctx.globalAlpha = 0.28;
+                ctx.globalAlpha = 0.2;
                 ctx.fillStyle = color;
-                roundRect(ctx, bx, by, bs, bs, 10);
+                studioRoundRect(ctx, bx, by, bs, bs, 10);
                 ctx.fill();
-                ctx.globalAlpha = 0.92;
-                ctx.shadowColor = color;
-                ctx.shadowBlur = 12;
+
+                ctx.globalAlpha = 0.26;
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1.2;
+                studioRoundRect(ctx, bx + 0.5, by + 0.5, bs - 1, bs - 1, 10);
+                ctx.stroke();
+
+                // Whisper-light grounded contact offset beneath emblem
+                ctx.globalAlpha = 0.12;
+                ctx.fillStyle = '#2A363E';
                 ctx.beginPath();
-                ctx.arc(bx + bs * 0.5, by + bs * 0.5, Math.max(5, bs * 0.17), 0, Math.PI * 2);
+                ctx.moveTo(cx, cy - rad + 1.4);
+                ctx.lineTo(cx + rad * 0.84, cy + 1.4);
+                ctx.lineTo(cx, cy + rad + 1.4);
+                ctx.lineTo(cx - rad * 0.84, cy + 1.4);
+                ctx.closePath();
+                ctx.fill();
+
+                // Crisp matte geometric diamond/lantern emblem
+                ctx.globalAlpha = 0.94;
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - rad);
+                ctx.lineTo(cx + rad * 0.84, cy);
+                ctx.lineTo(cx, cy + rad);
+                ctx.lineTo(cx - rad * 0.84, cy);
+                ctx.closePath();
+                ctx.fill();
+
+                // Soft sunlit top-facet highlight
+                ctx.globalAlpha = 0.28;
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - rad);
+                ctx.lineTo(cx + rad * 0.84, cy);
+                ctx.lineTo(cx, cy - rad * 0.08);
+                ctx.lineTo(cx - rad * 0.84, cy);
+                ctx.closePath();
+                ctx.fill();
+
+                // Clean inner lantern core diamond
+                const inner = rad * 0.36;
+                ctx.globalAlpha = 0.9;
+                ctx.fillStyle = '#FAF8F3';
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - inner);
+                ctx.lineTo(cx + inner * 0.84, cy);
+                ctx.lineTo(cx, cy + inner);
+                ctx.lineTo(cx - inner * 0.84, cy);
+                ctx.closePath();
                 ctx.fill();
                 ctx.restore();
             }
         }
 
-        // Hover edge preview
+        // 4. Subtle dotted/hairline guide lines
+        ctx.save();
+        ctx.strokeStyle = 'rgba(42, 54, 62, 0.11)';
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        ctx.setLineDash([2, 6]);
+        for (let r = 0; r < POSTS; r++) {
+            for (let c = 0; c < BOXES; c++) {
+                if (this.hEdges[r]![c] !== 0) continue;
+                const x1 = this.gridX + c * this.cellSize;
+                const y1 = this.gridY + r * this.cellSize;
+                ctx.beginPath();
+                ctx.moveTo(x1 + 9, y1);
+                ctx.lineTo(x1 + this.cellSize - 9, y1);
+                ctx.stroke();
+            }
+        }
+        for (let r = 0; r < BOXES; r++) {
+            for (let c = 0; c < POSTS; c++) {
+                if (this.vEdges[r]![c] !== 0) continue;
+                const x1 = this.gridX + c * this.cellSize;
+                const y1 = this.gridY + r * this.cellSize;
+                ctx.beginPath();
+                ctx.moveTo(x1, y1 + 9);
+                ctx.lineTo(x1, y1 + this.cellSize - 9);
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+
+        // 5. Hover edge preview
         if (this.hoverEdge && this.phase === 'playing' && this.currentTurn === this.selfPlayer) {
             const selfColor = this.selfPlayer === 1 ? this.p1Color : this.p2Color;
             ctx.save();
             ctx.strokeStyle = selfColor;
-            ctx.globalAlpha = 0.55 + Math.sin(this.elapsed * 6) * 0.15;
-            ctx.lineWidth = 5;
+            ctx.globalAlpha = 0.44 + Math.sin(this.elapsed * 5.5) * 0.14;
+            ctx.lineWidth = 5.4;
             ctx.lineCap = 'round';
-            ctx.setLineDash([6, 6]);
+            ctx.setLineDash([7, 7]);
             ctx.beginPath();
             if (this.hoverEdge.dir === 'h') {
                 const x1 = this.gridX + this.hoverEdge.c * this.cellSize;
@@ -729,33 +802,7 @@ export class DriftDotsGame implements MultiplayerCanvasGame {
             ctx.restore();
         }
 
-        // Faint unplaced guide edges
-        ctx.strokeStyle = 'rgba(255,255,255,0.09)';
-        ctx.lineWidth = 2;
-        for (let r = 0; r < POSTS; r++) {
-            for (let c = 0; c < BOXES; c++) {
-                if (this.hEdges[r]![c] !== 0) continue;
-                const x1 = this.gridX + c * this.cellSize;
-                const y1 = this.gridY + r * this.cellSize;
-                ctx.beginPath();
-                ctx.moveTo(x1 + 8, y1);
-                ctx.lineTo(x1 + this.cellSize - 8, y1);
-                ctx.stroke();
-            }
-        }
-        for (let r = 0; r < BOXES; r++) {
-            for (let c = 0; c < POSTS; c++) {
-                if (this.vEdges[r]![c] !== 0) continue;
-                const x1 = this.gridX + c * this.cellSize;
-                const y1 = this.gridY + r * this.cellSize;
-                ctx.beginPath();
-                ctx.moveTo(x1, y1 + 8);
-                ctx.lineTo(x1, y1 + this.cellSize - 8);
-                ctx.stroke();
-            }
-        }
-
-        // Claimed edges
+        // 6. Claimed edges: crisp matte rounded cloak-colored bars
         const drawClaimed = (m: EdgeMove, owner: number): void => {
             const isLast =
                 this.lastEdge &&
@@ -763,26 +810,41 @@ export class DriftDotsGame implements MultiplayerCanvasGame {
                 this.lastEdge.r === m.r &&
                 this.lastEdge.c === m.c;
             const color = owner === 1 ? this.p1Color : this.p2Color;
+            const pulse = isLast ? Math.sin(this.elapsed * 4.5) * 0.5 + 0.5 : 0;
+            const x1 = this.gridX + m.c * this.cellSize;
+            const y1 = this.gridY + m.r * this.cellSize;
+            const x2 = m.dir === 'h' ? x1 + this.cellSize : x1;
+            const y2 = m.dir === 'v' ? y1 + this.cellSize : y1;
+
             ctx.save();
-            ctx.strokeStyle = color;
-            ctx.lineWidth = isLast ? 6.5 : 5;
             ctx.lineCap = 'round';
-            if (isLast) {
-                ctx.shadowColor = color;
-                ctx.shadowBlur = 10;
-            }
+
+            // Grounded hairline contact shadow
+            ctx.strokeStyle = 'rgba(42, 54, 62, 0.08)';
+            ctx.lineWidth = isLast ? 7.2 + pulse * 1.1 : 5.6;
             ctx.beginPath();
-            if (m.dir === 'h') {
-                const x1 = this.gridX + m.c * this.cellSize;
-                const y1 = this.gridY + m.r * this.cellSize;
+            ctx.moveTo(x1, y1 + 1.4);
+            ctx.lineTo(x2, y2 + 1.4);
+            ctx.stroke();
+
+            // Gentle matte pulse ring on the last placed edge
+            if (isLast) {
+                ctx.globalAlpha = 0.18 + pulse * 0.12;
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 10.5 + pulse * 2.8;
+                ctx.beginPath();
                 ctx.moveTo(x1, y1);
-                ctx.lineTo(x1 + this.cellSize, y1);
-            } else {
-                const x1 = this.gridX + m.c * this.cellSize;
-                const y1 = this.gridY + m.r * this.cellSize;
-                ctx.moveTo(x1, y1);
-                ctx.lineTo(x1, y1 + this.cellSize);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+                ctx.globalAlpha = 1;
             }
+
+            // Main crisp matte edge
+            ctx.strokeStyle = color;
+            ctx.lineWidth = isLast ? 6.8 + pulse * 0.7 : 5.4;
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
             ctx.stroke();
             ctx.restore();
         };
@@ -800,18 +862,26 @@ export class DriftDotsGame implements MultiplayerCanvasGame {
             }
         }
 
-        // Driftwood pier posts
+        // 7. Crisp matte slate pier post dots with tiny white inner center glint
         for (let r = 0; r < POSTS; r++) {
             for (let c = 0; c < POSTS; c++) {
                 const px = this.gridX + c * this.cellSize;
                 const py = this.gridY + r * this.cellSize;
-                ctx.fillStyle = '#f5ead6';
+
+                ctx.fillStyle = 'rgba(42, 54, 62, 0.14)';
                 ctx.beginPath();
-                ctx.arc(px, py, 5.6, 0, Math.PI * 2);
+                ctx.arc(px, py + 1.2, 5.5, 0, Math.PI * 2);
                 ctx.fill();
-                ctx.strokeStyle = 'rgba(20, 32, 42, 0.7)';
-                ctx.lineWidth = 1.6;
-                ctx.stroke();
+
+                ctx.fillStyle = '#465A64';
+                ctx.beginPath();
+                ctx.arc(px, py, 5.4, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.arc(px, py, 1.65, 0, Math.PI * 2);
+                ctx.fill();
             }
         }
     }

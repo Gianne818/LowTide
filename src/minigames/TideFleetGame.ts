@@ -7,6 +7,13 @@ import type {
     MultiplayerPeer,
     MultiplayerPhase,
 } from './multiplayerTypes';
+import {
+    TACTILE_PALETTE,
+    drawMinimalBackdrop,
+    drawTactilePill,
+    drawTactileTray,
+    studioRoundRect,
+} from './studioCraft';
 
 const GRID_SIZE = 7;
 const TOTAL_SHIP_CELLS = 11; // 4 + 3 + 2 + 2
@@ -26,33 +33,33 @@ const FLEET_SPECS: readonly VesselSpec[] = [
         id: 'galleon',
         name: 'Galleon',
         length: 4,
-        hullColor: '#8d5b3e',
-        trimColor: '#e2b982',
-        sailColor: '#f5ebd3',
+        hullColor: '#C28E5C',
+        trimColor: '#EDE3D2',
+        sailColor: '#FFFFFF',
     },
     {
         id: 'junk',
         name: 'Junk Boat',
         length: 3,
-        hullColor: '#7b4f3a',
-        trimColor: '#d99f6b',
-        sailColor: '#f2d9b1',
+        hullColor: '#D4A263',
+        trimColor: '#C48F22',
+        sailColor: '#F2BC42',
     },
     {
         id: 'skiff',
         name: 'Skiff',
         length: 2,
-        hullColor: '#5c7c89',
-        trimColor: '#a6d9d5',
-        sailColor: '#e6f7f5',
+        hullColor: '#4FAEA6',
+        trimColor: '#EDE3D2',
+        sailColor: '#F7F3EA',
     },
     {
         id: 'paper',
         name: 'Paper Boat',
         length: 2,
-        hullColor: '#e9dfc7',
-        trimColor: '#b9a684',
-        sailColor: '#fff9eb',
+        hullColor: '#FFFFFF',
+        trimColor: '#DDD4C4',
+        sailColor: '#F1EBE0',
     },
 ] as const;
 
@@ -75,7 +82,17 @@ interface SunkOutline {
     readonly maxR: number;
     readonly minC: number;
     readonly maxC: number;
+    readonly specIndex: number;
+    readonly horizontal: boolean;
     age: number;
+}
+
+interface FogLiftAnim {
+    readonly board: 'enemy';
+    readonly r: number;
+    readonly c: number;
+    age: number;
+    readonly maxAge: number;
 }
 
 interface WaterRipple {
@@ -104,15 +121,6 @@ interface FloatingCallout {
     color: string;
     age: number;
     maxAge: number;
-}
-
-interface FogWisp {
-    x: number;
-    y: number;
-    radius: number;
-    speed: number;
-    phase: number;
-    alpha: number;
 }
 
 interface BoardRect {
@@ -225,7 +233,10 @@ function createRandomFleet(): PlacedShip[] {
     });
 }
 
-function buildSunkOutline(cells: readonly [number, number][]): SunkOutline {
+function buildSunkOutline(
+    cells: readonly [number, number][],
+    specIndex: number,
+): SunkOutline {
     let minR = GRID_SIZE;
     let maxR = 0;
     let minC = GRID_SIZE;
@@ -242,6 +253,8 @@ function buildSunkOutline(cells: readonly [number, number][]): SunkOutline {
         maxR,
         minC,
         maxC,
+        specIndex,
+        horizontal: minR === maxR,
         age: 0,
     };
 }
@@ -308,7 +321,7 @@ export class TideFleetGame implements MultiplayerCanvasGame {
     private ripples: WaterRipple[] = [];
     private embers: EmberParticle[] = [];
     private callouts: FloatingCallout[] = [];
-    private fogWisps: FogWisp[] = [];
+    private fogLiftAnims: FogLiftAnim[] = [];
 
     private readonly onPointerDownBound = (e: PointerEvent): void => this.handlePointerDown(e);
     private readonly onPointerMoveBound = (e: PointerEvent): void => this.handlePointerMove(e);
@@ -331,7 +344,6 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         this.callbacks = callbacks;
 
         this.layout = this.computeLayout(this.cssW, this.cssH);
-        this.initFogWisps();
 
         this.canvas.addEventListener('pointerdown', this.onPointerDownBound);
         this.canvas.addEventListener('pointermove', this.onPointerMoveBound);
@@ -489,6 +501,7 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         this.ripples = [];
         this.embers = [];
         this.callouts = [];
+        this.fogLiftAnims = [];
         this.emitSnapshot();
     }
 
@@ -692,6 +705,7 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         this.ripples = [];
         this.embers = [];
         this.callouts = [];
+        this.fogLiftAnims = [];
     }
 
     private beginMultiplayerRematch(): void {
@@ -823,6 +837,7 @@ export class TideFleetGame implements MultiplayerCanvasGame {
 
         this.enemyBoardShots[r][c] = hit ? 'hit' : 'miss';
         this.lastEnemyShot = { r, c, age: 0 };
+        this.fogLiftAnims.push({ board: 'enemy', r, c, age: 0, maxAge: 0.42 });
 
         const pt = this.cellCenter(this.layout.enemyBoard, r, c);
 
@@ -831,12 +846,13 @@ export class TideFleetGame implements MultiplayerCanvasGame {
             this.spawnEmberBurst(pt.x, pt.y, sunkCells ? 22 : 13);
             if (sunkCells && sunkCells.length > 0) {
                 this.enemySunkCount += 1;
-                this.enemySunkOutlines.push(buildSunkOutline(sunkCells));
+                const specIdx = this.inferEnemySpecIndex(sunkCells.length);
+                this.enemySunkOutlines.push(buildSunkOutline(sunkCells, specIdx));
                 this.audio.playMilestoneCue();
-                this.spawnCallout(pt.x, pt.y - 8, 'Vessel Sunk!', '#ffd778');
+                this.spawnCallout(pt.x, pt.y - 8, 'Vessel Sunk!', '#D95748');
             } else {
                 this.audio.playLanternTone(true);
-                this.spawnCallout(pt.x, pt.y - 6, 'Hit!', '#ff9876');
+                this.spawnCallout(pt.x, pt.y - 6, 'Hit!', '#E65D4F');
             }
         } else {
             this.ripples.push({ board: 'enemy', r, c, age: 0, maxAge: 0.95 });
@@ -872,13 +888,19 @@ export class TideFleetGame implements MultiplayerCanvasGame {
                 this.spawnEmberBurst(pt.x, pt.y, sunkCells ? 18 : 10);
                 if (sunkCells && sunkCells.length > 0) {
                     this.selfSunkCount += 1;
-                    this.selfSunkOutlines.push(buildSunkOutline(sunkCells));
+                    const sunkShip = this.selfShips.find((s) =>
+                        s.cells.some(([sr, sc]) => sr === r && sc === c),
+                    );
+                    const specIdx = sunkShip
+                        ? sunkShip.specIndex
+                        : this.inferSpecIndexByLength(sunkCells.length);
+                    this.selfSunkOutlines.push(buildSunkOutline(sunkCells, specIdx));
                     this.audio.playMilestoneCue();
                     this.spawnCallout(
                         pt.x,
                         pt.y - 6,
                         res.vesselName ? `${res.vesselName} Sunk` : 'Ship Sunk',
-                        '#ff8577',
+                        '#D95748',
                     );
                 } else {
                     this.audio.playLanternTone(true);
@@ -1136,9 +1158,9 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         if (!portrait) {
             // Side-by-side: Left = Enemy Fog Waters, Right = Your Fleet Waters
             const padX = Math.max(14, Math.floor(w * 0.035));
-            const gap = Math.max(18, Math.floor(w * 0.045));
-            const topLabel = 34;
-            const bottomPad = 24;
+            const gap = Math.max(16, Math.floor(w * 0.036));
+            const topLabel = 78;
+            const bottomPad = 14;
             const maxBoardW = Math.floor((w - padX * 2 - gap) * 0.5);
             const maxBoardH = Math.floor(h - topLabel - bottomPad);
             const rawSize = Math.max(120, Math.min(maxBoardW, maxBoardH));
@@ -1157,8 +1179,8 @@ export class TideFleetGame implements MultiplayerCanvasGame {
 
         // Portrait: Top = larger Enemy Fog Waters, Bottom = compact Your Fleet Waters
         const padX = 14;
-        const topLabel = 26;
-        const midGap = 30;
+        const topLabel = 72;
+        const midGap = 28;
         const bottomPad = 14;
         const availH = Math.max(200, h - topLabel - midGap - bottomPad);
         const availW = Math.max(140, w - padX * 2);
@@ -1192,20 +1214,6 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         };
     }
 
-    private initFogWisps(): void {
-        this.fogWisps = [];
-        for (let i = 0; i < 9; i++) {
-            this.fogWisps.push({
-                x: Math.random(),
-                y: Math.random(),
-                radius: 0.14 + Math.random() * 0.16,
-                speed: 0.012 + Math.random() * 0.018,
-                phase: Math.random() * Math.PI * 2,
-                alpha: 0.04 + Math.random() * 0.05,
-            });
-        }
-    }
-
     private cellCenter(board: BoardRect, r: number, c: number): { x: number; y: number } {
         return {
             x: board.x + (c + 0.5) * board.cell,
@@ -1213,8 +1221,20 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         };
     }
 
+    private inferSpecIndexByLength(len: number): number {
+        if (len >= 4) return 0;
+        if (len === 3) return 1;
+        return 2;
+    }
+
+    private inferEnemySpecIndex(len: number): number {
+        if (len >= 4) return 0;
+        if (len === 3) return 1;
+        return this.enemySunkOutlines.some((o) => o.specIndex === 2) ? 3 : 2;
+    }
+
     private spawnEmberBurst(x: number, y: number, count: number): void {
-        const colors = ['#ff7a5c', '#ffb65c', '#ffe38c', '#ff594f'];
+        const colors = ['#E65D4F', '#F2994A', '#FFE082', '#D95748'];
         for (let i = 0; i < count; i++) {
             const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
             const speed = 28 + Math.random() * 68;
@@ -1279,10 +1299,6 @@ export class TideFleetGame implements MultiplayerCanvasGame {
     private update(dt: number): void {
         this.elapsed += dt;
 
-        for (const wisp of this.fogWisps) {
-            wisp.x = (wisp.x + wisp.speed * dt) % 1.3;
-        }
-
         if (this.lastEnemyShot) {
             this.lastEnemyShot.age += dt;
         }
@@ -1295,6 +1311,13 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         }
         for (const outline of this.selfSunkOutlines) {
             outline.age += dt;
+        }
+
+        for (let i = this.fogLiftAnims.length - 1; i >= 0; i--) {
+            this.fogLiftAnims[i].age += dt;
+            if (this.fogLiftAnims[i].age >= this.fogLiftAnims[i].maxAge) {
+                this.fogLiftAnims.splice(i, 1);
+            }
         }
 
         for (let i = this.ripples.length - 1; i >= 0; i--) {
@@ -1335,27 +1358,8 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         ctx.save();
         ctx.scale(this.dpr, this.dpr);
 
-        // Deep coastal twilight ocean backdrop
-        const bg = ctx.createLinearGradient(0, 0, 0, h);
-        bg.addColorStop(0, '#0c1c2e');
-        bg.addColorStop(0.55, '#102940');
-        bg.addColorStop(1, '#091826');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
-
-        // Subtle animated ocean shimmer lines
-        ctx.strokeStyle = 'rgba(124, 247, 228, 0.045)';
-        ctx.lineWidth = 1;
-        for (let i = 0; i < 8; i++) {
-            const y = ((i + 0.5) / 8) * h;
-            ctx.beginPath();
-            for (let x = 0; x <= w; x += 28) {
-                const waveY = y + Math.sin(x * 0.018 + this.elapsed * 0.8 + i) * 3.5;
-                if (x === 0) ctx.moveTo(x, waveY);
-                else ctx.lineTo(x, waveY);
-            }
-            ctx.stroke();
-        }
+        // Airy sunlit matte warm-sand backdrop
+        drawMinimalBackdrop(ctx, w, h, 'sand');
 
         // Draw boards
         this.drawEnemyBoard(ctx, this.layout.enemyBoard);
@@ -1364,30 +1368,31 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         // Water ripples
         this.drawRipples(ctx);
 
-        // Ember particles
+        // Clean matte geometric ember particles
         for (const p of this.embers) {
             const t = 1 - p.age / p.maxAge;
+            const r = p.radius * (0.45 + 0.55 * t);
             ctx.save();
             ctx.globalAlpha = Math.max(0, t);
             ctx.fillStyle = p.color;
-            ctx.shadowColor = p.color;
-            ctx.shadowBlur = 8;
             ctx.beginPath();
-            ctx.arc(p.x, p.y, p.radius * (0.4 + 0.6 * t), 0, Math.PI * 2);
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
         }
 
-        // Floating callouts
+        // Floating callouts (crisp Plus Jakarta Sans with clean white halo)
         for (const c of this.callouts) {
             const t = 1 - c.age / c.maxAge;
             ctx.save();
             ctx.globalAlpha = Math.min(1, t * 1.4);
-            ctx.font = '600 12px "Inter", system-ui, sans-serif';
+            ctx.font = '700 13px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillStyle = '#07131e';
-            ctx.fillText(c.text, c.x + 1, c.y + 1);
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 3.5;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+            ctx.strokeText(c.text, c.x, c.y);
             ctx.fillStyle = c.color;
             ctx.fillText(c.text, c.x, c.y);
             ctx.restore();
@@ -1401,19 +1406,47 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         board: BoardRect,
         title: string,
         sub: string,
-        accent: string,
+        tone: 'gold' | 'slate',
+        compact = false,
     ): void {
+        const yBaseline = compact ? board.y - 10 : board.y - 15;
+        const fontSize = compact
+            ? Math.max(10, Math.min(12, Math.round(board.cell * 0.42)))
+            : Math.max(12, Math.min(14, Math.round(board.cell * 0.36)));
+
         ctx.save();
-        ctx.font = '600 11px "Inter", system-ui, sans-serif';
+        ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'bottom';
-        ctx.fillStyle = accent;
-        ctx.fillText(title, board.x + 2, board.y - 7);
+        ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
+        ctx.fillText(title, board.x - 4, yBaseline);
 
-        ctx.font = '500 10px "Inter", system-ui, sans-serif';
-        ctx.textAlign = 'right';
-        ctx.fillStyle = 'rgba(218, 236, 248, 0.68)';
-        ctx.fillText(sub, board.x + board.size - 2, board.y - 7);
+        // Clean white rounded pill badge for count
+        const pillFontSize = compact
+            ? Math.max(8.5, Math.min(9.5, fontSize - 2))
+            : Math.max(9.5, Math.min(11, fontSize - 2));
+        ctx.font = `600 ${pillFontSize}px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif`;
+        const textW = ctx.measureText(sub).width;
+        const padX = compact ? 6 : 8;
+        const pillW = textW + padX * 2;
+        const pillH = Math.max(compact ? 14 : 18, pillFontSize + (compact ? 4 : 6));
+        const pillX = board.x + board.size + 4 - pillW;
+        const pillY = yBaseline - pillH + (compact ? 2 : 3);
+
+        drawTactilePill(
+            ctx,
+            pillX,
+            pillY,
+            pillW,
+            pillH,
+            'rgba(255, 255, 255, 0.94)',
+            tone === 'gold' ? 'rgba(232, 179, 57, 0.55)' : 'rgba(42, 54, 62, 0.10)',
+        );
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = tone === 'gold' ? TACTILE_PALETTE.inkPrimary : TACTILE_PALETTE.inkSecondary;
+        ctx.fillText(sub, pillX + pillW * 0.5, pillY + pillH * 0.5 + 0.5);
         ctx.restore();
     }
 
@@ -1421,28 +1454,69 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         ctx: CanvasRenderingContext2D,
         board: BoardRect,
         isActiveTarget: boolean,
-        baseTint: string,
     ): void {
         ctx.save();
-        // Board backdrop
-        ctx.fillStyle = baseTint;
-        this.roundRectPath(ctx, board.x - 3, board.y - 3, board.size + 6, board.size + 6, 8);
-        ctx.fill();
 
-        // Outer border glow when it's your turn to fire on this board
-        ctx.strokeStyle = isActiveTarget
-            ? `rgba(255, 206, 120, ${0.55 + 0.25 * Math.sin(this.elapsed * 3.2)})`
-            : 'rgba(137, 184, 255, 0.28)';
-        ctx.lineWidth = isActiveTarget ? 2 : 1.2;
-        this.roundRectPath(ctx, board.x - 3, board.y - 3, board.size + 6, board.size + 6, 8);
-        ctx.stroke();
+        // Sculpted matte birch-white tray expanding 8px around the board
+        drawTactileTray(
+            ctx,
+            board.x - 8,
+            board.y - 8,
+            board.size + 16,
+            board.size + 16,
+            12,
+            {
+                fill: '#F1ECE2',
+                lipColor: '#D6CCBA',
+                borderColor: 'rgba(42, 54, 62, 0.09)',
+                lipDepth: 3.5,
+                shadowOffsetY: 7,
+            },
+        );
 
-        // Cell grid lines
-        ctx.strokeStyle = 'rgba(138, 210, 230, 0.16)';
+        // Clip interior to rounded sunlit coastal aqua basin
+        ctx.save();
+        studioRoundRect(ctx, board.x, board.y, board.size, board.size, 6);
+        ctx.clip();
+
+        const waterGrad = ctx.createLinearGradient(
+            board.x,
+            board.y,
+            board.x + board.size * 0.3,
+            board.y + board.size,
+        );
+        waterGrad.addColorStop(0, TACTILE_PALETTE.waterTop);
+        waterGrad.addColorStop(1, TACTILE_PALETTE.waterBottom);
+        ctx.fillStyle = waterGrad;
+        ctx.fillRect(board.x, board.y, board.size, board.size);
+
+        // Ultra-subtle animated minimal wave dashes drifting gently
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.lineWidth = Math.max(1.2, Math.min(2, board.cell * 0.045));
+        ctx.lineCap = 'round';
+        const dashHalf = Math.max(4, board.cell * 0.14);
+        for (let r = 0; r < GRID_SIZE; r++) {
+            for (let c = 0; c < GRID_SIZE; c++) {
+                const h = (r * 19 + c * 37) % 11;
+                if (h > 4) continue;
+                const phase = h * 1.4 + r * 0.8 + c * 0.6;
+                const driftX = Math.sin(this.elapsed * 0.75 + phase) * (board.cell * 0.1);
+                const driftY = Math.cos(this.elapsed * 0.55 + phase) * (board.cell * 0.03);
+                const cx = board.x + (c + 0.35 + (h % 3) * 0.16) * board.cell + driftX;
+                const cy = board.y + (r + 0.38 + ((r + c) % 3) * 0.14) * board.cell + driftY;
+                ctx.beginPath();
+                ctx.moveTo(cx - dashHalf, cy);
+                ctx.lineTo(cx + dashHalf, cy);
+                ctx.stroke();
+            }
+        }
+
+        // Crisp 1px grid hairlines
+        ctx.strokeStyle = TACTILE_PALETTE.waterGrid;
         ctx.lineWidth = 1;
         for (let i = 1; i < GRID_SIZE; i++) {
-            const gx = board.x + i * board.cell;
-            const gy = board.y + i * board.cell;
+            const gx = Math.round(board.x + i * board.cell) + 0.5;
+            const gy = Math.round(board.y + i * board.cell) + 0.5;
             ctx.beginPath();
             ctx.moveTo(gx, board.y);
             ctx.lineTo(gx, board.y + board.size);
@@ -1453,6 +1527,53 @@ export class TideFleetGame implements MultiplayerCanvasGame {
             ctx.lineTo(board.x + board.size, gy);
             ctx.stroke();
         }
+
+        // Soft recessed top edge highlight inside the tray cutout
+        ctx.strokeStyle = 'rgba(42, 92, 98, 0.12)';
+        ctx.lineWidth = 1.5;
+        studioRoundRect(ctx, board.x + 0.5, board.y + 0.5, board.size - 1, board.size - 1, 6);
+        ctx.stroke();
+
+        ctx.restore();
+
+        // Crisp 2px warm gold inner ring when this board is active
+        if (isActiveTarget) {
+            const pulse = 0.8 + 0.2 * Math.sin(this.elapsed * 2.8);
+            ctx.strokeStyle = `rgba(232, 179, 57, ${pulse})`;
+            ctx.lineWidth = 2;
+            studioRoundRect(ctx, board.x + 1, board.y + 1, board.size - 2, board.size - 2, 5.5);
+            ctx.stroke();
+        }
+
+        ctx.restore();
+    }
+
+    private drawCoordLabels(ctx: CanvasRenderingContext2D, board: BoardRect): void {
+        const fontSize = Math.max(7, Math.min(9.5, Math.floor(board.cell * 0.23)));
+        ctx.save();
+        ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif`;
+        ctx.fillStyle = '#4F6D75';
+
+        // A–G along top edge of row 0
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        for (let c = 0; c < GRID_SIZE; c++) {
+            const label = String.fromCharCode(65 + c);
+            const lx = board.x + (c + 0.5) * board.cell;
+            const ly = board.y + 2.5;
+            ctx.fillText(label, lx, ly);
+        }
+
+        // 1–7 along left edge of col 0
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        for (let r = 0; r < GRID_SIZE; r++) {
+            const label = String(r + 1);
+            const lx = board.x + 3.5;
+            const ly = board.y + (r + 0.5) * board.cell;
+            ctx.fillText(label, lx, ly);
+        }
+
         ctx.restore();
     }
 
@@ -1467,57 +1588,56 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         this.drawBoardHeader(
             ctx,
             board,
-            'ENEMY FOG WATERS',
+            'Enemy Waters',
             sunkLabel,
-            isTargetable ? '#ffd98a' : '#89b8ff',
+            isTargetable ? 'gold' : 'slate',
+            false,
         );
-        this.drawGridFrame(ctx, board, isTargetable, 'rgba(12, 34, 52, 0.86)');
+        this.drawGridFrame(ctx, board, isTargetable);
 
-        // Drifting coastal mist inside the enemy fog grid
         ctx.save();
-        ctx.beginPath();
-        ctx.rect(board.x, board.y, board.size, board.size);
+        studioRoundRect(ctx, board.x, board.y, board.size, board.size, 6);
         ctx.clip();
 
-        for (const wisp of this.fogWisps) {
-            const wx = board.x + (wisp.x - 0.15) * board.size;
-            const wy =
-                board.y +
-                wisp.y * board.size +
-                Math.sin(this.elapsed * 0.7 + wisp.phase) * 6;
-            const rad = wisp.radius * board.size;
-            const grad = ctx.createRadialGradient(wx, wy, 0, wx, wy, rad);
-            grad.addColorStop(0, `rgba(174, 224, 240, ${wisp.alpha})`);
-            grad.addColorStop(1, 'rgba(174, 224, 240, 0)');
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(wx, wy, rad, 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        // Draw sunken vessel outlines underneath flame markers
+        // Draw sunken vessel wrecks underneath chart outlines & hit markers
         for (const outline of this.enemySunkOutlines) {
-            this.drawSunkOutline(ctx, board, outline, '#ffcf70');
+            this.drawSunkOutline(ctx, board, outline, '#D95748');
         }
 
-        // Draw shots
+        // Minimalist frosted-ivory pillow tiles over unprobed cells
+        this.drawEnemyFogPuffs(ctx, board);
+
+        // Coordinate labels tucked neatly on the chart edge
+        this.drawCoordLabels(ctx, board);
+
+        // Draw shots on revealed cells
         for (let r = 0; r < GRID_SIZE; r++) {
             for (let c = 0; c < GRID_SIZE; c++) {
                 const mark = this.enemyBoardShots[r][c];
                 if (mark === 'miss') {
-                    this.drawMissMarker(ctx, board, r, c);
+                    const freshT =
+                        this.lastEnemyShot &&
+                        this.lastEnemyShot.r === r &&
+                        this.lastEnemyShot.c === c &&
+                        this.lastEnemyShot.age < 0.42
+                            ? 1 - this.lastEnemyShot.age / 0.42
+                            : 0;
+                    this.drawMissMarker(ctx, board, r, c, freshT);
                 } else if (mark === 'hit') {
                     this.drawHitFlame(ctx, board, r, c);
                 }
             }
         }
 
-        // Highlight latest outgoing flare impact briefly
-        if (this.lastEnemyShot && this.lastEnemyShot.age < 1.1) {
-            const t = 1 - this.lastEnemyShot.age / 1.1;
+        // Crisp white geometric cloud-circle puffs parting on shot reveal
+        this.drawFogLiftAnims(ctx, board);
+
+        // Highlight latest outgoing impact briefly
+        if (this.lastEnemyShot && this.lastEnemyShot.age < 0.9) {
+            const t = 1 - this.lastEnemyShot.age / 0.9;
             const pt = this.cellCenter(board, this.lastEnemyShot.r, this.lastEnemyShot.c);
-            ctx.strokeStyle = `rgba(255, 224, 150, ${t * 0.72})`;
-            ctx.lineWidth = 1.6;
+            ctx.strokeStyle = `rgba(232, 179, 57, ${t * 0.85})`;
+            ctx.lineWidth = 2;
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, board.cell * 0.42, 0, Math.PI * 2);
             ctx.stroke();
@@ -1526,81 +1646,211 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         // Pending shot pulse (2P network in-flight)
         if (this.pendingShot) {
             const pt = this.cellCenter(board, this.pendingShot.r, this.pendingShot.c);
-            const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 9);
-            ctx.strokeStyle = `rgba(255, 220, 140, ${0.4 + 0.5 * pulse})`;
-            ctx.lineWidth = 2;
+            const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 8.5);
+            ctx.strokeStyle = `rgba(42, 54, 62, ${0.35 + 0.35 * pulse})`;
+            ctx.lineWidth = 1.8;
+            ctx.setLineDash([4, 3]);
             ctx.beginPath();
-            ctx.arc(pt.x, pt.y, board.cell * (0.22 + 0.12 * pulse), 0, Math.PI * 2);
+            ctx.arc(pt.x, pt.y, board.cell * (0.22 + 0.1 * pulse), 0, Math.PI * 2);
             ctx.stroke();
+            ctx.setLineDash([]);
         }
 
-        // Hover lantern reticle when aiming
+        // Clean minimalist crosshair reticle on hover when aiming
         if (isTargetable && this.hoverCell) {
-            const { r, c } = this.hoverCell;
-            const x = board.x + c * board.cell;
-            const y = board.y + r * board.cell;
-            ctx.fillStyle = 'rgba(255, 214, 130, 0.16)';
-            ctx.fillRect(x + 1, y + 1, board.cell - 2, board.cell - 2);
-
-            const cx = x + board.cell * 0.5;
-            const cy = y + board.cell * 0.5;
-            const rad = board.cell * 0.28;
-            ctx.strokeStyle = 'rgba(255, 224, 145, 0.85)';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-            ctx.stroke();
+            this.drawCompassReticle(ctx, board, this.hoverCell.r, this.hoverCell.c);
         }
 
-        // Veil overlay during setup or lobby
+        // Soft sunlit veil during setup or lobby
         if (this.phase === 'lobby' || this.phase === 'inviting' || this.subPhase === 'setup') {
-            ctx.fillStyle = 'rgba(9, 23, 36, 0.44)';
+            ctx.fillStyle = 'rgba(245, 241, 232, 0.56)';
             ctx.fillRect(board.x, board.y, board.size, board.size);
-            ctx.font = '600 11px "Inter", system-ui, sans-serif';
+            const fontSize = Math.max(10.5, Math.min(13, Math.floor(board.cell * 0.32)));
+            ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillStyle = 'rgba(220, 240, 255, 0.82)';
             const label =
                 this.phase === 'playing'
                     ? this.selfReady
-                        ? 'WAITING FOR RIVAL…'
-                        : 'SET SAIL TO UNVEIL'
-                    : 'FOG OF WAR';
-            ctx.fillText(label, board.x + board.size * 0.5, board.y + board.size * 0.5);
+                        ? 'Waiting for rival…'
+                        : 'Set sail to unveil'
+                    : 'Charted Mist';
+            const tw = ctx.measureText(label).width;
+            const bw = tw + 22;
+            const bh = fontSize + 14;
+            const bx = board.x + (board.size - bw) * 0.5;
+            const by = board.y + (board.size - bh) * 0.5;
+
+            drawTactilePill(
+                ctx,
+                bx,
+                by,
+                bw,
+                bh,
+                'rgba(255, 255, 255, 0.94)',
+                'rgba(42, 54, 62, 0.12)',
+            );
+
+            ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
+            ctx.fillText(label, board.x + board.size * 0.5, board.y + board.size * 0.5 + 0.5);
         }
 
         ctx.restore();
     }
 
+    private drawEnemyFogPuffs(ctx: CanvasRenderingContext2D, board: BoardRect): void {
+        const cell = board.cell;
+        const inset = 2;
+        const tileW = Math.max(4, cell - inset * 2);
+        const tileH = Math.max(4, cell - inset * 2);
+        const rad = Math.min(6, tileW * 0.24);
+        const bevel = Math.min(2, tileH * 0.16);
+
+        ctx.save();
+        for (let r = 0; r < GRID_SIZE; r++) {
+            for (let c = 0; c < GRID_SIZE; c++) {
+                if (this.enemyBoardShots[r][c] !== 'unknown') continue;
+                const tx = board.x + c * cell + inset;
+                const ty = board.y + r * cell + inset;
+                const breathe = 0.04 * Math.sin(this.elapsed * 1.35 + r * 0.72 + c * 1.08);
+                const topAlpha = Math.max(0.8, Math.min(0.94, 0.88 + breathe));
+
+                // Subtle 2px bottom bevel edge (#DCE9E8)
+                ctx.fillStyle = '#DCE9E8';
+                studioRoundRect(ctx, tx, ty, tileW, tileH, rad);
+                ctx.fill();
+
+                // Crisp frosted-ivory pillow face
+                ctx.fillStyle = `rgba(255, 255, 255, ${topAlpha})`;
+                studioRoundRect(ctx, tx, ty, tileW, tileH - bevel, rad);
+                ctx.fill();
+
+                // Clean subtle top highlight edge
+                if (tileW > 12) {
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(tx + rad * 0.8, ty + 1);
+                    ctx.lineTo(tx + tileW - rad * 0.8, ty + 1);
+                    ctx.stroke();
+                }
+            }
+        }
+        ctx.restore();
+    }
+
+    private drawFogLiftAnims(ctx: CanvasRenderingContext2D, board: BoardRect): void {
+        if (this.fogLiftAnims.length === 0) return;
+        ctx.save();
+        for (const anim of this.fogLiftAnims) {
+            const t = Math.min(1, anim.age / anim.maxAge);
+            const ease = 1 - (1 - t) * (1 - t);
+            const shrink = 1 - t * 0.78;
+            const alpha = (1 - t) * 0.92;
+            const pt = this.cellCenter(board, anim.r, anim.c);
+            const cell = board.cell;
+            const angles = [-2.35, -0.78, 0.78, 2.35];
+
+            for (let i = 0; i < angles.length; i++) {
+                const ang = angles[i] + ((anim.r * 3 + anim.c * 5) % 4) * 0.14;
+                const dist = cell * (0.1 + ease * 0.52);
+                const wx = pt.x + Math.cos(ang) * dist;
+                const wy = pt.y + Math.sin(ang) * dist;
+                const rad = Math.max(0.5, cell * 0.24 * shrink);
+
+                // Subtle cool underside circle
+                ctx.fillStyle = `rgba(220, 233, 232, ${alpha * 0.75})`;
+                ctx.beginPath();
+                ctx.arc(wx, wy + 1.5, rad, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Crisp white geometric cloud puff
+                ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(wx, wy, rad, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        ctx.restore();
+    }
+
+    private drawCompassReticle(
+        ctx: CanvasRenderingContext2D,
+        board: BoardRect,
+        r: number,
+        c: number,
+    ): void {
+        const x = board.x + c * board.cell;
+        const y = board.y + r * board.cell;
+        const cx = x + board.cell * 0.5;
+        const cy = y + board.cell * 0.5;
+        const rad = board.cell * 0.28;
+
+        ctx.save();
+        // Crisp warm gold highlight border inside cell
+        ctx.strokeStyle = TACTILE_PALETTE.accentGold;
+        ctx.lineWidth = 1.8;
+        studioRoundRect(ctx, x + 2, y + 2, board.cell - 4, board.cell - 4, Math.min(6, board.cell * 0.2));
+        ctx.stroke();
+
+        // Clean minimalist slate ring
+        ctx.strokeStyle = TACTILE_PALETTE.inkPrimary;
+        ctx.lineWidth = 1.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 4 clean crosshair ticks
+        const inner = rad * 0.58;
+        const outer = rad * 1.32;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - outer);
+        ctx.lineTo(cx, cy - inner);
+        ctx.moveTo(cx, cy + inner);
+        ctx.lineTo(cx, cy + outer);
+        ctx.moveTo(cx - outer, cy);
+        ctx.lineTo(cx - inner, cy);
+        ctx.moveTo(cx + inner, cy);
+        ctx.lineTo(cx + outer, cy);
+        ctx.stroke();
+
+        // Warm gold center dot
+        ctx.fillStyle = TACTILE_PALETTE.accentGold;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(2, board.cell * 0.065), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+
     private drawSelfBoard(ctx: CanvasRenderingContext2D, board: BoardRect): void {
         const afloat = Math.max(0, TOTAL_SHIP_CELLS - this.enemyHitsOnSelf);
+        const isSetupActive =
+            this.phase === 'playing' && this.subPhase === 'setup' && !this.selfReady;
         this.drawBoardHeader(
             ctx,
             board,
-            'YOUR FLEET',
+            'Your Fleet',
             `${afloat}/${TOTAL_SHIP_CELLS} afloat`,
-            this.phase === 'playing' && this.subPhase === 'setup' ? '#7cf7e4' : '#a8d5e5',
+            isSetupActive ? 'gold' : 'slate',
+            this.layout.portrait,
         );
-        this.drawGridFrame(
-            ctx,
-            board,
-            this.phase === 'playing' && this.subPhase === 'setup' && !this.selfReady,
-            'rgba(14, 42, 60, 0.84)',
-        );
+        this.drawGridFrame(ctx, board, isSetupActive);
 
         ctx.save();
-        ctx.beginPath();
-        ctx.rect(board.x, board.y, board.size, board.size);
+        studioRoundRect(ctx, board.x, board.y, board.size, board.size, 6);
         ctx.clip();
+
+        this.drawCoordLabels(ctx, board);
 
         // Draw player's ships
         for (const ship of this.selfShips) {
             this.drawPlacedVessel(ctx, board, ship);
         }
 
-        // Draw sunken outlines on self fleet
+        // Draw sunken chart outlines on self fleet
         for (const outline of this.selfSunkOutlines) {
-            this.drawSunkOutline(ctx, board, outline, '#ff7d6b');
+            this.drawSunkOutline(ctx, board, outline, '#D95748', false);
         }
 
         // Draw incoming shots on self fleet
@@ -1608,7 +1858,14 @@ export class TideFleetGame implements MultiplayerCanvasGame {
             for (let c = 0; c < GRID_SIZE; c++) {
                 const mark = this.selfBoardShots[r][c];
                 if (mark === 'miss') {
-                    this.drawMissMarker(ctx, board, r, c);
+                    const freshT =
+                        this.lastSelfShot &&
+                        this.lastSelfShot.r === r &&
+                        this.lastSelfShot.c === c &&
+                        this.lastSelfShot.age < 0.42
+                            ? 1 - this.lastSelfShot.age / 0.42
+                            : 0;
+                    this.drawMissMarker(ctx, board, r, c, freshT);
                 } else if (mark === 'hit') {
                     this.drawHitFlame(ctx, board, r, c);
                 }
@@ -1616,11 +1873,11 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         }
 
         // Highlight latest incoming shot briefly
-        if (this.lastSelfShot && this.lastSelfShot.age < 1.2) {
-            const t = 1 - this.lastSelfShot.age / 1.2;
+        if (this.lastSelfShot && this.lastSelfShot.age < 1.0) {
+            const t = 1 - this.lastSelfShot.age / 1.0;
             const pt = this.cellCenter(board, this.lastSelfShot.r, this.lastSelfShot.c);
-            ctx.strokeStyle = `rgba(255, 196, 120, ${t * 0.7})`;
-            ctx.lineWidth = 1.6;
+            ctx.strokeStyle = `rgba(230, 93, 79, ${t * 0.78})`;
+            ctx.lineWidth = 2;
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, board.cell * 0.42, 0, Math.PI * 2);
             ctx.stroke();
@@ -1629,80 +1886,406 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         ctx.restore();
     }
 
+    private drawVesselGraphic(
+        ctx: CanvasRenderingContext2D,
+        board: BoardRect,
+        specIndex: number,
+        r: number,
+        c: number,
+        horizontal: boolean,
+        sunk: boolean,
+        bobOffset: number,
+    ): void {
+        const spec = FLEET_SPECS[specIndex] ?? FLEET_SPECS[2];
+        const spanLen = spec.length * board.cell;
+        const spanBeam = board.cell;
+        const cx = board.x + (c + (horizontal ? spec.length : 1) * 0.5) * board.cell;
+        const cy = board.y + (r + (horizontal ? 1 : spec.length) * 0.5) * board.cell + bobOffset;
+
+        ctx.save();
+        if (sunk) {
+            ctx.globalAlpha = 0.72;
+        }
+
+        const len = spanLen * 0.88;
+        const beam = spanBeam * 0.72;
+
+        // Soft offset ambient underwater shadow (zero shadowBlur)
+        ctx.save();
+        ctx.translate(cx + 2, cy + 3);
+        if (!horizontal) ctx.rotate(Math.PI * 0.5);
+        ctx.fillStyle = 'rgba(36, 86, 92, 0.18)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, len * 0.48, beam * 0.44, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Rotate into vessel local space (horizontal bow right = 0, vertical bow down = PI/2)
+        ctx.translate(cx, cy);
+        if (!horizontal) ctx.rotate(Math.PI * 0.5);
+
+        // Clean tiny rounded white wake arcs trailing behind the stern while afloat
+        if (!sunk) {
+            const wakePulse = 0.5 + 0.5 * Math.sin(this.elapsed * 2.6 + specIndex * 1.1);
+            const sternX = -len * 0.5;
+            ctx.strokeStyle = `rgba(255, 255, 255, ${0.46 + 0.28 * wakePulse})`;
+            ctx.lineWidth = Math.max(1.2, board.cell * 0.048);
+            ctx.lineCap = 'round';
+            for (let k = 0; k < 2; k++) {
+                const offset = board.cell * 0.05 + k * board.cell * 0.12 + wakePulse * 1.8;
+                const arcR = beam * (0.28 - k * 0.06);
+                ctx.beginPath();
+                ctx.arc(
+                    sternX - offset + arcR * 0.65,
+                    0,
+                    arcR,
+                    Math.PI * 0.72,
+                    Math.PI * 1.28,
+                );
+                ctx.stroke();
+            }
+        }
+
+        if (spec.id === 'galleon') {
+            this.drawGalleonVector(ctx, len, beam);
+        } else if (spec.id === 'junk') {
+            this.drawJunkVector(ctx, len, beam);
+        } else if (spec.id === 'skiff') {
+            this.drawSkiffVector(ctx, len, beam);
+        } else {
+            this.drawPaperBoatVector(ctx, len, beam);
+        }
+
+        ctx.restore();
+    }
+
+    private drawGalleonVector(ctx: CanvasRenderingContext2D, len: number, beam: number): void {
+        const hl = len * 0.5;
+        const hb = beam * 0.5;
+
+        // Neat bowsprit extending forward from bow
+        ctx.strokeStyle = '#9E6E42';
+        ctx.lineWidth = Math.max(1.8, beam * 0.09);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hl * 0.72, 0);
+        ctx.lineTo(hl * 1.06, 0);
+        ctx.stroke();
+
+        // Outer matte cedar-tan hull base (shaded lip)
+        ctx.fillStyle = '#9E6E42';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.88, -hb * 0.68);
+        ctx.quadraticCurveTo(hl * 0.12, -hb * 1.08, hl * 0.96, 0);
+        ctx.quadraticCurveTo(hl * 0.12, hb * 1.08, -hl * 0.88, hb * 0.68);
+        ctx.quadraticCurveTo(-hl * 0.98, 0, -hl * 0.88, -hb * 0.68);
+        ctx.closePath();
+        ctx.fill();
+
+        // Sunlit matte cedar-tan upper hull
+        ctx.fillStyle = '#C28E5C';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.86, -hb * 0.66);
+        ctx.quadraticCurveTo(hl * 0.1, -hb * 1.02, hl * 0.9, -hb * 0.03);
+        ctx.quadraticCurveTo(hl * 0.1, hb * 0.88, -hl * 0.86, hb * 0.54);
+        ctx.quadraticCurveTo(-hl * 0.94, -hb * 0.04, -hl * 0.86, -hb * 0.66);
+        ctx.closePath();
+        ctx.fill();
+
+        // Pale birch recessed deck
+        ctx.fillStyle = '#EDE3D2';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.76, -hb * 0.46);
+        ctx.quadraticCurveTo(hl * 0.08, -hb * 0.72, hl * 0.68, 0);
+        ctx.quadraticCurveTo(hl * 0.08, hb * 0.72, -hl * 0.76, hb * 0.46);
+        ctx.quadraticCurveTo(-hl * 0.82, 0, -hl * 0.76, -hb * 0.46);
+        ctx.closePath();
+        ctx.fill();
+
+        // Quarterdeck plank bar at stern
+        ctx.fillStyle = '#D6C6B0';
+        studioRoundRect(ctx, -hl * 0.76, -hb * 0.44, len * 0.18, beam * 0.44, 2);
+        ctx.fill();
+
+        // Two crisp billowing white geometric square sails
+        const sailXs = [-hl * 0.24, hl * 0.22];
+        const sailWidths = [len * 0.18, len * 0.16];
+        const sailHalfHs = [hb * 0.92, hb * 0.78];
+
+        for (let i = 0; i < 2; i++) {
+            const sx = sailXs[i];
+            const sw = sailWidths[i];
+            const sh = sailHalfHs[i];
+
+            // Soft sail shadow on deck
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.14)';
+            ctx.beginPath();
+            ctx.moveTo(sx - sw * 0.15, -sh * 0.88 + 2);
+            ctx.quadraticCurveTo(sx + sw * 0.95, 2, sx - sw * 0.15, sh * 0.88 + 2);
+            ctx.quadraticCurveTo(sx + sw * 0.35, 2, sx - sw * 0.15, -sh * 0.88 + 2);
+            ctx.closePath();
+            ctx.fill();
+
+            // Crisp billowing white geometric sail
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.moveTo(sx - sw * 0.2, -sh);
+            ctx.quadraticCurveTo(sx + sw * 0.95, 0, sx - sw * 0.2, sh);
+            ctx.quadraticCurveTo(sx + sw * 0.28, 0, sx - sw * 0.2, -sh);
+            ctx.closePath();
+            ctx.fill();
+
+            // Subtle cool-grey lower shadow curve
+            ctx.fillStyle = '#E4EAEB';
+            ctx.beginPath();
+            ctx.moveTo(sx - sw * 0.02, hb * 0.06);
+            ctx.quadraticCurveTo(sx + sw * 0.75, hb * 0.05, sx - sw * 0.2, sh);
+            ctx.quadraticCurveTo(sx + sw * 0.18, sh * 0.45, sx - sw * 0.02, hb * 0.06);
+            ctx.closePath();
+            ctx.fill();
+
+            // Warm brass mast dot
+            ctx.fillStyle = '#E8B339';
+            ctx.beginPath();
+            ctx.arc(sx, 0, Math.max(1.8, beam * 0.095), 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    private drawJunkVector(ctx: CanvasRenderingContext2D, len: number, beam: number): void {
+        const hl = len * 0.5;
+        const hb = beam * 0.5;
+
+        // Honey-oak outer hull shadow lip
+        ctx.fillStyle = '#A8773B';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.88, -hb * 0.64);
+        ctx.quadraticCurveTo(hl * 0.06, -hb * 1.04, hl * 0.96, 0);
+        ctx.quadraticCurveTo(hl * 0.06, hb * 1.04, -hl * 0.88, hb * 0.64);
+        ctx.quadraticCurveTo(-hl * 0.96, 0, -hl * 0.88, -hb * 0.64);
+        ctx.closePath();
+        ctx.fill();
+
+        // Sunlit honey-oak hull
+        ctx.fillStyle = '#D4A263';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.86, -hb * 0.62);
+        ctx.quadraticCurveTo(hl * 0.04, -hb * 0.96, hl * 0.9, -hb * 0.03);
+        ctx.quadraticCurveTo(hl * 0.04, hb * 0.84, -hl * 0.86, hb * 0.52);
+        ctx.quadraticCurveTo(-hl * 0.92, -hb * 0.04, -hl * 0.86, -hb * 0.62);
+        ctx.closePath();
+        ctx.fill();
+
+        // Pale birch inner deck
+        ctx.fillStyle = '#F2E7D3';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.72, -hb * 0.42);
+        ctx.quadraticCurveTo(hl * 0.04, -hb * 0.68, hl * 0.68, 0);
+        ctx.quadraticCurveTo(hl * 0.04, hb * 0.68, -hl * 0.72, hb * 0.42);
+        ctx.closePath();
+        ctx.fill();
+
+        // Compact stern cabin block
+        ctx.fillStyle = '#B88446';
+        studioRoundRect(ctx, -hl * 0.72, -hb * 0.34, len * 0.16, beam * 0.34, 2);
+        ctx.fill();
+
+        // Soft shadow cast by batten sail
+        const sx = hl * 0.06;
+        const sailW = len * 0.24;
+        const sailH = beam * 0.86;
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.13)';
+        studioRoundRect(ctx, sx - sailW * 0.45 + 1.5, -sailH * 0.5 + 2, sailW, sailH, 3);
+        ctx.fill();
+
+        // Crisp slatted saffron-gold batten sail
+        ctx.fillStyle = '#F2BC42';
+        studioRoundRect(ctx, sx - sailW * 0.5, -sailH * 0.5, sailW, sailH, 3);
+        ctx.fill();
+
+        // Subtle sunlit leading edge strip
+        ctx.fillStyle = '#F8CF67';
+        studioRoundRect(ctx, sx - sailW * 0.5, -sailH * 0.5, sailW * 0.42, sailH, 2);
+        ctx.fill();
+
+        // Clean thin horizontal batten slats (#C48F22)
+        ctx.strokeStyle = '#C48F22';
+        ctx.lineWidth = Math.max(1, beam * 0.045);
+        ctx.lineCap = 'round';
+        const slatCount = 4;
+        for (let i = 1; i <= slatCount; i++) {
+            const sy = -sailH * 0.5 + (sailH * i) / (slatCount + 1);
+            ctx.beginPath();
+            ctx.moveTo(sx - sailW * 0.44, sy);
+            ctx.lineTo(sx + sailW * 0.44, sy);
+            ctx.stroke();
+        }
+
+        // Neat brass mast dot
+        ctx.fillStyle = '#8F6314';
+        ctx.beginPath();
+        ctx.arc(sx, 0, Math.max(1.6, beam * 0.08), 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    private drawSkiffVector(ctx: CanvasRenderingContext2D, len: number, beam: number): void {
+        const hl = len * 0.5;
+        const hb = beam * 0.5;
+
+        // Crisp sea-teal outer hull (shaded edge)
+        ctx.fillStyle = '#388780';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.84, -hb * 0.62);
+        ctx.quadraticCurveTo(hl * 0.05, -hb * 1.02, hl * 0.96, 0);
+        ctx.quadraticCurveTo(hl * 0.05, hb * 1.02, -hl * 0.84, hb * 0.62);
+        ctx.quadraticCurveTo(-hl * 0.98, 0, -hl * 0.84, -hb * 0.62);
+        ctx.closePath();
+        ctx.fill();
+
+        // Sunlit coastal sea-teal hull
+        ctx.fillStyle = '#4FAEA6';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.82, -hb * 0.6);
+        ctx.quadraticCurveTo(hl * 0.04, -hb * 0.94, hl * 0.9, -hb * 0.03);
+        ctx.quadraticCurveTo(hl * 0.04, hb * 0.84, -hl * 0.82, hb * 0.52);
+        ctx.quadraticCurveTo(-hl * 0.92, -hb * 0.04, -hl * 0.82, -hb * 0.6);
+        ctx.closePath();
+        ctx.fill();
+
+        // Clean white inner trim shell
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.72, -hb * 0.48);
+        ctx.quadraticCurveTo(hl * 0.04, -hb * 0.76, hl * 0.74, 0);
+        ctx.quadraticCurveTo(hl * 0.04, hb * 0.76, -hl * 0.72, hb * 0.48);
+        ctx.quadraticCurveTo(-hl * 0.82, 0, -hl * 0.72, -hb * 0.48);
+        ctx.closePath();
+        ctx.fill();
+
+        // Calm recessed inner floor
+        ctx.fillStyle = '#DCEEEA';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.62, -hb * 0.36);
+        ctx.quadraticCurveTo(hl * 0.04, -hb * 0.56, hl * 0.56, 0);
+        ctx.quadraticCurveTo(hl * 0.04, hb * 0.56, -hl * 0.62, hb * 0.36);
+        ctx.closePath();
+        ctx.fill();
+
+        // Pale birch bench thwarts
+        ctx.fillStyle = '#EDE3D2';
+        studioRoundRect(ctx, -hl * 0.5, -hb * 0.46, len * 0.1, beam * 0.46, 1.5);
+        ctx.fill();
+        studioRoundRect(ctx, hl * 0.06, -hb * 0.48, len * 0.1, beam * 0.48, 1.5);
+        ctx.fill();
+
+        // Neat folded cream sail bar
+        const barH = beam * 0.76;
+        const barW = Math.max(4, len * 0.13);
+        ctx.fillStyle = '#F7F3EA';
+        studioRoundRect(ctx, -hl * 0.12 - barW * 0.5, -barH * 0.5, barW, barH, 2.5);
+        ctx.fill();
+
+        ctx.strokeStyle = '#D5CCC0';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.12, -barH * 0.38);
+        ctx.lineTo(-hl * 0.12, barH * 0.38);
+        ctx.stroke();
+
+        // Tiny warm wood mast dot
+        ctx.fillStyle = '#C28E5C';
+        ctx.beginPath();
+        ctx.arc(-hl * 0.12, 0, Math.max(1.6, beam * 0.085), 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    private drawPaperBoatVector(ctx: CanvasRenderingContext2D, len: number, beam: number): void {
+        const hl = len * 0.5;
+        const hb = beam * 0.5;
+
+        // Monument-Valley architectural folded origami diamond boat
+        // Upper outer hull facet (sunlit pure white)
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.94, 0);
+        ctx.lineTo(0, -hb * 0.88);
+        ctx.lineTo(hl * 0.98, 0);
+        ctx.lineTo(0, -hb * 0.18);
+        ctx.closePath();
+        ctx.fill();
+
+        // Lower outer hull facet (soft slate-cream shadow)
+        ctx.fillStyle = '#DDD4C4';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.94, 0);
+        ctx.lineTo(hl * 0.98, 0);
+        ctx.lineTo(0, hb * 0.88);
+        ctx.closePath();
+        ctx.fill();
+
+        // Upper inner cockpit fold (warm cream)
+        ctx.fillStyle = '#F1EBE0';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.62, 0);
+        ctx.lineTo(0, -hb * 0.52);
+        ctx.lineTo(hl * 0.62, 0);
+        ctx.lineTo(0, -hb * 0.12);
+        ctx.closePath();
+        ctx.fill();
+
+        // Lower inner cockpit fold (recessed shadow)
+        ctx.fillStyle = '#CFC5B4';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.62, 0);
+        ctx.lineTo(0, hb * 0.52);
+        ctx.lineTo(hl * 0.62, 0);
+        ctx.lineTo(0, hb * 0.12);
+        ctx.closePath();
+        ctx.fill();
+
+        // Raised center paper peak — sunlit upper triangle
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.34, 0);
+        ctx.lineTo(0, -hb * 0.32);
+        ctx.lineTo(hl * 0.38, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Raised center paper peak — shaded lower triangle
+        ctx.fillStyle = '#E6DEC9';
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.34, 0);
+        ctx.lineTo(hl * 0.38, 0);
+        ctx.lineTo(0, hb * 0.32);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp subtle fold spine crease
+        ctx.strokeStyle = 'rgba(42, 54, 62, 0.12)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(-hl * 0.94, 0);
+        ctx.lineTo(hl * 0.98, 0);
+        ctx.stroke();
+    }
+
     private drawPlacedVessel(
         ctx: CanvasRenderingContext2D,
         board: BoardRect,
         ship: PlacedShip,
     ): void {
-        const spec = FLEET_SPECS[ship.specIndex];
-        const pad = Math.max(2.5, board.cell * 0.14);
-        const x = board.x + ship.c * board.cell + pad;
-        const y = board.y + ship.r * board.cell + pad;
-        const w = (ship.horizontal ? spec.length : 1) * board.cell - pad * 2;
-        const h = (ship.horizontal ? 1 : spec.length) * board.cell - pad * 2;
-        const cx = x + w * 0.5;
-        const cy = y + h * 0.5;
-
-        ctx.save();
-        // Gentle coastal bob
-        const bob = Math.sin(this.elapsed * 2.1 + ship.specIndex * 1.4) * 0.8;
-        ctx.translate(0, bob);
-        if (ship.sunk) {
-            ctx.globalAlpha = 0.55;
-        }
-
-        // Soft wake shadow
-        ctx.fillStyle = 'rgba(5, 14, 24, 0.45)';
-        this.roundRectPath(ctx, x + 1, y + 2, w, h, Math.min(w, h) * 0.42);
-        ctx.fill();
-
-        // Hull
-        ctx.fillStyle = spec.hullColor;
-        ctx.strokeStyle = spec.trimColor;
-        ctx.lineWidth = 1.4;
-        this.roundRectPath(ctx, x, y, w, h, Math.min(w, h) * 0.44);
-        ctx.fill();
-        ctx.stroke();
-
-        // Distinct vessel deck / sail detail
-        ctx.fillStyle = spec.sailColor;
-        if (spec.id === 'paper') {
-            // Crisp folded center ridge for Paper Boat
-            ctx.strokeStyle = spec.trimColor;
-            ctx.lineWidth = 1.2;
-            ctx.beginPath();
-            if (ship.horizontal) {
-                ctx.moveTo(x + 4, cy);
-                ctx.lineTo(x + w - 4, cy);
-            } else {
-                ctx.moveTo(cx, y + 4);
-                ctx.lineTo(cx, y + h - 4);
-            }
-            ctx.stroke();
-        } else if (spec.id === 'galleon') {
-            // Twin masts & lantern deck
-            const offsets = [-0.22, 0.2];
-            for (const off of offsets) {
-                const mx = ship.horizontal ? cx + w * off : cx;
-                const my = ship.horizontal ? cy : cy + h * off;
-                ctx.beginPath();
-                ctx.arc(mx, my, Math.max(2.2, Math.min(w, h) * 0.2), 0, Math.PI * 2);
-                ctx.fill();
-            }
-        } else if (spec.id === 'junk') {
-            // Ribbed battened sail bar
-            const rw = ship.horizontal ? w * 0.42 : w * 0.58;
-            const rh = ship.horizontal ? h * 0.58 : h * 0.42;
-            this.roundRectPath(ctx, cx - rw * 0.5, cy - rh * 0.5, rw, rh, 2.5);
-            ctx.fill();
-        } else {
-            // Skiff inner deck dot
-            ctx.beginPath();
-            ctx.arc(cx, cy, Math.max(2, Math.min(w, h) * 0.18), 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        ctx.restore();
+        const bob = ship.sunk ? 0 : Math.sin(this.elapsed * 2.1 + ship.specIndex * 1.4) * 0.8;
+        this.drawVesselGraphic(
+            ctx,
+            board,
+            ship.specIndex,
+            ship.r,
+            ship.c,
+            ship.horizontal,
+            ship.sunk,
+            bob,
+        );
     }
 
     private drawSunkOutline(
@@ -1710,22 +2293,39 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         board: BoardRect,
         outline: SunkOutline,
         color: string,
+        drawVessel = true,
     ): void {
-        const pad = Math.max(2, board.cell * 0.1);
+        if (drawVessel) {
+            this.drawVesselGraphic(
+                ctx,
+                board,
+                outline.specIndex,
+                outline.minR,
+                outline.minC,
+                outline.horizontal,
+                true,
+                0,
+            );
+        }
+
+        const pad = Math.max(2, board.cell * 0.08);
         const x = board.x + outline.minC * board.cell + pad;
         const y = board.y + outline.minR * board.cell + pad;
         const w = (outline.maxC - outline.minC + 1) * board.cell - pad * 2;
         const h = (outline.maxR - outline.minR + 1) * board.cell - pad * 2;
-        const pulse = 0.72 + 0.28 * Math.sin(this.elapsed * 3.5);
 
         ctx.save();
-        ctx.fillStyle = 'rgba(255, 118, 92, 0.16)';
-        ctx.strokeStyle = color;
-        ctx.globalAlpha = pulse;
-        ctx.lineWidth = 2;
-        this.roundRectPath(ctx, x, y, w, h, Math.min(w, h) * 0.42);
+        ctx.fillStyle = 'rgba(230, 93, 79, 0.12)';
+        studioRoundRect(ctx, x, y, w, h, Math.min(w, h) * 0.28);
         ctx.fill();
+
+        // Clean dashed coral hull outline
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        studioRoundRect(ctx, x, y, w, h, Math.min(w, h) * 0.28);
         ctx.stroke();
+        ctx.setLineDash([]);
         ctx.restore();
     }
 
@@ -1734,19 +2334,30 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         board: BoardRect,
         r: number,
         c: number,
+        freshT = 0,
     ): void {
         const pt = this.cellCenter(board, r, c);
-        const rad = Math.max(2.6, board.cell * 0.15);
+        const scale = 1 + freshT * 0.26;
+        const rad = Math.max(3, board.cell * 0.17) * scale;
+
         ctx.save();
-        ctx.strokeStyle = 'rgba(124, 247, 228, 0.52)';
-        ctx.lineWidth = 1.4;
+        // Crisp white concentric splash ring
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.lineWidth = Math.max(1.6, board.cell * 0.062);
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, rad * 1.35, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, rad * 1.24, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(166, 248, 238, 0.68)';
+        // Calm slate-teal dot
+        ctx.fillStyle = '#4F8C94';
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, rad * 0.55, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, rad * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tiny clean white top-left glint speck
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.beginPath();
+        ctx.arc(pt.x - rad * 0.16, pt.y - rad * 0.16, Math.max(0.8, rad * 0.16), 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
     }
@@ -1758,32 +2369,56 @@ export class TideFleetGame implements MultiplayerCanvasGame {
         c: number,
     ): void {
         const pt = this.cellCenter(board, r, c);
-        const flicker = 0.9 + 0.14 * Math.sin(this.elapsed * 8.5 + r * 2.1 + c * 3.7);
-        const rad = Math.max(4, board.cell * 0.25) * flicker;
+        const pulse = 0.96 + 0.06 * Math.sin(this.elapsed * 5.8 + r * 2.1 + c * 3.7);
+        const rad = Math.max(5.5, board.cell * 0.26) * pulse;
 
         ctx.save();
-        // Outer warm lantern halo
-        const glow = ctx.createRadialGradient(pt.x, pt.y, 1, pt.x, pt.y, rad * 1.9);
-        glow.addColorStop(0, 'rgba(255, 228, 138, 0.95)');
-        glow.addColorStop(0.45, 'rgba(255, 122, 89, 0.72)');
-        glow.addColorStop(1, 'rgba(255, 92, 68, 0)');
-        ctx.fillStyle = glow;
+        // Grounded crisp offset drop shadow
+        const petals = 8;
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.16)';
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, rad * 1.9, 0, Math.PI * 2);
+        for (let i = 0; i < petals * 2; i++) {
+            const ang = (i * Math.PI) / petals - Math.PI * 0.5;
+            const rr = i % 2 === 0 ? rad * 1.16 : rad * 0.72;
+            const px = pt.x + Math.cos(ang) * rr;
+            const py = pt.y + 1.5 + Math.sin(ang) * rr;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
         ctx.fill();
 
-        // Lantern flame core
-        ctx.fillStyle = '#ff8b66';
+        // Bold matte coral-vermilion 8-point geometric starburst badge
+        ctx.fillStyle = '#E65D4F';
         ctx.beginPath();
-        ctx.moveTo(pt.x, pt.y - rad * 1.1);
-        ctx.quadraticCurveTo(pt.x + rad * 0.85, pt.y + rad * 0.1, pt.x, pt.y + rad * 0.85);
-        ctx.quadraticCurveTo(pt.x - rad * 0.85, pt.y + rad * 0.1, pt.x, pt.y - rad * 1.1);
+        for (let i = 0; i < petals * 2; i++) {
+            const ang = (i * Math.PI) / petals - Math.PI * 0.5;
+            const rr = i % 2 === 0 ? rad * 1.16 : rad * 0.72;
+            const px = pt.x + Math.cos(ang) * rr;
+            const py = pt.y + Math.sin(ang) * rr;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
         ctx.fill();
 
-        ctx.fillStyle = '#fff3c4';
+        // Bright warm cream-gold core
+        ctx.fillStyle = '#FFE082';
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y + rad * 0.12, rad * 0.36, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, rad * 0.48, 0, Math.PI * 2);
         ctx.fill();
+
+        // Clean rising dot embers
+        for (let i = 0; i < 2; i++) {
+            const cycle = (this.elapsed * 0.85 + r * 0.37 + c * 0.51 + i * 0.5) % 1;
+            const ex = pt.x + Math.sin(cycle * Math.PI * 2 + i * 2.1) * rad * 0.38;
+            const ey = pt.y - rad * (0.48 + cycle * 0.82);
+            ctx.globalAlpha = (1 - cycle) * 0.9;
+            ctx.fillStyle = i === 0 ? '#FFE082' : '#E65D4F';
+            ctx.beginPath();
+            ctx.arc(ex, ey, Math.max(1.1, board.cell * 0.044) * (1 - cycle * 0.4), 0, Math.PI * 2);
+            ctx.fill();
+        }
         ctx.restore();
     }
 
@@ -1792,37 +2427,22 @@ export class TideFleetGame implements MultiplayerCanvasGame {
             const board = rip.board === 'enemy' ? this.layout.enemyBoard : this.layout.selfBoard;
             const pt = this.cellCenter(board, rip.r, rip.c);
             const t = rip.age / rip.maxAge;
-            const rad = board.cell * (0.15 + t * 0.62);
+            const rad = board.cell * (0.14 + t * 0.54);
 
             ctx.save();
-            ctx.strokeStyle = `rgba(124, 247, 228, ${(1 - t) * 0.78})`;
-            ctx.lineWidth = 2 * (1 - t * 0.5);
+            // Crisp expanding white concentric rings
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - t) * 0.88})`;
+            ctx.lineWidth = Math.max(1, 2.2 * (1 - t * 0.4));
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, rad, 0, Math.PI * 2);
             ctx.stroke();
+
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - t) * 0.54})`;
+            ctx.lineWidth = Math.max(0.8, 1.4 * (1 - t * 0.35));
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, rad * 0.66, 0, Math.PI * 2);
+            ctx.stroke();
             ctx.restore();
         }
-    }
-
-    private roundRectPath(
-        ctx: CanvasRenderingContext2D,
-        x: number,
-        y: number,
-        w: number,
-        h: number,
-        r: number,
-    ): void {
-        const rr = Math.min(r, w * 0.5, h * 0.5);
-        ctx.beginPath();
-        ctx.moveTo(x + rr, y);
-        ctx.lineTo(x + w - rr, y);
-        ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
-        ctx.lineTo(x + w, y + h - rr);
-        ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
-        ctx.lineTo(x + rr, y + h);
-        ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
-        ctx.lineTo(x, y + rr);
-        ctx.quadraticCurveTo(x, y, x + rr, y);
-        ctx.closePath();
     }
 }

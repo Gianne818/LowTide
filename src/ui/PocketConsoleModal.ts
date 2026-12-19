@@ -53,8 +53,9 @@ import {
     submitMinigameScore,
     type MinigameLeaderboardEntry,
 } from '../net/supabaseClient';
+import { animatePanelReveal, syncSlidingThumb } from './segMotion';
 import { ConsoleGuideOverlay, hasInteractiveGuide } from './ConsoleGuideOverlay';
-import { CONSOLE_ICONS, getTimeIconSvg } from './consoleIcons';
+import { CONSOLE_CARTRIDGE_EMBLEMS, CONSOLE_ICONS, getTimeIconSvg } from './consoleIcons';
 
 export interface PocketConsoleCallbacks {
     readonly onClose: () => void;
@@ -305,9 +306,17 @@ export class PocketConsoleModal {
 
     // Leaderboard DOM
     private readonly elBoardGames: HTMLElement | null;
+    private readonly elBoardActiveIcon: HTMLElement | null;
+    private readonly elBoardActiveTitle: HTMLElement | null;
+    private readonly elBoardPickerBtn: HTMLButtonElement | null;
+    private readonly elBoardPickerIcon: HTMLElement | null;
+    private readonly elBoardPickerTitle: HTMLElement | null;
+    private readonly elBoardMobileMenu: HTMLElement | null;
     private readonly elBoardList: HTMLElement | null;
     private readonly elBoardStatus: HTMLElement | null;
+    private readonly btnBoardPlay: HTMLButtonElement | null;
     private readonly btnBoardRefresh: HTMLButtonElement | null;
+    private boardMobileMenuOpen = false;
     private readonly btnSortBest: HTMLButtonElement | null;
     private readonly btnSortRecent: HTMLButtonElement | null;
 
@@ -341,16 +350,16 @@ export class PocketConsoleModal {
         'Moon Lantern',
     ];
     private lanternTierFills: readonly string[] = [
-        '#b7f5ef',
-        '#ffe285',
-        '#7ce3d2',
-        '#f7a69c',
-        '#e89566',
-        '#9bc4ff',
-        '#f4ecd8',
-        '#4c82a8',
-        '#f6c065',
-        '#fff4cf',
+        '#7FD9D1',
+        '#F8CC5C',
+        '#69CAB7',
+        '#F29182',
+        '#EE995F',
+        '#8AB5F0',
+        '#FAF7F0',
+        '#4A8EB8',
+        '#F4B547',
+        '#FFF8E2',
     ];
 
     private sandSketchGame: SandSketchGame | null = null;
@@ -589,8 +598,15 @@ export class PocketConsoleModal {
 
         // Leaderboard
         this.elBoardGames = document.getElementById('console-board-games');
+        this.elBoardActiveIcon = document.getElementById('console-board-active-icon');
+        this.elBoardActiveTitle = document.getElementById('console-board-active-title');
+        this.elBoardPickerBtn = document.getElementById('btn-board-mobile-picker') as HTMLButtonElement | null;
+        this.elBoardPickerIcon = document.getElementById('console-board-picker-icon');
+        this.elBoardPickerTitle = document.getElementById('console-board-picker-title');
+        this.elBoardMobileMenu = document.getElementById('console-board-mobile-menu');
         this.elBoardList = document.getElementById('console-leaderboard-list');
         this.elBoardStatus = document.getElementById('console-leaderboard-status');
+        this.btnBoardPlay = document.getElementById('btn-console-board-play') as HTMLButtonElement | null;
         this.btnBoardRefresh = document.getElementById('btn-console-board-refresh') as HTMLButtonElement | null;
         this.btnSortBest = document.getElementById('btn-board-sort-best') as HTMLButtonElement | null;
         this.btnSortRecent = document.getElementById('btn-board-sort-recent') as HTMLButtonElement | null;
@@ -783,6 +799,11 @@ export class PocketConsoleModal {
         }
 
         if (e.key === 'Escape') {
+            if (this.boardMobileMenuOpen) {
+                e.preventDefault();
+                this.setBoardMobileMenuOpen(false);
+                return true;
+            }
             if (this.pendingExitAction !== null) {
                 e.preventDefault();
                 this.cancelExitConfirm();
@@ -1277,6 +1298,22 @@ export class PocketConsoleModal {
         if (!isPlay) {
             this.pauseAllGames();
         }
+        if (!isBoard) {
+            this.setBoardMobileMenuOpen(false);
+        }
+        if (isHome) {
+            const activeFilter = this.elHomeFilters?.querySelector<HTMLButtonElement>('.console-filter-pill.is-active');
+            syncSlidingThumb(this.elHomeFilters, activeFilter, false);
+            requestAnimationFrame(() => {
+                syncSlidingThumb(this.elHomeFilters, activeFilter, false);
+            });
+        } else if (isBoard) {
+            const activeSort = this.boardSort === 'recent' ? this.btnSortRecent : this.btnSortBest;
+            syncSlidingThumb(activeSort?.parentElement, activeSort, false);
+            requestAnimationFrame(() => {
+                syncSlidingThumb(activeSort?.parentElement, activeSort, false);
+            });
+        }
     }
 
     private renderHomeLibrary(): void {
@@ -1290,7 +1327,7 @@ export class PocketConsoleModal {
         this.elGameGrid.innerHTML = filtered
             .map((g) => {
                 const rec = this.callbacks.getGameRecord(g.id);
-                const iconSvg = CONSOLE_ICONS[g.iconKey] ?? CONSOLE_ICONS.wave;
+                const emblemSvg = CONSOLE_CARTRIDGE_EMBLEMS[g.iconKey] ?? CONSOLE_ICONS[g.iconKey] ?? CONSOLE_ICONS.wave;
                 const mpTag = g.multiplayer
                     ? `<span class="inline-flex items-center justify-center w-[18px] h-[18px] text-[#89b8ff]/85" title="Multiplayer"><span class="w-3.5 h-3.5 block">${CONSOLE_ICONS.users}</span></span>`
                     : `<span class="h-[18px]"></span>`;
@@ -1314,10 +1351,10 @@ export class PocketConsoleModal {
                     <button type="button" data-launch-game="${g.id}" aria-label="Play ${escapeHtml(g.title)}"
                         class="console-cart-tile">
                         <div class="flex items-center justify-between w-full">
-                            <span class="font-sans text-[10px] font-medium tabular-nums tracking-[0.06em] text-[#fcf8ee]/35">${g.cartridgeNo}</span>
+                            <span class="font-sans text-[10px] font-medium tabular-nums tracking-[0.06em] text-[#fcf8ee]/42">${g.cartridgeNo}</span>
                             ${mpTag}
                         </div>
-                        <span class="console-cart-icon my-2 block">${iconSvg}</span>
+                        <span class="console-cart-emblem">${emblemSvg}</span>
                         <div class="w-full min-w-0">
                             <div class="console-cart-title truncate">
                                 ${escapeHtml(g.title)}
@@ -1341,30 +1378,72 @@ export class PocketConsoleModal {
         });
     }
 
-    private renderBoardGamePills(): void {
-        if (!this.elBoardGames) return;
-        this.elBoardGames.innerHTML = CONSOLE_GAMES.map((g) => {
-            const active = g.id === this.boardGameId;
-            const iconSvg = CONSOLE_ICONS[g.iconKey] ?? CONSOLE_ICONS.wave;
-            return `
-                <button type="button" data-select-board-game="${g.id}"
-                    class="console-tab-btn ${active ? 'is-active' : ''} h-9 px-3.5 rounded-full text-[12px] font-medium shrink-0 inline-flex items-center gap-1.5 leading-none cursor-pointer">
-                    <span class="w-3.5 h-3.5 block opacity-80">${iconSvg}</span>
-                    <span>${escapeHtml(g.title)}</span>
-                </button>
-            `;
-        }).join('');
+    private setBoardMobileMenuOpen(open: boolean): void {
+        this.boardMobileMenuOpen = open;
+        this.elBoardMobileMenu?.classList.toggle('hidden', !open);
+        this.elBoardPickerBtn?.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
 
-        this.elBoardGames.querySelectorAll<HTMLButtonElement>('[data-select-board-game]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const id = btn.dataset.selectBoardGame as ConsoleGameId;
-                if (id !== this.boardGameId) {
-                    this.boardGameId = id;
-                    this.renderBoardGamePills();
-                    void this.refreshLeaderboard();
-                }
+    private renderBoardGamePills(): void {
+        const activeDef = CONSOLE_GAMES.find((g) => g.id === this.boardGameId) ?? CONSOLE_GAMES[0];
+        const activeEmblem = CONSOLE_CARTRIDGE_EMBLEMS[activeDef.iconKey] ?? CONSOLE_ICONS[activeDef.iconKey] ?? CONSOLE_ICONS.wave;
+
+        if (this.elBoardActiveIcon) {
+            this.elBoardActiveIcon.innerHTML = `<span class="w-[22px] h-[22px] block">${activeEmblem}</span>`;
+        }
+        if (this.elBoardActiveTitle) this.elBoardActiveTitle.textContent = activeDef.title;
+        if (this.elBoardPickerIcon) this.elBoardPickerIcon.innerHTML = activeEmblem;
+        if (this.elBoardPickerTitle) this.elBoardPickerTitle.textContent = activeDef.title;
+        if (this.btnBoardPlay) {
+            this.btnBoardPlay.title = `Play ${activeDef.title}`;
+            this.btnBoardPlay.setAttribute('aria-label', `Play ${activeDef.title}`);
+        }
+
+        const soloGames = CONSOLE_GAMES.filter((g) => !g.multiplayer);
+        const multiGames = CONSOLE_GAMES.filter((g) => Boolean(g.multiplayer));
+        const renderGroup = (label: string, games: typeof CONSOLE_GAMES[number][]): string => `
+            <div class="console-board-group-label">${label}</div>
+            ${games
+                .map((g) => {
+                    const active = g.id === this.boardGameId;
+                    const rec = this.callbacks.getGameRecord(g.id);
+                    const emblemSvg = CONSOLE_CARTRIDGE_EMBLEMS[g.iconKey] ?? CONSOLE_ICONS[g.iconKey] ?? CONSOLE_ICONS.wave;
+                    const bestTag =
+                        rec.bestScore > 0
+                            ? `<span class="text-[10.5px] tabular-nums text-[#fcf8ee]/42 shrink-0">${rec.bestScore.toLocaleString()}</span>`
+                            : '';
+                    return `
+                        <button type="button" data-select-board-game="${g.id}" role="option" aria-selected="${active ? 'true' : 'false'}"
+                            class="console-board-nav-item ${active ? 'is-active' : ''}">
+                            <span class="console-board-nav-icon">${emblemSvg}</span>
+                            <span class="min-w-0 flex-1 truncate">${escapeHtml(g.title)}</span>
+                            ${bestTag}
+                        </button>
+                    `;
+                })
+                .join('')}
+        `;
+        const markup = `${renderGroup('Solo', soloGames)}${renderGroup('Multiplayer', multiGames)}`;
+
+        const bindContainer = (el: HTMLElement | null): void => {
+            if (!el) return;
+            el.innerHTML = markup;
+            el.querySelectorAll<HTMLButtonElement>('[data-select-board-game]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const id = btn.dataset.selectBoardGame as ConsoleGameId;
+                    this.setBoardMobileMenuOpen(false);
+                    if (id !== this.boardGameId) {
+                        this.boardGameId = id;
+                        if (this.elBoardList) this.elBoardList.scrollTop = 0;
+                        this.renderBoardGamePills();
+                        void this.refreshLeaderboard();
+                    }
+                });
             });
-        });
+        };
+
+        bindContainer(this.elBoardGames);
+        bindContainer(this.elBoardMobileMenu);
     }
 
     private ensureGameInitialized(): Promise<TideRunnerGame | null> {
@@ -1559,7 +1638,7 @@ export class PocketConsoleModal {
             .map(
                 (c, idx) => `
                 <button type="button" data-tf-color="${idx}" title="${escapeHtml(c.name)} (${idx + 1})" aria-label="${escapeHtml(c.name)}"
-                    class="w-10 h-10 sm:w-11 sm:h-11 rounded-full cursor-pointer transition-transform ring-1 ring-white/25 hover:scale-105 active:scale-95"
+                    class="w-10 h-10 sm:w-11 sm:h-11 rounded-full cursor-pointer transition-transform ring-1 ring-[#2A363E]/15 shadow-sm hover:scale-105 active:scale-95"
                     style="background:${c.hex}"></button>
             `,
             )
@@ -1584,7 +1663,7 @@ export class PocketConsoleModal {
                 .map(
                     (c, idx) => `
                     <button type="button" data-ss-color="${c.hex}" title="${escapeHtml(c.label)}" aria-label="${escapeHtml(c.label)}"
-                        class="w-6 h-6 rounded-full cursor-pointer transition-transform ${idx === 0 ? 'ring-2 ring-white scale-110' : 'ring-1 ring-white/25 hover:scale-105'}"
+                        class="w-6 h-6 rounded-full cursor-pointer transition-transform ${idx === 0 ? 'ring-2 ring-[#2A363E] scale-110' : 'ring-1 ring-[#2A363E]/18 hover:scale-105'}"
                         style="background:${c.hex}"></button>
                 `,
                 )
@@ -1637,11 +1716,14 @@ export class PocketConsoleModal {
             btn.addEventListener('click', () => {
                 const f = btn.dataset.consoleFilter;
                 if (f !== 'all' && f !== 'solo' && f !== 'multi') return;
+                if (f === this.homeFilter) return;
                 this.homeFilter = f;
                 this.elHomeFilters?.querySelectorAll<HTMLButtonElement>('[data-console-filter]').forEach((b) => {
                     b.classList.toggle('is-active', b.dataset.consoleFilter === f);
                 });
+                syncSlidingThumb(this.elHomeFilters, btn, true);
                 this.renderHomeLibrary();
+                animatePanelReveal(this.elGameGrid);
             });
         });
 
@@ -1967,6 +2049,23 @@ export class PocketConsoleModal {
         });
 
         // Leaderboard controls
+        this.elBoardPickerBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.setBoardMobileMenuOpen(!this.boardMobileMenuOpen);
+        });
+        this.screenBoard?.addEventListener('click', (e) => {
+            if (!this.boardMobileMenuOpen) return;
+            const target = e.target as HTMLElement | null;
+            if (!target?.closest('#btn-board-mobile-picker') && !target?.closest('#console-board-mobile-menu')) {
+                this.setBoardMobileMenuOpen(false);
+            }
+        });
+        this.btnBoardPlay?.addEventListener('click', () => {
+            navigator.vibrate?.(6);
+            this.audio.init();
+            this.setBoardMobileMenuOpen(false);
+            this.launchGame(this.boardGameId);
+        });
         this.btnBoardRefresh?.addEventListener('click', () => {
             void this.refreshLeaderboard();
         });
@@ -1975,6 +2074,8 @@ export class PocketConsoleModal {
                 this.boardSort = 'best';
                 this.btnSortBest?.classList.add('is-active');
                 this.btnSortRecent?.classList.remove('is-active');
+                syncSlidingThumb(this.btnSortBest?.parentElement, this.btnSortBest, true);
+                animatePanelReveal(this.elBoardList);
                 void this.refreshLeaderboard();
             }
         });
@@ -1983,6 +2084,8 @@ export class PocketConsoleModal {
                 this.boardSort = 'recent';
                 this.btnSortRecent?.classList.add('is-active');
                 this.btnSortBest?.classList.remove('is-active');
+                syncSlidingThumb(this.btnSortRecent?.parentElement, this.btnSortRecent, true);
+                animatePanelReveal(this.elBoardList);
                 void this.refreshLeaderboard();
             }
         });
@@ -2030,9 +2133,11 @@ export class PocketConsoleModal {
 
     private renderLanternDropStats(stats: LanternDropStats): void {
         if (this.ldScore) this.ldScore.textContent = stats.score.toLocaleString();
-        const fill = this.lanternTierFills[stats.nextTier] ?? '#ffe285';
+        const fill = this.lanternTierFills[stats.nextTier] ?? '#F8CC5C';
         const name = this.lanternTierNames[stats.nextTier] ?? 'Sunmote';
-        if (this.ldNextSwatch) this.ldNextSwatch.style.background = fill;
+        if (this.ldNextSwatch) {
+            this.ldNextSwatch.style.background = fill;
+        }
         if (this.ldNextName) this.ldNextName.textContent = name;
         if (this.ldComboPill) {
             const showCombo = stats.combo > 1;
@@ -2444,9 +2549,16 @@ export class PocketConsoleModal {
         if (!def) return;
         if (this.soloReadyTitle) this.soloReadyTitle.textContent = def.title;
         if (this.soloReadySub) this.soloReadySub.textContent = def.subtitle;
+        if (this.soloViewport) {
+            this.soloViewport.dataset.activeGame = gameId;
+            this.soloViewport.style.backgroundColor =
+                gameId === 'drift_break' ? '#EFF5F7' : '#F6F4EE';
+        }
         if (this.soloReadyIcon) {
-            this.soloReadyIcon.style.color = def.accentHex;
-            this.soloReadyIcon.innerHTML = `<span class="w-5 h-5 block">${CONSOLE_ICONS[def.iconKey]}</span>`;
+            const emblem = CONSOLE_CARTRIDGE_EMBLEMS[def.iconKey];
+            this.soloReadyIcon.className = 'w-14 h-14 rounded-2xl bg-[#fcf8ee]/[0.07] border border-[#e9c983]/32 flex items-center justify-center mb-3.5';
+            this.soloReadyIcon.style.color = '';
+            this.soloReadyIcon.innerHTML = `<span class="w-11 h-11 block">${emblem ?? CONSOLE_ICONS[def.iconKey]}</span>`;
         }
         if (this.soloReadyStats) {
             this.soloReadyStats.innerHTML = this.buildReadyStatsHtml(gameId);
@@ -2691,9 +2803,20 @@ export class PocketConsoleModal {
         if (!def) return;
         if (this.mpLobbyTitle) this.mpLobbyTitle.textContent = def.title;
         if (this.mpLobbyNote) this.mpLobbyNote.textContent = def.subtitle;
+        if (this.mpViewport) {
+            this.mpViewport.dataset.activeGame = gameId;
+            this.mpViewport.style.backgroundColor =
+                gameId === 'shell_smash'
+                    ? '#EFF5F7'
+                    : gameId === 'pearl_four' || gameId === 'rune_guess' || gameId === 'drift_dots'
+                      ? '#F6F4EE'
+                      : '#F5F1E8';
+        }
         if (this.mpLobbyIcon) {
-            this.mpLobbyIcon.style.color = def.accentHex;
-            this.mpLobbyIcon.innerHTML = `<span class="w-5 h-5 block">${CONSOLE_ICONS[def.iconKey]}</span>`;
+            const emblem = CONSOLE_CARTRIDGE_EMBLEMS[def.iconKey];
+            this.mpLobbyIcon.className = 'w-12 h-12 rounded-xl bg-[#fcf8ee]/[0.07] border border-[#e9c983]/30 flex items-center justify-center shrink-0';
+            this.mpLobbyIcon.style.color = '';
+            this.mpLobbyIcon.innerHTML = `<span class="w-10 h-10 block">${emblem ?? CONSOLE_ICONS[def.iconKey]}</span>`;
         }
         if (this.mpStatus) this.mpStatus.textContent = def.title;
         this.mpScoreSep?.classList.add('hidden');
@@ -3156,6 +3279,7 @@ export class PocketConsoleModal {
         }
 
         this.renderLeaderboardRows(entries);
+        if (this.elBoardList) this.elBoardList.scrollTop = 0;
     }
 
     private renderLeaderboardRows(entries: readonly MinigameLeaderboardEntry[]): void {
@@ -3173,13 +3297,8 @@ export class PocketConsoleModal {
             .map((entry, idx) => {
                 const rank = idx + 1;
                 const hasScore = entry.highScore > 0;
-                const rankClass =
-                    rank === 1 && hasScore
-                        ? 'text-[#f5f5f7] bg-white/18 border-white/20'
-                        : 'text-white/55 bg-white/[0.05] border-white/10';
-                const rowHighlight = entry.isSelf
-                    ? 'border-white/18 bg-white/[0.08]'
-                    : 'border-white/8 bg-white/[0.03]';
+                const rankClass = rank === 1 && hasScore ? 'is-first' : '';
+                const rowClass = entry.isSelf ? 'is-self' : '';
                 const swatch = getCloakSwatchHex(entry.cloakColor);
 
                 const recentAgo = formatRelativeTime(entry.recentPlayedAt);
@@ -3189,22 +3308,22 @@ export class PocketConsoleModal {
                         : '—';
 
                 return `
-                    <div class="flex items-center gap-3 px-3 py-2.5 rounded-2xl border ${rowHighlight}">
-                        <div class="w-7 h-7 rounded-full border text-[11px] font-medium flex items-center justify-center shrink-0 tabular-nums leading-none ${rankClass}">
+                    <div class="console-board-row flex items-center gap-3 px-3 py-2.5 ${rowClass}">
+                        <div class="console-board-rank ${rankClass} w-7 h-7 rounded-full text-[11px] font-medium flex items-center justify-center shrink-0 tabular-nums leading-none">
                             ${rank}
                         </div>
                         <span class="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/20" style="background:${swatch}"></span>
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center gap-1.5 min-w-0">
-                                <span class="text-[13.5px] font-medium text-[#f5f5f7] leading-tight truncate">${escapeHtml(entry.displayName)}</span>
-                                ${entry.isSelf ? '<span class="w-1.5 h-1.5 rounded-full bg-white/75 shrink-0" title="You"></span>' : ''}
+                                <span class="text-[13.5px] font-medium text-[#fcf8ee] leading-tight truncate">${escapeHtml(entry.displayName)}</span>
+                                ${entry.isSelf ? '<span class="w-1.5 h-1.5 rounded-full bg-[#e9c983]/85 shrink-0" title="You"></span>' : ''}
                             </div>
-                            <div class="flex items-center gap-1 text-[11px] text-white/50 tabular-nums leading-none mt-1" title="Most Recent Run">
+                            <div class="flex items-center gap-1 text-[11px] text-[#fcf8ee]/48 tabular-nums leading-none mt-1" title="Most Recent Run">
                                 <span class="w-3 h-3 block opacity-70 shrink-0">${CONSOLE_ICONS.clock}</span>
                                 <span class="truncate">${escapeHtml(recentScoreStr)}</span>
                             </div>
                         </div>
-                        <div class="flex items-center gap-1.5 shrink-0 tabular-nums leading-none ${hasScore ? 'text-[#f5f5f7]' : 'text-white/30'}" title="Best Score">
+                        <div class="flex items-center gap-1.5 shrink-0 tabular-nums leading-none ${hasScore ? 'text-[#fcf8ee]' : 'text-[#fcf8ee]/30'}" title="Best Score">
                             <span class="w-3.5 h-3.5 block opacity-70 shrink-0">${CONSOLE_ICONS.trophy}</span>
                             <span class="text-[14px] font-semibold">${hasScore ? entry.highScore.toLocaleString() : '—'}</span>
                         </div>

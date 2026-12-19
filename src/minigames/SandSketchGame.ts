@@ -1020,35 +1020,72 @@ export class SandSketchGame {
     }
 
     private buildSandTexture(): void {
+        const size = 256;
         const off = document.createElement('canvas');
-        off.width = 256;
-        off.height = 256;
+        off.width = size;
+        off.height = size;
         const octx = off.getContext('2d');
         if (!octx) return;
 
-        octx.fillStyle = '#e8d7b6';
-        octx.fillRect(0, 0, 256, 256);
+        // Clean, airy sunlit coastal sand base
+        octx.fillStyle = '#F4EBDC';
+        octx.fillRect(0, 0, size, size);
 
-        // Soft organic sand speckle
-        for (let i = 0; i < 1600; i++) {
-            const x = Math.random() * 256;
-            const y = Math.random() * 256;
-            const light = Math.random() > 0.5;
-            octx.fillStyle = light
-                ? 'rgba(255, 250, 236, 0.28)'
-                : 'rgba(156, 126, 84, 0.16)';
-            octx.fillRect(x, y, 1.5, 1.5);
-        }
-
-        // Gentle wind-blown sand ripples
-        octx.strokeStyle = 'rgba(166, 134, 90, 0.08)';
-        octx.lineWidth = 2;
-        for (let y = 18; y < 256; y += 32) {
+        // Seamless soft-dune tonal bands (#F8F2E7 sunlit crests & #EFE4D0 gentle troughs)
+        const drawDuneBand = (
+            centerY: number,
+            halfHeight: number,
+            amp: number,
+            phase: number,
+            color: string,
+        ): void => {
+            const steps = 64;
+            octx.fillStyle = color;
             octx.beginPath();
-            octx.moveTo(0, y);
-            octx.bezierCurveTo(85, y - 6, 170, y + 6, 256, y);
-            octx.stroke();
+            for (let i = 0; i <= steps; i++) {
+                const x = (i / steps) * size;
+                const y = centerY + Math.sin((i / steps) * Math.PI * 2 + phase) * amp - halfHeight;
+                if (i === 0) octx.moveTo(x, y);
+                else octx.lineTo(x, y);
+            }
+            for (let i = steps; i >= 0; i--) {
+                const x = (i / steps) * size;
+                const y = centerY + Math.sin((i / steps) * Math.PI * 2 + phase) * amp + halfHeight;
+                octx.lineTo(x, y);
+            }
+            octx.closePath();
+            octx.fill();
+        };
+
+        drawDuneBand(40, 14, 5.5, 0.2, '#F8F2E7');
+        drawDuneBand(56, 11, 5.5, 0.2, '#EFE4D0');
+
+        drawDuneBand(126, 16, 6.0, 2.3, '#F8F2E7');
+        drawDuneBand(144, 12, 6.0, 2.3, '#EFE4D0');
+
+        drawDuneBand(206, 13, 5.0, 4.1, '#F8F2E7');
+        drawDuneBand(221, 10, 5.0, 4.1, '#EFE4D0');
+
+        // Delicate fine sunlit grain (deterministic, zero coarse dark speckles)
+        let seed = 0x51a7c3;
+        const rand = (): number => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return seed / 0x100000000;
+        };
+
+        for (let i = 0; i < 650; i++) {
+            const x = rand() * size;
+            const y = rand() * size;
+            const r = rand() > 0.7 ? 0.55 : 0.4;
+            const light = rand() > 0.42;
+            octx.fillStyle = light
+                ? 'rgba(255, 252, 246, 0.42)'
+                : 'rgba(220, 203, 178, 0.22)';
+            octx.beginPath();
+            octx.arc(x, y, r, 0, Math.PI * 2);
+            octx.fill();
         }
+
         this.sandPatternCanvas = off;
     }
 
@@ -1057,7 +1094,7 @@ export class SandSketchGame {
         const w = this.cssW;
         const h = this.cssH;
 
-        // Warm sunlit coastal sand base
+        // Clean, airy sunlit coastal sand base
         if (this.sandPatternCanvas) {
             const pat = ctx.createPattern(this.sandPatternCanvas, 'repeat');
             if (pat) {
@@ -1065,17 +1102,81 @@ export class SandSketchGame {
                 ctx.fillRect(0, 0, w, h);
             }
         } else {
-            ctx.fillStyle = '#e8d7b6';
+            ctx.fillStyle = '#F4EBDC';
             ctx.fillRect(0, 0, w, h);
         }
 
-        // Gentle coastal tide wash along top edge & warm vignette
-        const shoreGrad = ctx.createLinearGradient(0, 0, 0, Math.min(72, h * 0.18));
-        shoreGrad.addColorStop(0, 'rgba(118, 192, 206, 0.32)');
-        shoreGrad.addColorStop(0.55, 'rgba(220, 245, 248, 0.14)');
-        shoreGrad.addColorStop(1, 'rgba(232, 215, 182, 0)');
+        // Bright pastel turquoise shoreline tide wash with smooth scalloped white foam edge
+        ctx.save();
+        const shoreBaseY = Math.min(44, Math.max(26, h * 0.115));
+        const scallopCount = Math.max(5, Math.round(w / 52));
+        const scallopW = w / scallopCount;
+        const cuspY = (idx: number, offsetY: number): number =>
+            shoreBaseY + offsetY + Math.sin(idx * 1.15) * 1.6;
+
+        const traceScallopEdge = (offsetY: number, droop: number): void => {
+            ctx.moveTo(0, cuspY(0, offsetY));
+            for (let i = 0; i < scallopCount; i++) {
+                const x0 = i * scallopW;
+                const x1 = x0 + scallopW;
+                const mx = x0 + scallopW * 0.5;
+                const ctrlY = shoreBaseY + offsetY + droop + Math.sin(i * 1.35 + 0.4) * 1.8;
+                ctx.quadraticCurveTo(mx, ctrlY, x1, cuspY(i + 1, offsetY));
+            }
+        };
+
+        // Soft translucent shallow water lip just past the foam edge
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(w, 0);
+        ctx.lineTo(w, cuspY(scallopCount, 5.5));
+        for (let i = scallopCount - 1; i >= 0; i--) {
+            const x0 = i * scallopW;
+            const mx = x0 + scallopW * 0.5;
+            const ctrlY = shoreBaseY + 5.5 + 8.5 + Math.sin(i * 1.35 + 0.4) * 1.8;
+            ctx.quadraticCurveTo(mx, ctrlY, x0, cuspY(i, 5.5));
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(154, 219, 213, 0.28)';
+        ctx.fill();
+
+        // Main pastel turquoise shoreline wash
+        const shoreGrad = ctx.createLinearGradient(0, 0, 0, shoreBaseY + 10);
+        shoreGrad.addColorStop(0, '#8FD7D1');
+        shoreGrad.addColorStop(0.62, '#9ADBD5');
+        shoreGrad.addColorStop(1, '#BCEAE5');
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(w, 0);
+        ctx.lineTo(w, cuspY(scallopCount, 0));
+        for (let i = scallopCount - 1; i >= 0; i--) {
+            const x0 = i * scallopW;
+            const mx = x0 + scallopW * 0.5;
+            const ctrlY = shoreBaseY + 7.5 + Math.sin(i * 1.35 + 0.4) * 1.8;
+            ctx.quadraticCurveTo(mx, ctrlY, x0, cuspY(i, 0));
+        }
+        ctx.closePath();
         ctx.fillStyle = shoreGrad;
-        ctx.fillRect(0, 0, w, Math.min(72, h * 0.18));
+        ctx.fill();
+
+        // Subtle inner water ripple highlight
+        ctx.beginPath();
+        traceScallopEdge(-10, 4.5);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+        ctx.lineWidth = 1.4;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        // Crisp smooth white scalloped foam edge
+        ctx.beginPath();
+        traceScallopEdge(0, 7.5);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.restore();
 
         const scaleFactor = Math.min(w, h) / 420;
 

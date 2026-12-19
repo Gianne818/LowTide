@@ -1,5 +1,12 @@
 import { CLOAK_PALETTES, type CloakId } from '../assets/palettes/cosmetics';
 import type { AudioEngine } from '../environment/AudioEngine';
+import {
+    drawMinimalBackdrop,
+    drawTactilePill,
+    drawTactileTray,
+    studioRoundRect,
+    TACTILE_PALETTE,
+} from './studioCraft';
 import type {
     BotDifficulty,
     MultiplayerCanvasGame,
@@ -11,10 +18,19 @@ import type {
 
 const RINK_W = 340;
 const RINK_H = 520;
-const HUD_TOP_HEADROOM = 56;
-const RINK_PAD_X = 12;
-const RINK_PAD_BOTTOM = 14;
+const HUD_TOP_HEADROOM = 64;
+const RINK_PAD_X = 22;
+const RINK_PAD_BOTTOM = 26;
 const RINK_CORNER_R = 26;
+const FRAME_PAD = 11;
+
+const COURT_LINE_COLOR = 'rgba(255, 255, 255, 0.78)';
+const GOAL_TOP_COLOR = '#E67A6B';
+const GOAL_TOP_DEEP = '#C96152';
+const GOAL_BOTTOM_COLOR = '#4EB0A4';
+const GOAL_BOTTOM_DEEP = '#3A9186';
+const DEFAULT_SELF_COLOR = GOAL_BOTTOM_COLOR;
+const DEFAULT_PEER_COLOR = GOAL_TOP_COLOR;
 
 const GOAL_W = 128;
 const GOAL_LEFT = (RINK_W - GOAL_W) * 0.5;
@@ -80,6 +96,26 @@ function safeColor(color: string | undefined | null, fallback: string): string {
     return fallback;
 }
 
+function darkenHex(color: string, factor = 0.24): string {
+    const clean = color.trim();
+    if (clean.startsWith('#')) {
+        let hex = clean.slice(1);
+        if (hex.length === 3) {
+            hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+        }
+        if (hex.length >= 6) {
+            const r = parseInt(hex.slice(0, 2), 16);
+            const g = parseInt(hex.slice(2, 4), 16);
+            const b = parseInt(hex.slice(4, 6), 16);
+            if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+                const scale = clamp(1 - factor, 0, 1);
+                return `rgb(${Math.round(r * scale)}, ${Math.round(g * scale)}, ${Math.round(b * scale)})`;
+            }
+        }
+    }
+    return 'rgba(42, 54, 62, 0.28)';
+}
+
 export class ShellSmashGame implements MultiplayerCanvasGame {
     private readonly canvas: HTMLCanvasElement;
     private readonly ctx: CanvasRenderingContext2D;
@@ -107,7 +143,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
     private sessionId: string | null = null;
     private peerUserId: string | null = null;
     private peerName: string | null = null;
-    private peerCloakColor = '#f7a69c';
+    private peerCloakColor = DEFAULT_PEER_COLOR;
     private bannerTitle: string | null = null;
     private bannerSub: string | null = null;
     private statusOverride: string | null = null;
@@ -163,7 +199,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
     private ripples: RippleEffect[] = [];
     private sparks: SparkParticle[] = [];
     private goalFlashAlpha = 0;
-    private goalFlashColor = '#7cf7e4';
+    private goalFlashColor = DEFAULT_SELF_COLOR;
     private goalFlashLabel = '';
 
     // Bound event handlers
@@ -264,7 +300,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
                 : this.botDifficulty === 'hard'
                   ? 'Clever Bot'
                   : 'Coastal Bot';
-        this.peerCloakColor = '#f7a69c';
+        this.peerCloakColor = DEFAULT_PEER_COLOR;
         this.sessionId = null;
         this.statusOverride = null;
         this.beginFreshMatch();
@@ -277,7 +313,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         this.isHost = true;
         this.peerUserId = peer.userId;
         this.peerName = peer.displayName;
-        this.peerCloakColor = safeColor(peer.cloakColor, '#f7a69c');
+        this.peerCloakColor = safeColor(peer.cloakColor, DEFAULT_PEER_COLOR);
         this.sessionId = `sh_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
         this.phase = 'inviting';
         this.bannerTitle = `Inviting ${peer.displayName}`;
@@ -288,7 +324,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         this.callbacks.sendPeerMsg(peer.userId, {
             kind: 'invite',
             sessionId: this.sessionId,
-            cloakColor: safeColor(selfUser.cloakColor, '#7cf7e4'),
+            cloakColor: safeColor(selfUser.cloakColor, DEFAULT_SELF_COLOR),
         });
         this.emitSnapshot();
     }
@@ -305,7 +341,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         this.isHost = false;
         this.peerUserId = fromUserId;
         this.peerName = fromName;
-        this.peerCloakColor = safeColor(peerCloakColor, '#f7a69c');
+        this.peerCloakColor = safeColor(peerCloakColor, DEFAULT_PEER_COLOR);
         this.sessionId = sessionId;
         this.statusOverride = null;
 
@@ -313,7 +349,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         this.callbacks.sendPeerMsg(fromUserId, {
             kind: 'invite_accept',
             sessionId,
-            cloakColor: safeColor(selfUser.cloakColor, '#7cf7e4'),
+            cloakColor: safeColor(selfUser.cloakColor, DEFAULT_SELF_COLOR),
         });
 
         this.beginFreshMatch();
@@ -535,7 +571,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
 
         if (won) {
             this.audio.playMilestoneCue();
-            this.spawnBurst(CENTER_X, CENTER_Y, '#7cf7e4', 24);
+            this.spawnBurst(CENTER_X, CENTER_Y, TACTILE_PALETTE.accentGold, 24);
         } else {
             this.audio.playGlassKalimbaNote(60);
         }
@@ -648,7 +684,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
             const speed = Math.hypot(this.guestNetPuckVx, this.guestNetPuckVy);
             const pitch = clamp(1.0 + speed / 1200, 0.95, 1.55);
             this.audio.playWaterPlop(pitch, 0.14);
-            this.spawnRipple(this.puckX, this.puckY, 34, '#7cf7e4');
+            this.spawnRipple(this.puckX, this.puckY, 34, '#FFFFFF');
         }
 
         // Detect score change from guest perspective (guest score = gs, host score = hs)
@@ -905,7 +941,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
                     this.puckVx = Math.cos(angle) * boost;
                     this.puckVy = Math.sin(angle) * boost;
                     this.whirlpoolCooldown = 0.55;
-                    this.spawnRipple(this.puckX, this.puckY, 32, '#7cf7e4');
+                    this.spawnRipple(this.puckX, this.puckY, 32, '#FFFFFF');
                 }
             }
 
@@ -1066,7 +1102,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
             this.pendingHitCue = true;
 
             const color = isSelf
-                ? safeColor(this.callbacks.getSelfUser().cloakColor, '#7cf7e4')
+                ? safeColor(this.callbacks.getSelfUser().cloakColor, DEFAULT_SELF_COLOR)
                 : this.peerCloakColor;
             this.spawnRipple(hitX, hitY, 38, color);
             this.spawnBurst(hitX, hitY, color, 6);
@@ -1079,7 +1115,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         const pitch = clamp(0.88 + speed / 1600, 0.88, 1.32);
         this.audio.playWaterPlop(pitch, clamp(0.08 + speed / 5500, 0.08, 0.16));
         this.pendingHitCue = true;
-        this.spawnRipple(x, y, 24, '#7cf7e4');
+        this.spawnRipple(x, y, 24, '#FFFFFF');
     }
 
     private onGoalScored(selfScored: boolean): void {
@@ -1117,7 +1153,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
 
     private triggerGoalVisualAndAudio(selfScored: boolean): void {
         const goalY = selfScored ? 12 : RINK_H - 12;
-        const color = selfScored ? '#7cf7e4' : '#f7a69c';
+        const color = selfScored ? GOAL_BOTTOM_COLOR : GOAL_TOP_COLOR;
         this.goalFlashAlpha = 0.85;
         this.goalFlashColor = color;
         this.goalFlashLabel = selfScored ? 'GOAL!' : `${this.peerName ?? 'RIVAL'} SCORES`;
@@ -1206,7 +1242,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
     }
 
     // -------------------------------------------------------------------------
-    // Rendering
+    // Rendering (Crisp Tactile Vector / Apple Arcade Minimalist)
     // -------------------------------------------------------------------------
 
     private render(): void {
@@ -1214,17 +1250,28 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         const w = this.viewW;
         const h = this.viewH;
 
-        // Deep coastal twilight backdrop
-        const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-        bgGrad.addColorStop(0, '#071422');
-        bgGrad.addColorStop(0.5, '#0b1e30');
-        bgGrad.addColorStop(1, '#06111c');
-        ctx.fillStyle = bgGrad;
-        ctx.fillRect(0, 0, w, h);
+        drawMinimalBackdrop(ctx, w, h, 'sky');
 
         ctx.save();
         ctx.translate(this.rinkOffsetX, this.rinkOffsetY);
         ctx.scale(this.rinkScale, this.rinkScale);
+
+        // Sculpted outer air-hockey rink housing
+        drawTactileTray(
+            ctx,
+            -FRAME_PAD,
+            -FRAME_PAD,
+            RINK_W + FRAME_PAD * 2,
+            RINK_H + FRAME_PAD * 2,
+            RINK_CORNER_R + FRAME_PAD,
+            {
+                fill: '#F1ECE2',
+                lipColor: '#D6CCBA',
+                borderColor: 'rgba(42, 54, 62, 0.09)',
+                lipDepth: 5,
+                shadowOffsetY: 9,
+            },
+        );
 
         this.drawRinkSurface(ctx);
         this.drawWhirlpool(ctx);
@@ -1234,7 +1281,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         this.drawPuckTrail(ctx);
         this.drawPuck(ctx);
 
-        const selfColor = safeColor(this.callbacks.getSelfUser().cloakColor, '#7cf7e4');
+        const selfColor = safeColor(this.callbacks.getSelfUser().cloakColor, DEFAULT_SELF_COLOR);
         this.drawShellStriker(ctx, this.peerX, this.peerY, this.peerCloakColor, true);
         this.drawShellStriker(ctx, this.selfX, this.selfY, selfColor, false);
 
@@ -1244,79 +1291,61 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         ctx.restore();
     }
 
-    private traceRoundedRect(
-        ctx: CanvasRenderingContext2D,
-        x: number,
-        y: number,
-        w: number,
-        h: number,
-        r: number
-    ): void {
-        ctx.beginPath();
-        ctx.moveTo(x + r, y);
-        ctx.lineTo(x + w - r, y);
-        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-        ctx.lineTo(x + w, y + h - r);
-        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-        ctx.lineTo(x + r, y + h);
-        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-        ctx.lineTo(x, y + r);
-        ctx.quadraticCurveTo(x, y, x + r, y);
-        ctx.closePath();
-    }
-
     private drawRinkSurface(ctx: CanvasRenderingContext2D): void {
         ctx.save();
-        this.traceRoundedRect(ctx, 0, 0, RINK_W, RINK_H, RINK_CORNER_R);
+        studioRoundRect(ctx, 0, 0, RINK_W, RINK_H, RINK_CORNER_R);
         ctx.clip();
 
-        // Deep sea-glass table gradient
-        const tableGrad = ctx.createRadialGradient(
-            CENTER_X,
-            CENTER_Y,
-            20,
-            CENTER_X,
-            CENTER_Y,
-            RINK_H * 0.68
-        );
-        tableGrad.addColorStop(0, '#133a4c');
-        tableGrad.addColorStop(0.55, '#0c2738');
-        tableGrad.addColorStop(1, '#071926');
+        // Sunlit pastel coastal aqua rink
+        const tableGrad = ctx.createLinearGradient(0, 0, RINK_W * 0.25, RINK_H);
+        tableGrad.addColorStop(0, '#D2F0ED');
+        tableGrad.addColorStop(1, '#B8E3DF');
         ctx.fillStyle = tableGrad;
         ctx.fillRect(0, 0, RINK_W, RINK_H);
 
-        // Subtle caustic sea-glass shimmer bands
-        ctx.strokeStyle = 'rgba(124, 247, 228, 0.045)';
-        ctx.lineWidth = 1.5;
-        for (let i = 1; i < 6; i++) {
-            const y = (RINK_H / 6) * i;
-            ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.bezierCurveTo(
-                RINK_W * 0.33,
-                y + Math.sin(this.elapsedSec * 0.9 + i) * 7,
-                RINK_W * 0.66,
-                y - Math.cos(this.elapsedSec * 0.8 + i) * 7,
-                RINK_W,
-                y
-            );
-            ctx.stroke();
-        }
+        // Soft studio top-left reflection sweep across the table
+        const sheen = ctx.createRadialGradient(
+            RINK_W * 0.24,
+            RINK_H * 0.14,
+            8,
+            RINK_W * 0.28,
+            RINK_H * 0.22,
+            RINK_H * 0.62,
+        );
+        sheen.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+        sheen.addColorStop(0.55, 'rgba(255, 255, 255, 0.08)');
+        sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = sheen;
+        ctx.fillRect(0, 0, RINK_W, RINK_H);
 
-        // Center dividing line
-        ctx.strokeStyle = 'rgba(124, 247, 228, 0.28)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(10, CENTER_Y);
-        ctx.lineTo(RINK_W - 10, CENTER_Y);
+        // Subtle recessed inner shadow along the top edge of the rink well
+        ctx.strokeStyle = 'rgba(42, 92, 98, 0.10)';
+        ctx.lineWidth = 4;
+        studioRoundRect(ctx, 0, 1.5, RINK_W, RINK_H, RINK_CORNER_R);
         ctx.stroke();
 
-        // Subtle recessed goal pockets
-        ctx.fillStyle = 'rgba(247, 166, 156, 0.14)';
+        // Clean flat white center dividing line
+        ctx.strokeStyle = COURT_LINE_COLOR;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(0, CENTER_Y);
+        ctx.lineTo(RINK_W, CENTER_Y);
+        ctx.stroke();
+
+        // Subtle recessed goal pockets flush with rink edges
+        ctx.fillStyle = 'rgba(230, 122, 107, 0.16)';
         ctx.fillRect(GOAL_LEFT, 0, GOAL_W, 8);
-        ctx.fillStyle = 'rgba(124, 247, 228, 0.14)';
+        ctx.fillStyle = 'rgba(78, 176, 164, 0.18)';
         ctx.fillRect(GOAL_LEFT, RINK_H - 8, GOAL_W, 8);
 
+        ctx.restore();
+
+        // Crisp hairline inner rim around the recessed aqua surface
+        ctx.save();
+        ctx.strokeStyle = 'rgba(42, 92, 98, 0.13)';
+        ctx.lineWidth = 1.25;
+        studioRoundRect(ctx, 0, 0, RINK_W, RINK_H, RINK_CORNER_R);
+        ctx.stroke();
         ctx.restore();
     }
 
@@ -1324,46 +1353,35 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         ctx.save();
         ctx.translate(CENTER_X, CENTER_Y);
 
-        // Outer glowing center ring
-        const ringGlow = ctx.createRadialGradient(0, 0, WHIRLPOOL_R * 0.3, 0, 0, WHIRLPOOL_R + 10);
-        ringGlow.addColorStop(0, 'rgba(124, 247, 228, 0.14)');
-        ringGlow.addColorStop(0.75, 'rgba(124, 247, 228, 0.06)');
-        ringGlow.addColorStop(1, 'rgba(124, 247, 228, 0)');
-        ctx.fillStyle = ringGlow;
+        // Soft flat inner fill for the center faceoff circle
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
         ctx.beginPath();
-        ctx.arc(0, 0, WHIRLPOOL_R + 10, 0, Math.PI * 2);
+        ctx.arc(0, 0, WHIRLPOOL_R, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(124, 247, 228, 0.42)';
-        ctx.lineWidth = 2;
+        // Clean flat white faceoff circle ring
+        ctx.strokeStyle = COURT_LINE_COLOR;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.arc(0, 0, WHIRLPOOL_R, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Gentle rotating whirlpool arcs
-        ctx.rotate(this.elapsedSec * 0.85);
+        // Restrained gently rotating current arcs (signals swirl boost without neon)
+        ctx.rotate(this.elapsedSec * 0.55);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
         for (let arm = 0; arm < 3; arm++) {
-            const baseAngle = (Math.PI * 2 * arm) / 3;
+            const startAngle = (Math.PI * 2 * arm) / 3;
             ctx.beginPath();
-            for (let t = 0; t <= 18; t++) {
-                const frac = t / 18;
-                const r = 8 + frac * (WHIRLPOOL_R - 14);
-                const a = baseAngle + frac * 1.85;
-                const px = Math.cos(a) * r;
-                const py = Math.sin(a) * r;
-                if (t === 0) ctx.moveTo(px, py);
-                else ctx.lineTo(px, py);
-            }
-            ctx.strokeStyle = 'rgba(124, 247, 228, 0.24)';
-            ctx.lineWidth = 2;
-            ctx.lineCap = 'round';
+            ctx.arc(0, 0, WHIRLPOOL_R * 0.56, startAngle, startAngle + 0.82);
             ctx.stroke();
         }
 
-        // Center pearl dot
-        ctx.fillStyle = 'rgba(218, 255, 249, 0.55)';
+        // Clean center faceoff dot
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
         ctx.beginPath();
-        ctx.arc(0, 0, 4, 0, Math.PI * 2);
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.restore();
@@ -1373,30 +1391,28 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         ctx.save();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '700 44px system-ui, -apple-system, sans-serif';
+        ctx.font = '700 54px "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = 'rgba(42, 92, 98, 0.14)';
 
         // Top half: opponent score
-        ctx.fillStyle = 'rgba(247, 166, 156, 0.14)';
         ctx.fillText(String(this.peerGoals), CENTER_X, CENTER_Y - 104);
 
         // Bottom half: self score
-        ctx.fillStyle = 'rgba(124, 247, 228, 0.15)';
         ctx.fillText(String(this.selfGoals), CENTER_X, CENTER_Y + 108);
         ctx.restore();
     }
 
     private drawGoalCreases(ctx: CanvasRenderingContext2D): void {
         ctx.save();
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = COURT_LINE_COLOR;
+        ctx.lineWidth = 2.5;
 
         // Top crease (opponent's goal)
-        ctx.strokeStyle = 'rgba(247, 166, 156, 0.36)';
         ctx.beginPath();
         ctx.arc(CENTER_X, 0, GOAL_CREASE_R, 0, Math.PI);
         ctx.stroke();
 
         // Bottom crease (self goal)
-        ctx.strokeStyle = 'rgba(124, 247, 228, 0.38)';
         ctx.beginPath();
         ctx.arc(CENTER_X, RINK_H, GOAL_CREASE_R, Math.PI, Math.PI * 2);
         ctx.stroke();
@@ -1406,45 +1422,49 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
 
     private drawRinkRails(ctx: CanvasRenderingContext2D): void {
         ctx.save();
-        ctx.lineWidth = 4;
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = '#6fe6d6';
-        ctx.shadowColor = 'rgba(124, 247, 228, 0.55)';
-        ctx.shadowBlur = 12;
 
-        // Left half of top rail -> left side -> left half of bottom rail
-        ctx.beginPath();
-        ctx.moveTo(GOAL_LEFT, 0);
-        ctx.lineTo(RINK_CORNER_R, 0);
-        ctx.quadraticCurveTo(0, 0, 0, RINK_CORNER_R);
-        ctx.lineTo(0, RINK_H - RINK_CORNER_R);
-        ctx.quadraticCurveTo(0, RINK_H, RINK_CORNER_R, RINK_H);
-        ctx.lineTo(GOAL_LEFT, RINK_H);
-        ctx.stroke();
+        // Calm matte coral goal recess slot (top frame)
+        ctx.fillStyle = GOAL_TOP_DEEP;
+        studioRoundRect(ctx, GOAL_LEFT, -7.5, GOAL_W, 9, 4.5);
+        ctx.fill();
+        ctx.fillStyle = GOAL_TOP_COLOR;
+        studioRoundRect(ctx, GOAL_LEFT, -6, GOAL_W, 7.5, 3.75);
+        ctx.fill();
 
-        // Right half of top rail -> right side -> right half of bottom rail
-        ctx.beginPath();
-        ctx.moveTo(GOAL_RIGHT, 0);
-        ctx.lineTo(RINK_W - RINK_CORNER_R, 0);
-        ctx.quadraticCurveTo(RINK_W, 0, RINK_W, RINK_CORNER_R);
-        ctx.lineTo(RINK_W, RINK_H - RINK_CORNER_R);
-        ctx.quadraticCurveTo(RINK_W, RINK_H, RINK_W - RINK_CORNER_R, RINK_H);
-        ctx.lineTo(GOAL_RIGHT, RINK_H);
-        ctx.stroke();
+        // Calm matte teal goal recess slot (bottom frame)
+        ctx.fillStyle = GOAL_BOTTOM_DEEP;
+        studioRoundRect(ctx, GOAL_LEFT, RINK_H - 1.5, GOAL_W, 9, 4.5);
+        ctx.fill();
+        ctx.fillStyle = GOAL_BOTTOM_COLOR;
+        studioRoundRect(ctx, GOAL_LEFT, RINK_H - 1.5, GOAL_W, 7.5, 3.75);
+        ctx.fill();
 
-        // Glowing goal post caps
-        const posts: Array<[number, number, string]> = [
-            [GOAL_LEFT, 0, '#f7a69c'],
-            [GOAL_RIGHT, 0, '#f7a69c'],
-            [GOAL_LEFT, RINK_H, '#7cf7e4'],
-            [GOAL_RIGHT, RINK_H, '#7cf7e4'],
+        // Tactile rounded goal post bumper caps (flat matte, zero glow)
+        const posts: Array<[number, number, string, string]> = [
+            [GOAL_LEFT, 0, GOAL_TOP_COLOR, GOAL_TOP_DEEP],
+            [GOAL_RIGHT, 0, GOAL_TOP_COLOR, GOAL_TOP_DEEP],
+            [GOAL_LEFT, RINK_H, GOAL_BOTTOM_COLOR, GOAL_BOTTOM_DEEP],
+            [GOAL_RIGHT, RINK_H, GOAL_BOTTOM_COLOR, GOAL_BOTTOM_DEEP],
         ];
-        for (const [px, py, col] of posts) {
-            ctx.fillStyle = col;
-            ctx.shadowColor = col;
-            ctx.shadowBlur = 10;
+        for (const [px, py, col, deep] of posts) {
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.14)';
             ctx.beginPath();
-            ctx.arc(px, py, 5, 0, Math.PI * 2);
+            ctx.arc(px, py + 1.5, 5.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = deep;
+            ctx.beginPath();
+            ctx.arc(px, py + 0.8, 4.8, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = col;
+            ctx.beginPath();
+            ctx.arc(px, py, 4.6, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+            ctx.beginPath();
+            ctx.arc(px - 1.3, py - 1.3, 1.4, 0, Math.PI * 2);
             ctx.fill();
         }
 
@@ -1454,7 +1474,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
     private drawRipplesAndSparks(ctx: CanvasRenderingContext2D): void {
         ctx.save();
         for (const rp of this.ripples) {
-            ctx.globalAlpha = clamp(rp.alpha, 0, 1);
+            ctx.globalAlpha = clamp(rp.alpha * 0.72, 0, 0.72);
             ctx.strokeStyle = rp.color;
             ctx.lineWidth = 2;
             ctx.beginPath();
@@ -1462,7 +1482,7 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
             ctx.stroke();
         }
         for (const sp of this.sparks) {
-            ctx.globalAlpha = clamp(sp.life / sp.maxLife, 0, 1);
+            ctx.globalAlpha = clamp((sp.life / sp.maxLife) * 0.88, 0, 0.88);
             ctx.fillStyle = sp.color;
             ctx.beginPath();
             ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
@@ -1477,10 +1497,10 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         for (let i = 0; i < this.trail.length; i++) {
             const pt = this.trail[i];
             const frac = (i + 1) / this.trail.length;
-            ctx.globalAlpha = clamp(pt.alpha * frac * 0.55, 0, 0.55);
-            ctx.fillStyle = '#bffdf4';
+            ctx.globalAlpha = clamp(pt.alpha * frac * 0.36, 0, 0.36);
+            ctx.fillStyle = '#FFFDF7';
             ctx.beginPath();
-            ctx.arc(pt.x, pt.y, PUCK_R * (0.35 + frac * 0.55), 0, Math.PI * 2);
+            ctx.arc(pt.x, pt.y, PUCK_R * (0.34 + frac * 0.56), 0, Math.PI * 2);
             ctx.fill();
         }
         ctx.restore();
@@ -1490,24 +1510,40 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         ctx.save();
         ctx.translate(this.puckX, this.puckY);
 
-        // Soft pearl halo
-        ctx.shadowColor = 'rgba(214, 255, 250, 0.75)';
-        ctx.shadowBlur = 14;
+        // Soft grounded contact shadow
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.14)';
+        ctx.beginPath();
+        ctx.ellipse(0, 3.2, PUCK_R * 0.98, PUCK_R * 0.88, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-        const grad = ctx.createRadialGradient(-4, -4, 2, 0, 0, PUCK_R);
-        grad.addColorStop(0, '#ffffff');
-        grad.addColorStop(0.55, '#dffcf7');
-        grad.addColorStop(1, '#7ce3d2');
-        ctx.fillStyle = grad;
+        // Physical warm bottom lip
+        ctx.fillStyle = '#DDD4C2';
+        ctx.beginPath();
+        ctx.arc(0, 2, PUCK_R, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp matte pearl white body
+        ctx.fillStyle = '#FFFDF7';
         ctx.beginPath();
         ctx.arc(0, 0, PUCK_R, 0, Math.PI * 2);
         ctx.fill();
 
-        // Crisp specular highlight
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        // Whisper-thin hairline edge for separation over white court lines
+        ctx.strokeStyle = 'rgba(42, 54, 62, 0.10)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Matte gold center ring
+        ctx.strokeStyle = TACTILE_PALETTE.accentGold;
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.arc(-3.5, -3.5, 3.4, 0, Math.PI * 2);
+        ctx.arc(0, 0, PUCK_R * 0.5, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp pearl center highlight dot
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(-2.5, -2.5, 2.2, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.restore();
@@ -1520,53 +1556,69 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         accentColor: string,
         isTop: boolean
     ): void {
+        const lipColor = darkenHex(accentColor, 0.24);
         ctx.save();
         ctx.translate(x, y);
 
-        // Outer sea-glass glow
-        ctx.shadowColor = accentColor;
-        ctx.shadowBlur = 14;
+        // Soft grounded contact shadow
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.16)';
+        ctx.beginPath();
+        ctx.ellipse(0, 4.5, STRIKER_R * 0.98, STRIKER_R * 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-        // Outer rim
-        ctx.fillStyle = '#0d2233';
+        // Physical 2.5px darker bottom rim lip
+        ctx.fillStyle = lipColor;
+        ctx.beginPath();
+        ctx.arc(0, 2.5, STRIKER_R, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sculpted matte cloak-tinted striker body
+        ctx.fillStyle = accentColor;
         ctx.beginPath();
         ctx.arc(0, 0, STRIKER_R, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = accentColor;
-        ctx.lineWidth = 3.5;
+        // Subtle crisp hairline outer edge
+        ctx.strokeStyle = 'rgba(42, 54, 62, 0.10)';
+        ctx.lineWidth = 1;
         ctx.stroke();
 
-        // Inner tinted shell dome
-        ctx.shadowBlur = 0;
-        const domeGrad = ctx.createRadialGradient(-6, -6, 3, 0, 0, STRIKER_R - 3);
-        domeGrad.addColorStop(0, '#f5fffd');
-        domeGrad.addColorStop(0.45, accentColor);
-        domeGrad.addColorStop(1, '#102b3c');
-        ctx.fillStyle = domeGrad;
-        ctx.globalAlpha = 0.85;
-        ctx.beginPath();
-        ctx.arc(0, 0, STRIKER_R - 4, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Shell fan ridges radiating from handle
-        ctx.globalAlpha = 0.42;
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.4;
+        // Subtle minimal top-half shell fan grooves
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.30)';
+        ctx.lineWidth = 1.25;
+        ctx.lineCap = 'round';
         const dir = isTop ? 1 : -1;
         for (let i = -2; i <= 2; i++) {
             const angle = Math.PI * 0.5 * dir + i * 0.34;
             ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.lineTo(Math.cos(angle) * (STRIKER_R - 5), Math.sin(angle) * (STRIKER_R - 5));
+            ctx.moveTo(Math.cos(angle) * 11, Math.sin(angle) * 11);
+            ctx.lineTo(Math.cos(angle) * (STRIKER_R - 6), Math.sin(angle) * (STRIKER_R - 6));
             ctx.stroke();
         }
 
-        // Center pearl grip knob
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#fefbf2';
+        // Clean white inner ring
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+        ctx.arc(0, 0, STRIKER_R - 5.5, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Center tactile grip knob shadow
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.16)';
+        ctx.beginPath();
+        ctx.arc(0, 1.8, 9, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Center grip knob physical lip
+        ctx.fillStyle = '#DDD4C2';
+        ctx.beginPath();
+        ctx.arc(0, 1.2, 8.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Matte cream-white grip knob face
+        ctx.fillStyle = '#FFFDF7';
+        ctx.beginPath();
+        ctx.arc(0, 0, 8.6, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.strokeStyle = accentColor;
@@ -1580,13 +1632,26 @@ export class ShellSmashGame implements MultiplayerCanvasGame {
         if (this.goalFlashAlpha <= 0.01) return;
         ctx.save();
         ctx.globalAlpha = clamp(this.goalFlashAlpha, 0, 1);
+
+        ctx.font = '700 18px "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+        const textW = ctx.measureText(this.goalFlashLabel).width;
+        const pillW = Math.min(RINK_W - 28, textW + 46);
+        const pillH = 42;
+        const pillX = CENTER_X - pillW * 0.5;
+        const pillY = CENTER_Y - pillH * 0.5;
+
+        drawTactilePill(ctx, pillX, pillY, pillW, pillH, 'rgba(255, 253, 247, 0.96)', 'rgba(42, 54, 62, 0.08)');
+
+        // Accent dot
+        ctx.fillStyle = this.goalFlashColor;
+        ctx.beginPath();
+        ctx.arc(pillX + 18, CENTER_Y, 5, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '800 24px system-ui, -apple-system, sans-serif';
-        ctx.shadowColor = this.goalFlashColor;
-        ctx.shadowBlur = 16;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(this.goalFlashLabel, CENTER_X, CENTER_Y - 2);
+        ctx.fillStyle = TACTILE_PALETTE.inkPrimary;
+        ctx.fillText(this.goalFlashLabel, CENTER_X + 7, CENTER_Y + 0.5);
         ctx.restore();
     }
 }

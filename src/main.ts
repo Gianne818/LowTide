@@ -11591,3 +11591,24 @@ document.addEventListener('visibilitychange', () => {
 if (!document.hidden) {
     rafId = requestAnimationFrame(animate);
 }
+
+// Auto-hide .cozy-scroll scrollbars when idle; reveal briefly only while scrolling.
+const cozyScrollTimers = new WeakMap<HTMLElement, number>();
+document.addEventListener(
+    'scroll',
+    (ev) => {
+        const el = ev.target;
+        if (!(el instanceof HTMLElement) || !el.classList.contains('cozy-scroll')) return;
+        el.classList.add('is-scrolling');
+        const prev = cozyScrollTimers.get(el);
+        if (prev !== undefined) window.clearTimeout(prev);
+        cozyScrollTimers.set(
+            el,
+            window.setTimeout(() => {
+                el.classList.remove('is-scrolling');
+                cozyScrollTimers.delete(el);
+            }, 850),
+        );
+    },
+    { capture: true, passive: true },
+);

@@ -1,6 +1,7 @@
 import { VALLEY_ARTIFACTS } from '../assets/palettes/cosmetics';
 import { CHRISTMAS_MOMENTS } from '../data/christmasMoments';
 import type { MomentEntry, ZoneId } from '../zones/ZoneTypes';
+import { animatePanelReveal, syncSlidingThumb } from './segMotion';
 
 export interface FieldJournalCallbacks {
     readonly onClaimMoment: (momentId: string) => void;
@@ -52,9 +53,11 @@ export class FieldJournal {
             btn.addEventListener('click', () => {
                 const tab = btn.dataset.momentsTab as MomentsTab | undefined;
                 if (tab === 'area' || tab === 'winter' || tab === 'relics') {
+                    const prevTab = this.activeTab;
                     this.activeTab = tab;
-                    this.syncTabs();
+                    this.syncTabs(tab !== prevTab);
                     if (this.lastView) this.render(this.lastView);
+                    if (tab !== prevTab) animatePanelReveal(this.elList);
                 }
             });
         }
@@ -80,11 +83,17 @@ export class FieldJournal {
         });
     }
 
-    private syncTabs(): void {
+    private syncTabs(animateThumb = false): void {
+        let activeBtn: HTMLButtonElement | null = null;
         for (const btn of this.tabBtns) {
             const active = btn.dataset.momentsTab === this.activeTab;
             btn.classList.toggle('selected', active);
             btn.setAttribute('aria-selected', String(active));
+            if (active) activeBtn = btn;
+        }
+        const track = activeBtn?.parentElement ?? this.tabBtns[0]?.parentElement;
+        if (track && activeBtn) {
+            syncSlidingThumb(track, activeBtn, animateThumb);
         }
     }
 

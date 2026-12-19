@@ -1,33 +1,44 @@
 import type { AudioEngine } from '../environment/AudioEngine';
 import type { SoloCanvasGame, SoloGameCallbacks, SoloGameState } from './soloTypes';
+import { drawMinimalBackdrop, drawTactileTray, studioRoundRect } from './studioCraft';
 
 interface ShapeDef {
     readonly cells: readonly (readonly [number, number])[];
     readonly color: string;
-    readonly colorHi: string;
+    readonly colorLip: string;
 }
 
+// Joyful Two-Dots coastal matte palette with darker physical bottom lips
+const TONE = {
+    seafoam: { color: '#52C2B4', colorLip: '#3DA396' },
+    coral: { color: '#EC786A', colorLip: '#CF5B4D' },
+    sky: { color: '#609BE4', colorLip: '#457DC4' },
+    sunGold: { color: '#F2C04E', colorLip: '#D49F2D' },
+    lavender: { color: '#9E82DC', colorLip: '#8063BF' },
+    apricot: { color: '#EC9862', colorLip: '#CF7B46' },
+    sage: { color: '#70C27E', colorLip: '#53A361' },
+} as const;
+
 const SHAPES: readonly ShapeDef[] = [
-    { cells: [[0, 0]], color: '#e9c983', colorHi: '#fff0bd' },
-    { cells: [[0, 0], [0, 1]], color: '#58d9c8', colorHi: '#a4f7eb' },
-    { cells: [[0, 0], [1, 0]], color: '#58d9c8', colorHi: '#a4f7eb' },
-    { cells: [[0, 0], [0, 1], [0, 2]], color: '#639cf5', colorHi: '#adcfff' },
-    { cells: [[0, 0], [1, 0], [2, 0]], color: '#639cf5', colorHi: '#adcfff' },
-    { cells: [[0, 0], [0, 1], [0, 2], [0, 3]], color: '#8a92e8', colorHi: '#c5caff' },
-    { cells: [[0, 0], [1, 0], [2, 0], [3, 0]], color: '#8a92e8', colorHi: '#c5caff' },
-    { cells: [[0, 0], [0, 1], [1, 0], [1, 1]], color: '#f2c14e', colorHi: '#ffe79e' },
-    { cells: [[0, 0], [1, 0], [1, 1]], color: '#e8a87c', colorHi: '#ffd6ba' },
-    { cells: [[0, 0], [0, 1], [1, 0]], color: '#e8a87c', colorHi: '#ffd6ba' },
-    { cells: [[0, 0], [0, 1], [0, 2], [1, 1]], color: '#f08c9d', colorHi: '#ffc2cc' },
-    { cells: [[0, 0], [1, 0], [2, 0], [2, 1]], color: '#e06e62', colorHi: '#ffa89e' },
-    { cells: [[0, 0], [0, 1], [1, 1], [1, 2]], color: '#6fd99f', colorHi: '#b5f7d2' },
+    { cells: [[0, 0]], ...TONE.sunGold },
+    { cells: [[0, 0], [0, 1]], ...TONE.seafoam },
+    { cells: [[0, 0], [1, 0]], ...TONE.seafoam },
+    { cells: [[0, 0], [0, 1], [0, 2]], ...TONE.sky },
+    { cells: [[0, 0], [1, 0], [2, 0]], ...TONE.sky },
+    { cells: [[0, 0], [0, 1], [0, 2], [0, 3]], ...TONE.lavender },
+    { cells: [[0, 0], [1, 0], [2, 0], [3, 0]], ...TONE.lavender },
+    { cells: [[0, 0], [0, 1], [1, 0], [1, 1]], ...TONE.sunGold },
+    { cells: [[0, 0], [1, 0], [1, 1]], ...TONE.apricot },
+    { cells: [[0, 0], [0, 1], [1, 0]], ...TONE.apricot },
+    { cells: [[0, 0], [0, 1], [0, 2], [1, 1]], ...TONE.coral },
+    { cells: [[0, 0], [1, 0], [2, 0], [2, 1]], ...TONE.coral },
+    { cells: [[0, 0], [0, 1], [1, 1], [1, 2]], ...TONE.sage },
     {
         cells: [
             [0, 0], [0, 1], [0, 2],
             [1, 0], [1, 1], [1, 2],
         ],
-        color: '#a682eb',
-        colorHi: '#d4bfff',
+        ...TONE.lavender,
     },
     {
         cells: [
@@ -35,8 +46,7 @@ const SHAPES: readonly ShapeDef[] = [
             [1, 0], [1, 1], [1, 2],
             [2, 0], [2, 1], [2, 2],
         ],
-        color: '#f29f66',
-        colorHi: '#ffd0ad',
+        ...TONE.apricot,
     },
 ];
 
@@ -59,7 +69,11 @@ interface Spark {
     y: number;
     vx: number;
     vy: number;
-    r: number;
+    size: number;
+    aspect: number;
+    angle: number;
+    vAngle: number;
+    kind: 'rect' | 'diamond' | 'dot';
     color: string;
     life: number;
     maxLife: number;
@@ -75,24 +89,6 @@ function shapeDims(shape: ShapeDef): { w: number; h: number } {
         if (c > maxC) maxC = c;
     }
     return { w: maxC + 1, h: maxR + 1 };
-}
-
-function roundRect(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    r: number,
-): void {
-    const rad = Math.min(r, w * 0.5, h * 0.5);
-    ctx.beginPath();
-    ctx.moveTo(x + rad, y);
-    ctx.arcTo(x + w, y, x + w, y + h, rad);
-    ctx.arcTo(x + w, y + h, x, y + h, rad);
-    ctx.arcTo(x, y + h, x, y, rad);
-    ctx.arcTo(x, y, x + w, y, rad);
-    ctx.closePath();
 }
 
 export class DriftFitGame implements SoloCanvasGame {
@@ -201,16 +197,17 @@ export class DriftFitGame implements SoloCanvasGame {
         this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         const topPad = 56;
-        const bottomPad = 14;
+        const bottomPad = 16;
         const sidePad = 16;
+        const boardToDockGap = 24;
         this.trayH = Math.max(76, Math.min(104, h * 0.22));
         const availW = Math.max(160, w - sidePad * 2);
-        const availH = Math.max(160, h - topPad - bottomPad - this.trayH - 12);
+        const availH = Math.max(160, h - topPad - bottomPad - this.trayH - boardToDockGap);
         this.boardPx = Math.min(availW, availH, 360);
         this.cell = this.boardPx / BOARD;
         this.boardX = (w - this.boardPx) * 0.5;
         this.boardY = topPad + Math.max(0, (availH - this.boardPx) * 0.5);
-        this.trayY = this.boardY + this.boardPx + 12;
+        this.trayY = this.boardY + this.boardPx + boardToDockGap;
         this.traySlotW = Math.min(126, (Math.max(this.boardPx, 280) + 12) / 3);
         this.trayStartX = (w - this.traySlotW * 3) * 0.5;
     }
@@ -446,7 +443,7 @@ export class DriftFitGame implements SoloCanvasGame {
                 this.flashes.push({ kind: 'row', index: r, life: 0, maxLife: 0.34 });
                 for (let c = 0; c < BOARD; c++) {
                     const prev = this.grid[r * BOARD + c];
-                    if (prev) this.spawnCellSparks(r, c, prev.colorHi);
+                    if (prev) this.spawnCellSparks(r, c, prev.color);
                     this.grid[r * BOARD + c] = null;
                 }
             }
@@ -454,7 +451,7 @@ export class DriftFitGame implements SoloCanvasGame {
                 this.flashes.push({ kind: 'col', index: c, life: 0, maxLife: 0.34 });
                 for (let r = 0; r < BOARD; r++) {
                     const prev = this.grid[r * BOARD + c];
-                    if (prev) this.spawnCellSparks(r, c, prev.colorHi);
+                    if (prev) this.spawnCellSparks(r, c, prev.color);
                     this.grid[r * BOARD + c] = null;
                 }
             }
@@ -480,18 +477,24 @@ export class DriftFitGame implements SoloCanvasGame {
     private spawnCellSparks(r: number, c: number, color: string): void {
         const cx = this.boardX + (c + 0.5) * this.cell;
         const cy = this.boardY + (r + 0.5) * this.cell;
+        const kinds: readonly ('rect' | 'diamond' | 'dot')[] = ['rect', 'diamond', 'dot'];
         for (let i = 0; i < 4; i++) {
             const ang = Math.random() * Math.PI * 2;
-            const spd = 25 + Math.random() * 65;
+            const spd = 34 + Math.random() * 88;
+            const accent = i === 3 ? '#FFFFFF' : i === 2 && Math.random() < 0.35 ? '#F2C04E' : color;
             this.sparks.push({
                 x: cx,
                 y: cy,
                 vx: Math.cos(ang) * spd,
-                vy: Math.sin(ang) * spd,
-                r: 2 + Math.random() * 2,
-                color,
+                vy: Math.sin(ang) * spd - 22,
+                size: 4 + Math.random() * 3.5,
+                aspect: 0.55 + Math.random() * 0.35,
+                angle: Math.random() * Math.PI,
+                vAngle: (Math.random() - 0.5) * 9,
+                kind: kinds[Math.floor(Math.random() * kinds.length)]!,
+                color: accent,
                 life: 0,
-                maxLife: 0.32 + Math.random() * 0.18,
+                maxLife: 0.36 + Math.random() * 0.22,
             });
         }
     }
@@ -533,8 +536,10 @@ export class DriftFitGame implements SoloCanvasGame {
             }
             s.x += s.vx * dt;
             s.y += s.vy * dt;
+            s.vy += 120 * dt;
             s.vx *= 0.92;
-            s.vy *= 0.92;
+            s.vy *= 0.94;
+            s.angle += s.vAngle * dt;
         }
         if (this.gameOverPending) {
             this.gameOverDelay -= dt;
@@ -559,20 +564,103 @@ export class DriftFitGame implements SoloCanvasGame {
         this.rafId = requestAnimationFrame(this.tick);
     };
 
-    private drawBlock(x: number, y: number, size: number, shape: ShapeDef, alpha = 1): void {
+    private drawBlock(
+        x: number,
+        y: number,
+        size: number,
+        shape: ShapeDef,
+        alpha = 1,
+        opts?: { ghost?: boolean; shadow?: boolean },
+    ): void {
         const ctx = this.ctx;
-        const pad = Math.max(1.5, size * 0.06);
+        const pad = Math.max(1.5, size * 0.065);
         const s = size - pad * 2;
+        const bx = x + pad;
+        const by = y + pad;
+        const rad = Math.max(3.5, s * 0.22);
+
         ctx.save();
         ctx.globalAlpha = alpha;
-        const grad = ctx.createLinearGradient(x + pad, y + pad, x + pad, y + pad + s);
-        grad.addColorStop(0, shape.colorHi);
-        grad.addColorStop(1, shape.color);
-        roundRect(ctx, x + pad, y + pad, s, s, Math.max(3, s * 0.22));
-        ctx.fillStyle = grad;
+
+        if (opts?.ghost) {
+            ctx.fillStyle = shape.color;
+            studioRoundRect(ctx, bx, by, s, s, rad);
+            ctx.fill();
+            ctx.strokeStyle = shape.colorLip;
+            ctx.lineWidth = 1.25;
+            studioRoundRect(ctx, bx + 0.5, by + 0.5, s - 1, s - 1, rad);
+            ctx.stroke();
+            ctx.restore();
+            return;
+        }
+
+        const lip = Math.min(2.5, Math.max(1.5, size * 0.08));
+        const faceH = Math.max(4, s - lip);
+
+        if (opts?.shadow) {
+            // Soft layered ambient drop shadow when lifted/dragged (zero shadowBlur)
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.08)';
+            studioRoundRect(ctx, bx - 1, by + 9, s + 2, s, rad + 1);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(42, 54, 62, 0.14)';
+            studioRoundRect(ctx, bx, by + 5, s, s, rad);
+            ctx.fill();
+        }
+
+        // Physical darker bottom depth lip
+        ctx.fillStyle = shape.colorLip;
+        studioRoundRect(ctx, bx, by + lip, s, faceH, rad);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+
+        // Main flat matte coastal face
+        ctx.fillStyle = shape.color;
+        studioRoundRect(ctx, bx, by, s, faceH, rad);
+        ctx.fill();
+
+        // Clean subtle 1px top highlight
+        ctx.save();
+        studioRoundRect(ctx, bx, by, s, faceH, rad);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.44)';
         ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bx + rad * 0.55, by + 0.8);
+        ctx.lineTo(bx + s - rad * 0.55, by + 0.8);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.restore();
+    }
+
+    private drawSocket(x: number, y: number, size: number, highlight: boolean): void {
+        const ctx = this.ctx;
+        const pad = Math.max(1.5, size * 0.055);
+        const sx = x + pad;
+        const sy = y + pad;
+        const sw = size - pad * 2;
+        const sr = Math.max(3.5, sw * 0.2);
+
+        ctx.save();
+        studioRoundRect(ctx, sx, sy, sw, sw, sr);
+        ctx.fillStyle = highlight ? 'rgba(242, 192, 78, 0.40)' : '#D8D1C2';
+        ctx.fill();
+
+        // Subtle inner top shadow
+        ctx.save();
+        studioRoundRect(ctx, sx, sy, sw, sw, sr);
+        ctx.clip();
+        ctx.strokeStyle = highlight ? 'rgba(212, 159, 45, 0.24)' : 'rgba(42, 54, 62, 0.10)';
+        ctx.lineWidth = 2;
+        studioRoundRect(ctx, sx, sy + 1.2, sw, sw + 2, sr);
+        ctx.stroke();
+        ctx.restore();
+
+        // Crisp 1px lower edge highlight
+        ctx.strokeStyle = highlight ? 'rgba(255, 248, 224, 0.72)' : 'rgba(255, 255, 255, 0.56)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(sx + sr * 0.6, sy + sw + 0.5);
+        ctx.lineTo(sx + sw - sr * 0.6, sy + sw + 0.5);
         ctx.stroke();
         ctx.restore();
     }
@@ -582,20 +670,26 @@ export class DriftFitGame implements SoloCanvasGame {
         const w = this.cssW;
         const h = this.cssH;
 
-        const bg = ctx.createLinearGradient(0, 0, 0, h);
-        bg.addColorStop(0, '#0e1f2d');
-        bg.addColorStop(0.6, '#152b3b');
-        bg.addColorStop(1, '#0d1c27');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
+        // 1. Clean sunlit alabaster backdrop
+        drawMinimalBackdrop(ctx, w, h, 'alabaster');
 
-        // Board frame
-        roundRect(ctx, this.boardX - 6, this.boardY - 6, this.boardPx + 12, this.boardPx + 12, 14);
-        ctx.fillStyle = 'rgba(8, 17, 25, 0.86)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(233, 201, 131, 0.24)';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
+        // 2. Sculpted 8x8 stone board tray
+        const boardPad = 8;
+        drawTactileTray(
+            ctx,
+            this.boardX - boardPad,
+            this.boardY - boardPad,
+            this.boardPx + boardPad * 2,
+            this.boardPx + boardPad * 2,
+            14,
+            {
+                fill: '#E5DFD2',
+                lipColor: '#D2C9B8',
+                borderColor: 'rgba(42, 54, 62, 0.08)',
+                lipDepth: 4,
+                shadowOffsetY: 8,
+            },
+        );
 
         // Compute preview clear highlights
         const activeIdx = this.draggingIdx ?? this.selectedIdx;
@@ -636,32 +730,23 @@ export class DriftFitGame implements SoloCanvasGame {
             }
         }
 
-        // Empty cells + placed blocks
+        // Smooth recessed matte sockets + placed tactile blocks
         for (let r = 0; r < BOARD; r++) {
             for (let c = 0; c < BOARD; c++) {
                 const x = this.boardX + c * this.cell;
                 const y = this.boardY + r * this.cell;
-                roundRect(ctx, x + 1.5, y + 1.5, this.cell - 3, this.cell - 3, 5);
-                ctx.fillStyle =
-                    clearRows.has(r) || clearCols.has(c)
-                        ? 'rgba(245, 200, 76, 0.28)'
-                        : 'rgba(255, 255, 255, 0.05)';
-                ctx.fill();
+                const willClear = clearRows.has(r) || clearCols.has(c);
+
+                this.drawSocket(x, y, this.cell, willClear);
 
                 const placed = this.grid[r * BOARD + c];
                 if (placed) {
-                    this.drawBlock(
-                        x,
-                        y,
-                        this.cell,
-                        placed,
-                        clearRows.has(r) || clearCols.has(c) ? 0.78 : 1,
-                    );
+                    this.drawBlock(x, y, this.cell, placed, willClear ? 0.84 : 1);
                 }
             }
         }
 
-        // Ghost preview
+        // Crisp translucent ghost preview on valid board cells
         if (validPreview && activeSlot) {
             for (const [dr, dc] of activeSlot.shape.cells) {
                 this.drawBlock(
@@ -669,30 +754,82 @@ export class DriftFitGame implements SoloCanvasGame {
                     this.boardY + (this.hoverRow + dr) * this.cell,
                     this.cell,
                     activeSlot.shape,
-                    0.48,
+                    0.42,
+                    { ghost: true },
                 );
             }
         }
 
-        // Clear line light sweep
+        // Bright geometric line-clear sweep
         for (const f of this.flashes) {
             const a = Math.max(0, 1 - f.life / f.maxLife);
-            ctx.fillStyle = `rgba(255, 240, 185, ${(a * 0.55).toFixed(3)})`;
+            ctx.fillStyle = `rgba(255, 252, 240, ${(a * 0.72).toFixed(3)})`;
             if (f.kind === 'row') {
-                roundRect(ctx, this.boardX, this.boardY + f.index * this.cell, this.boardPx, this.cell, 6);
+                studioRoundRect(
+                    ctx,
+                    this.boardX,
+                    this.boardY + f.index * this.cell,
+                    this.boardPx,
+                    this.cell,
+                    6,
+                );
             } else {
-                roundRect(ctx, this.boardX + f.index * this.cell, this.boardY, this.cell, this.boardPx, 6);
+                studioRoundRect(
+                    ctx,
+                    this.boardX + f.index * this.cell,
+                    this.boardY,
+                    this.cell,
+                    this.boardPx,
+                    6,
+                );
             }
             ctx.fill();
         }
 
-        // Tray dock
-        roundRect(ctx, this.trayStartX - 6, this.trayY, this.traySlotW * 3 + 12, this.trayH, 14);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
+        // 3. Light frosted piece dock tray (whisper-soft shadow, zero dark box)
+        const dockX = this.trayStartX - 6;
+        const dockY = this.trayY;
+        const dockW = this.traySlotW * 3 + 12;
+        const dockH = this.trayH;
+        const dockR = 14;
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.035)';
+        studioRoundRect(ctx, dockX - 2, dockY + 6, dockW + 4, dockH, dockR + 2);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+
+        ctx.fillStyle = 'rgba(42, 54, 62, 0.05)';
+        studioRoundRect(ctx, dockX, dockY + 3, dockW, dockH, dockR);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+        studioRoundRect(ctx, dockX, dockY, dockW, dockH, dockR);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(42, 54, 62, 0.06)';
         ctx.lineWidth = 1;
+        studioRoundRect(ctx, dockX + 0.5, dockY + 0.5, dockW - 1, dockH - 1, dockR);
         ctx.stroke();
+
+        // Crisp 1px top specular line
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(dockX + dockR * 0.7, dockY + 1);
+        ctx.lineTo(dockX + dockW - dockR * 0.7, dockY + 1);
+        ctx.stroke();
+
+        // Subtle slot dividers
+        ctx.strokeStyle = 'rgba(42, 54, 62, 0.05)';
+        ctx.lineWidth = 1;
+        for (let i = 1; i < 3; i++) {
+            const dx = Math.round(this.trayStartX + i * this.traySlotW) + 0.5;
+            ctx.beginPath();
+            ctx.moveTo(dx, dockY + 14);
+            ctx.lineTo(dx, dockY + dockH - 14);
+            ctx.stroke();
+        }
+        ctx.restore();
 
         for (let i = 0; i < 3; i++) {
             const slot = this.tray[i];
@@ -706,10 +843,11 @@ export class DriftFitGame implements SoloCanvasGame {
             const fits = this.canFitAnywhere(slot.shape);
 
             if (this.selectedIdx === i) {
-                roundRect(ctx, sx + 4, this.trayY + 4, this.traySlotW - 8, this.trayH - 8, 10);
-                ctx.fillStyle = 'rgba(233, 201, 131, 0.14)';
+                studioRoundRect(ctx, sx + 5, this.trayY + 5, this.traySlotW - 10, this.trayH - 10, 10);
+                ctx.fillStyle = 'rgba(242, 192, 78, 0.16)';
                 ctx.fill();
-                ctx.strokeStyle = 'rgba(233, 201, 131, 0.45)';
+                ctx.strokeStyle = 'rgba(212, 159, 45, 0.45)';
+                ctx.lineWidth = 1;
                 ctx.stroke();
             }
 
@@ -718,29 +856,53 @@ export class DriftFitGame implements SoloCanvasGame {
             }
         }
 
-        // Dragged floating piece (lifted above thumb on touch)
+        // Dragged floating piece (soft drop shadow, lifted above thumb on touch)
         if (this.draggingIdx !== null) {
             const slot = this.tray[this.draggingIdx];
             if (slot && !slot.used) {
                 const lift = this.dragPointerType === 'touch' ? this.cell * 1.9 : 0;
                 const drawCell = this.cell * 0.96;
-                const ox = this.dragX - (slot.w * drawCell) * 0.5;
-                const oy = this.dragY - lift - (slot.h * drawCell) * 0.5;
+                const ox = this.dragX - slot.w * drawCell * 0.5;
+                const oy = this.dragY - lift - slot.h * drawCell * 0.5;
                 for (const [dr, dc] of slot.shape.cells) {
-                    this.drawBlock(ox + dc * drawCell, oy + dr * drawCell, drawCell, slot.shape, 0.92);
+                    this.drawBlock(
+                        ox + dc * drawCell,
+                        oy + dr * drawCell,
+                        drawCell,
+                        slot.shape,
+                        0.96,
+                        { shadow: true },
+                    );
                 }
             }
         }
 
-        // Sparks
+        // Flat geometric confetti sparks on line clears
         for (const sp of this.sparks) {
-            const alpha = Math.max(0, 1 - sp.life / sp.maxLife);
+            const t = Math.min(1, sp.life / sp.maxLife);
+            const alpha = Math.max(0, 1 - t * t);
+            const s = sp.size * (1 - t * 0.35);
+            ctx.save();
             ctx.globalAlpha = alpha;
+            ctx.translate(sp.x, sp.y);
+            ctx.rotate(sp.angle);
             ctx.fillStyle = sp.color;
-            ctx.beginPath();
-            ctx.arc(sp.x, sp.y, sp.r * alpha, 0, Math.PI * 2);
-            ctx.fill();
+            if (sp.kind === 'rect') {
+                ctx.fillRect(-s * 0.5, -s * sp.aspect * 0.5, s, s * sp.aspect);
+            } else if (sp.kind === 'diamond') {
+                ctx.beginPath();
+                ctx.moveTo(0, -s * 0.55);
+                ctx.lineTo(s * 0.45, 0);
+                ctx.lineTo(0, s * 0.55);
+                ctx.lineTo(-s * 0.45, 0);
+                ctx.closePath();
+                ctx.fill();
+            } else {
+                ctx.beginPath();
+                ctx.arc(0, 0, s * 0.38, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
         }
-        ctx.globalAlpha = 1;
     }
 }
