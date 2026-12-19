@@ -706,24 +706,24 @@
     </div>
 
     <aside id="friends-chat-popover"
-        class="fixed bottom-16 left-4 sm:bottom-20 sm:left-6 z-30 w-[calc(100vw-2rem)] max-w-[320px] glass-drawer p-4 panel-hidden">
-        <div class="flex items-start justify-between gap-2 pb-2.5 mb-2.5 border-b border-white/8">
+        class="fixed z-30 glass-drawer panel-hidden">
+        <div class="flex items-start justify-between gap-3 pb-3.5 mb-3.5 border-b border-white/8">
             <div class="min-w-0">
-                <div class="serif-title text-[19px] font-medium text-[#fcfaf5] leading-tight">Friends Chat</div>
-                <div id="friends-chat-subtitle" class="text-[11.5px] text-white/55 truncate mt-0.5">Visible only to your
+                <h2 class="serif-title text-[21px] font-medium text-[#fcfaf5] leading-tight">Friends Chat</h2>
+                <div id="friends-chat-subtitle" class="text-[12px] text-white/60 truncate mt-1">Visible only to your
                     friends</div>
             </div>
             <button id="btn-close-friends-chat" type="button" aria-label="Close Friends Chat"
-                class="menu-close-btn w-8 h-8 cursor-pointer shrink-0">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                class="menu-close-btn cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
             </button>
         </div>
-        <div id="friends-chat-log" class="friend-chat-log cozy-scroll text-xs mb-2.5">
+        <div id="friends-chat-log" class="friend-chat-log cozy-scroll">
         </div>
-        <form id="friends-chat-form" class="friend-composer flex items-center gap-1.5">
+        <form id="friends-chat-form" class="friend-composer flex items-center">
             <input id="friends-chat-input" type="text" maxlength="240" placeholder="Say something to friends…"
                 class="friend-composer-input" />
             <button type="submit" class="friend-btn is-primary shrink-0 cursor-pointer">Send</button>
@@ -1076,6 +1076,18 @@
                             <button type="button" class="seg-opt" data-fps="60">60</button>
                         </div>
                     </div>
+
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <span class="setting-name">UI Text Size</span>
+                            <span id="ui-text-size-note" class="setting-desc">Standard on PC · Large on mobile</span>
+                        </div>
+                        <div id="ui-text-size-options" class="seg-track" role="group" aria-label="UI Text Size">
+                            <button type="button" class="seg-opt" data-ui-text-size="compact">Compact</button>
+                            <button type="button" class="seg-opt" data-ui-text-size="standard">Standard</button>
+                            <button type="button" class="seg-opt" data-ui-text-size="large">Large</button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Controls -->
@@ -1280,12 +1292,21 @@
 
                 <!-- Moments -->
                 <div id="menu-section-moments" class="menu-section hidden">
-                    <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/8">
-                        <span class="text-[13px] text-[#f4f1e8]/65">Field Journal</span>
-                        <span id="moments-summary" class="text-[13px] text-[#e9c983] tabular-nums font-medium">0 /
-                            0</span>
+                    <div id="moments-tabs" class="seg-group w-full mb-3.5" role="tablist" aria-label="Moments categories">
+                        <button type="button" class="seg-opt selected" data-moments-tab="area" role="tab" aria-selected="true">
+                            <span>Area</span>
+                            <span id="moments-summary" class="ml-1.5 text-[11px] opacity-80 tabular-nums">0/0</span>
+                        </button>
+                        <button type="button" class="seg-opt" data-moments-tab="winter" role="tab" aria-selected="false">
+                            <span>Winter</span>
+                            <span id="moments-winter-count" class="ml-1.5 text-[11px] opacity-75 tabular-nums">0/6</span>
+                        </button>
+                        <button type="button" class="seg-opt" data-moments-tab="relics" role="tab" aria-selected="false">
+                            <span>Relics</span>
+                            <span id="moments-relics-count" class="ml-1.5 text-[11px] opacity-75 tabular-nums">0</span>
+                        </button>
                     </div>
-                    <div id="moments-rewards-banner" class="space-y-2.5 mb-3"></div>
+                    <div id="moments-rewards-banner" class="space-y-2.5 mb-3.5"></div>
                     <div id="journal-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
                 </div>
             </div>
@@ -1796,12 +1817,12 @@
         </div>
     </aside>
 
-    <!-- Pocket Console Modal (Neutral Apple Glass & Symbol-First UI) -->
+    <!-- Pocket Console Modal (Coastal Sea-Glass, Landscape-First Cartridge Shelf) -->
     <aside id="pocket-console-modal" role="dialog" aria-modal="true" aria-labelledby="pocket-console-title"
-        class="console-shell fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-1rem)] sm:w-[calc(100vw-2rem)] max-w-[460px] max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto cozy-scroll p-4 sm:p-5 panel-hidden">
+        class="console-shell fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 w-[calc(100vw-1rem)] sm:w-[min(calc(100vw-2.5rem),780px)] max-w-[780px] max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto cozy-scroll p-4 sm:p-5 panel-hidden">
 
         <!-- Header Chrome (Hidden in Expanded Play Mode) -->
-        <div id="console-modal-header" class="flex items-center justify-between gap-3 pb-3.5 mb-3.5 border-b border-white/8">
+        <div id="console-modal-header" class="flex items-center justify-between gap-3 pb-3 mb-3 border-b border-[#fcf8ee]/10">
             <div class="flex items-center gap-2.5 min-w-0 h-9">
                 <button id="btn-console-back" type="button" aria-label="Back" title="Back"
                     class="hidden console-icon-btn w-9 h-9 shrink-0">
@@ -1811,11 +1832,16 @@
                         </svg>
                     </span>
                 </button>
-                <h2 id="pocket-console-title" class="serif-title text-[23px] sm:text-[25px] font-medium text-[#f5f5f7] leading-none tracking-[-0.02em] truncate">
+                <h2 id="pocket-console-title" class="serif-title text-[23px] sm:text-[25px] font-medium text-[#fcf8ee] leading-none tracking-[-0.02em] truncate">
                     Pocket Console
                 </h2>
             </div>
             <div class="flex items-center gap-1.5 shrink-0 h-9">
+                <div id="console-home-filters" class="flex items-center p-0.5 rounded-full bg-[#fcf8ee]/[0.05] border border-[#fcf8ee]/10 mr-1">
+                    <button type="button" data-console-filter="all" class="console-filter-pill is-active">All</button>
+                    <button type="button" data-console-filter="solo" class="console-filter-pill">Solo</button>
+                    <button type="button" data-console-filter="multi" class="console-filter-pill">Multiplayer</button>
+                </div>
                 <button id="btn-console-nav-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
                     class="console-icon-btn w-9 h-9">
                     <span class="w-[17px] h-[17px] block">
@@ -1841,23 +1867,10 @@
             </div>
         </div>
 
-        <!-- Screen 1: Cartridge Launcher -->
+        <!-- Screen 1: Landscape-First Cartridge Shelf -->
         <div id="console-screen-home">
-            <div id="console-game-grid" class="space-y-2.5 mb-2.5">
+            <div id="console-game-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
                 <!-- Populated from CONSOLE_GAMES registry -->
-            </div>
-            <div class="rounded-2xl px-4 py-3 border border-white/8 bg-white/[0.025] flex items-center justify-between gap-3 text-white/35">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="w-4 h-4 block shrink-0 opacity-60">
-                        <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="4" y="3" width="16" height="18" rx="3" />
-                            <path d="M8 7h8" />
-                            <rect x="8" y="11" width="8" height="6" rx="1.2" />
-                        </svg>
-                    </span>
-                    <span class="text-[12.5px] font-normal truncate">11 · Empty Slot</span>
-                </div>
-                <span class="w-1.5 h-1.5 rounded-full bg-white/20 shrink-0"></span>
             </div>
         </div>
 
@@ -2291,27 +2304,31 @@
                     <!-- Lobby / Invite Overlay -->
                     <div id="sand-sketch-lobby-overlay"
                         class="absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[4px]">
-                        <div class="console-overlay-card flex flex-col items-center text-center px-5 py-5 max-w-[330px] w-full max-h-full overflow-y-auto cozy-scroll">
-                            <div class="w-10 h-10 rounded-2xl bg-white/10 border border-white/12 text-[#89b8ff] flex items-center justify-center mb-3">
-                                <span class="w-5 h-5 block">
-                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m14.5 5.5 4 4" />
-                                    </svg>
-                                </span>
+                        <div class="console-overlay-card flex flex-col px-5 py-5 max-w-[350px] w-full max-h-full overflow-y-auto cozy-scroll text-left">
+                            <div class="flex items-center gap-3 pb-3.5 mb-3.5 border-b border-[#fcf8ee]/10">
+                                <div class="w-10 h-10 rounded-xl bg-[#fcf8ee]/[0.07] border border-[#fcf8ee]/12 text-[#fcf8ee] flex items-center justify-center shrink-0">
+                                    <span class="w-5 h-5 block">
+                                        <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                            <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m14.5 5.5 4 4" />
+                                        </svg>
+                                    </span>
+                                </div>
+                                <div class="min-w-0">
+                                    <h3 class="console-cart-title !text-[23px] leading-none truncate">
+                                        Sand Sketch
+                                    </h3>
+                                    <p id="sand-sketch-lobby-note" class="text-[11.5px] text-[#fcf8ee]/55 mt-1 leading-snug">
+                                        Draw prompts in damp sand while friends guess.
+                                    </p>
+                                </div>
                             </div>
-                            <h3 class="serif-title text-[28px] font-medium text-[#f5f5f7] leading-none tracking-[-0.025em] mb-1.5">
-                                Sand Sketch
-                            </h3>
-                            <p id="sand-sketch-lobby-note" class="text-[12px] text-white/60 mb-3.5 leading-snug">
-                                Invite someone in your room to draw & guess, or sketch solo.
-                            </p>
 
                             <!-- Pending incoming invite banner inside lobby -->
-                            <div id="sand-sketch-incoming-box" class="hidden w-full rounded-xl bg-[#89b8ff]/15 border border-[#89b8ff]/35 p-2.5 mb-3 text-left">
-                                <div id="sand-sketch-incoming-text" class="text-[12px] text-[#f5f5f7] font-medium mb-2"></div>
+                            <div id="sand-sketch-incoming-box" class="hidden w-full rounded-xl bg-[#89b8ff]/15 border border-[#89b8ff]/35 p-2.5 mb-3">
+                                <div id="sand-sketch-incoming-text" class="text-[12px] text-[#fcf8ee] font-medium mb-2"></div>
                                 <div class="flex items-center gap-2">
                                     <button id="btn-sand-sketch-accept-inv" type="button"
-                                        class="flex-1 h-8 rounded-lg bg-[#f5f5f7] text-[#111318] text-[12px] font-semibold cursor-pointer">
+                                        class="flex-1 h-8 rounded-lg bg-[#f5efe0] text-[#101d26] text-[12px] font-semibold cursor-pointer">
                                         Join Match
                                     </button>
                                     <button id="btn-sand-sketch-decline-inv" type="button"
@@ -2322,17 +2339,17 @@
                             </div>
 
                             <!-- Online room players -->
-                            <div class="w-full text-left mb-3">
+                            <div class="w-full mb-3.5">
                                 <div class="flex items-center justify-between mb-1.5">
-                                    <span class="text-[11px] font-medium uppercase tracking-wider text-white/45">In Your Room</span>
+                                    <span class="text-[10.5px] font-medium uppercase tracking-wider text-[#fcf8ee]/45">In Your Room</span>
                                     <button id="btn-sand-sketch-refresh-peers" type="button"
-                                        class="text-[11px] text-[#89b8ff] hover:underline cursor-pointer">Refresh</button>
+                                        class="text-[11px] text-[#e9c983] hover:underline cursor-pointer">Refresh</button>
                                 </div>
-                                <div id="sand-sketch-peer-list" class="space-y-1.5 max-h-[120px] overflow-y-auto cozy-scroll"></div>
+                                <div id="sand-sketch-peer-list" class="space-y-1.5 max-h-[110px] overflow-y-auto cozy-scroll"></div>
                             </div>
 
                             <button id="btn-sand-sketch-practice" type="button"
-                                class="w-full h-10 rounded-full bg-white/10 hover:bg-white/15 border border-white/12 text-[12.5px] font-medium text-[#f5f5f7] cursor-pointer">
+                                class="console-primary-pill w-full h-10 text-[12.5px] font-semibold cursor-pointer">
                                 Solo Practice Sketch
                             </button>
                         </div>
@@ -2811,19 +2828,31 @@
                 <!-- Lobby Overlay -->
                 <div id="mp-arena-lobby-overlay"
                     class="absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/48 backdrop-blur-[4px]">
-                    <div class="console-overlay-card flex flex-col items-center text-center px-5 py-5 max-w-[330px] w-full max-h-full overflow-y-auto cozy-scroll">
-                        <div id="mp-arena-lobby-icon" class="w-10 h-10 rounded-2xl bg-white/10 border border-white/12 flex items-center justify-center mb-3"></div>
-                        <h3 id="mp-arena-lobby-title" class="serif-title text-[28px] font-medium text-[#f5f5f7] leading-none tracking-[-0.025em] mb-1.5">
-                            Multiplayer
-                        </h3>
-                        <p id="mp-arena-lobby-note" class="text-[12px] text-white/60 mb-3.5 leading-snug"></p>
+                    <div class="console-overlay-card flex flex-col px-5 py-5 max-w-[360px] w-full max-h-full overflow-y-auto cozy-scroll text-left">
+                        <div class="flex items-center gap-3 pb-3.5 mb-3.5 border-b border-[#fcf8ee]/10">
+                            <div id="mp-arena-lobby-icon" class="w-10 h-10 rounded-xl bg-[#fcf8ee]/[0.07] border border-[#fcf8ee]/12 text-[#fcf8ee] flex items-center justify-center shrink-0"></div>
+                            <div class="min-w-0 flex-1">
+                                <h3 id="mp-arena-lobby-title" class="console-cart-title !text-[23px] leading-none truncate">
+                                    Multiplayer
+                                </h3>
+                                <p id="mp-arena-lobby-note" class="text-[11.5px] text-[#fcf8ee]/55 mt-1 leading-snug truncate"></p>
+                            </div>
+                            <button id="btn-mp-arena-lobby-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                class="console-icon-btn w-9 h-9 shrink-0">
+                                <span class="w-4 h-4 block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M5 21h14" /><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" /><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" /><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                    </svg>
+                                </span>
+                            </button>
+                        </div>
 
                         <!-- Pending incoming invite -->
-                        <div id="mp-arena-incoming-box" class="hidden w-full rounded-xl bg-[#89b8ff]/15 border border-[#89b8ff]/35 p-2.5 mb-3 text-left">
-                            <div id="mp-arena-incoming-text" class="text-[12px] text-[#f5f5f7] font-medium mb-2"></div>
+                        <div id="mp-arena-incoming-box" class="hidden w-full rounded-xl bg-[#89b8ff]/15 border border-[#89b8ff]/35 p-2.5 mb-3">
+                            <div id="mp-arena-incoming-text" class="text-[12px] text-[#fcf8ee] font-medium mb-2"></div>
                             <div class="flex items-center gap-2">
                                 <button id="btn-mp-arena-accept-inv" type="button"
-                                    class="flex-1 h-8 rounded-lg bg-[#f5f5f7] text-[#111318] text-[12px] font-semibold cursor-pointer">
+                                    class="flex-1 h-8 rounded-lg bg-[#f5efe0] text-[#101d26] text-[12px] font-semibold cursor-pointer">
                                     Join Match
                                 </button>
                                 <button id="btn-mp-arena-decline-inv" type="button"
@@ -2834,50 +2863,38 @@
                         </div>
 
                         <!-- Online room players -->
-                        <div class="w-full text-left mb-3">
+                        <div class="w-full pb-3.5 mb-3.5 border-b border-[#fcf8ee]/10">
                             <div class="flex items-center justify-between mb-1.5">
-                                <span class="text-[11px] font-medium uppercase tracking-wider text-white/45">In Your Room</span>
+                                <span class="text-[10.5px] font-medium uppercase tracking-wider text-[#fcf8ee]/45">In Your Room</span>
                                 <button id="btn-mp-arena-refresh-peers" type="button"
-                                    class="text-[11px] text-[#89b8ff] hover:underline cursor-pointer">Refresh</button>
+                                    class="text-[11px] text-[#e9c983] hover:underline cursor-pointer">Refresh</button>
                             </div>
-                            <div id="mp-arena-peer-list" class="space-y-1.5 max-h-[120px] overflow-y-auto cozy-scroll"></div>
+                            <div id="mp-arena-peer-list" class="space-y-1.5 max-h-[100px] overflow-y-auto cozy-scroll"></div>
                         </div>
 
-                        <!-- Bot Difficulty Selector -->
-                        <div class="w-full mb-3">
-                            <div class="flex items-center justify-between mb-1.5">
-                                <span class="text-[11px] font-medium uppercase tracking-wider text-white/45">Bot Difficulty</span>
-                            </div>
-                            <div id="mp-arena-bot-diff" class="grid grid-cols-3 gap-1 p-1 rounded-full bg-white/[0.06] border border-white/10">
+                        <!-- Bot Difficulty + Play Solo -->
+                        <div class="flex items-center justify-between gap-2 mb-2.5">
+                            <span class="text-[10.5px] font-medium uppercase tracking-wider text-[#fcf8ee]/45 shrink-0">Bot</span>
+                            <div id="mp-arena-bot-diff" class="grid grid-cols-3 gap-0.5 p-0.5 rounded-full bg-[#fcf8ee]/[0.05] border border-[#fcf8ee]/10 flex-1 max-w-[220px]">
                                 <button type="button" data-bot-diff="easy"
-                                    class="h-7 rounded-full text-[11.5px] font-medium text-white/70 hover:text-white cursor-pointer transition">
+                                    class="h-7 rounded-full text-[11px] font-medium text-white/70 hover:text-white cursor-pointer transition">
                                     Chill
                                 </button>
                                 <button type="button" data-bot-diff="medium"
-                                    class="h-7 rounded-full text-[11.5px] font-semibold bg-white/16 text-[#f5f5f7] cursor-pointer transition">
+                                    class="h-7 rounded-full text-[11px] font-semibold bg-white/16 text-[#f5f5f7] cursor-pointer transition">
                                     Balanced
                                 </button>
                                 <button type="button" data-bot-diff="hard"
-                                    class="h-7 rounded-full text-[11.5px] font-medium text-white/70 hover:text-white cursor-pointer transition">
+                                    class="h-7 rounded-full text-[11px] font-medium text-white/70 hover:text-white cursor-pointer transition">
                                     Clever
                                 </button>
                             </div>
                         </div>
 
-                        <div class="flex items-center gap-2 w-full">
-                            <button id="btn-mp-arena-solo-bot" type="button"
-                                class="console-primary-pill flex-1 h-10 text-[12.5px] font-semibold cursor-pointer">
-                                Play Solo vs Bot
-                            </button>
-                            <button id="btn-mp-arena-lobby-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
-                                class="console-icon-btn w-10 h-10 shrink-0">
-                                <span class="w-[17px] h-[17px] block">
-                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M5 21h14" /><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" /><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" /><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
-                                    </svg>
-                                </span>
-                            </button>
-                        </div>
+                        <button id="btn-mp-arena-solo-bot" type="button"
+                            class="console-primary-pill w-full h-10 text-[12.5px] font-semibold cursor-pointer">
+                            Play Solo vs Bot
+                        </button>
                     </div>
                 </div>
 

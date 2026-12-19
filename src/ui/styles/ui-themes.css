@@ -1,0 +1,723 @@
+/* ==========================================================================
+   LowTide — Framed Coastal Sea-Glass Theme
+   Lighter, pure frosted sea-glass framed with 4 compact concentric corner
+   accents (r=16.5 around center 22.5,22.5), bottom center medallion, and
+   the gold-to-starlight header crest matching LowTide's custom icons
+   (#e9c983, #fff3cf, #89b8ff). Leaves SVGs and #pocket-console-modal intact.
+   ========================================================================== */
+
+:root {
+    --lt-ivory: #fcf8ee;
+    --lt-gold: #e9c983;
+    --lt-gold-lit: #fff3cf;
+    --lt-star: #89b8ff;
+    --lt-glass-pure: rgba(26, 48, 56, 0.46);
+    --lt-glass-side: rgba(16, 34, 42, 0.34);
+    --lt-glass-tile: rgba(22, 44, 52, 0.44);
+    --lt-glass-well: rgba(12, 26, 33, 0.36);
+    --lt-text-scale: 1;
+    --lt-rule-celestial: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(233, 201, 131, 0.68) 38%,
+        rgba(137, 184, 255, 0.72) 50%,
+        rgba(233, 201, 131, 0.68) 62%,
+        transparent 100%
+    );
+    /* Header divider crest: curling wave-wings + Sunmote diamonds + 4-pt Starlight center */
+    --lt-crest: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='112' height='16' viewBox='0 0 112 16' fill='none'%3E%3Cpath d='M8 8 C18 8, 22 4, 30 7.5 C34 9.2, 38 8, 44 8' stroke='%23e9c983' stroke-opacity='0.78' stroke-width='1.15' stroke-linecap='round'/%3E%3Cpath d='M104 8 C94 8, 90 4, 82 7.5 C78 9.2, 74 8, 68 8' stroke='%23e9c983' stroke-opacity='0.78' stroke-width='1.15' stroke-linecap='round'/%3E%3Cpath d='M24 8 C28 11.5, 34 11.5, 38 8' stroke='%23fff3cf' stroke-opacity='0.42' stroke-width='0.9' stroke-linecap='round'/%3E%3Cpath d='M88 8 C84 11.5, 78 11.5, 74 8' stroke='%23fff3cf' stroke-opacity='0.42' stroke-width='0.9' stroke-linecap='round'/%3E%3Cpolygon points='41,5.5 43.5,8 41,10.5 38.5,8' fill='%23fff3cf' fill-opacity='0.9'/%3E%3Cpolygon points='71,5.5 73.5,8 71,10.5 68.5,8' fill='%23fff3cf' fill-opacity='0.9'/%3E%3Cpath d='M56 1.5 L58.1 5.9 L62.5 8 L58.1 10.1 L56 14.5 L53.9 10.1 L49.5 8 L53.9 5.9 Z' fill='%2389b8ff'/%3E%3Ccircle cx='56' cy='8' r='1.5' fill='%23eef6ff'/%3E%3C/svg%3E");
+    /* 4 restrained concentric corner accents (r=16.5 around center 22.5,22.5) */
+    --lt-corner-tl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40' fill='none'%3E%3Cpath d='M6 27 L6 22.5 A16.5 16.5 0 0 1 22.5 6 L27 6' stroke='%23e9c983' stroke-opacity='0.65' stroke-width='1.2' stroke-linecap='round'/%3E%3Cpolygon points='10.8,8.1 13.5,10.8 10.8,13.5 8.1,10.8' fill='%2389b8ff' fill-opacity='0.92'/%3E%3Ccircle cx='10.8' cy='10.8' r='1' fill='%23eef6ff'/%3E%3C/svg%3E");
+    --lt-corner-tr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40' fill='none'%3E%3Cpath d='M13 6 L17.5 6 A16.5 16.5 0 0 1 34 22.5 L34 27' stroke='%23e9c983' stroke-opacity='0.65' stroke-width='1.2' stroke-linecap='round'/%3E%3Cpolygon points='29.2,8.1 31.9,10.8 29.2,13.5 26.5,10.8' fill='%2389b8ff' fill-opacity='0.92'/%3E%3Ccircle cx='29.2' cy='10.8' r='1' fill='%23eef6ff'/%3E%3C/svg%3E");
+    --lt-corner-bl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40' fill='none'%3E%3Cpath d='M6 13 L6 17.5 A16.5 16.5 0 0 0 22.5 34 L27 34' stroke='%23e9c983' stroke-opacity='0.58' stroke-width='1.2' stroke-linecap='round'/%3E%3Cpolygon points='10.8,26.5 13.5,29.2 10.8,31.9 8.1,29.2' fill='%2389b8ff' fill-opacity='0.88'/%3E%3Ccircle cx='10.8' cy='29.2' r='1' fill='%23eef6ff'/%3E%3C/svg%3E");
+    --lt-corner-br: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40' fill='none'%3E%3Cpath d='M13 34 L17.5 34 A16.5 16.5 0 0 0 34 17.5 L34 13' stroke='%23e9c983' stroke-opacity='0.58' stroke-width='1.2' stroke-linecap='round'/%3E%3Cpolygon points='29.2,26.5 31.9,29.2 29.2,31.9 26.5,29.2' fill='%2389b8ff' fill-opacity='0.88'/%3E%3Ccircle cx='29.2' cy='29.2' r='1' fill='%23eef6ff'/%3E%3C/svg%3E");
+    --lt-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* Adjustable UI Text Size (device-aware default: Standard on PC, Large on Mobile) */
+html[data-ui-text-size="compact"] {
+    --lt-text-scale: 0.92;
+}
+
+html[data-ui-text-size="standard"] {
+    --lt-text-scale: 1;
+}
+
+html[data-ui-text-size="large"] {
+    --lt-text-scale: 1.1;
+}
+
+/* --------------------------------------------------------------------------
+   Typography, Dynamic Scaling & Origin-Aware Fluid Motion
+   -------------------------------------------------------------------------- */
+:is(.glass-drawer, .menu-sheet):not(#pocket-console-modal) h2.serif-title {
+    letter-spacing: 0.03em;
+    font-weight: 500;
+    text-shadow: 0 1px 10px rgba(6, 18, 24, 0.48);
+}
+
+:is(.glass-drawer, .menu-sheet):not(#pocket-console-modal) :is(.setting-name, .setting-val, .setting-bind, p, label) {
+    text-shadow: 0 1px 5px rgba(6, 18, 24, 0.42);
+}
+
+.setting-name {
+    font-size: calc(13.5px * var(--lt-text-scale));
+}
+
+.setting-desc {
+    font-size: calc(12px * var(--lt-text-scale));
+}
+
+.setting-val,
+.setting-bind,
+.seg-opt,
+.menu-action-btn {
+    font-size: calc(12.5px * var(--lt-text-scale));
+}
+
+.menu-nav-item {
+    font-size: calc(13px * var(--lt-text-scale));
+}
+
+.hair-btn {
+    font-size: calc(12.5px * var(--lt-text-scale));
+}
+
+.lt-tile-label {
+    font-size: calc(10.5px * var(--lt-text-scale));
+}
+
+.lt-quest-card p {
+    font-size: calc(12px * var(--lt-text-scale));
+}
+
+#customize-drawer,
+#journey-drawer,
+#moon-modal,
+#friends-modal {
+    transform-origin: top right;
+}
+
+#friends-chat-popover {
+    transform-origin: bottom left;
+}
+
+#shrine-modal,
+#friendship-modal,
+#unified-menu {
+    transform-origin: center;
+}
+
+:is(.glass-drawer, .menu-sheet, #entry-portal):not(#pocket-console-modal)
+    :is(.hair-btn, .seg-opt, .menu-nav-item, .menu-close-btn, .menu-action-btn, .menu-step-btn, .lt-glyph-tile, .lt-quest-card, .lt-quest-guide-btn, .friend-btn, .entry-cta-primary, .entry-cta-secondary) {
+    transition-timing-function: var(--lt-ease-out);
+}
+
+:is(.glass-drawer, .menu-sheet, #entry-portal):not(#pocket-console-modal)
+    :is(.hair-btn, .seg-opt, .menu-nav-item, .menu-close-btn, .menu-action-btn, .menu-step-btn, .lt-glyph-tile, .lt-quest-guide-btn, .friend-btn, .entry-cta-primary, .entry-cta-secondary):active:not(:disabled) {
+    transform: scale(0.97);
+    transition-duration: 110ms;
+}
+
+#action-prompt.prompt-visible:active {
+    transform: translate(-50%, 0) scale(0.96);
+    transition-duration: 110ms;
+}
+
+/* --------------------------------------------------------------------------
+   Pure Lighter Frosted Sea-Glass + Concentric Corner Accents & Bottom Medallion
+   -------------------------------------------------------------------------- */
+:is(.glass-drawer, .menu-sheet, .entry-card):not(#pocket-console-modal) {
+    background-color: var(--lt-glass-pure);
+    background-image:
+        var(--lt-corner-tl),
+        var(--lt-corner-tr),
+        var(--lt-corner-bl),
+        var(--lt-corner-br);
+    background-position:
+        left 0 top 0,
+        right 0 top 0,
+        left 0 bottom 0,
+        right 0 bottom 0;
+    background-size: 40px 40px;
+    background-repeat: no-repeat;
+    background-attachment: scroll;
+    backdrop-filter: blur(24px) saturate(150%);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    border: 1.5px solid rgba(233, 201, 131, 0.46);
+    border-top-color: rgba(255, 243, 207, 0.58);
+    border-radius: 24px;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 248, 228, 0.32),
+        0 22px 52px rgba(4, 14, 18, 0.36);
+}
+
+.menu-sheet .menu-sidebar {
+    background: var(--lt-glass-side);
+    border-color: rgba(233, 201, 131, 0.22);
+}
+
+/* --------------------------------------------------------------------------
+   Header Crest: Wave-Wings + Sunmote Diamonds + Starlight Star
+   -------------------------------------------------------------------------- */
+:is(.glass-drawer:not(#pocket-console-modal) > div:first-child, .menu-sheet .menu-main-header) {
+    border-bottom: none;
+    position: relative;
+    top: auto;
+    left: auto;
+}
+
+:is(.glass-drawer:not(#pocket-console-modal) > div:first-child, .menu-sheet .menu-main-header)::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--lt-rule-celestial);
+    pointer-events: none;
+}
+
+:is(.glass-drawer:not(#pocket-console-modal) > div:first-child, .menu-sheet .menu-main-header)::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -7.5px;
+    width: 112px;
+    height: 16px;
+    transform: translateX(-50%);
+    background-image: var(--lt-crest);
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 112px 16px;
+    filter: drop-shadow(0 0 8px rgba(137, 184, 255, 0.68));
+    pointer-events: none;
+    z-index: 2;
+}
+
+.menu-sheet .menu-main-header::after {
+    left: 20px;
+    right: 20px;
+}
+
+#menu-content-scroll {
+    margin-top: 8px;
+    padding-top: 10px;
+}
+
+@media (min-width: 640px) {
+    .menu-sheet .menu-main-header::after {
+        left: 32px;
+        right: 32px;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   Segmented Tabs (.seg-group even flex) & Iridescent Sea-Glass Controls
+   -------------------------------------------------------------------------- */
+.seg-group {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.seg-group .seg-opt {
+    flex: 1 1 0%;
+    text-align: center;
+    justify-content: center;
+}
+
+:is(.seg-track, .seg-group) {
+    border-radius: 9999px;
+    background: var(--lt-glass-well);
+    border: 1px solid rgba(255, 246, 224, 0.18);
+    padding: 3px;
+}
+
+:is(.seg-opt, .menu-nav-item, .hair-btn, .menu-action-btn, .menu-step-btn, .menu-close-btn) {
+    border-radius: 9999px;
+}
+
+:is(.hair-btn, .menu-action-btn, .menu-step-btn) {
+    background: rgba(255, 250, 238, 0.08);
+    border: 1px solid rgba(255, 246, 224, 0.18);
+    color: var(--lt-ivory);
+    box-shadow: inset 0 1px 0 rgba(255, 252, 244, 0.12);
+}
+
+.menu-close-btn {
+    background: rgba(233, 201, 131, 0.08);
+    border: 1px solid rgba(233, 201, 131, 0.45);
+    color: var(--lt-gold-lit);
+    box-shadow: inset 0 0 0 2px rgba(12, 26, 33, 0.35), inset 0 1px 0 rgba(255, 248, 228, 0.25);
+}
+
+.seg-opt,
+.menu-nav-item {
+    color: rgba(252, 248, 238, 0.8);
+}
+
+/* Translucent gold-to-starlight iridescent glass active state */
+:is(.seg-opt.selected, .menu-nav-item.is-active, .hair-btn.selected, .menu-action-btn.is-accent) {
+    background: linear-gradient(
+        135deg,
+        rgba(255, 243, 207, 0.26) 0%,
+        rgba(233, 201, 131, 0.16) 58%,
+        rgba(137, 184, 255, 0.16) 100%
+    );
+    border: 1.5px solid rgba(233, 201, 131, 0.82);
+    color: #fff8e7;
+    font-weight: 600;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 248, 224, 0.44),
+        0 0 16px rgba(233, 201, 131, 0.22);
+}
+
+.menu-nav-item.is-active svg {
+    color: var(--lt-gold-lit);
+}
+
+.setting-row {
+    border-top-color: rgba(233, 201, 131, 0.16);
+}
+
+.menu-nav-divider {
+    background: rgba(233, 201, 131, 0.18);
+}
+
+/* --------------------------------------------------------------------------
+   Lighter Sea-Glass Item Tiles & Quest Cards
+   -------------------------------------------------------------------------- */
+:is(.lt-glyph-tile, .lt-quest-card) {
+    border-radius: 18px;
+    background: var(--lt-glass-tile);
+    border: 1px solid rgba(233, 201, 131, 0.26);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 228, 0.16);
+}
+
+:is(.lt-glyph-tile, .lt-quest-card) .lt-tile-frame {
+    border-radius: 13px;
+    border-color: rgba(255, 246, 224, 0.12);
+}
+
+:is(.lt-glyph-tile.is-active, .lt-quest-card.is-tracked) {
+    background: linear-gradient(
+        135deg,
+        rgba(233, 201, 131, 0.24) 0%,
+        rgba(22, 44, 52, 0.52) 60%,
+        rgba(137, 184, 255, 0.18) 100%
+    );
+    border: 1.5px solid rgba(233, 201, 131, 0.8);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 248, 224, 0.36),
+        0 0 20px rgba(233, 201, 131, 0.2);
+}
+
+.lt-quest-guide-btn {
+    border-radius: 9999px;
+    background: linear-gradient(135deg, rgba(233, 201, 131, 0.26) 0%, rgba(137, 184, 255, 0.16) 100%);
+    border: 1.5px solid rgba(233, 201, 131, 0.76);
+    color: #fff8e7;
+    font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.36), 0 0 14px rgba(233, 201, 131, 0.18);
+}
+
+/* --------------------------------------------------------------------------
+   Moments Journal Cards & Reward Banners
+   -------------------------------------------------------------------------- */
+.lt-moment-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 16px;
+    background: var(--lt-glass-well);
+    border: 1px solid rgba(255, 246, 224, 0.14);
+}
+
+.lt-moment-banner.is-gold {
+    background: rgba(233, 201, 131, 0.12);
+    border-color: rgba(233, 201, 131, 0.42);
+}
+
+.lt-moment-banner.is-starlight {
+    background: rgba(137, 184, 255, 0.14);
+    border-color: rgba(137, 184, 255, 0.48);
+}
+
+.lt-moment-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: 13px 14px;
+    border-radius: 18px;
+    background: var(--lt-glass-well);
+    border: 1px solid rgba(255, 246, 224, 0.14);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 228, 0.08);
+}
+
+.lt-moment-card.is-found {
+    background: linear-gradient(155deg, rgba(233, 201, 131, 0.14) 0%, rgba(22, 44, 52, 0.44) 100%);
+    border-color: rgba(233, 201, 131, 0.42);
+}
+
+.lt-moment-card.is-claimable {
+    justify-content: space-between;
+    background: linear-gradient(155deg, rgba(233, 201, 131, 0.22) 0%, rgba(22, 44, 52, 0.48) 100%);
+    border-color: rgba(233, 201, 131, 0.68);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.24), 0 0 16px rgba(233, 201, 131, 0.14);
+}
+
+.lt-moment-card.is-relic {
+    background: linear-gradient(155deg, rgba(124, 247, 228, 0.12) 0%, rgba(22, 44, 52, 0.46) 100%);
+    border-color: rgba(124, 247, 228, 0.34);
+}
+
+.lt-moment-title {
+    font-size: calc(12.5px * var(--lt-text-scale));
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.lt-moment-copy {
+    font-size: calc(11.5px * var(--lt-text-scale));
+    line-height: 1.48;
+    color: rgba(252, 248, 238, 0.68);
+}
+
+.lt-moment-reward {
+    display: inline-flex;
+    align-self: flex-start;
+    padding: 2px 9px;
+    border-radius: 9999px;
+    font-size: calc(10.5px * var(--lt-text-scale));
+    font-weight: 500;
+    color: var(--lt-gold-lit);
+    background: rgba(233, 201, 131, 0.14);
+    border: 1px solid rgba(233, 201, 131, 0.32);
+}
+
+.lt-moment-pill.is-relic {
+    padding: 2px 8px;
+    border-radius: 9999px;
+    font-size: calc(10px * var(--lt-text-scale));
+    font-weight: 600;
+    color: #b8fff3;
+    background: rgba(124, 247, 228, 0.14);
+    border: 1px solid rgba(124, 247, 228, 0.32);
+    flex-shrink: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Friends Chat — Spacious Breathable Layout & Message Bubbles
+   -------------------------------------------------------------------------- */
+#friends-chat-popover {
+    bottom: max(4.75rem, calc(env(safe-area-inset-bottom) + 3.75rem));
+    left: max(1rem, env(safe-area-inset-left));
+    width: calc(100vw - 2rem);
+    max-width: 376px;
+    padding: 18px 20px 20px;
+}
+
+@media (min-width: 640px) {
+    #friends-chat-popover {
+        bottom: max(5rem, calc(env(safe-area-inset-bottom) + 4rem));
+        left: max(1.5rem, env(safe-area-inset-left));
+        padding: 20px 22px 22px;
+    }
+}
+
+#friends-chat-popover .friend-chat-log {
+    min-height: 118px;
+    max-height: min(34dvh, 232px);
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: var(--lt-glass-well);
+    border: 1px solid rgba(255, 246, 224, 0.14);
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.friend-chat-msg {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-width: 88%;
+    padding: 8px 12px;
+    border-radius: 15px;
+    font-size: calc(13px * var(--lt-text-scale));
+    line-height: 1.42;
+    word-break: break-word;
+}
+
+.friend-chat-msg.is-peer {
+    align-self: flex-start;
+    background: rgba(255, 250, 238, 0.09);
+    border: 1px solid rgba(255, 246, 224, 0.14);
+    border-bottom-left-radius: 6px;
+    color: var(--lt-ivory);
+}
+
+.friend-chat-msg.is-self {
+    align-self: flex-end;
+    background: linear-gradient(135deg, rgba(233, 201, 131, 0.24) 0%, rgba(137, 184, 255, 0.14) 100%);
+    border: 1px solid rgba(233, 201, 131, 0.45);
+    border-bottom-right-radius: 6px;
+    color: #fff8e7;
+}
+
+.friend-chat-sender {
+    font-size: calc(10.5px * var(--lt-text-scale));
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: rgba(255, 243, 207, 0.68);
+}
+
+.friend-chat-msg.is-peer .friend-chat-sender {
+    color: rgba(137, 184, 255, 0.86);
+}
+
+#friends-chat-popover .friend-composer {
+    min-height: 44px;
+    padding: 5px 6px 5px 15px;
+    gap: 8px;
+    background: var(--lt-glass-well);
+    border: 1px solid rgba(255, 246, 224, 0.2);
+}
+
+#friends-chat-popover .friend-composer:focus-within {
+    border-color: rgba(233, 201, 131, 0.68);
+    box-shadow: 0 0 0 2px rgba(233, 201, 131, 0.14);
+}
+
+#friends-chat-popover .friend-composer-input {
+    font-size: calc(13.5px * var(--lt-text-scale));
+    line-height: 1.4;
+    padding: 4px 0;
+}
+
+#friends-chat-popover .friend-btn.is-primary {
+    min-height: 34px;
+    padding: 0 15px;
+    font-size: calc(12.5px * var(--lt-text-scale));
+    font-weight: 600;
+    background: linear-gradient(135deg, rgba(233, 201, 131, 0.28) 0%, rgba(137, 184, 255, 0.16) 100%);
+    border: 1px solid rgba(233, 201, 131, 0.72);
+    color: #fff8e7;
+}
+
+/* --------------------------------------------------------------------------
+   Progress Bars, Toggles & Sliders (Cream-Gold ↔ Starlight Blue)
+   -------------------------------------------------------------------------- */
+.journey-progress {
+    height: 4px;
+    background: var(--lt-glass-well);
+}
+
+.journey-progress > div {
+    background: linear-gradient(90deg, var(--lt-gold) 0%, var(--lt-gold-lit) 52%, var(--lt-star) 100%);
+    box-shadow: 0 0 10px rgba(233, 201, 131, 0.42);
+}
+
+.toggle-track {
+    background: var(--lt-glass-well);
+    border: 1px solid rgba(255, 246, 224, 0.22);
+}
+
+.toggle-track.active {
+    background: linear-gradient(90deg, rgba(233, 201, 131, 0.85) 0%, rgba(137, 184, 255, 0.82) 100%);
+    border-color: rgba(255, 248, 228, 0.56);
+    box-shadow: 0 0 12px rgba(137, 184, 255, 0.3);
+}
+
+.toggle-thumb {
+    background: #fffdf6;
+    top: 2px;
+    left: 2px;
+}
+
+.toggle-track.active .toggle-thumb {
+    transform: translateX(19px);
+}
+
+input[type="range"].cozy-slider {
+    background: rgba(255, 248, 228, 0.22);
+}
+
+input[type="range"].cozy-slider::-webkit-slider-thumb {
+    background: #fff8e7;
+    border: 2px solid var(--lt-gold);
+    box-shadow: 0 0 8px rgba(233, 201, 131, 0.45);
+}
+
+/* --------------------------------------------------------------------------
+   Entry Portal & Floating World HUD Chrome
+   -------------------------------------------------------------------------- */
+#entry-portal .entry-cta-primary {
+    border-radius: 9999px;
+    background: rgba(26, 48, 56, 0.48);
+    backdrop-filter: blur(22px) saturate(150%);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    border: 1.5px solid rgba(233, 201, 131, 0.82);
+    color: #fff8e7;
+    font-weight: 600;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 248, 224, 0.38),
+        0 0 22px rgba(233, 201, 131, 0.22),
+        0 12px 28px rgba(4, 14, 18, 0.34);
+}
+
+#entry-portal .entry-cta-secondary {
+    border-radius: 9999px;
+    background: rgba(26, 48, 56, 0.34);
+    backdrop-filter: blur(20px) saturate(145%);
+    -webkit-backdrop-filter: blur(20px) saturate(145%);
+    border: 1px solid rgba(255, 246, 224, 0.3);
+    color: var(--lt-ivory);
+}
+
+:is(.glass-pill, .toast-item) {
+    border-radius: 9999px;
+    background: var(--lt-glass-pure);
+    backdrop-filter: blur(22px) saturate(150%);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    border: 1.5px solid rgba(233, 201, 131, 0.42);
+    border-top-color: rgba(255, 243, 207, 0.52);
+    color: var(--lt-ivory);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 248, 228, 0.24),
+        0 10px 26px rgba(4, 14, 18, 0.3);
+}
+
+#prompt-badge {
+    background: rgba(233, 201, 131, 0.24);
+    border-color: rgba(233, 201, 131, 0.7);
+    color: var(--lt-gold-lit);
+}
+
+#moon-guide-coachmark {
+    border-radius: 24px;
+    background-color: var(--lt-glass-pure);
+    background-image: var(--lt-corner-tl), var(--lt-corner-tr);
+    background-position: left 0 top 0, right 0 top 0;
+    background-size: 40px 40px;
+    background-repeat: no-repeat;
+    backdrop-filter: blur(24px) saturate(150%);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    border: 1.5px solid rgba(233, 201, 131, 0.44);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 228, 0.28), 0 16px 38px rgba(4, 14, 18, 0.34);
+}
+
+#zone-banner .zone-banner-title {
+    text-shadow: 0 0 20px rgba(137, 184, 255, 0.32), 0 2px 12px rgba(4, 14, 18, 0.45);
+}
+
+#zone-banner .zone-banner-rule {
+    width: 136px;
+    height: 1px;
+    background: var(--lt-rule-celestial);
+}
+
+/* --------------------------------------------------------------------------
+   Mobile-First Touch Spacing, Safe Areas & Landscape Tightening
+   -------------------------------------------------------------------------- */
+@media (max-width: 639px), (pointer: coarse) {
+    .hair-btn,
+    .menu-action-btn,
+    .menu-nav-item {
+        min-height: 42px;
+    }
+
+    .seg-opt {
+        min-height: 38px;
+        padding: 0 10px;
+    }
+
+    .menu-close-btn {
+        width: 40px;
+        height: 40px;
+    }
+
+    .setting-row {
+        gap: 12px;
+        padding: 16px 0;
+    }
+
+    #friends-chat-popover .friend-composer-input {
+        /* 16px prevents iOS Safari auto-zoom on focus */
+        font-size: 16px;
+    }
+
+    #friends-chat-popover .friend-btn.is-primary {
+        min-height: 38px;
+        padding: 0 16px;
+    }
+}
+
+@media (max-height: 460px) {
+    #friends-chat-popover {
+        bottom: max(0.75rem, env(safe-area-inset-bottom));
+        padding: 12px 16px 14px;
+    }
+
+    #friends-chat-popover .friend-chat-log {
+        min-height: 76px;
+        max-height: 34dvh;
+        margin-bottom: 10px;
+    }
+
+    .menu-main-header {
+        padding: 14px 18px 12px;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   Hover gating (fine pointers only) & Accessibility invariants
+   -------------------------------------------------------------------------- */
+@media (hover: hover) and (pointer: fine) {
+    :is(.hair-btn, .menu-action-btn, .menu-close-btn, .menu-step-btn, .lt-glyph-tile):hover:not(.selected):not(.is-active):not(.is-locked) {
+        border-color: rgba(233, 201, 131, 0.52);
+        background: rgba(255, 250, 238, 0.14);
+    }
+
+    #entry-portal .entry-cta-primary:hover:not(:disabled) {
+        background: linear-gradient(135deg, rgba(233, 201, 131, 0.24) 0%, rgba(137, 184, 255, 0.16) 100%);
+        border-color: rgba(255, 243, 207, 0.92);
+        box-shadow:
+            inset 0 1px 0 rgba(255, 248, 224, 0.45),
+            0 0 28px rgba(233, 201, 131, 0.32),
+            0 12px 28px rgba(4, 14, 18, 0.36);
+    }
+}
+
+/* Low-graphics mode: keep the exact Medium/High sea-glass appearance (overriding main.css's dark lt-low-fx fallbacks) with a cheaper blur kernel */
+body.lt-low-fx :is(.glass-drawer, .menu-sheet, .entry-card, .glass-pill, .toast-item, #moon-guide-coachmark):not(#pocket-console-modal) {
+    background-color: var(--lt-glass-pure);
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+}
+
+body.lt-low-fx .glass-pill,
+body.lt-low-fx .glass-pill:hover,
+body.lt-low-fx #entry-portal .entry-cta-primary {
+    background: var(--lt-glass-pure);
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    :is(.glass-drawer, .menu-sheet, .entry-card, .glass-pill, .toast-item, #moon-guide-coachmark):not(#pocket-console-modal) {
+        background-color: rgba(48, 68, 74, 0.96);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :is(.glass-drawer, .menu-sheet, #entry-portal):not(#pocket-console-modal)
+        :is(.hair-btn, .seg-opt, .menu-nav-item, .menu-close-btn, .menu-action-btn, .menu-step-btn, .lt-glyph-tile, .lt-quest-card, .lt-quest-guide-btn, .friend-btn, .entry-cta-primary, .entry-cta-secondary) {
+        transition: opacity 150ms ease !important;
+        transform: none !important;
+    }
+}

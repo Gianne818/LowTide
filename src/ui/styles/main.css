@@ -686,12 +686,12 @@ input[type="range"].cozy-slider::-moz-range-thumb {
     border-radius: 99px;
 }
 
-header {
+body > header {
     top: max(1rem, env(safe-area-inset-top));
     left: max(1rem, env(safe-area-inset-left));
 }
 
-nav {
+body > nav {
     top: max(1rem, env(safe-area-inset-top));
     right: max(1rem, env(safe-area-inset-right));
 }
@@ -2440,17 +2440,17 @@ textarea {
     }
 }
 
-/* Neutral Apple Glass Pocket Console (Zero Neon Borders, Clean Optical Alignment) */
+/* Coastal Sea-Glass Pocket Console (Landscape-First, 90/10 Etched Ivory & Gold) */
 .console-shell {
-    background: rgba(20, 22, 26, 0.8);
-    backdrop-filter: blur(28px) saturate(160%);
-    -webkit-backdrop-filter: blur(28px) saturate(160%);
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    border-top-color: rgba(255, 255, 255, 0.2);
-    border-radius: 1.5rem;
+    background: linear-gradient(168deg, rgba(13, 27, 36, 0.9) 0%, rgba(9, 19, 27, 0.94) 100%);
+    backdrop-filter: blur(26px) saturate(145%);
+    -webkit-backdrop-filter: blur(26px) saturate(145%);
+    border: 1px solid rgba(252, 248, 238, 0.13);
+    border-top-color: rgba(233, 201, 131, 0.28);
+    border-radius: 1.35rem;
     box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.1),
-        0 28px 72px rgba(0, 0, 0, 0.58);
+        inset 0 1px 0 rgba(252, 248, 238, 0.12),
+        0 28px 72px rgba(3, 9, 14, 0.62);
 }
 
 .console-shell button:focus:not(:focus-visible) {
@@ -2458,7 +2458,7 @@ textarea {
 }
 
 .console-shell button:focus-visible {
-    outline: 2px solid rgba(255, 255, 255, 0.5);
+    outline: 2px solid rgba(233, 201, 131, 0.65);
     outline-offset: 2px;
 }
 
@@ -2476,16 +2476,17 @@ textarea {
 
 .console-icon-btn {
     border-radius: 9999px;
-    color: rgba(245, 245, 247, 0.84);
-    background: rgba(255, 255, 255, 0.09);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: rgba(252, 248, 238, 0.84);
+    background: rgba(252, 248, 238, 0.07);
+    border: 1px solid rgba(252, 248, 238, 0.12);
     cursor: pointer;
-    transition: transform 100ms ease-out, background 140ms ease, color 140ms ease;
+    transition: transform 95ms ease-out, background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .console-icon-btn:hover {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.16);
+    color: #fcf8ee;
+    background: rgba(252, 248, 238, 0.14);
+    border-color: rgba(233, 201, 131, 0.34);
 }
 
 .console-icon-btn:active {
@@ -2500,19 +2501,20 @@ textarea {
 
 .console-glass-btn {
     border-radius: 9999px;
-    color: rgba(255, 255, 255, 0.92);
-    background: rgba(20, 22, 26, 0.56);
-    backdrop-filter: blur(18px) saturate(155%);
-    -webkit-backdrop-filter: blur(18px) saturate(155%);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-top-color: rgba(255, 255, 255, 0.24);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+    color: rgba(252, 248, 238, 0.92);
+    background: rgba(11, 23, 31, 0.68);
+    backdrop-filter: blur(18px) saturate(145%);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    border: 1px solid rgba(252, 248, 238, 0.15);
+    border-top-color: rgba(252, 248, 238, 0.25);
+    box-shadow: 0 6px 20px rgba(3, 10, 15, 0.34);
     cursor: pointer;
-    transition: transform 100ms ease-out, background 140ms ease;
+    transition: transform 95ms ease-out, background 140ms ease, border-color 140ms ease;
 }
 
 .console-glass-btn:hover {
-    background: rgba(28, 30, 36, 0.72);
+    background: rgba(17, 34, 46, 0.82);
+    border-color: rgba(233, 201, 131, 0.36);
 }
 
 .console-glass-btn:active {
@@ -2526,75 +2528,188 @@ textarea {
 
 .console-hud-pill {
     border-radius: 9999px;
-    background: rgba(20, 22, 26, 0.56);
-    backdrop-filter: blur(18px) saturate(155%);
-    -webkit-backdrop-filter: blur(18px) saturate(155%);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-top-color: rgba(255, 255, 255, 0.22);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.26);
+    background: rgba(11, 23, 31, 0.68);
+    backdrop-filter: blur(18px) saturate(145%);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    border: 1px solid rgba(252, 248, 238, 0.15);
+    border-top-color: rgba(252, 248, 238, 0.24);
+    box-shadow: 0 6px 20px rgba(3, 10, 15, 0.32);
     transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .console-overlay-card {
-    border-radius: 1.5rem;
-    background: rgba(20, 22, 26, 0.78);
-    backdrop-filter: blur(26px) saturate(165%);
-    -webkit-backdrop-filter: blur(26px) saturate(165%);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-top-color: rgba(255, 255, 255, 0.24);
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    border-radius: 1.35rem;
+    background: linear-gradient(170deg, rgba(13, 27, 36, 0.88) 0%, rgba(9, 19, 27, 0.93) 100%);
+    backdrop-filter: blur(24px) saturate(150%);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    border: 1px solid rgba(252, 248, 238, 0.14);
+    border-top-color: rgba(233, 201, 131, 0.28);
+    box-shadow:
+        inset 0 1px 0 rgba(252, 248, 238, 0.1),
+        0 24px 60px rgba(3, 9, 14, 0.56);
 }
 
 .console-primary-pill {
     border-radius: 9999px;
-    color: #111317;
-    background: #f5f5f7;
-    border: 1px solid rgba(255, 255, 255, 0.6);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-    transition: transform 100ms ease-out, background 140ms ease;
+    color: #101d26;
+    background: #f5efe0;
+    border: 1px solid rgba(233, 201, 131, 0.55);
+    box-shadow: 0 6px 20px rgba(3, 10, 15, 0.32);
+    transition: transform 95ms ease-out, background 140ms ease;
 }
 
 .console-primary-pill:hover {
-    background: #ffffff;
+    background: #fffaf0;
 }
 
 .console-primary-pill:active {
-    transform: scale(0.94);
+    transform: scale(0.95);
+}
+
+/* Tactile Etched Coastal Cartridge Tile (Direct Tap-to-Play) */
+.console-cart-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    text-align: center;
+    min-height: 122px;
+    padding: 0.72rem 0.65rem 0.75rem;
+    border-radius: 1rem;
+    background: rgba(252, 248, 238, 0.04);
+    border: 1px solid rgba(252, 248, 238, 0.11);
+    box-shadow: inset 0 1px 0 rgba(252, 248, 238, 0.07);
+    cursor: pointer;
+    transition: transform 95ms ease-out, background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.console-cart-tile::before {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border-radius: 0.75rem;
+    border: 1px solid rgba(252, 248, 238, 0.055);
+    pointer-events: none;
+    transition: border-color 150ms ease;
+}
+
+.console-cart-tile:hover {
+    background: rgba(252, 248, 238, 0.075);
+    border-color: rgba(233, 201, 131, 0.42);
+    box-shadow:
+        inset 0 1px 0 rgba(252, 248, 238, 0.12),
+        0 8px 22px rgba(4, 12, 18, 0.34);
+}
+
+.console-cart-tile:hover::before {
+    border-color: rgba(233, 201, 131, 0.16);
+}
+
+.console-cart-tile:active {
+    transform: scale(0.96);
+}
+
+.console-cart-icon {
+    width: 28px;
+    height: 28px;
+    color: #fcf8ee;
+    opacity: 0.92;
+    transition: color 150ms ease, transform 150ms ease;
+}
+
+.console-cart-tile:hover .console-cart-icon {
+    color: #e9c983;
+    transform: translateY(-1px);
+}
+
+.console-cart-title {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.15;
+    color: #fcf8ee;
+}
+
+.console-filter-pill {
+    height: 28px;
+    padding: 0 0.75rem;
+    border-radius: 9999px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: rgba(252, 248, 238, 0.58);
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.console-filter-pill:hover {
+    color: rgba(252, 248, 238, 0.9);
+}
+
+.console-filter-pill.is-active {
+    color: #fcf8ee;
+    background: rgba(233, 201, 131, 0.16);
+    border-color: rgba(233, 201, 131, 0.36);
 }
 
 .console-seg-btn {
-    color: rgba(245, 245, 247, 0.5);
-    transition: background 140ms ease, color 140ms ease, transform 100ms ease-out;
+    color: rgba(252, 248, 238, 0.5);
+    transition: background 140ms ease, color 140ms ease, transform 95ms ease-out;
 }
 
 .console-seg-btn:hover {
-    color: rgba(245, 245, 247, 0.88);
+    color: rgba(252, 248, 238, 0.88);
 }
 
 .console-seg-btn.is-active {
-    color: #f5f5f7;
-    background: rgba(255, 255, 255, 0.14);
+    color: #fcf8ee;
+    background: rgba(233, 201, 131, 0.18);
 }
 
 .console-tab-btn {
-    color: rgba(245, 245, 247, 0.58);
+    color: rgba(252, 248, 238, 0.58);
     background: transparent;
     border: 1px solid transparent;
     transition: background 140ms ease, color 140ms ease;
 }
 
 .console-tab-btn:hover {
-    color: rgba(245, 245, 247, 0.9);
-    background: rgba(255, 255, 255, 0.06);
+    color: rgba(252, 248, 238, 0.9);
+    background: rgba(252, 248, 238, 0.06);
 }
 
 .console-tab-btn.is-active {
-    color: #f5f5f7;
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.14);
+    color: #fcf8ee;
+    background: rgba(233, 201, 131, 0.16);
+    border-color: rgba(233, 201, 131, 0.3);
 }
 
-/* Expanded Play Mode: Edge-to-Edge 3D Canvas Occupying Most of the Screen */
+/* Landscape-First Compactness on Short Screens (844x390 Mobile Landscape) */
+@media (max-height: 460px) {
+    #pocket-console-modal:not(.console-fullscreen) {
+        padding: 0.75rem 1rem;
+    }
+    #console-modal-header {
+        padding-bottom: 0.55rem;
+        margin-bottom: 0.65rem;
+    }
+    .console-cart-tile {
+        min-height: 96px;
+        padding: 0.55rem 0.5rem;
+    }
+    .console-cart-icon {
+        width: 24px;
+        height: 24px;
+    }
+    .console-overlay-card {
+        padding: 0.9rem 1.1rem;
+    }
+}
+
+/* Expanded Play Mode: Edge-to-Edge Canvas Occupying Most of the Screen */
 #pocket-console-modal.console-fullscreen {
     top: 50%;
     left: 50%;
@@ -2603,7 +2718,7 @@ textarea {
     height: calc(100dvh - 0.75rem);
     max-width: 1180px;
     max-height: calc(100dvh - 0.75rem);
-    border-radius: 1.5rem;
+    border-radius: 1.35rem;
     padding: 0;
     overflow: hidden;
     display: flex;
@@ -2646,7 +2761,7 @@ textarea {
     .console-glass-btn,
     .console-hud-pill,
     .console-overlay-card {
-        background: rgba(20, 22, 26, 0.96);
+        background: rgba(11, 22, 30, 0.96);
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
     }
@@ -2656,12 +2771,14 @@ textarea {
     .console-icon-btn,
     .console-glass-btn,
     .console-primary-pill,
-    .console-hud-pill {
+    .console-hud-pill,
+    .console-cart-tile {
         transition: opacity 150ms ease;
     }
     .console-icon-btn:active,
     .console-glass-btn:active,
-    .console-primary-pill:active {
+    .console-primary-pill:active,
+    .console-cart-tile:active {
         transform: none;
     }
 }

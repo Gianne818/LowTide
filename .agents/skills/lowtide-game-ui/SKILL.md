@@ -43,6 +43,14 @@ Used inside dark frosted drawers (`Customize` Instruments & Props, `Moon` Lunar 
 ### Earned Luminosity
 Accents stay **matte by default**. Reserve glow (`drop-shadow` or soft outer halo) for celestial or magical subjects (`Moon`, `Starlight`, `Sunmote`, `Scrying Glass`, `Lunar` rings) and active states (playing instrument, active Sprint, lit lanterns). Physical craft objects (Ukulele, Bamboo Flute, Paper Boat, Wanderer Tunic, Gear) stay grounded and matte when idle.
 
+### Framed Coastal Sea-Glass Panels (`src/ui/styles/ui-themes.css`)
+Drawers, modals, and cards (`.glass-drawer`, `.menu-sheet`, `.entry-card`, excluding `#pocket-console-modal`) share one icon-matched frame language:
+- **Pure lighter frosted sea-glass:** `rgba(26, 48, 56, 0.46)` with `backdrop-filter: blur(24px) saturate(150%)`, `border-radius: 24px`, and a `1.5px` luminous cream-gold outer rim (`rgba(233, 201, 131, 0.46)`). Do not add muddy radial color blobs, background waves, or inner inset box frames.
+- **Concentric corner accents:** Four compact `40×40` corner SVGs (`r=16.5` around center `(22.5, 22.5)` matching `24px - 1.5px`) with a faceted `#89b8ff` Starlight diamond on the vertex. Do not add top-center or bottom-center edge ornaments (top competes with the header divider crest; bottom overlaps mid-scroll rows).
+- **Header crest divider:** Tapered gold-to-starlight horizon line crowned by the `112×16` curling wave-wings + Sunmote diamonds + `#89b8ff` 4-point Starlight star.
+- **Controls & tabs:** Full-pill `9999px` buttons, segmented tracks, and `.seg-group` tablists (`display: flex; align-items: center; gap: 3px;` with `flex: 1 1 0%` on `.seg-opt` so tabs fill evenly). Active pills use translucent gold-to-starlight iridescent sea-glass with a `1.5px` cream-gold rim and `#fff8e7` ink — never opaque flat yellow fills, and no extra status dots on active nav items.
+- **Friends Chat (`#friends-chat-popover`):** Generous `max-width: 376px` container, `min-height: 118px` / `max-height: min(34dvh, 232px)` log with distinct `.friend-chat-msg.is-self` and `.is-peer` bubbles, `min-height: 44px` composer, and `font-size: 16px` input on mobile/coarse pointers to prevent iOS Safari auto-zoom.
+
 ---
 
 ## 2. Landing Screen (`#entry-portal`)
@@ -69,7 +77,8 @@ Design and verify for three viewports: **Desktop (`1280×720`)**, **Mobile Portr
 - **Safe-area insets:** Apply `env(safe-area-inset-*)` to `<header>`, `<nav>`, `#moment-toast`, `#action-prompt`, `#move-hint`, `#hud-bottom-right`, `#btn-mobile-jump`, and `.glass-drawer`.
 - **Mobile top-bar breathing room:** Hide `#env-status` below `640px` (`hidden sm:flex`) and size mobile nav tap targets to `36px` (`w-9 h-9 gap-1.5`) so `LOWTIDE` on the left never collides with the right-hand controls on `390px` screens.
 - **Zero overlapping prompts:** Suppress `#move-hint` whenever `#action-prompt` is visible, and toggle `.hud-interface-hidden` on `#action-prompt` inside `hud.setInterfaceOpen(true)` so it never peeks behind open drawers or modals.
-- **Touch targets:** Keep frequent mobile controls (`Sprint`, `Chat`, `Jump`, drawer close buttons) at `44×44px` minimum with at least `8px` spacing.
+- **Touch targets:** Keep frequent mobile controls (`Sprint`, `Chat`, `Jump`, drawer close buttons) at `44×44px` minimum (`40–42px` inside compact drawers) with at least `8px` spacing.
+- **Adjustable UI Text Size (`--lt-text-scale`):** `SettingsDrawer` persists `lowtide_ui_text_size` (`compact` `0.92x`, `standard` `1.00x`, `large` `1.10x`) via `html[data-ui-text-size]`, defaulting to `standard` on PC and `large` on mobile (`max-width: 639px` or `pointer: coarse`). Scale body/control text via `calc(base * var(--lt-text-scale))` without distorting fixed HUD emblems or `100dvh` layout.
 
 ---
 

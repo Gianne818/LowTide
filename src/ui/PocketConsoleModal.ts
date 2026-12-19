@@ -115,6 +115,7 @@ export class PocketConsoleModal {
     private readonly screenBoard: HTMLElement | null;
 
     private readonly elGameGrid: HTMLElement | null;
+    private readonly elHomeFilters: HTMLElement | null;
     private readonly btnNavBoard: HTMLButtonElement | null;
     private readonly btnBack: HTMLButtonElement | null;
 
@@ -326,6 +327,7 @@ export class PocketConsoleModal {
     private activeGameId: ConsoleGameId = 'tide_runner';
     private boardGameId: ConsoleGameId = 'tide_runner';
     private boardSort: BoardSortMode = 'best';
+    private homeFilter: 'all' | 'solo' | 'multi' = 'all';
 
     private open = false;
     private fullscreen = false;
@@ -366,6 +368,7 @@ export class PocketConsoleModal {
         this.screenBoard = document.getElementById('console-screen-board');
 
         this.elGameGrid = document.getElementById('console-game-grid');
+        this.elHomeFilters = document.getElementById('console-home-filters');
         this.btnNavBoard = document.getElementById('btn-console-nav-board') as HTMLButtonElement | null;
         this.btnBack = document.getElementById('btn-console-back') as HTMLButtonElement | null;
 
@@ -1143,6 +1146,8 @@ export class PocketConsoleModal {
 
         this.btnNavBoard?.classList.toggle('hidden', isBoard);
         this.btnBack?.classList.toggle('hidden', isHome);
+        this.elHomeFilters?.classList.toggle('hidden', !isHome);
+        this.elHomeFilters?.classList.toggle('flex', isHome);
 
         if (this.elTitle) {
             this.elTitle.textContent = isBoard ? 'Leaderboards' : 'Pocket Console';
@@ -1155,54 +1160,55 @@ export class PocketConsoleModal {
 
     private renderHomeLibrary(): void {
         if (!this.elGameGrid) return;
-        this.elGameGrid.innerHTML = CONSOLE_GAMES.map((g) => {
-            const rec = this.callbacks.getGameRecord(g.id);
-            const bestText = rec.bestScore > 0 ? rec.bestScore.toLocaleString() : '—';
-            const recentText = rec.recentScore > 0 ? rec.recentScore.toLocaleString() : '—';
-            const iconSvg = CONSOLE_ICONS[g.iconKey] ?? CONSOLE_ICONS.wave;
-            const mpBadge = g.multiplayer
-                ? `<span class="inline-flex items-center justify-center h-[19px] px-2 rounded-full bg-[#89b8ff]/18 border border-[#89b8ff]/35 font-sans text-[10px] font-semibold tracking-[0.04em] leading-none text-[#cfe2ff] shrink-0">2P</span>`
-                : '';
-            return `
-                <div class="rounded-2xl p-4 border border-white/10 bg-white/[0.05] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition hover:bg-white/[0.075]">
-                    <div class="flex items-center justify-between gap-3">
-                        <div class="flex items-center gap-3.5 min-w-0">
-                            <div class="w-11 h-11 rounded-2xl bg-white/[0.09] border border-white/10 flex items-center justify-center shrink-0" style="color:${g.accentHex}">
-                                <span class="w-5 h-5 block">${iconSvg}</span>
+        const filtered = CONSOLE_GAMES.filter((g) => {
+            if (this.homeFilter === 'solo') return !g.multiplayer;
+            if (this.homeFilter === 'multi') return Boolean(g.multiplayer);
+            return true;
+        });
+
+        this.elGameGrid.innerHTML = filtered
+            .map((g) => {
+                const rec = this.callbacks.getGameRecord(g.id);
+                const iconSvg = CONSOLE_ICONS[g.iconKey] ?? CONSOLE_ICONS.wave;
+                const mpTag = g.multiplayer
+                    ? `<span class="inline-flex items-center justify-center w-[18px] h-[18px] text-[#89b8ff]/85" title="Multiplayer"><span class="w-3.5 h-3.5 block">${CONSOLE_ICONS.users}</span></span>`
+                    : `<span class="h-[18px]"></span>`;
+
+                let subStatHtml = '';
+                if ((g.id === 'tide_sort' || g.id === 'tide_flood') && (rec.currentLevel ?? 1) > 1) {
+                    const lbl = g.id === 'tide_sort' ? `Lv ${rec.currentLevel}` : `Board ${rec.currentLevel}`;
+                    subStatHtml = `<span class="text-[#e9c983]/90 font-medium">${lbl}</span>`;
+                } else if (rec.bestScore > 0) {
+                    subStatHtml = `
+                        <span class="inline-flex items-center gap-1 text-[#fcf8ee]/75">
+                            <span class="w-3 h-3 block opacity-75">${CONSOLE_ICONS.trophy}</span>
+                            <span>${rec.bestScore.toLocaleString()}</span>
+                        </span>
+                    `;
+                } else {
+                    subStatHtml = `<span class="text-[#fcf8ee]/42">${escapeHtml(g.badge.replace('2P · ', ''))}</span>`;
+                }
+
+                return `
+                    <button type="button" data-launch-game="${g.id}" aria-label="Play ${escapeHtml(g.title)}"
+                        class="console-cart-tile">
+                        <div class="flex items-center justify-between w-full">
+                            <span class="font-sans text-[10px] font-medium tabular-nums tracking-[0.06em] text-[#fcf8ee]/35">${g.cartridgeNo}</span>
+                            ${mpTag}
+                        </div>
+                        <span class="console-cart-icon my-2 block">${iconSvg}</span>
+                        <div class="w-full min-w-0">
+                            <div class="console-cart-title truncate">
+                                ${escapeHtml(g.title)}
                             </div>
-                            <div class="min-w-0">
-                                <div class="flex items-center gap-2 min-w-0">
-                                    <h3 class="serif-title text-[22px] font-medium text-[#f5f5f7] leading-none tracking-[-0.02em] truncate">
-                                        ${escapeHtml(g.title)}
-                                    </h3>
-                                    ${mpBadge}
-                                </div>
-                                <div class="flex items-center gap-3 mt-2 text-[12px] tabular-nums leading-none">
-                                    <span class="inline-flex items-center gap-1.5 text-white/85" title="Best Score">
-                                        <span class="w-3.5 h-3.5 block opacity-75">${CONSOLE_ICONS.trophy}</span>
-                                        <span class="font-medium">${bestText}</span>
-                                    </span>
-                                    <span class="inline-flex items-center gap-1.5 text-white/50" title="Most Recent Run">
-                                        <span class="w-3.5 h-3.5 block opacity-70">${CONSOLE_ICONS.clock}</span>
-                                        <span>${recentText}</span>
-                                    </span>
-                                </div>
+                            <div class="mt-0.5 text-[11px] tabular-nums leading-snug truncate">
+                                ${subStatHtml}
                             </div>
                         </div>
-                        <div class="flex items-center gap-2 shrink-0">
-                            <button type="button" data-board-game="${g.id}" aria-label="Leaderboard" title="Leaderboard"
-                                class="console-icon-btn w-10 h-10">
-                                <span class="w-[17px] h-[17px] block">${CONSOLE_ICONS.trophy}</span>
-                            </button>
-                            <button type="button" data-launch-game="${g.id}" aria-label="Play ${escapeHtml(g.title)}" title="Play ${escapeHtml(g.title)}"
-                                class="console-primary-pill w-10 h-10 flex items-center justify-center cursor-pointer">
-                                <span class="w-[17px] h-[17px] block">${CONSOLE_ICONS.play}</span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }).join('');
+                    </button>
+                `;
+            })
+            .join('');
 
         this.elGameGrid.querySelectorAll<HTMLButtonElement>('[data-launch-game]').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -1210,12 +1216,6 @@ export class PocketConsoleModal {
                 this.audio.init();
                 const id = btn.dataset.launchGame as ConsoleGameId;
                 this.launchGame(id);
-            });
-        });
-        this.elGameGrid.querySelectorAll<HTMLButtonElement>('[data-board-game]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const id = btn.dataset.boardGame as ConsoleGameId;
-                this.openLeaderboard(id);
             });
         });
     }
@@ -1511,6 +1511,17 @@ export class PocketConsoleModal {
         });
         document.getElementById('btn-console-exit-confirm')?.addEventListener('click', () => {
             this.confirmExit();
+        });
+        this.elHomeFilters?.querySelectorAll<HTMLButtonElement>('[data-console-filter]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const f = btn.dataset.consoleFilter;
+                if (f !== 'all' && f !== 'solo' && f !== 'multi') return;
+                this.homeFilter = f;
+                this.elHomeFilters?.querySelectorAll<HTMLButtonElement>('[data-console-filter]').forEach((b) => {
+                    b.classList.toggle('is-active', b.dataset.consoleFilter === f);
+                });
+                this.renderHomeLibrary();
+            });
         });
 
         // Tide Runner controls
@@ -1961,8 +1972,8 @@ export class PocketConsoleModal {
         const peers = this.callbacks.getOnlinePeers?.() ?? [];
         if (peers.length === 0) {
             this.ssPeerList.innerHTML = `
-                <div class="rounded-xl px-3 py-2.5 bg-white/[0.04] border border-white/8 text-[12px] text-white/45 text-center">
-                    No other wanderers in your room yet
+                <div class="text-[11.5px] text-[#fcf8ee]/42 py-1">
+                    No one else in your room
                 </div>
             `;
             return;
@@ -2489,8 +2500,8 @@ export class PocketConsoleModal {
         const peers = this.callbacks.getOnlinePeers?.() ?? [];
         if (peers.length === 0) {
             this.mpPeerList.innerHTML = `
-                <div class="rounded-xl px-3 py-2.5 bg-white/[0.04] border border-white/8 text-[12px] text-white/45 text-center">
-                    No other wanderers in your room yet
+                <div class="text-[11.5px] text-[#fcf8ee]/42 py-1">
+                    No one else in your room
                 </div>
             `;
             return;

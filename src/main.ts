@@ -1,4 +1,5 @@
 import './ui/styles/main.css';
+import './ui/styles/ui-themes.css';
 import * as THREE from 'three';
 import { type DiurnalPhase } from './assets/palettes/timePalettes';
 import {

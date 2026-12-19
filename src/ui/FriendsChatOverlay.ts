@@ -104,16 +104,16 @@ export class FriendsChatOverlay {
         if (!this.elLog) return;
         if (this.messages.length === 0) {
             this.elLog.innerHTML =
-                '<div class="text-white/45 italic text-center py-2">Say hello to friends nearby</div>';
+                '<div class="text-white/50 italic text-center py-6">Say hello to friends nearby</div>';
             return;
         }
         this.elLog.innerHTML = '';
         for (const msg of this.messages) {
             const line = document.createElement('div');
-            line.className = msg.fromSelf ? 'text-right text-[#f8e7be]' : 'text-left text-[#f6f4ef]';
+            line.className = `friend-chat-msg ${msg.fromSelf ? 'is-self' : 'is-peer'}`;
             const who = document.createElement('span');
-            who.className = 'text-white/55 mr-1';
-            who.textContent = `${msg.senderName}:`;
+            who.className = 'friend-chat-sender';
+            who.textContent = msg.senderName;
             const body = document.createElement('span');
             body.textContent = msg.text;
             line.append(who, body);

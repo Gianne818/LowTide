@@ -5,6 +5,27 @@ export type GraphicsQuality = DetailTier | 'custom';
 export type ResolutionTier = 'low' | 'medium' | 'high' | 'native';
 export type ShadowTier = 'off' | 'low' | 'medlow' | 'high';
 export type FpsCap = 30 | 45 | 60;
+export type UiTextSize = 'compact' | 'standard' | 'large';
+
+const UI_TEXT_SIZE_KEY = 'lowtide_ui_text_size';
+
+function getDefaultUiTextSize(): UiTextSize {
+    const isMobile =
+        typeof window !== 'undefined' &&
+        (window.matchMedia('(max-width: 639px)').matches ||
+            window.matchMedia('(pointer: coarse)').matches);
+    return isMobile ? 'large' : 'standard';
+}
+
+function readStoredUiTextSize(): UiTextSize {
+    try {
+        const raw = localStorage.getItem(UI_TEXT_SIZE_KEY);
+        if (raw === 'compact' || raw === 'standard' || raw === 'large') return raw;
+    } catch {
+        // ignore storage restrictions
+    }
+    return getDefaultUiTextSize();
+}
 
 export interface GraphicsSettings {
     readonly resolution: ResolutionTier;
@@ -71,6 +92,9 @@ export class SettingsDrawer {
     );
     private readonly voiceSensBtns = Array.from(
         document.querySelectorAll<HTMLButtonElement>('#voice-sens-options button[data-voice-sens]'),
+    );
+    private readonly uiTextSizeBtns = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('#ui-text-size-options button[data-ui-text-size]'),
     );
 
     constructor(callbacks: SettingsDrawerCallbacks) {
@@ -163,6 +187,17 @@ export class SettingsDrawer {
                 if (level === 'low' || level === 'medium' || level === 'high') {
                     callbacks.onChangeVoiceSensitivity?.(level);
                     this.syncVoiceSensitivity(level);
+                }
+            });
+        }
+
+        const initialTextSize = readStoredUiTextSize();
+        this.applyUiTextSize(initialTextSize, false);
+        for (const btn of this.uiTextSizeBtns) {
+            btn.addEventListener('click', () => {
+                const size = btn.dataset.uiTextSize as UiTextSize | undefined;
+                if (size === 'compact' || size === 'standard' || size === 'large') {
+                    this.applyUiTextSize(size, true);
                 }
             });
         }
@@ -282,6 +317,22 @@ export class SettingsDrawer {
         }
         if (this.elResNote && effectiveDpr !== undefined) {
             this.elResNote.textContent = `${effectiveDpr.toFixed(2)}x DPR`;
+        }
+    }
+
+    public applyUiTextSize(size: UiTextSize, persist = true): void {
+        document.documentElement.dataset.uiTextSize = size;
+        for (const b of this.uiTextSizeBtns) {
+            const active = b.dataset.uiTextSize === size;
+            b.classList.toggle('selected', active);
+            b.setAttribute('aria-pressed', String(active));
+        }
+        if (persist) {
+            try {
+                localStorage.setItem(UI_TEXT_SIZE_KEY, size);
+            } catch {
+                // ignore storage restrictions
+            }
         }
     }
 
