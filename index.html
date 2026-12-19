@@ -731,7 +731,7 @@
     </aside>
 
     <div id="coop-banner"
-        class="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-40 glass-drawer px-4 py-2.5 hidden items-center gap-3 max-w-[calc(100vw-2rem)]">
+        class="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-[70] glass-drawer px-4 py-2.5 hidden items-center gap-3 max-w-[calc(100vw-2rem)]">
         <span id="coop-banner-text" class="text-xs sm:text-[13px] text-[#fcfaf5] font-medium truncate"></span>
         <div class="flex items-center gap-1.5 shrink-0">
             <button id="btn-coop-accept" type="button" class="hair-btn selected cursor-pointer">Accept</button>
@@ -2918,6 +2918,29 @@
                         class="console-primary-pill h-10 px-6 text-[13px] font-semibold cursor-pointer">
                         Skip
                     </button>
+                </div>
+            </div>
+
+            <!-- Shared Exit Confirmation Overlay -->
+            <div id="console-exit-confirm-overlay"
+                class="hidden absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[4px]">
+                <div class="console-overlay-card flex flex-col items-center text-center px-6 py-5 max-w-[280px] w-full">
+                    <h3 class="serif-title text-[24px] font-medium text-[#f5f5f7] leading-none mb-2">
+                        Leave game?
+                    </h3>
+                    <p id="console-exit-confirm-sub" class="text-[12px] text-white/60 leading-snug mb-5">
+                        Your current run will end.
+                    </p>
+                    <div class="flex items-center justify-center gap-2 w-full">
+                        <button id="btn-console-exit-cancel" type="button"
+                            class="console-primary-pill flex-1 h-10 text-[12.5px] font-semibold cursor-pointer">
+                            Keep Playing
+                        </button>
+                        <button id="btn-console-exit-confirm" type="button"
+                            class="h-10 px-4 rounded-full bg-white/10 hover:bg-[#d96254]/85 text-white/85 hover:text-white border border-white/12 text-[12.5px] font-medium cursor-pointer transition">
+                            Exit
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

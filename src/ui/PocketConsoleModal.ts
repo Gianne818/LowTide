@@ -261,11 +261,15 @@ export class PocketConsoleModal {
 
     private readonly iconFsExpand: HTMLElement | null;
     private readonly iconFsCompress: HTMLElement | null;
+    private readonly exitConfirmOverlay: HTMLElement | null;
+    private readonly exitConfirmSub: HTMLElement | null;
 
     private readonly audio: AudioEngine;
     private readonly callbacks: PocketConsoleCallbacks;
     private readonly prefersReducedMotion: boolean;
     private readonly guideOverlay: ConsoleGuideOverlay;
+    private pendingExitAction: 'home' | 'back' | 'close' | null = null;
+    private pausedForExitConfirm = false;
 
     private game: TideRunnerGame | null = null;
     private gameLoadPromise: Promise<TideRunnerGame | null> | null = null;
@@ -508,6 +512,8 @@ export class PocketConsoleModal {
 
         this.iconFsExpand = document.getElementById('icon-fs-expand');
         this.iconFsCompress = document.getElementById('icon-fs-compress');
+        this.exitConfirmOverlay = document.getElementById('console-exit-confirm-overlay');
+        this.exitConfirmSub = document.getElementById('console-exit-confirm-sub');
 
         this.guideOverlay = new ConsoleGuideOverlay(audio);
         this.bindEvents();
@@ -638,6 +644,9 @@ export class PocketConsoleModal {
             this.springReveal(this.screenHome);
             window.addEventListener('resize', this.handleResizeBound);
         } else {
+            this.exitConfirmOverlay?.classList.add('hidden');
+            this.pendingExitAction = null;
+            this.pausedForExitConfirm = false;
             this.guideOverlay.close();
             this.setFullscreen(false);
             this.pauseAllGames();
@@ -685,6 +694,11 @@ export class PocketConsoleModal {
         }
 
         if (e.key === 'Escape') {
+            if (this.pendingExitAction !== null) {
+                e.preventDefault();
+                this.cancelExitConfirm();
+                return true;
+            }
             if (this.guideOverlay.isOpen()) {
                 e.preventDefault();
                 this.guideOverlay.close();
@@ -1019,6 +1033,83 @@ export class PocketConsoleModal {
             this.applyPlayViewportVisibility();
             requestAnimationFrame(() => this.activateActiveGame());
         }
+    }
+
+    private isActiveGameInProgress(): boolean {
+        if (this.currentScreen() !== 'play') return false;
+        const id = this.activeGameId;
+        if (id === 'tide_runner') return this.game?.getState() === 'playing';
+        if (id === 'lantern_drop') return this.lanternDropGame?.getState() === 'playing';
+        if (id === 'pier_stack') return this.pierStackGame?.getState() === 'playing';
+        if (id === 'sand_sketch') {
+            const p = this.sandSketchGame?.getPhase();
+            return Boolean(p && p !== 'lobby' && p !== 'match_end');
+        }
+        if (id === 'tide_sort') return Boolean(this.tsClearOverlay?.classList.contains('hidden'));
+        if (id === 'tide_flood') return Boolean(this.tfEndOverlay?.classList.contains('hidden'));
+        if (isArenaGameId(id)) {
+            return Boolean(
+                this.mpLobbyOverlay?.classList.contains('hidden') &&
+                    this.mpStateOverlay?.classList.contains('hidden'),
+            );
+        }
+        return false;
+    }
+
+    private runExitAction(action: 'home' | 'back' | 'close'): void {
+        if (action === 'home') this.exitToHome();
+        else if (action === 'back') this.popScreen();
+        else this.callbacks.onClose();
+    }
+
+    private requestExit(action: 'home' | 'back' | 'close'): void {
+        if (!this.isActiveGameInProgress() || !this.exitConfirmOverlay) {
+            this.runExitAction(action);
+            return;
+        }
+        this.pendingExitAction = action;
+        if (this.exitConfirmSub) {
+            if (this.activeGameId === 'tide_sort' || this.activeGameId === 'tide_flood') {
+                this.exitConfirmSub.textContent = "Your level is saved, but this board's moves will reset.";
+            } else if (this.activeGameId === 'sand_sketch' || isArenaGameId(this.activeGameId)) {
+                this.exitConfirmSub.textContent = 'Your current match will end.';
+            } else {
+                this.exitConfirmSub.textContent = 'Your current run will end.';
+            }
+        }
+        if (this.activeGameId === 'tide_runner') {
+            this.game?.setActive(false);
+            this.pausedForExitConfirm = true;
+        } else if (this.activeGameId === 'lantern_drop') {
+            this.lanternDropGame?.setActive(false);
+            this.pausedForExitConfirm = true;
+        } else if (this.activeGameId === 'pier_stack') {
+            this.pierStackGame?.setActive(false);
+            this.pausedForExitConfirm = true;
+        }
+        this.exitConfirmOverlay.classList.remove('hidden');
+        this.springReveal(this.exitConfirmOverlay);
+    }
+
+    private cancelExitConfirm(): void {
+        this.exitConfirmOverlay?.classList.add('hidden');
+        this.pendingExitAction = null;
+        if (this.pausedForExitConfirm) {
+            this.pausedForExitConfirm = false;
+            if (this.activeGameId === 'tide_runner') this.game?.setActive(true);
+            else if (this.activeGameId === 'lantern_drop') this.lanternDropGame?.setActive(true);
+            else if (this.activeGameId === 'pier_stack') this.pierStackGame?.setActive(true);
+        }
+    }
+
+    private confirmExit(): void {
+        const action = this.pendingExitAction;
+        this.exitConfirmOverlay?.classList.add('hidden');
+        this.pendingExitAction = null;
+        this.pausedForExitConfirm = false;
+        this.tsLevelsOverlay?.classList.add('hidden');
+        this.tfLevelsOverlay?.classList.add('hidden');
+        if (action) this.runExitAction(action);
     }
 
     private exitToHome(): void {
@@ -1403,13 +1494,19 @@ export class PocketConsoleModal {
 
     private bindEvents(): void {
         document.getElementById('btn-close-pocket-console')?.addEventListener('click', () => {
-            this.callbacks.onClose();
+            this.requestExit('close');
         });
         this.btnNavBoard?.addEventListener('click', () => {
             this.openLeaderboard(this.activeGameId);
         });
         this.btnBack?.addEventListener('click', () => {
-            this.popScreen();
+            this.requestExit('back');
+        });
+        document.getElementById('btn-console-exit-cancel')?.addEventListener('click', () => {
+            this.cancelExitConfirm();
+        });
+        document.getElementById('btn-console-exit-confirm')?.addEventListener('click', () => {
+            this.confirmExit();
         });
 
         // Tide Runner controls
@@ -1436,7 +1533,7 @@ export class PocketConsoleModal {
             this.setFullscreen(!this.fullscreen);
         });
         document.getElementById('btn-tide-runner-exit-game')?.addEventListener('click', () => {
-            this.exitToHome();
+            this.requestExit('home');
         });
 
         // Lantern Drop controls
@@ -1469,7 +1566,7 @@ export class PocketConsoleModal {
             this.setFullscreen(!this.fullscreen);
         });
         document.getElementById('btn-lantern-drop-exit-game')?.addEventListener('click', () => {
-            this.exitToHome();
+            this.requestExit('home');
         });
 
         // Sand Sketch controls
@@ -1477,7 +1574,7 @@ export class PocketConsoleModal {
             this.setFullscreen(!this.fullscreen);
         });
         document.getElementById('btn-sand-sketch-exit-game')?.addEventListener('click', () => {
-            this.exitToHome();
+            this.requestExit('home');
         });
         document.getElementById('btn-sand-sketch-practice')?.addEventListener('click', () => {
             navigator.vibrate?.(6);
@@ -1553,7 +1650,7 @@ export class PocketConsoleModal {
             this.setFullscreen(!this.fullscreen);
         });
         document.getElementById('btn-pier-stack-exit-game')?.addEventListener('click', () => {
-            this.exitToHome();
+            this.requestExit('home');
         });
 
         // Tide Sort controls
@@ -1576,8 +1673,7 @@ export class PocketConsoleModal {
             this.setFullscreen(!this.fullscreen);
         });
         document.getElementById('btn-tide-sort-exit-game')?.addEventListener('click', () => {
-            this.tsLevelsOverlay?.classList.add('hidden');
-            this.exitToHome();
+            this.requestExit('home');
         });
         document.getElementById('btn-tide-sort-levels')?.addEventListener('click', () => {
             this.openLevelSelector('tide_sort');
@@ -1609,8 +1705,7 @@ export class PocketConsoleModal {
             this.setFullscreen(!this.fullscreen);
         });
         document.getElementById('btn-tide-flood-exit-game')?.addEventListener('click', () => {
-            this.tfLevelsOverlay?.classList.add('hidden');
-            this.exitToHome();
+            this.requestExit('home');
         });
         document.getElementById('btn-tide-flood-levels')?.addEventListener('click', () => {
             this.openLevelSelector('tide_flood');
@@ -1638,7 +1733,7 @@ export class PocketConsoleModal {
             this.setFullscreen(!this.fullscreen);
         });
         document.getElementById('btn-mp-arena-exit-game')?.addEventListener('click', () => {
-            this.exitToHome();
+            this.requestExit('home');
         });
         document.getElementById('btn-mp-arena-solo-bot')?.addEventListener('click', () => {
             const gid = this.activeArenaGameId;

@@ -8501,6 +8501,17 @@ const roomClient = new RoomClient({
             hud.showToast(`${sender} invited you to ${gameDef.title}`);
             return;
         }
+        if (
+            payload.kind === 'leave' &&
+            incomingSandSketchInvite &&
+            incomingSandSketchInvite.fromUserId === fromUserId &&
+            incomingSandSketchInvite.gameId === gameId &&
+            (!payload.sessionId || payload.sessionId === incomingSandSketchInvite.sessionId)
+        ) {
+            incomingSandSketchInvite = null;
+            pocketConsoleModal?.setPendingSandSketchInvite(null);
+            syncActiveCoopBanner();
+        }
         pocketConsoleModal?.handleMinigameMsg(fromUserId, sender, gameId, payload);
     },
 });
