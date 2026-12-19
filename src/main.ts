@@ -10273,6 +10273,10 @@ function handleGroundTap(clientX: number, clientY: number): void {
     if (now < instrumentExitTapGuardUntil) return;
     const zone = zoneManager.getCurrent();
     if (!zone) return;
+    if (isPocketConsoleOpen()) {
+        pocketConsoleModal?.requestClose();
+        return;
+    }
     if (wanderer.praying || hasBlockingModalOpen()) {
         closeAllDrawers();
         return;

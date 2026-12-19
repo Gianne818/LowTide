@@ -525,6 +525,10 @@ export class PocketConsoleModal {
         return this.open;
     }
 
+    public requestClose(): void {
+        this.requestExit('close');
+    }
+
     public setPendingSandSketchInvite(invite: PendingSandSketchInvite | null): void {
         if (!invite) {
             this.pendingSandInvite = null;
@@ -711,7 +715,7 @@ export class PocketConsoleModal {
             }
             if (this.screenStack.length > 1) {
                 e.preventDefault();
-                this.popScreen();
+                this.requestExit('back');
                 return true;
             }
             return false;
