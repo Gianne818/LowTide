@@ -1869,7 +1869,7 @@
 
         <!-- Screen 1: Landscape-First Cartridge Shelf -->
         <div id="console-screen-home">
-            <div id="console-game-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+            <div id="console-game-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                 <!-- Populated from CONSOLE_GAMES registry -->
             </div>
         </div>
@@ -2769,6 +2769,143 @@
                 </div>
             </div>
 
+            <!-- Shared Solo Arcade Viewport (Tide Slide, Drift Break, Drift Fit) -->
+            <div id="solo-arcade-viewport"
+                class="hidden console-viewport relative rounded-2xl overflow-hidden bg-[#0c1a27] border border-white/10 aspect-[4/5] sm:aspect-[16/10] w-full select-none touch-none">
+                <canvas id="solo-arcade-canvas" class="block w-full h-full"></canvas>
+
+                <!-- Top HUD Bar -->
+                <div class="console-top-bar pointer-events-none absolute inset-x-3 top-3 z-30 flex items-center justify-between gap-2">
+                    <div id="solo-arcade-hud" class="hidden pointer-events-auto flex items-center gap-1.5 min-w-0">
+                        <div class="console-hud-pill h-9 px-3.5 gap-2.5 min-w-0">
+                            <span class="inline-flex items-center gap-1.5 text-[#f5f5f7]">
+                                <span class="w-3.5 h-3.5 block opacity-80">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M12 3l2.3 5.7L20 11l-5.7 2.3L12 19l-2.3-5.7L4 11l5.7-2.3L12 3z" />
+                                    </svg>
+                                </span>
+                                <span id="solo-arcade-score" class="text-[14px] font-semibold tabular-nums leading-none">0</span>
+                            </span>
+                            <span id="solo-arcade-stat-a-sep" class="hidden w-px h-3.5 bg-white/15 shrink-0"></span>
+                            <span id="solo-arcade-stat-a" class="hidden text-[12px] text-white/80 tabular-nums leading-none shrink-0"></span>
+                            <span id="solo-arcade-stat-b-sep" class="hidden w-px h-3.5 bg-white/15 shrink-0"></span>
+                            <span id="solo-arcade-stat-b" class="hidden text-[12px] text-white/75 tabular-nums leading-none shrink-0"></span>
+                        </div>
+                        <button id="btn-solo-arcade-action" type="button"
+                            class="hidden console-glass-btn h-9 px-3 rounded-full text-[12px] font-medium text-white/90 cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
+                            Undo
+                        </button>
+                    </div>
+
+                    <div class="pointer-events-auto flex items-center gap-1.5 ml-auto shrink-0">
+                        <button id="btn-solo-arcade-guide" type="button" data-open-guide aria-label="How to Play" title="How to Play"
+                            class="hidden console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.6 2.6 0 0 1 5 1c0 1.7-2.5 2.2-2.5 3.5" /><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-solo-arcade-fullscreen" type="button" aria-label="Toggle Expanded View" title="Expand / Compact"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="console-fs-expand w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                                </svg>
+                            </span>
+                            <span class="console-fs-compress hidden w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M21 8h-3a2 2 0 0 1-2-2V3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" /><path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                                </svg>
+                            </span>
+                        </button>
+                        <button id="btn-solo-arcade-exit-game" type="button" aria-label="Game Library" title="Game Library"
+                            class="console-glass-btn w-9 h-9">
+                            <span class="w-4 h-4 block">
+                                <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" />
+                                </svg>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Ready Overlay -->
+                <div id="solo-arcade-ready-overlay"
+                    class="absolute inset-0 z-10 flex items-center justify-center p-4 bg-black/42 backdrop-blur-[3px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-7 py-7 max-w-[290px] w-full">
+                        <div id="solo-arcade-ready-icon" class="w-11 h-11 rounded-2xl bg-white/10 border border-white/12 text-[#f5f5f7] flex items-center justify-center mb-3.5"></div>
+                        <h3 id="solo-arcade-ready-title" class="serif-title text-[30px] font-medium text-[#f5f5f7] leading-none tracking-[-0.025em] mb-1.5">
+                            Tide Slide
+                        </h3>
+                        <p id="solo-arcade-ready-sub" class="text-[12px] text-white/60 mb-3.5 leading-snug"></p>
+                        <div id="solo-arcade-ready-stats" class="flex items-center justify-center gap-2 mb-5"></div>
+                        <div class="flex items-center justify-center gap-2.5">
+                            <button id="btn-solo-arcade-start" type="button" aria-label="Start Game" title="Start Game"
+                                class="console-primary-pill h-11 px-7 flex items-center justify-center cursor-pointer">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24">
+                                        <polygon points="8.5 5 19.5 12 8.5 19 8.5 5" fill="currentColor" />
+                                    </svg>
+                                </span>
+                            </button>
+                            <button id="btn-solo-arcade-ready-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                class="console-icon-btn w-11 h-11">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M5 21h14" /><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" /><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" /><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                    </svg>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Game Over Overlay -->
+                <div id="solo-arcade-gameover-overlay"
+                    class="hidden absolute inset-0 z-10 flex items-center justify-center p-4 bg-black/52 backdrop-blur-[5px]">
+                    <div class="console-overlay-card flex flex-col items-center text-center px-6 py-6 max-w-[300px] w-full">
+                        <div id="solo-arcade-over-best-badge"
+                            class="hidden items-center gap-1.5 text-[11px] font-medium px-3 py-1 rounded-full bg-white/12 text-[#f5f5f7] mb-3">
+                            <span>New Best</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 w-full mb-3.5">
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1">
+                                <span class="text-[10px] uppercase tracking-wider text-white/50">Score</span>
+                                <div id="solo-arcade-over-score" class="text-[15px] font-semibold tabular-nums text-[#f5f5f7] leading-none">0</div>
+                            </div>
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1">
+                                <span id="solo-arcade-over-a-label" class="text-[10px] uppercase tracking-wider text-white/50">Best</span>
+                                <div id="solo-arcade-over-a-val" class="text-[15px] font-medium tabular-nums text-[#f5c84c] leading-none">0</div>
+                            </div>
+                            <div class="rounded-2xl bg-white/[0.06] border border-white/8 py-3 px-2 flex flex-col items-center justify-center gap-1">
+                                <span id="solo-arcade-over-b-label" class="text-[10px] uppercase tracking-wider text-white/50">Combo</span>
+                                <div id="solo-arcade-over-b-val" class="text-[15px] font-medium tabular-nums text-white/90 leading-none">0</div>
+                            </div>
+                        </div>
+                        <p id="solo-arcade-over-sync-note" class="text-[11px] text-white/50 mb-4 min-h-[15px] leading-none"></p>
+                        <div class="flex items-center justify-center gap-2.5">
+                            <button id="btn-solo-arcade-retry" type="button" aria-label="Play Again" title="Play Again"
+                                class="console-primary-pill h-11 px-6 flex items-center justify-center cursor-pointer">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+                                    </svg>
+                                </span>
+                            </button>
+                            <button id="btn-solo-arcade-view-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
+                                class="console-icon-btn w-11 h-11">
+                                <span class="w-[18px] h-[18px] block">
+                                    <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M5 21h14" /><path d="M10 14.5V17c0 .8-.5 1.5-1.2 1.8L7.5 21" /><path d="M14 14.5V17c0 .8.5 1.5 1.2 1.8L16.5 21" /><path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
+                                    </svg>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Shared 2P Arena Viewport (Shell Smash, Tide Flip, Pearl Four, Tide Fleet) -->
             <div id="mp-arena-viewport"
                 class="hidden console-viewport relative rounded-2xl overflow-hidden bg-[#0c1a27] border border-white/10 aspect-[4/5] sm:aspect-[16/10] w-full select-none touch-none">
@@ -2911,7 +3048,7 @@
                 </div>
             </div>
 
-            <!-- Shared Interactive Guide Overlay (Lantern Drop, Tide Sort, Tide Flood, Tide Flip, Tide Fleet) -->
+            <!-- Shared On-Demand Quick Rules Overlay -->
             <div id="console-guide-overlay"
                 class="hidden absolute inset-0 z-40 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[4px]">
                 <div class="console-overlay-card relative flex flex-col items-center text-center px-6 py-5 max-w-[320px] w-full max-h-full overflow-y-auto cozy-scroll">
@@ -2924,16 +3061,14 @@
                         </span>
                     </button>
                     <div class="text-[10.5px] uppercase tracking-widest text-white/50 font-semibold mb-1">How to Play</div>
-                    <h3 id="console-guide-title" class="serif-title text-[26px] font-medium text-[#f5f5f7] leading-none mb-2">
+                    <h3 id="console-guide-title" class="serif-title text-[26px] font-medium text-[#f5f5f7] leading-none mb-3.5">
                         Guide
                     </h3>
-                    <p id="console-guide-goal" class="text-[12px] text-white/65 leading-snug mb-3"></p>
-                    <div id="console-guide-stage"
-                        class="w-full min-h-[104px] rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center px-3 py-2 mb-3"></div>
-                    <p id="console-guide-hint" class="text-[12px] text-[#7cf7e4] leading-snug mb-4 min-h-[32px]"></p>
+                    <ul id="console-guide-rules" class="w-full text-left space-y-2 text-[12px] text-white/80 leading-snug mb-3.5 list-none"></ul>
+                    <p id="console-guide-controls" class="text-[11px] text-[#e9c983]/85 leading-snug mb-4"></p>
                     <button id="btn-console-guide-done" type="button"
                         class="console-primary-pill h-10 px-6 text-[13px] font-semibold cursor-pointer">
-                        Skip
+                        Got it
                     </button>
                 </div>
             </div>

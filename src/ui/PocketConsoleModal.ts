@@ -18,6 +18,11 @@ import type {
     MultiplayerHudSnapshot,
 } from '../minigames/multiplayerTypes';
 import type {
+    SoloCanvasGame,
+    SoloGameOverResult,
+    SoloHudSnapshot,
+} from '../minigames/soloTypes';
+import type {
     PierStackGame,
     PierStackState,
     PierStackStats,
@@ -74,10 +79,31 @@ export interface PendingSandSketchInvite {
     readonly cloakColor?: string;
 }
 
-type ArenaGameId = 'shell_smash' | 'tide_flip' | 'pearl_four' | 'tide_fleet';
+type ArenaGameId =
+    | 'shell_smash'
+    | 'tide_flip'
+    | 'pearl_four'
+    | 'tide_fleet'
+    | 'rune_guess'
+    | 'drift_dots'
+    | 'drift_checkers';
 
 function isArenaGameId(id: ConsoleGameId): id is ArenaGameId {
-    return id === 'shell_smash' || id === 'tide_flip' || id === 'pearl_four' || id === 'tide_fleet';
+    return (
+        id === 'shell_smash' ||
+        id === 'tide_flip' ||
+        id === 'pearl_four' ||
+        id === 'tide_fleet' ||
+        id === 'rune_guess' ||
+        id === 'drift_dots' ||
+        id === 'drift_checkers'
+    );
+}
+
+type SoloArcadeGameId = 'tide_slide' | 'drift_break' | 'drift_fit';
+
+function isSoloArcadeGameId(id: ConsoleGameId): id is SoloArcadeGameId {
+    return id === 'tide_slide' || id === 'drift_break' || id === 'drift_fit';
 }
 
 type ConsoleScreen = 'home' | 'play' | 'board';
@@ -231,6 +257,31 @@ export class PocketConsoleModal {
     private readonly tfLevelsOverlay: HTMLElement | null;
     private readonly tfLevelsGrid: HTMLElement | null;
 
+    // Shared Solo Arcade DOM (Tide Slide, Drift Break, Drift Fit)
+    private readonly soloViewport: HTMLElement | null;
+    private readonly soloCanvas: HTMLCanvasElement | null;
+    private readonly soloHud: HTMLElement | null;
+    private readonly soloScore: HTMLElement | null;
+    private readonly soloStatASep: HTMLElement | null;
+    private readonly soloStatA: HTMLElement | null;
+    private readonly soloStatBSep: HTMLElement | null;
+    private readonly soloStatB: HTMLElement | null;
+    private readonly btnSoloAction: HTMLButtonElement | null;
+    private readonly btnSoloGuide: HTMLButtonElement | null;
+    private readonly soloReadyOverlay: HTMLElement | null;
+    private readonly soloReadyIcon: HTMLElement | null;
+    private readonly soloReadyTitle: HTMLElement | null;
+    private readonly soloReadySub: HTMLElement | null;
+    private readonly soloReadyStats: HTMLElement | null;
+    private readonly soloOverOverlay: HTMLElement | null;
+    private readonly soloOverBestBadge: HTMLElement | null;
+    private readonly soloOverScore: HTMLElement | null;
+    private readonly soloOverALabel: HTMLElement | null;
+    private readonly soloOverAVal: HTMLElement | null;
+    private readonly soloOverBLabel: HTMLElement | null;
+    private readonly soloOverBVal: HTMLElement | null;
+    private readonly soloOverSyncNote: HTMLElement | null;
+
     // Shared 2P Arena DOM
     private readonly mpViewport: HTMLElement | null;
     private readonly mpCanvas: HTMLCanvasElement | null;
@@ -316,6 +367,10 @@ export class PocketConsoleModal {
     private tideFloodLoadPromise: Promise<TideFloodGame | null> | null = null;
     private tideFloodLastState: TideFloodState = 'playing';
 
+    private readonly soloGames = new Map<SoloArcadeGameId, SoloCanvasGame>();
+    private readonly soloLoadPromises = new Map<SoloArcadeGameId, Promise<SoloCanvasGame | null>>();
+    private activeSoloGameId: SoloArcadeGameId | null = null;
+
     private readonly mpGames = new Map<ArenaGameId, MultiplayerCanvasGame>();
     private readonly mpLoadPromises = new Map<ArenaGameId, Promise<MultiplayerCanvasGame | null>>();
     private activeArenaGameId: ArenaGameId | null = null;
@@ -352,6 +407,8 @@ export class PocketConsoleModal {
         if (!this.open || this.currentScreen() !== 'play') return;
         if (this.activeGameId === 'lantern_drop') {
             this.lanternDropGame?.handleKeyUp(e.code);
+        } else if (isSoloArcadeGameId(this.activeGameId)) {
+            this.soloGames.get(this.activeGameId)?.handleKeyUp?.(e.code);
         }
     };
 
@@ -483,6 +540,31 @@ export class PocketConsoleModal {
         this.btnTfAction = document.getElementById('btn-tide-flood-action') as HTMLButtonElement | null;
         this.tfLevelsOverlay = document.getElementById('tide-flood-levels-overlay');
         this.tfLevelsGrid = document.getElementById('tide-flood-levels-grid');
+
+        // Shared Solo Arcade
+        this.soloViewport = document.getElementById('solo-arcade-viewport');
+        this.soloCanvas = document.getElementById('solo-arcade-canvas') as HTMLCanvasElement | null;
+        this.soloHud = document.getElementById('solo-arcade-hud');
+        this.soloScore = document.getElementById('solo-arcade-score');
+        this.soloStatASep = document.getElementById('solo-arcade-stat-a-sep');
+        this.soloStatA = document.getElementById('solo-arcade-stat-a');
+        this.soloStatBSep = document.getElementById('solo-arcade-stat-b-sep');
+        this.soloStatB = document.getElementById('solo-arcade-stat-b');
+        this.btnSoloAction = document.getElementById('btn-solo-arcade-action') as HTMLButtonElement | null;
+        this.btnSoloGuide = document.getElementById('btn-solo-arcade-guide') as HTMLButtonElement | null;
+        this.soloReadyOverlay = document.getElementById('solo-arcade-ready-overlay');
+        this.soloReadyIcon = document.getElementById('solo-arcade-ready-icon');
+        this.soloReadyTitle = document.getElementById('solo-arcade-ready-title');
+        this.soloReadySub = document.getElementById('solo-arcade-ready-sub');
+        this.soloReadyStats = document.getElementById('solo-arcade-ready-stats');
+        this.soloOverOverlay = document.getElementById('solo-arcade-gameover-overlay');
+        this.soloOverBestBadge = document.getElementById('solo-arcade-over-best-badge');
+        this.soloOverScore = document.getElementById('solo-arcade-over-score');
+        this.soloOverALabel = document.getElementById('solo-arcade-over-a-label');
+        this.soloOverAVal = document.getElementById('solo-arcade-over-a-val');
+        this.soloOverBLabel = document.getElementById('solo-arcade-over-b-label');
+        this.soloOverBVal = document.getElementById('solo-arcade-over-b-val');
+        this.soloOverSyncNote = document.getElementById('solo-arcade-over-sync-note');
 
         // Shared 2P Arena
         this.mpViewport = document.getElementById('mp-arena-viewport');
@@ -779,6 +861,14 @@ export class PocketConsoleModal {
             return true;
         }
 
+        if (isSoloArcadeGameId(this.activeGameId)) {
+            const g = this.soloGames.get(this.activeGameId);
+            if (g?.handleKeyDown?.(e.code)) {
+                e.preventDefault();
+            }
+            return true;
+        }
+
         return true;
     }
 
@@ -806,6 +896,9 @@ export class PocketConsoleModal {
         this.tideFloodGame?.dispose();
         this.tideFloodGame = null;
         this.tideFloodLoadPromise = null;
+        for (const g of this.soloGames.values()) g.dispose();
+        this.soloGames.clear();
+        this.soloLoadPromises.clear();
         for (const g of this.mpGames.values()) g.dispose();
         this.mpGames.clear();
         this.mpLoadPromises.clear();
@@ -818,6 +911,7 @@ export class PocketConsoleModal {
         this.pierStackGame?.setActive(false);
         this.tideSortGame?.setActive(false);
         this.tideFloodGame?.setActive(false);
+        for (const g of this.soloGames.values()) g.setActive(false);
         for (const g of this.mpGames.values()) g.setActive(false);
     }
 
@@ -828,6 +922,7 @@ export class PocketConsoleModal {
         else if (this.activeGameId === 'pier_stack') this.pierStackGame?.resize();
         else if (this.activeGameId === 'tide_sort') this.tideSortGame?.resize();
         else if (this.activeGameId === 'tide_flood') this.tideFloodGame?.resize();
+        else if (isSoloArcadeGameId(this.activeGameId)) this.soloGames.get(this.activeGameId)?.resize();
         else if (isArenaGameId(this.activeGameId)) this.mpGames.get(this.activeGameId)?.resize();
     }
 
@@ -853,6 +948,10 @@ export class PocketConsoleModal {
         } else if (this.activeGameId === 'tide_flood') {
             this.tideFloodGame?.setActive(true);
             this.tideFloodGame?.resize();
+        } else if (isSoloArcadeGameId(this.activeGameId)) {
+            const g = this.soloGames.get(this.activeGameId);
+            g?.setActive(true);
+            g?.resize();
         } else if (isArenaGameId(this.activeGameId)) {
             const g = this.mpGames.get(this.activeGameId);
             g?.setActive(true);
@@ -869,6 +968,7 @@ export class PocketConsoleModal {
         this.psViewport?.classList.toggle('hidden', this.activeGameId !== 'pier_stack');
         this.tsViewport?.classList.toggle('hidden', this.activeGameId !== 'tide_sort');
         this.tfViewport?.classList.toggle('hidden', this.activeGameId !== 'tide_flood');
+        this.soloViewport?.classList.toggle('hidden', !isSoloArcadeGameId(this.activeGameId));
         this.mpViewport?.classList.toggle('hidden', !isArenaGameId(this.activeGameId));
     }
 
@@ -961,7 +1061,6 @@ export class PocketConsoleModal {
                     if (this.disposed) return;
                     game.resize();
                     game.setActive(true);
-                    this.guideOverlay.openIfUnseen('tide_sort');
                 });
             });
             return;
@@ -978,7 +1077,24 @@ export class PocketConsoleModal {
                     if (this.disposed) return;
                     game.resize();
                     game.setActive(true);
-                    this.guideOverlay.openIfUnseen('tide_flood');
+                });
+            });
+            return;
+        }
+
+        if (isSoloArcadeGameId(gameId)) {
+            this.activeSoloGameId = gameId;
+            this.prepareSoloArcadeHeader(gameId);
+            void this.ensureSoloArcadeInitialized(gameId).then((game) => {
+                if (!game || this.disposed) return;
+                if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== gameId) {
+                    game.setActive(false);
+                    return;
+                }
+                requestAnimationFrame(() => {
+                    if (this.disposed) return;
+                    game.resize();
+                    game.setActive(true);
                 });
             });
             return;
@@ -1054,6 +1170,7 @@ export class PocketConsoleModal {
         }
         if (id === 'tide_sort') return Boolean(this.tsClearOverlay?.classList.contains('hidden'));
         if (id === 'tide_flood') return Boolean(this.tfEndOverlay?.classList.contains('hidden'));
+        if (isSoloArcadeGameId(id)) return this.soloGames.get(id)?.getState() === 'playing';
         if (isArenaGameId(id)) {
             return Boolean(
                 this.mpLobbyOverlay?.classList.contains('hidden') &&
@@ -1093,6 +1210,9 @@ export class PocketConsoleModal {
         } else if (this.activeGameId === 'pier_stack') {
             this.pierStackGame?.setActive(false);
             this.pausedForExitConfirm = true;
+        } else if (isSoloArcadeGameId(this.activeGameId)) {
+            this.soloGames.get(this.activeGameId)?.setActive(false);
+            this.pausedForExitConfirm = true;
         }
         this.exitConfirmOverlay.classList.remove('hidden');
         this.springReveal(this.exitConfirmOverlay);
@@ -1106,6 +1226,7 @@ export class PocketConsoleModal {
             if (this.activeGameId === 'tide_runner') this.game?.setActive(true);
             else if (this.activeGameId === 'lantern_drop') this.lanternDropGame?.setActive(true);
             else if (this.activeGameId === 'pier_stack') this.pierStackGame?.setActive(true);
+            else if (isSoloArcadeGameId(this.activeGameId)) this.soloGames.get(this.activeGameId)?.setActive(true);
         }
     }
 
@@ -1558,7 +1679,6 @@ export class PocketConsoleModal {
             void this.ensureLanternDropInitialized().then((game) => {
                 if (!game || this.disposed || !this.open || this.currentScreen() !== 'play') return;
                 game.startRun();
-                this.guideOverlay.openIfUnseen('lantern_drop');
             });
         });
         document.getElementById('btn-lantern-drop-retry')?.addEventListener('click', () => {
@@ -1743,6 +1863,42 @@ export class PocketConsoleModal {
             });
         });
 
+        // Shared Solo Arcade controls
+        document.getElementById('btn-solo-arcade-start')?.addEventListener('click', () => {
+            const gid = this.activeSoloGameId;
+            if (!gid) return;
+            navigator.vibrate?.(6);
+            this.audio.init();
+            void this.ensureSoloArcadeInitialized(gid).then((game) => {
+                if (!game || this.disposed || !this.open || this.currentScreen() !== 'play') return;
+                game.startRun();
+            });
+        });
+        document.getElementById('btn-solo-arcade-retry')?.addEventListener('click', () => {
+            const gid = this.activeSoloGameId;
+            if (!gid) return;
+            navigator.vibrate?.(6);
+            this.audio.init();
+            this.soloGames.get(gid)?.startRun();
+        });
+        document.getElementById('btn-solo-arcade-ready-board')?.addEventListener('click', () => {
+            if (this.activeSoloGameId) this.openLeaderboard(this.activeSoloGameId);
+        });
+        document.getElementById('btn-solo-arcade-view-board')?.addEventListener('click', () => {
+            if (this.activeSoloGameId) this.openLeaderboard(this.activeSoloGameId);
+        });
+        document.getElementById('btn-solo-arcade-fullscreen')?.addEventListener('click', () => {
+            this.setFullscreen(!this.fullscreen);
+        });
+        document.getElementById('btn-solo-arcade-exit-game')?.addEventListener('click', () => {
+            this.requestExit('home');
+        });
+        this.btnSoloAction?.addEventListener('click', () => {
+            if (!this.activeSoloGameId) return;
+            this.audio.init();
+            this.soloGames.get(this.activeSoloGameId)?.handlePrimaryAction?.();
+        });
+
         // Shared 2P Arena controls
         document.getElementById('btn-mp-arena-fullscreen')?.addEventListener('click', () => {
             this.setFullscreen(!this.fullscreen);
@@ -1758,7 +1914,6 @@ export class PocketConsoleModal {
             const diff = this.botDifficulty;
             void this.ensureArenaGameInitialized(gid).then((game) => {
                 game?.startBotMatch(diff);
-                this.guideOverlay.openIfUnseen(gid);
             });
         });
         document.querySelectorAll<HTMLButtonElement>('#mp-arena-bot-diff [data-bot-diff]').forEach((btn) => {
@@ -1785,7 +1940,6 @@ export class PocketConsoleModal {
             this.callbacks.onSandSketchInviteHandled?.();
             void this.ensureArenaGameInitialized(gid).then((game) => {
                 game?.acceptInvite(inv.fromUserId, inv.fromName, inv.sessionId, inv.cloakColor);
-                this.guideOverlay.openIfUnseen(gid);
             });
         });
         document.getElementById('btn-mp-arena-decline-inv')?.addEventListener('click', () => {
@@ -2276,6 +2430,133 @@ export class PocketConsoleModal {
         if (this.psReadyStats) {
             this.psReadyStats.innerHTML = this.buildReadyStatsHtml('pier_stack');
         }
+        if (this.soloReadyStats && this.activeSoloGameId) {
+            this.soloReadyStats.innerHTML = this.buildReadyStatsHtml(this.activeSoloGameId);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Shared Solo Arcade (Tide Slide, Drift Break, Drift Fit)
+    // -------------------------------------------------------------------------
+
+    private prepareSoloArcadeHeader(gameId: SoloArcadeGameId): void {
+        const def = CONSOLE_GAMES.find((g) => g.id === gameId);
+        if (!def) return;
+        if (this.soloReadyTitle) this.soloReadyTitle.textContent = def.title;
+        if (this.soloReadySub) this.soloReadySub.textContent = def.subtitle;
+        if (this.soloReadyIcon) {
+            this.soloReadyIcon.style.color = def.accentHex;
+            this.soloReadyIcon.innerHTML = `<span class="w-5 h-5 block">${CONSOLE_ICONS[def.iconKey]}</span>`;
+        }
+        if (this.soloReadyStats) {
+            this.soloReadyStats.innerHTML = this.buildReadyStatsHtml(gameId);
+        }
+        this.soloHud?.classList.add('hidden');
+        this.soloOverOverlay?.classList.add('hidden');
+        this.soloReadyOverlay?.classList.remove('hidden');
+        this.btnSoloGuide?.classList.toggle('hidden', !hasInteractiveGuide(gameId));
+    }
+
+    private ensureSoloArcadeInitialized(gameId: SoloArcadeGameId): Promise<SoloCanvasGame | null> {
+        const existing = this.soloGames.get(gameId);
+        if (existing) return Promise.resolve(existing);
+        if (!this.soloCanvas || this.disposed) return Promise.resolve(null);
+        const pending = this.soloLoadPromises.get(gameId);
+        if (pending) return pending;
+
+        const cbs = {
+            onSnapshot: (snap: SoloHudSnapshot) => {
+                if (this.activeSoloGameId === gameId) {
+                    this.renderSoloArcadeSnapshot(snap);
+                }
+            },
+            onGameOver: (res: SoloGameOverResult) => {
+                void this.handleSoloArcadeGameOver(gameId, res);
+            },
+        };
+
+        const loader = (async (): Promise<SoloCanvasGame | null> => {
+            if (!this.soloCanvas || this.disposed) return null;
+            let instance: SoloCanvasGame;
+            if (gameId === 'tide_slide') {
+                const { TideSlideGame } = await import('../minigames/TideSlideGame');
+                instance = new TideSlideGame(this.soloCanvas, this.audio, cbs);
+            } else if (gameId === 'drift_break') {
+                const { DriftBreakGame } = await import('../minigames/DriftBreakGame');
+                instance = new DriftBreakGame(this.soloCanvas, this.audio, cbs);
+            } else {
+                const { DriftFitGame } = await import('../minigames/DriftFitGame');
+                instance = new DriftFitGame(this.soloCanvas, this.audio, cbs);
+            }
+            if (this.disposed) {
+                instance.dispose();
+                return null;
+            }
+            this.soloGames.set(gameId, instance);
+            return instance;
+        })().catch(() => {
+            this.soloLoadPromises.delete(gameId);
+            return null;
+        });
+
+        this.soloLoadPromises.set(gameId, loader);
+        return loader;
+    }
+
+    private renderSoloArcadeSnapshot(snap: SoloHudSnapshot): void {
+        if (this.soloScore) this.soloScore.textContent = snap.score.toLocaleString();
+        const hasA = Boolean(snap.primaryStatValue);
+        this.soloStatASep?.classList.toggle('hidden', !hasA);
+        this.soloStatA?.classList.toggle('hidden', !hasA);
+        if (this.soloStatA && hasA) {
+            this.soloStatA.textContent = snap.primaryStatLabel
+                ? `${snap.primaryStatLabel} ${snap.primaryStatValue}`
+                : snap.primaryStatValue!;
+        }
+        const hasB = Boolean(snap.secondaryStatValue);
+        this.soloStatBSep?.classList.toggle('hidden', !hasB);
+        this.soloStatB?.classList.toggle('hidden', !hasB);
+        if (this.soloStatB && hasB) {
+            this.soloStatB.textContent = snap.secondaryStatLabel
+                ? `${snap.secondaryStatLabel} ${snap.secondaryStatValue}`
+                : snap.secondaryStatValue!;
+        }
+        const showAct = Boolean(snap.actionLabel) && snap.state === 'playing';
+        this.btnSoloAction?.classList.toggle('hidden', !showAct);
+        if (this.btnSoloAction && snap.actionLabel) {
+            this.btnSoloAction.textContent = snap.actionLabel;
+            this.btnSoloAction.disabled = Boolean(snap.actionDisabled);
+        }
+
+        this.soloReadyOverlay?.classList.toggle('hidden', snap.state !== 'ready');
+        this.soloOverOverlay?.classList.toggle('hidden', snap.state !== 'gameover');
+        this.soloHud?.classList.toggle('hidden', snap.state === 'ready');
+        this.soloHud?.classList.toggle('flex', snap.state !== 'ready');
+        if (snap.state === 'gameover') {
+            this.springReveal(this.soloOverOverlay);
+        }
+    }
+
+    private async handleSoloArcadeGameOver(
+        gameId: SoloArcadeGameId,
+        res: SoloGameOverResult,
+    ): Promise<void> {
+        const prev = this.callbacks.getGameRecord(gameId);
+        const isNewLocalBest = res.score > prev.bestScore && res.score > 0;
+        await this.syncSimpleMinigameScore(gameId, res.score, res.metricA, res.metricB);
+        if (isNewLocalBest) this.audio.playMilestoneCue();
+
+        if (this.soloOverScore) this.soloOverScore.textContent = res.score.toLocaleString();
+        if (this.soloOverALabel) this.soloOverALabel.textContent = res.overMetricALabel;
+        if (this.soloOverAVal) this.soloOverAVal.textContent = res.overMetricAValue;
+        if (this.soloOverBLabel) this.soloOverBLabel.textContent = res.overMetricBLabel;
+        if (this.soloOverBVal) this.soloOverBVal.textContent = res.overMetricBValue;
+        this.soloOverBestBadge?.classList.toggle('hidden', !isNewLocalBest);
+        this.soloOverBestBadge?.classList.toggle('inline-flex', isNewLocalBest);
+        if (this.soloOverSyncNote) {
+            const { userId } = this.callbacks.getSessionUser();
+            this.soloOverSyncNote.textContent = userId ? 'Synced' : 'Saved locally';
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -2462,9 +2743,18 @@ export class PocketConsoleModal {
             } else if (gameId === 'pearl_four') {
                 const { PearlFourGame } = await import('../minigames/PearlFourGame');
                 instance = new PearlFourGame(this.mpCanvas, this.audio, cbs);
-            } else {
+            } else if (gameId === 'tide_fleet') {
                 const { TideFleetGame } = await import('../minigames/TideFleetGame');
                 instance = new TideFleetGame(this.mpCanvas, this.audio, cbs);
+            } else if (gameId === 'rune_guess') {
+                const { RuneGuessGame } = await import('../minigames/RuneGuessGame');
+                instance = new RuneGuessGame(this.mpCanvas, this.audio, cbs);
+            } else if (gameId === 'drift_dots') {
+                const { DriftDotsGame } = await import('../minigames/DriftDotsGame');
+                instance = new DriftDotsGame(this.mpCanvas, this.audio, cbs);
+            } else {
+                const { DriftCheckersGame } = await import('../minigames/DriftCheckersGame');
+                instance = new DriftCheckersGame(this.mpCanvas, this.audio, cbs);
             }
             if (this.disposed) {
                 instance.dispose();

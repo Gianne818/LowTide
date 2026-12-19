@@ -12,6 +12,7 @@ import type { DynamicLightSink, ZoneId } from '../zones/ZoneTypes';
 
 export interface RareMomentCallbacks {
     readonly isRewardOwned: (rewardId: string) => boolean;
+    readonly isMomentCompleted?: (moment: ChristmasMomentSpec) => boolean;
     readonly onTeleportViewer: (x: number, z: number, facing: number) => void;
     readonly onLeadIn: (moment: ChristmasMomentSpec, isInTargetZone: boolean) => void;
     readonly onMomentStarted: (moment: ChristmasMomentSpec) => void;
@@ -440,7 +441,10 @@ export class RareMomentSystem {
         if (isChristmasSeasonActive()) {
             const scheduled = evaluateChristmasSchedule(cycleSeconds);
             if (scheduled) {
+                const alreadyCompleted =
+                    this.callbacks.isMomentCompleted?.(scheduled.moment) ?? false;
                 if (
+                    !alreadyCompleted &&
                     scheduled.state === 'leadIn' &&
                     canTriggerCinematic &&
                     !this.announcedKeys.has(scheduled.key)
@@ -448,6 +452,7 @@ export class RareMomentSystem {
                     this.announcedKeys.add(scheduled.key);
                     this.callbacks.onLeadIn(scheduled.moment, currentZoneId === scheduled.moment.zoneId);
                 } else if (
+                    !alreadyCompleted &&
                     scheduled.state === 'active' &&
                     scheduled.deltaSec < scheduled.moment.durationSec * 0.65 &&
                     currentZoneId === scheduled.moment.zoneId &&

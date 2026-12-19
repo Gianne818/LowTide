@@ -1567,6 +1567,8 @@ const syncWinterZoneOverlay = (zone: ZoneInstance | null, immediate = false): vo
 
 const rareMomentSystem = new RareMomentSystem(scene, cinematic, {
     isRewardOwned: (rewardId) => unlockedItems.has(rewardId),
+    isMomentCompleted: (moment) =>
+        unlockedMoments.has(moment.id) && unlockedItems.has(moment.reward.id),
     onTeleportViewer: (x, z, facing) => {
         const curZone = zoneManager.getCurrent();
         if (!curZone) return;
@@ -11147,10 +11149,9 @@ function animate(now: number): void {
             wanderer.position,
             sampleCurrentTerrainHeight,
             !cinematic.isPlaying &&
-            !entryPortal.isOpen() &&
             !sceneEditor?.isActive &&
-            moonDrownTimer <= 0 &&
-            moonReviveDeadlineMs <= 0,
+            !pocketConsoleWantOpen &&
+            !hasOpenInterface(),
             tideY,
         );
         winterZoneOverlay.update(

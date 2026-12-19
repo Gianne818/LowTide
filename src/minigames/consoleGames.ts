@@ -8,7 +8,13 @@ export type ConsoleGameId =
     | 'shell_smash'
     | 'tide_flip'
     | 'pearl_four'
-    | 'tide_fleet';
+    | 'tide_fleet'
+    | 'tide_slide'
+    | 'drift_break'
+    | 'drift_fit'
+    | 'rune_guess'
+    | 'drift_dots'
+    | 'drift_checkers';
 
 export type ConsoleGameIconKey =
     | 'wave'
@@ -20,7 +26,13 @@ export type ConsoleGameIconKey =
     | 'puck'
     | 'flip'
     | 'four'
-    | 'ship';
+    | 'ship'
+    | 'slide'
+    | 'paddle'
+    | 'blocks'
+    | 'rune'
+    | 'dots'
+    | 'checkers';
 
 export interface ConsoleGameDefinition {
     readonly id: ConsoleGameId;
@@ -171,6 +183,81 @@ export const CONSOLE_GAMES: readonly ConsoleGameDefinition[] = [
         accentHex: '#89b8ff',
         badge: '2P · Tactics',
         controlsHint: 'Arrange fleet · Tap enemy fog grid to fire flares',
+        multiplayer: true,
+    },
+    {
+        id: 'tide_slide',
+        cartridgeNo: '11',
+        iconKey: 'slide',
+        title: 'Tide Slide',
+        subtitle: 'Coastal 2048 tile merge',
+        description:
+            'Slide glowing coastal tiles together across wet slate to merge matching tiers up to 2048 and beyond.',
+        accentHex: '#7ce3d2',
+        badge: 'Tile Merge',
+        controlsHint: 'Swipe or Arrow / WASD keys · Z undo',
+    },
+    {
+        id: 'drift_break',
+        cartridgeNo: '12',
+        iconKey: 'paddle',
+        title: 'Drift Break',
+        subtitle: 'Moonlit tidepool brick breaker',
+        description:
+            'Bounce a glowing Sunmote pearl off your driftwood skiff to shatter sea-glass brick formations and catch tide power-ups.',
+        accentHex: '#f5c84c',
+        badge: 'Brick Arcade',
+        controlsHint: 'Drag or ← → paddle · Tap / Space launch',
+    },
+    {
+        id: 'drift_fit',
+        cartridgeNo: '13',
+        iconKey: 'blocks',
+        title: 'Drift Fit',
+        subtitle: '8×8 coastal block-fit puzzle',
+        description:
+            'Place driftwood shapes onto an 8×8 slate board to clear full rows and columns in shimmering tidal combos.',
+        accentHex: '#e8a87c',
+        badge: 'Block Puzzle',
+        controlsHint: 'Drag or tap pieces from tray onto the board',
+    },
+    {
+        id: 'rune_guess',
+        cartridgeNo: '14',
+        iconKey: 'rune',
+        title: 'Rune Guess',
+        subtitle: '2-player word & tide hangman',
+        description:
+            'One wanderer sets a secret word and hint while the other guesses letters before the moonlit tide washes over the lantern tower.',
+        accentHex: '#89b8ff',
+        badge: '2P · Word Guess',
+        controlsHint: 'Pick or type a word · Guess letters before high tide',
+        multiplayer: true,
+    },
+    {
+        id: 'drift_dots',
+        cartridgeNo: '15',
+        iconKey: 'dots',
+        title: 'Drift Dots',
+        subtitle: 'Coastal Dots & Boxes',
+        description:
+            'Link driftwood pier posts to close lantern boxes and earn extra turns. Most lit boxes wins the bay.',
+        accentHex: '#f5a9b8',
+        badge: '2P · Territory',
+        controlsHint: 'Tap an edge between two posts to connect',
+        multiplayer: true,
+    },
+    {
+        id: 'drift_checkers',
+        cartridgeNo: '16',
+        iconKey: 'checkers',
+        title: 'Drift Checkers',
+        subtitle: 'Classic 8×8 coastal checkers',
+        description:
+            'Slide and leap cloak-tinted sea-glass discs across an 8×8 driftwood board. Chain jumps and reach the far shore to crown kings.',
+        accentHex: '#7cf7e4',
+        badge: '2P · Checkers',
+        controlsHint: 'Tap a piece, then a glowing square to move or jump',
         multiplayer: true,
     },
 ] as const;
