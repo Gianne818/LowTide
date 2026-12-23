@@ -70,6 +70,7 @@ export interface PocketConsoleCallbacks {
         payload: Record<string, unknown>,
     ) => void;
     readonly onSandSketchInviteHandled?: () => void;
+    readonly onPlayStateChange?: (playing: boolean) => void;
 }
 
 export interface PendingSandSketchInvite {
@@ -394,6 +395,7 @@ export class PocketConsoleModal {
     private homeFilter: 'all' | 'solo' | 'multi' = 'all';
 
     private open = false;
+    private lastReportedPlaying = false;
     private fullscreen = false;
     private loadingBoard = false;
     private lastTimeLabel = '';
@@ -626,6 +628,17 @@ export class PocketConsoleModal {
         return this.open;
     }
 
+    public isPlayingGame(): boolean {
+        return this.open && this.currentScreen() === 'play';
+    }
+
+    private syncPlayState(): void {
+        const playing = this.isPlayingGame();
+        if (playing === this.lastReportedPlaying) return;
+        this.lastReportedPlaying = playing;
+        this.callbacks.onPlayStateChange?.(playing);
+    }
+
     public requestClose(): void {
         this.requestExit('close');
     }
@@ -755,6 +768,7 @@ export class PocketConsoleModal {
             this.guideOverlay.close();
             this.setFullscreen(false);
             this.pauseAllGames();
+            this.syncPlayState();
             window.removeEventListener('resize', this.handleResizeBound);
         }
     }
@@ -1314,6 +1328,7 @@ export class PocketConsoleModal {
                 syncSlidingThumb(activeSort?.parentElement, activeSort, false);
             });
         }
+        this.syncPlayState();
     }
 
     private renderHomeLibrary(): void {

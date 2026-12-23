@@ -57,16 +57,30 @@ export interface SettingsDrawerCallbacks {
         value: GraphicsSettings[K],
     ) => void;
     readonly onSelectFps: (fps: FpsCap) => void;
+    readonly onChangeConsoleIdleMinutes?: (minutes: number) => void;
     readonly onChangeMix: (channel: keyof SoundscapeMix, value: number) => void;
     readonly onChangeVoiceSensitivity?: (level: 'low' | 'medium' | 'high') => void;
     readonly onAccountAction: () => void;
     readonly onResetProgress: () => void;
 }
 
+export function formatConsoleIdleLabel(minutes: number): string {
+    const clamped = Math.max(0, Math.min(5, Math.round(minutes * 2) / 2));
+    if (clamped === 0) return 'Now';
+    const whole = Math.floor(clamped);
+    const hasHalf = clamped - whole >= 0.5;
+    if (whole === 0) return '30s';
+    return hasHalf ? `${whole}m 30s` : `${whole}m`;
+}
+
 export class SettingsDrawer {
     private readonly elToggleFollow = document.getElementById('toggle-follow');
     private readonly elSliderZoom = document.getElementById('slider-zoom') as HTMLInputElement | null;
     private readonly elZoomVal = document.getElementById('zoom-val');
+    private readonly elSliderConsoleIdle = document.getElementById(
+        'slider-console-idle',
+    ) as HTMLInputElement | null;
+    private readonly elConsoleIdleVal = document.getElementById('console-idle-val');
     private readonly elResNote = document.getElementById('graphics-res-note');
     private readonly elAccountLabel = document.getElementById('settings-account-label');
     private readonly btnAccountAction = document.getElementById(
@@ -170,6 +184,15 @@ export class SettingsDrawer {
                 }
             });
         }
+
+        this.elSliderConsoleIdle?.addEventListener('input', (e) => {
+            const raw = parseFloat((e.target as HTMLInputElement).value);
+            const mins = Number.isFinite(raw)
+                ? Math.max(0, Math.min(5, Math.round(raw * 2) / 2))
+                : 1;
+            this.syncConsoleIdleMinutes(mins);
+            callbacks.onChangeConsoleIdleMinutes?.(mins);
+        });
 
         this.bindMixSlider('music', 'mix-music', 'mix-music-v', callbacks.onChangeMix);
         this.bindMixSlider('waves', 'mix-waves', 'mix-waves-v', callbacks.onChangeMix);
@@ -285,6 +308,12 @@ export class SettingsDrawer {
             b.classList.toggle('selected', active);
             b.setAttribute('aria-pressed', String(active));
         }
+    }
+
+    public syncConsoleIdleMinutes(minutes: number): void {
+        const clamped = Math.max(0, Math.min(5, Math.round(minutes * 2) / 2));
+        if (this.elSliderConsoleIdle) this.elSliderConsoleIdle.value = String(clamped);
+        if (this.elConsoleIdleVal) this.elConsoleIdleVal.textContent = formatConsoleIdleLabel(clamped);
     }
 
     public syncGraphics(
