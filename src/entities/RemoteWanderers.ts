@@ -36,6 +36,7 @@ export interface RemoteWandererEntry {
     sitting: boolean;
     praying: boolean;
     playingInstrument: InstrumentId | null;
+    playingConsole: boolean;
     instrumentStrum: number;
     offeringInteraction: string | null;
     activeCoopEmote: {
@@ -150,6 +151,8 @@ export class RemoteWandererManager {
         rig.root.add(nameSprite);
 
         const bubble = new FloatingBubble(rig.root, 2.26);
+        const playingConsole = Boolean(player.playingConsole);
+        bubble.setConsoleBadge(playingConsole);
 
         const inst = isInstrumentId(player.playingInstrument) ? player.playingInstrument : null;
         rig.setHeldInstrument(inst);
@@ -178,6 +181,7 @@ export class RemoteWandererManager {
             sitting: Boolean(player.sitting),
             praying: Boolean(player.praying),
             playingInstrument: inst,
+            playingConsole,
             instrumentStrum: 0,
             offeringInteraction: null,
             activeCoopEmote: null,
@@ -223,6 +227,10 @@ export class RemoteWandererManager {
                 entry.rig.setHeldInstrument(nextInst);
                 if (!nextInst) entry.instrumentStrum = 0;
             }
+        }
+        if (typeof patch.playingConsole === 'boolean') {
+            entry.playingConsole = patch.playingConsole;
+            entry.bubble.setConsoleBadge(patch.playingConsole);
         }
     }
 

@@ -2253,6 +2253,11 @@ textarea {
     color: rgba(244, 241, 232, 0.78);
 }
 
+#console-idle-val {
+    min-width: 52px;
+    white-space: nowrap;
+}
+
 .menu-step-btn {
     width: 34px;
     height: 34px;

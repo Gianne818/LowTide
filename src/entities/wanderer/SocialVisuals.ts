@@ -6,7 +6,9 @@ export class FloatingBubble {
     private readonly tex: THREE.CanvasTexture;
     private readonly mat: THREE.SpriteMaterial;
     private remaining = 0;
-    private persistent = false;
+    private mode: 'none' | 'message' | 'offer' | 'console' = 'none';
+    private offerLabel: string | null = null;
+    private consoleActive = false;
     private baseY: number;
 
     constructor(parent: THREE.Object3D, baseY = 2.26) {
@@ -35,47 +37,76 @@ export class FloatingBubble {
         const clean = text.trim().slice(0, 64);
         if (!clean) return;
         this.draw(clean, false);
-        this.persistent = false;
+        this.mode = 'message';
         this.remaining = duration;
         this.sprite.visible = true;
         this.mat.opacity = 1;
     }
 
     public clear(): void {
-        this.persistent = false;
+        this.offerLabel = null;
+        this.consoleActive = false;
         this.remaining = 0;
+        this.mode = 'none';
         this.sprite.visible = false;
         this.mat.opacity = 0;
     }
 
     public setOfferBadge(label: string | null): void {
-        if (!label) {
-            if (this.persistent) {
-                this.persistent = false;
-                this.remaining = 0;
-                this.sprite.visible = false;
-                this.mat.opacity = 0;
+        this.offerLabel = label;
+        if (this.mode === 'message') return;
+        this.syncPersistentBadge();
+    }
+
+    public setConsoleBadge(active: boolean): void {
+        if (this.consoleActive === active) return;
+        this.consoleActive = active;
+        if (this.mode === 'message' || this.offerLabel) return;
+        this.syncPersistentBadge();
+    }
+
+    private syncPersistentBadge(): void {
+        if (this.offerLabel) {
+            if (this.mode !== 'offer') {
+                this.draw(this.offerLabel, true);
+                this.mode = 'offer';
             }
+            this.remaining = 1;
+            this.sprite.visible = true;
+            this.mat.opacity = 0.96;
             return;
         }
-        this.draw(label, true);
-        this.persistent = true;
-        this.remaining = 1;
-        this.sprite.visible = true;
-        this.mat.opacity = 1;
+        if (this.consoleActive) {
+            if (this.mode !== 'console') {
+                this.drawConsoleBadge();
+                this.mode = 'console';
+            }
+            this.remaining = 1;
+            this.sprite.visible = true;
+            this.mat.opacity = 0.96;
+            return;
+        }
+        this.mode = 'none';
+        this.remaining = 0;
+        this.sprite.visible = false;
+        this.mat.opacity = 0;
     }
 
     public update(dt: number, elapsedTime: number): void {
         if (!this.sprite.visible) return;
-        if (this.persistent) {
+        if (this.mode === 'offer') {
             this.sprite.position.y = this.baseY + Math.sin(elapsedTime * 3.2) * 0.04;
             this.mat.opacity = 0.96;
             return;
         }
+        if (this.mode === 'console') {
+            this.sprite.position.y = this.baseY + Math.sin(elapsedTime * 2.2) * 0.03;
+            this.mat.opacity = 0.95;
+            return;
+        }
         this.remaining -= dt;
         if (this.remaining <= 0) {
-            this.sprite.visible = false;
-            this.mat.opacity = 0;
+            this.syncPersistentBadge();
             return;
         }
         this.sprite.position.y = this.baseY;
@@ -113,6 +144,82 @@ export class FloatingBubble {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(display, width / 2, y + pillH / 2 + 1, width - 64);
+
+        this.tex.needsUpdate = true;
+    }
+
+    private drawConsoleBadge(): void {
+        const ctx = this.canvas.getContext('2d');
+        if (!ctx) return;
+        const { width, height } = this.canvas;
+        ctx.clearRect(0, 0, width, height);
+
+        const pillW = 104;
+        const pillH = 58;
+        const x = (width - pillW) / 2;
+        const y = (height - pillH) / 2 - 4;
+        const cx = width / 2;
+        const cy = y + pillH / 2;
+
+        // Frosted coastal chat box with subtle starlight rim
+        ctx.fillStyle = 'rgba(20, 32, 38, 0.88)';
+        ctx.strokeStyle = 'rgba(137, 184, 255, 0.78)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.roundRect(x, y, pillW, pillH, pillH / 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Small speech pointer dot beneath bubble
+        ctx.beginPath();
+        ctx.arc(cx, y + pillH + 10, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Symmetrical handheld Pocket Console silhouette
+        const bodyW = 48;
+        const bodyH = 26;
+        ctx.fillStyle = 'rgba(12, 22, 26, 0.92)';
+        ctx.strokeStyle = '#fcf8ee';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(cx - bodyW / 2, cy - bodyH / 2, bodyW, bodyH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        // Illuminated seafoam-to-starlight mini screen
+        const scrW = 20;
+        const scrH = 16;
+        const grad = ctx.createLinearGradient(cx - scrW / 2, cy - scrH / 2, cx + scrW / 2, cy + scrH / 2);
+        grad.addColorStop(0, '#7cf7e4');
+        grad.addColorStop(1, '#89b8ff');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(cx - scrW / 2, cy - scrH / 2, scrW, scrH, 3);
+        ctx.fill();
+
+        // Subtle screen sheen line
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx - scrW / 2 + 3.5, cy - scrH / 2 + 5);
+        ctx.lineTo(cx - scrW / 2 + 8, cy - scrH / 2 + 2.5);
+        ctx.stroke();
+
+        // Left D-pad cross (ivory)
+        const dpx = cx - 16.5;
+        ctx.fillStyle = '#fcf8ee';
+        ctx.beginPath();
+        ctx.roundRect(dpx - 1.4, cy - 4.4, 2.8, 8.8, 0.9);
+        ctx.roundRect(dpx - 4.4, cy - 1.4, 8.8, 2.8, 0.9);
+        ctx.fill();
+
+        // Right twin action buttons (cream-gold)
+        ctx.fillStyle = '#e9c983';
+        ctx.beginPath();
+        ctx.arc(cx + 14.2, cy + 2.6, 2.35, 0, Math.PI * 2);
+        ctx.arc(cx + 18.8, cy - 2.4, 2.35, 0, Math.PI * 2);
+        ctx.fill();
 
         this.tex.needsUpdate = true;
     }

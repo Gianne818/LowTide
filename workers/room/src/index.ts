@@ -31,6 +31,7 @@ interface PlayerSession {
     sitting: boolean;
     praying: boolean;
     playingInstrument: string | null;
+    playingConsole: boolean;
     cloakColor: string;
     outfit: string;
     hairStyle: string;
@@ -507,6 +508,7 @@ export class IslandRoom extends DurableObject<Env> {
             sitting: false,
             praying: false,
             playingInstrument: null,
+            playingConsole: false,
             cloakColor: 'terracotta',
             outfit: 'coastalLinen',
             hairStyle: 'twoBlockCurtain',
@@ -605,6 +607,9 @@ export class IslandRoom extends DurableObject<Env> {
                 if (msg.playingInstrument === null || typeof msg.playingInstrument === 'string') {
                     session.playingInstrument = msg.playingInstrument;
                 }
+                if (typeof msg.playingConsole === 'boolean') {
+                    session.playingConsole = msg.playingConsole;
+                }
                 ws.serializeAttachment(session);
 
                 this.broadcast(
@@ -623,6 +628,7 @@ export class IslandRoom extends DurableObject<Env> {
                         sitting: session.sitting,
                         praying: session.praying,
                         playingInstrument: session.playingInstrument,
+                        playingConsole: session.playingConsole,
                     },
                     ws,
                 );

@@ -268,6 +268,11 @@ const SHADOW_CONFIG: Record<
     high: { shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFSoftShadowMap },
 };
 
+function sanitizeConsoleIdleMinutes(raw: unknown, fallback = 1): number {
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
+    return Math.max(0, Math.min(5, Math.round(raw * 2) / 2));
+}
+
 function sanitizeGraphicsSettings(raw: unknown, fallback: GraphicsSettings): GraphicsSettings {
     if (!raw || typeof raw !== 'object') return { ...fallback };
     const r = raw as Record<string, unknown>;
@@ -312,6 +317,7 @@ interface LowtideSave {
     graphicsQuality?: GraphicsQuality;
     graphicsSettings?: GraphicsSettings;
     fpsCap?: FpsCap;
+    consoleIdleMinutes?: number;
     moonLevel?: 1 | 2 | 3 | 4;
     collectedForestWisps?: string[];
     offeredForestWisps?: number;
@@ -423,6 +429,7 @@ function loadSave(): LowtideSave {
             ? { ...MOBILE_DEFAULT_GRAPHICS }
             : { ...GRAPHICS_PRESET_SETTINGS.high },
         fpsCap: 60,
+        consoleIdleMinutes: 1,
         moonLevel: 1,
         collectedForestWisps: [],
         offeredForestWisps: 0,
@@ -566,6 +573,10 @@ function loadSave(): LowtideSave {
                     : { ...GRAPHICS_PRESET_SETTINGS[q] };
             })(),
             fpsCap: isFpsCap(parsed.fpsCap) ? parsed.fpsCap : fallback.fpsCap,
+            consoleIdleMinutes: sanitizeConsoleIdleMinutes(
+                parsed.consoleIdleMinutes,
+                fallback.consoleIdleMinutes ?? 1,
+            ),
             moonLevel:
                 parsed.moonLevel === 4
                     ? 4
@@ -1176,6 +1187,9 @@ let activeQuality: GraphicsQuality = graphicsQuality;
 let activeGraphicsSettings: GraphicsSettings = { ...graphicsSettings };
 let fpsCap: FpsCap = saveData.fpsCap ?? 60;
 let minFrameMs = 1000 / fpsCap;
+let consoleIdleMinutes = sanitizeConsoleIdleMinutes(saveData.consoleIdleMinutes, 1);
+let consoleAwayActive = false;
+let consoleAwayTimerId: number | null = null;
 
 function buildSavePayload(): LowtideSave {
     const litObj: Record<string, string[]> = {};
@@ -1217,6 +1231,7 @@ function buildSavePayload(): LowtideSave {
         graphicsQuality,
         graphicsSettings,
         fpsCap,
+        consoleIdleMinutes,
         moonLevel,
         collectedForestWisps: Array.from(collectedForestWisps),
         offeredForestWisps,
@@ -1972,6 +1987,9 @@ const ensurePocketConsoleModal = (): Promise<PocketConsoleModal> => {
                         incomingSandSketchInvite = null;
                         syncActiveCoopBanner();
                     },
+                    onPlayStateChange: () => {
+                        syncConsoleAwayTimer();
+                    },
                 });
                 if (incomingSandSketchInvite) {
                     pocketConsoleModal.setPendingSandSketchInvite(incomingSandSketchInvite);
@@ -1984,6 +2002,45 @@ const ensurePocketConsoleModal = (): Promise<PocketConsoleModal> => {
             throw err;
         });
     return pocketConsoleLoadPromise;
+};
+const clearConsoleAwayTimer = (): void => {
+    if (consoleAwayTimerId !== null) {
+        window.clearTimeout(consoleAwayTimerId);
+        consoleAwayTimerId = null;
+    }
+};
+const setConsoleAwayActive = (active: boolean): void => {
+    if (consoleAwayActive === active) return;
+    consoleAwayActive = active;
+    pushLocalRoomState(true);
+    if (active) {
+        if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+        }
+    } else if (!document.hidden && !rafId) {
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(animate);
+    }
+};
+const syncConsoleAwayTimer = (): void => {
+    clearConsoleAwayTimer();
+    const playing = pocketConsoleModal?.isPlayingGame() ?? false;
+    if (!playing) {
+        setConsoleAwayActive(false);
+        return;
+    }
+    const delayMs = Math.round(consoleIdleMinutes * 60_000);
+    if (delayMs <= 0) {
+        setConsoleAwayActive(true);
+        return;
+    }
+    consoleAwayTimerId = window.setTimeout(() => {
+        consoleAwayTimerId = null;
+        if (pocketConsoleModal?.isPlayingGame()) {
+            setConsoleAwayActive(true);
+        }
+    }, delayMs);
 };
 const isPocketConsoleOpen = (): boolean => pocketConsoleModal?.isOpen() ?? false;
 const setPocketConsoleOpen = (open: boolean): void => {
@@ -2456,6 +2513,11 @@ const settingsDrawer = new SettingsDrawer({
         fpsCap = fps;
         minFrameMs = 1000 / fpsCap;
         persist();
+    },
+    onChangeConsoleIdleMinutes: (minutes) => {
+        consoleIdleMinutes = sanitizeConsoleIdleMinutes(minutes, 1);
+        persist();
+        syncConsoleAwayTimer();
     },
     onChangeMix: (channel, val) => {
         audio.init();
@@ -7820,6 +7882,7 @@ const localRoomStateScratch: {
     sitting: boolean;
     praying: boolean;
     playingInstrument: InstrumentId | null;
+    playingConsole: boolean;
 } = {
     zoneId: 'terraceMeadow',
     x: 0,
@@ -7833,6 +7896,7 @@ const localRoomStateScratch: {
     sitting: false,
     praying: false,
     playingInstrument: null,
+    playingConsole: false,
 };
 
 const pushLocalRoomState = (force = false, moving = false): void => {
@@ -7849,6 +7913,7 @@ const pushLocalRoomState = (force = false, moving = false): void => {
     localRoomStateScratch.sitting = wanderer.sitting;
     localRoomStateScratch.praying = wanderer.praying;
     localRoomStateScratch.playingInstrument = wanderer.playingInstrument;
+    localRoomStateScratch.playingConsole = consoleAwayActive;
     roomClient.sendState(localRoomStateScratch, force);
 };
 
@@ -9977,6 +10042,7 @@ syncCustomizeProps();
 syncInboxUi();
 settingsDrawer.syncMix(mix);
 settingsDrawer.syncGraphics(graphicsQuality, fpsCap, graphicsSettings, renderer.getPixelRatio());
+settingsDrawer.syncConsoleIdleMinutes(consoleIdleMinutes);
 settingsDrawer.syncAccount(null);
 
 if (!isEditorMode) {
@@ -10809,7 +10875,7 @@ const audioListenerScratch: {
 let lastCameraZoom = camera.zoom;
 
 function animate(now: number): void {
-    if (document.hidden) {
+    if (document.hidden || consoleAwayActive) {
         rafId = 0;
         return;
     }
@@ -11582,7 +11648,7 @@ document.addEventListener('visibilitychange', () => {
             cancelAnimationFrame(rafId);
             rafId = 0;
         }
-    } else if (!rafId) {
+    } else if (!rafId && !consoleAwayActive) {
         lastTime = performance.now();
         rafId = requestAnimationFrame(animate);
     }

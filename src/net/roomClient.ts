@@ -30,6 +30,7 @@ export interface RoomPlayerState {
     sitting: boolean;
     praying: boolean;
     playingInstrument: InstrumentId | null;
+    playingConsole?: boolean;
     cloakColor: CloakId;
     outfit?: OutfitId;
     hairStyle: HairId;
@@ -210,6 +211,7 @@ export class RoomClient {
     private lastSentSitting = false;
     private lastSentPraying = false;
     private lastSentInstrument: InstrumentId | null = null;
+    private lastSentPlayingConsole = false;
 
     constructor(callbacks: RoomClientCallbacks) {
         this.callbacks = callbacks;
@@ -266,6 +268,7 @@ export class RoomClient {
         }
         this.selfUserId = null;
         this.hasSentState = false;
+        this.lastSentPlayingConsole = false;
         this.setStatus('disconnected');
     }
 
@@ -278,6 +281,7 @@ export class RoomClient {
     ): void {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
+        const playingConsole = Boolean(state.playingConsole);
         const now = performance.now();
         if (!force) {
             const discreteChanged =
@@ -289,7 +293,8 @@ export class RoomClient {
                 state.waterWalk !== this.lastSentWaterWalk ||
                 state.sitting !== this.lastSentSitting ||
                 state.praying !== this.lastSentPraying ||
-                state.playingInstrument !== this.lastSentInstrument;
+                state.playingInstrument !== this.lastSentInstrument ||
+                playingConsole !== this.lastSentPlayingConsole;
 
             if (!discreteChanged) {
                 if (state.moving && now - this.lastStateSentAt < STATE_SEND_INTERVAL_MS) return;
@@ -302,12 +307,13 @@ export class RoomClient {
                     return;
                 }
             } else if (state.moving && this.hasSentState && now - this.lastStateSentAt < STATE_SEND_INTERVAL_MS) {
-                // Only throttle continuous movement jitter; send immediately when zone/sit/pray/instrument changes
+                // Only throttle continuous movement jitter; send immediately when zone/sit/pray/instrument/console changes
                 if (
                     state.zoneId === this.lastSentZoneId &&
                     state.sitting === this.lastSentSitting &&
                     state.praying === this.lastSentPraying &&
-                    state.playingInstrument === this.lastSentInstrument
+                    state.playingInstrument === this.lastSentInstrument &&
+                    playingConsole === this.lastSentPlayingConsole
                 ) {
                     return;
                 }
@@ -327,8 +333,9 @@ export class RoomClient {
         this.lastSentSitting = state.sitting;
         this.lastSentPraying = state.praying;
         this.lastSentInstrument = state.playingInstrument;
+        this.lastSentPlayingConsole = playingConsole;
         this.lastStateSentAt = now;
-        this.sendRaw({ type: 'state', ...state });
+        this.sendRaw({ type: 'state', ...state, playingConsole });
     }
 
     public sendOutfit(outfit: {
