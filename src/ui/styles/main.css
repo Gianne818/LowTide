@@ -3079,6 +3079,229 @@ textarea {
     color: #fff3cf;
 }
 
+/* Offline Downloads & Leaderboard Sync UI */
+.console-offline-bar:not(.hidden) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+}
+
+.console-offline-bar {
+    margin-bottom: 0.7rem;
+    padding: 0.45rem 0.55rem 0.45rem 0.78rem;
+    border-radius: 16px;
+    background: var(--lt-glass-well, rgba(12, 26, 33, 0.34));
+    border: 1px solid rgba(255, 246, 224, 0.14);
+    min-height: 40px;
+}
+
+.console-mini-pill:not(.hidden) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.32rem;
+}
+
+.console-mini-pill {
+    height: 28px;
+    padding: 0 0.72rem;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    color: rgba(252, 248, 238, 0.9);
+    background: rgba(255, 250, 238, 0.08);
+    border: 1px solid rgba(255, 246, 224, 0.22);
+    cursor: pointer;
+    transition: transform 95ms ease-out, background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.console-mini-pill:hover:not(:disabled) {
+    color: #fff8e7;
+    background: rgba(233, 201, 131, 0.16);
+    border-color: rgba(233, 201, 131, 0.52);
+}
+
+.console-mini-pill:active:not(:disabled) {
+    transform: scale(0.95);
+}
+
+.console-mini-pill:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.console-mini-pill.is-gold {
+    color: #fff3cf;
+    background: linear-gradient(
+        135deg,
+        rgba(233, 201, 131, 0.26) 0%,
+        rgba(233, 201, 131, 0.14) 65%,
+        rgba(137, 184, 255, 0.12) 100%
+    );
+    border-color: rgba(233, 201, 131, 0.52);
+}
+
+.console-mini-pill.is-gold:hover:not(:disabled) {
+    background: linear-gradient(
+        135deg,
+        rgba(233, 201, 131, 0.34) 0%,
+        rgba(233, 201, 131, 0.2) 65%,
+        rgba(137, 184, 255, 0.16) 100%
+    );
+    border-color: rgba(255, 243, 207, 0.72);
+}
+
+.console-mini-link:not(.hidden) {
+    display: inline-flex;
+    align-items: center;
+}
+
+.console-mini-link {
+    height: 28px;
+    padding: 0 0.45rem;
+    font-size: 11px;
+    font-weight: 500;
+    color: rgba(252, 248, 238, 0.54);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 140ms ease;
+}
+
+.console-mini-link:hover {
+    color: #fff3cf;
+}
+
+.console-cart-wrap {
+    position: relative;
+    display: flex;
+}
+
+.console-cart-wrap > .console-cart-tile {
+    width: 100%;
+}
+
+.console-cart-tile.is-offline-locked {
+    opacity: 0.56;
+}
+
+.console-cart-tile.is-offline-locked:hover {
+    border-color: rgba(255, 246, 224, 0.28);
+    background: var(--lt-glass-tile, rgba(22, 44, 52, 0.44));
+    box-shadow: inset 0 1px 0 rgba(255, 248, 228, 0.16);
+}
+
+.console-cart-dl-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 3;
+    width: 28px;
+    height: 28px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(252, 248, 238, 0.76);
+    background: rgba(16, 34, 42, 0.56);
+    border: 1px solid rgba(255, 246, 224, 0.2);
+    cursor: pointer;
+    transition: transform 95ms ease-out, background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.console-cart-dl-btn:hover:not(:disabled) {
+    color: #fff8e7;
+    background: rgba(233, 201, 131, 0.18);
+    border-color: rgba(233, 201, 131, 0.56);
+}
+
+.console-cart-dl-btn:active:not(:disabled) {
+    transform: scale(0.92);
+}
+
+.console-cart-dl-btn.is-downloaded {
+    color: #7cf7e4;
+    background: rgba(22, 62, 64, 0.62);
+    border-color: rgba(124, 247, 228, 0.46);
+}
+
+.console-cart-dl-btn.is-downloaded:hover:not(:disabled) {
+    color: #fcf8ee;
+    background: rgba(186, 98, 86, 0.42);
+    border-color: rgba(247, 166, 156, 0.56);
+}
+
+.console-cart-dl-btn.is-downloading {
+    color: #fff3cf;
+    border-color: rgba(233, 201, 131, 0.56);
+    cursor: wait;
+}
+
+.console-cart-dl-btn.is-downloading svg {
+    animation: console-spin 1s linear infinite;
+}
+
+.console-cart-dl-btn.is-offline-unavailable {
+    color: rgba(252, 248, 238, 0.42);
+    background: rgba(12, 26, 33, 0.46);
+    border-color: rgba(255, 246, 224, 0.12);
+}
+
+.console-cart-dl-btn:disabled {
+    cursor: default;
+    opacity: 0.85;
+}
+
+@keyframes console-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+.console-board-pending-badge:not(.hidden) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.console-board-pending-badge {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 9999px;
+    background: #e9c983;
+    color: #16252c;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 0 8px rgba(233, 201, 131, 0.65);
+    border: 1.5px solid rgba(18, 34, 42, 0.92);
+    pointer-events: none;
+}
+
+.console-board-sync-banner:not(.hidden) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.55rem;
+}
+
+.console-board-sync-banner {
+    background: linear-gradient(
+        135deg,
+        rgba(233, 201, 131, 0.16) 0%,
+        rgba(22, 44, 52, 0.44) 68%,
+        rgba(137, 184, 255, 0.12) 100%
+    );
+    border: 1px solid rgba(233, 201, 131, 0.36);
+}
+
 /* Landscape-First Compactness on Short Screens (844x390 Mobile Landscape) */
 @media (max-height: 460px) {
     .console-board-sidebar {
@@ -3095,9 +3318,20 @@ textarea {
         padding-bottom: 0.55rem;
         margin-bottom: 0.65rem;
     }
+    .console-offline-bar {
+        margin-bottom: 0.5rem;
+        padding: 0.32rem 0.45rem 0.32rem 0.65rem;
+        min-height: 34px;
+    }
     .console-cart-tile {
         min-height: 100px;
         padding: 0.48rem 0.48rem 0.55rem;
+    }
+    .console-cart-dl-btn {
+        top: 6px;
+        right: 6px;
+        width: 24px;
+        height: 24px;
     }
     .console-cart-emblem {
         width: 40px;
@@ -3110,6 +3344,12 @@ textarea {
     }
     .console-overlay-card {
         padding: 0.9rem 1.1rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .console-cart-dl-btn.is-downloading svg {
+        animation: none;
     }
 }
 

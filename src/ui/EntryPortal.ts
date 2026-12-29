@@ -12,7 +12,7 @@ export type AuthMode = 'signin' | 'register';
 
 export interface EntryPortalCallbacks {
     readonly onEnterWithSession: (session: Session) => Promise<void> | void;
-    readonly onEnterOffline: () => void;
+    readonly onEnterOffline: (useCachedAccount?: boolean) => void;
     readonly onVisibilityChange?: (open: boolean) => void;
 }
 
@@ -79,6 +79,8 @@ export class EntryPortal {
     private authMode: AuthMode = 'signin';
     private activeSession: Session | null = null;
     private activeDisplayName = '';
+    private cachedAccountName: string | null = null;
+    private isOffline = typeof navigator !== 'undefined' ? !navigator.onLine : false;
     private openState = false;
     private busy = false;
     private portalAnim: AnimationPlaybackControls | null = null;
@@ -89,6 +91,12 @@ export class EntryPortal {
         this.callbacks = callbacks;
 
         this.btnLandingEnter?.addEventListener('click', () => {
+            if (this.isOffline) {
+                const useCached = Boolean(this.activeSession || this.cachedAccountName);
+                this.close();
+                this.callbacks.onEnterOffline(useCached);
+                return;
+            }
             if (this.activeSession) {
                 void this.completeWithSession(this.activeSession);
             } else {
@@ -97,6 +105,13 @@ export class EntryPortal {
         });
 
         this.btnLandingSecondary?.addEventListener('click', () => {
+            if (this.isOffline) {
+                this.showFeedback(
+                    "You're offline. Continue offline to explore or play downloaded console games.",
+                    'info',
+                );
+                return;
+            }
             if (this.activeSession) {
                 this.showView('auth', 'signin');
             } else {
@@ -106,7 +121,7 @@ export class EntryPortal {
 
         this.btnLandingOffline?.addEventListener('click', () => {
             this.close();
-            this.callbacks.onEnterOffline();
+            this.callbacks.onEnterOffline(false);
         });
 
         this.btnAuthBack?.addEventListener('click', () => {
@@ -229,8 +244,28 @@ export class EntryPortal {
         return false;
     }
 
+    public setOfflineState(offline: boolean): void {
+        this.isOffline = offline;
+        this.syncLandingButtons();
+    }
+
+    public setCachedAccount(name: string | null): void {
+        this.cachedAccountName = name && name.trim() ? name.trim() : null;
+        this.syncLandingButtons();
+    }
+
     private syncLandingButtons(): void {
         if (!this.btnLandingEnter || !this.btnLandingSecondary) return;
+        const offlineName = this.activeDisplayName || this.cachedAccountName || '';
+        if (this.isOffline) {
+            this.btnLandingEnter.textContent = offlineName
+                ? `Continue Offline as ${offlineName}`
+                : 'Play Offline';
+            this.btnLandingSecondary.textContent = 'Offline Mode';
+            this.btnLandingOffline?.classList.toggle('hidden', !offlineName);
+            return;
+        }
+        this.btnLandingOffline?.classList.remove('hidden');
         if (this.activeSession) {
             const label = this.activeDisplayName || 'Wanderer';
             this.btnLandingEnter.textContent = `Continue as ${label}`;
@@ -364,6 +399,14 @@ export class EntryPortal {
         if (this.busy) return;
         this.clearFeedback();
 
+        if (this.isOffline) {
+            this.showFeedback(
+                "You're offline. Continue offline to explore or play downloaded console games.",
+                'info',
+            );
+            return;
+        }
+
         if (!isSupabaseConfigured()) {
             this.showFeedback(
                 'Supabase env keys are missing. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env, or play Solo Offline.',
@@ -423,9 +466,14 @@ export class EntryPortal {
     private async handleGuest(): Promise<void> {
         if (this.busy) return;
         this.clearFeedback();
+        if (this.isOffline) {
+            this.close();
+            this.callbacks.onEnterOffline(false);
+            return;
+        }
         if (!isSupabaseConfigured()) {
             this.close();
-            this.callbacks.onEnterOffline();
+            this.callbacks.onEnterOffline(false);
             return;
         }
         this.setBusy(true, 'Entering as guest…');

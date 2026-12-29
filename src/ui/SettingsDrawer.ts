@@ -61,6 +61,7 @@ export interface SettingsDrawerCallbacks {
     readonly onChangeMix: (channel: keyof SoundscapeMix, value: number) => void;
     readonly onChangeVoiceSensitivity?: (level: 'low' | 'medium' | 'high') => void;
     readonly onAccountAction: () => void;
+    readonly onOfflineWorldAction?: () => void;
     readonly onResetProgress: () => void;
 }
 
@@ -85,6 +86,10 @@ export class SettingsDrawer {
     private readonly elAccountLabel = document.getElementById('settings-account-label');
     private readonly btnAccountAction = document.getElementById(
         'btn-account-action',
+    ) as HTMLButtonElement | null;
+    private readonly elOfflineLabel = document.getElementById('settings-offline-label');
+    private readonly btnOfflineWorldAction = document.getElementById(
+        'btn-offline-world-action',
     ) as HTMLButtonElement | null;
     private readonly qualityBtns = Array.from(
         document.querySelectorAll<HTMLButtonElement>('#quality-options button[data-quality]'),
@@ -227,6 +232,10 @@ export class SettingsDrawer {
 
         this.btnAccountAction?.addEventListener('click', () => {
             callbacks.onAccountAction();
+        });
+
+        this.btnOfflineWorldAction?.addEventListener('click', () => {
+            callbacks.onOfflineWorldAction?.();
         });
 
         document.getElementById('btn-reset-progress')?.addEventListener('click', () => {
@@ -375,6 +384,16 @@ export class SettingsDrawer {
         }
         if (this.btnAccountAction) {
             this.btnAccountAction.textContent = displayName ? 'Sign Out' : 'Sign In';
+        }
+    }
+
+    public syncOfflineWorld(label: string, buttonText: string, disabled: boolean): void {
+        if (this.elOfflineLabel) {
+            this.elOfflineLabel.textContent = label;
+        }
+        if (this.btnOfflineWorldAction) {
+            this.btnOfflineWorldAction.textContent = buttonText;
+            this.btnOfflineWorldAction.disabled = disabled;
         }
     }
 }

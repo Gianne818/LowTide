@@ -1278,6 +1278,14 @@
 
                     <div class="setting-row">
                         <div class="setting-label">
+                            <span class="setting-name">Offline World</span>
+                            <span id="settings-offline-label" class="setting-desc">Checking offline storage…</span>
+                        </div>
+                        <button id="btn-offline-world-action" type="button" class="menu-action-btn">Download</button>
+                    </div>
+
+                    <div class="setting-row">
+                        <div class="setting-label">
                             <span class="setting-name">Journey Progress</span>
                             <span class="setting-desc">Clears lanterns, wisps, and items</span>
                         </div>
@@ -1851,11 +1859,12 @@
             <div id="console-home-filters" class="order-3 w-full justify-center flex items-center p-0.5 rounded-full sm:order-none sm:w-auto sm:ml-auto sm:mr-1">
                 <button type="button" data-console-filter="all" class="console-filter-pill is-active flex-1 sm:flex-none">All</button>
                 <button type="button" data-console-filter="solo" class="console-filter-pill flex-1 sm:flex-none">Solo</button>
-                <button type="button" data-console-filter="multi" class="console-filter-pill flex-1 sm:flex-none">Multiplayer</button>
+                <button type="button" data-console-filter="multi" class="console-filter-pill flex-1 sm:flex-none">Multi</button>
+                <button type="button" data-console-filter="saved" class="console-filter-pill flex-1 sm:flex-none">Saved</button>
             </div>
             <div class="flex items-center gap-1.5 shrink-0 h-9 order-2 sm:order-none">
                 <button id="btn-console-nav-board" type="button" aria-label="Friends Leaderboard" title="Friends Leaderboard"
-                    class="console-icon-btn w-9 h-9">
+                    class="console-icon-btn relative w-9 h-9">
                     <span class="w-[17px] h-[17px] block">
                         <svg class="console-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
@@ -1866,6 +1875,7 @@
                             <path d="M18 3H6v6a6 6 0 0 0 12 0V3Z" />
                         </svg>
                     </span>
+                    <span id="console-board-pending-badge" class="hidden console-board-pending-badge"></span>
                 </button>
                 <button id="btn-close-pocket-console" type="button" aria-label="Close Pocket Console" title="Close"
                     class="console-icon-btn w-9 h-9">
@@ -1881,6 +1891,19 @@
 
         <!-- Screen 1: Landscape-First Cartridge Shelf -->
         <div id="console-screen-home">
+            <div id="console-offline-bar" class="console-offline-bar">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span id="console-offline-dot" class="w-2 h-2 rounded-full shrink-0 bg-[#7cf7e4]"></span>
+                    <span id="console-offline-summary" class="text-[11.5px] text-[#fcf8ee]/80 truncate">0/16 saved offline</span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button id="btn-console-home-upload" type="button" class="hidden console-mini-pill is-gold">Upload</button>
+                    <button id="btn-console-download-all" type="button" class="console-mini-pill">Save All</button>
+                    <button id="btn-console-clear-all" type="button" class="hidden console-mini-link">Clear</button>
+                </div>
+            </div>
+            <div id="console-offline-notice" role="status" aria-live="polite"
+                class="hidden mb-2.5 px-3 py-2 rounded-xl text-[11.5px] leading-snug bg-[#e9c983]/12 border border-[#e9c983]/30 text-[#fff3cf]"></div>
             <div id="console-game-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                 <!-- Populated from CONSOLE_GAMES registry -->
             </div>
@@ -3200,6 +3223,11 @@
                                 </span>
                             </button>
                         </div>
+                    </div>
+
+                    <div id="console-board-sync-banner" class="hidden console-board-sync-banner mb-2.5 px-3 py-2 rounded-xl">
+                        <span id="console-board-sync-text" class="text-[11.5px] text-[#fff3cf]/90 leading-snug min-w-0"></span>
+                        <button id="btn-console-board-upload" type="button" class="console-mini-pill is-gold shrink-0">Upload</button>
                     </div>
 
                     <div id="console-leaderboard-list" class="console-board-list space-y-1.5 overflow-y-auto cozy-scroll pr-0.5"></div>

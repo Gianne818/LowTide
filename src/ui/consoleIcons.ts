@@ -48,6 +48,10 @@ export const CONSOLE_ICONS = {
     dots: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M6 6h12v12H6z" opacity="0.5"/><path d="M6 6h12M6 6v12"/><circle cx="6" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="18" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="6" cy="18" r="2" fill="currentColor" stroke="none"/><circle cx="18" cy="18" r="2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6"/></svg>`,
     checkers: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><rect x="3.5" y="3.5" width="8.5" height="8.5" fill="currentColor" fill-opacity="0.22" stroke="none"/><rect x="12" y="12" width="8.5" height="8.5" fill="currentColor" fill-opacity="0.22" stroke="none"/><circle cx="16.25" cy="7.75" r="2.6"/><path d="M14.9 7.8h2.7"/><circle cx="7.75" cy="16.25" r="2.6" fill="currentColor" stroke="none"/></svg>`,
     help: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.6 2.6 0 0 1 5 1c0 1.7-2.5 2.2-2.5 3.5"/><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none"/></svg>`,
+    download: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 19h14"/></svg>`,
+    check: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`,
+    upload: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 19h14"/></svg>`,
+    wifiOff: `<svg class="console-svg" viewBox="0 0 24 24" ${BASE}><path d="m2 2 20 20"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M5 12.8a10 10 0 0 1 5.2-2.5"/><path d="M16.5 11.4a10 10 0 0 1 2.5 1.4"/><path d="M1.4 9.3a15 15 0 0 1 4.2-2.8"/><path d="M10.7 5.1a15 15 0 0 1 11.9 4.2"/><circle cx="12" cy="20" r="0.8" fill="currentColor" stroke="none"/></svg>`,
 } as const;
 
 /**
