@@ -165,6 +165,7 @@ import { TouchJoystick } from './ui/TouchJoystick';
 import { FRIENDSHIP_NODES_BY_ID, type FriendshipNodeSpec } from './assets/palettes/friendships';
 import {
     deletePlayerMail,
+    ensureFreshSession,
     fetchFriendsList,
     fetchFriendshipUnlocks,
     fetchOrCreateProfile,
@@ -179,6 +180,18 @@ import {
     type PlayerMailRecord,
     type PlayerProfile,
 } from './net/supabaseClient';
+import {
+    clearCachedAccount,
+    clearCachedLeaderboards,
+    clearPendingScores,
+    flushOfflineScores,
+    isOfflineSaveDirty,
+    loadCachedAccount,
+    saveCachedAccount,
+    setOfflineSaveDirty,
+    type CachedOfflineAccount,
+} from './net/offlineLeaderboardQueue';
+import { formatBytes, offlineManager } from './net/offlineManager';
 import {
     isRoomConfigured,
     RoomClient,
@@ -1262,6 +1275,59 @@ function buildSavePayload(): LowtideSave {
 let activeUserId: string | null = null;
 let activeUserEmail: string | null = null;
 let activeProfile: PlayerProfile | null = null;
+let cachedAccount: CachedOfflineAccount | null = loadCachedAccount();
+let wantsAutoReconnect = false;
+
+function mergeUploadedHighScores(
+    updatedHighScores: Partial<Record<ConsoleGameId, number>>,
+): void {
+    let changed = false;
+    for (const [gid, highScore] of Object.entries(updatedHighScores)) {
+        if (typeof highScore !== 'number' || highScore <= 0) continue;
+        const cur = minigameRecords[gid] ?? createEmptyMinigameRecord();
+        if (highScore > cur.bestScore) {
+            minigameRecords[gid] = { ...cur, bestScore: highScore };
+            if (gid === 'tide_runner') {
+                tideRunnerBestScore = Math.max(tideRunnerBestScore, highScore);
+            }
+            changed = true;
+        }
+    }
+    if (changed) {
+        writeSave(buildSavePayload());
+    }
+}
+
+function syncSettingsOfflineUi(): void {
+    const snap = offlineManager.getSnapshot();
+    if (snap.downloadingWorld && snap.worldProgress) {
+        const pct =
+            snap.worldProgress.total > 0
+                ? Math.round((snap.worldProgress.done / snap.worldProgress.total) * 100)
+                : 0;
+        settingsDrawer.syncOfflineWorld(`Saving islands… ${pct}%`, 'Saving…', true);
+        return;
+    }
+    if (snap.worldReady) {
+        const size = snap.zonesBytes > 0 ? ` · ${formatBytes(snap.zonesBytes)}` : '';
+        settingsDrawer.syncOfflineWorld(
+            snap.online ? `All islands saved${size}` : `All islands saved${size} (offline)`,
+            snap.online ? 'Clear' : 'Saved',
+            !snap.online,
+        );
+        return;
+    }
+    if (!snap.online) {
+        settingsDrawer.syncOfflineWorld('Offline · Unvisited islands unavailable', 'Offline', true);
+        return;
+    }
+    const sizeText = snap.zonesBytes > 0 ? formatBytes(snap.zonesBytes) : '';
+    settingsDrawer.syncOfflineWorld(
+        sizeText ? `Save all islands (${sizeText})` : 'Save all islands for offline play',
+        'Download',
+        false,
+    );
+}
 let paperBoatCount = saveData.paperBoatCount ?? 0;
 let specialBoatStarted = Boolean(saveData.specialBoatStarted);
 let specialBoatQuestCompleted = Boolean(saveData.specialBoatQuestCompleted);
@@ -1316,18 +1382,33 @@ function syncZoneSpecialBoatVisibility(zone: ZoneInstance | null | undefined): v
 let cloudSyncTimer: number | null = null;
 
 function scheduleCloudSave(): void {
-    if (!activeUserId) return;
+    if (!activeUserId) {
+        if (wantsAutoReconnect && cachedAccount) {
+            setOfflineSaveDirty(true);
+        }
+        return;
+    }
+    if (!offlineManager.isOnline()) {
+        setOfflineSaveDirty(true);
+        return;
+    }
     if (cloudSyncTimer !== null) window.clearTimeout(cloudSyncTimer);
     const uid = activeUserId;
     cloudSyncTimer = window.setTimeout(() => {
         cloudSyncTimer = null;
+        if (!offlineManager.isOnline()) {
+            setOfflineSaveDirty(true);
+            return;
+        }
         const payload = buildSavePayload();
         void upsertPlayerSave(
             uid,
             resources.sunmotes,
             resources.starlight,
             payload as unknown as Record<string, unknown>,
-        );
+        ).then((res) => {
+            setOfflineSaveDirty(Boolean(res.error));
+        });
     }, 1200);
 }
 
@@ -1893,14 +1974,14 @@ btnScryFullscreenHud?.addEventListener('click', () => {
 });
 
 btnUpdateReadyHud?.addEventListener('click', () => {
-    window.location.reload();
+    offlineManager.applyPendingUpdateAndReload();
 });
 
 if (!import.meta.env.DEV && typeof __LOWTIDE_BUILD_ID__ === 'string' && __LOWTIDE_BUILD_ID__) {
     let lastVersionCheckMs = 0;
     let updateDetected = false;
     const checkBuildUpdate = (): void => {
-        if (updateDetected || document.hidden) return;
+        if (updateDetected || document.hidden || !offlineManager.isOnline()) return;
         const now = Date.now();
         if (now - lastVersionCheckMs < 15_000) return;
         lastVersionCheckMs = now;
@@ -1951,8 +2032,12 @@ const ensurePocketConsoleModal = (): Promise<PocketConsoleModal> => {
                     }),
                     getSessionUser: () => ({
                         userId: activeUserId,
-                        displayName: activeProfile?.displayName ?? 'Wanderer',
+                        displayName:
+                            activeProfile?.displayName ??
+                            (wantsAutoReconnect ? cachedAccount?.displayName : undefined) ??
+                            'Wanderer',
                     }),
+                    getCachedUserId: () => cachedAccount?.userId ?? null,
                     getGameRecord: (gameId: ConsoleGameId) => {
                         const cur = minigameRecords[gameId];
                         return cur ? { ...cur } : createEmptyMinigameRecord();
@@ -1989,6 +2074,22 @@ const ensurePocketConsoleModal = (): Promise<PocketConsoleModal> => {
                     },
                     onPlayStateChange: () => {
                         syncConsoleAwayTimer();
+                    },
+                    onRequestSignIn: () => {
+                        if (!offlineManager.isOnline()) {
+                            hud.showToast('Connect to the internet to sign in');
+                            return;
+                        }
+                        closeAllDrawers();
+                        entryPortal.open('auth', 'signin');
+                        syncInterfaceChrome();
+                    },
+                    onToast: (message) => {
+                        hud.showToast(message);
+                    },
+                    onScoresUploaded: (_count, updatedHighScores) => {
+                        mergeUploadedHighScores(updatedHighScores);
+                        scheduleCloudSave();
                     },
                 });
                 if (incomingSandSketchInvite) {
@@ -2536,10 +2637,16 @@ const settingsDrawer = new SettingsDrawer({
     onAccountAction: () => {
         audio.init();
         if (activeUserId) {
+            const signingOutId = activeUserId;
             void signOutAccount().then(() => {
                 activeUserId = null;
                 activeUserEmail = null;
                 activeProfile = null;
+                wantsAutoReconnect = false;
+                clearCachedAccount();
+                clearCachedLeaderboards(signingOutId);
+                cachedAccount = null;
+                entryPortal.setCachedAccount(null);
                 specialMusic.stop();
                 syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
                 activeAccessToken = null;
@@ -2562,13 +2669,38 @@ const settingsDrawer = new SettingsDrawer({
                 hud.showToast('Signed out');
             });
         } else {
+            if (!offlineManager.isOnline()) {
+                hud.showToast('Connect to the internet to sign in');
+                return;
+            }
             closeAllDrawers();
             entryPortal.open('auth', 'signin');
             syncInterfaceChrome();
         }
     },
+    onOfflineWorldAction: () => {
+        audio.init();
+        const snap = offlineManager.getSnapshot();
+        if (!snap.online) {
+            hud.showToast('Connect to the internet to manage offline islands');
+            return;
+        }
+        if (snap.downloadingWorld) return;
+        if (snap.worldReady) {
+            void offlineManager.clearWorld().then((res) => {
+                if (res.ok) hud.showToast('Cleared cached offline islands');
+                else if (res.error) hud.showToast(res.error);
+            });
+        } else {
+            void offlineManager.downloadWorld().then((res) => {
+                if (res.ok) hud.showToast('All islands saved for offline exploring');
+                else if (res.error) hud.showToast(res.error);
+            });
+        }
+    },
     onResetProgress: () => {
         audio.init();
+        clearPendingScores(activeUserId ?? cachedAccount?.userId ?? null);
         cinematic.cancel();
         wanderer.setCinematicPose(null);
         hud.setCinematicMode(false);
@@ -8589,14 +8721,41 @@ const entryPortal = new EntryPortal({
         clearLocalSocialSession();
         friendUnlocksMap.clear();
         confirmedFriendIds.clear();
-        activeUserId = session.user.id;
-        activeUserEmail = session.user.email ?? null;
-        activeAccessToken = session.access_token;
         const metaName =
             typeof session.user.user_metadata?.display_name === 'string' &&
                 session.user.user_metadata.display_name.trim()
                 ? session.user.user_metadata.display_name.trim().slice(0, 24)
                 : 'Wanderer';
+
+        if (!offlineManager.isOnline()) {
+            activeUserId = null;
+            activeUserEmail = null;
+            activeAccessToken = null;
+            activeProfile = null;
+            wantsAutoReconnect = true;
+            saveCachedAccount({
+                userId: session.user.id,
+                displayName: cachedAccount?.userId === session.user.id ? cachedAccount.displayName : metaName,
+                friendCode: cachedAccount?.userId === session.user.id ? cachedAccount.friendCode : null,
+                email: session.user.email ?? null,
+            });
+            cachedAccount = loadCachedAccount();
+            const offlineName = cachedAccount?.displayName ?? metaName;
+            entryPortal.setCachedAccount(offlineName);
+            settingsDrawer.syncAccount(`${offlineName} · Offline`);
+            syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
+            refreshQuest();
+            syncInterfaceChrome();
+            syncVoicePill();
+            hud.revealMobileHud();
+            hud.showToast(`Entered offline as ${offlineName}`);
+            return;
+        }
+
+        wantsAutoReconnect = false;
+        activeUserId = session.user.id;
+        activeUserEmail = session.user.email ?? null;
+        activeAccessToken = session.access_token;
 
         const withTimeout = <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
             Promise.race([
@@ -8604,19 +8763,56 @@ const entryPortal = new EntryPortal({
                 new Promise<T>((resolve) => window.setTimeout(() => resolve(fallback), ms)),
             ]);
 
+        let uploadedScoreCount = 0;
         try {
             activeProfile = await withTimeout(fetchOrCreateProfile(session.user), 5000, null);
-            const cloudSave = await withTimeout(fetchPlayerSave(session.user.id), 5000, null);
-            if (cloudSave && Object.keys(cloudSave.saveData).length > 0) {
-                hydrateFromCloudSave(cloudSave.saveData, cloudSave.sunmotes, cloudSave.starlight);
-                if (moonLevel > 1 || unlockedItems.size > 0 || litLanternMap.size > 0) {
-                    dismissMoonGuideHint();
+            const dirtyOffline = isOfflineSaveDirty();
+            const cloudSave = await withTimeout<Awaited<ReturnType<typeof fetchPlayerSave>> | 'timeout'>(
+                fetchPlayerSave(session.user.id),
+                5000,
+                'timeout',
+            );
+            if (cloudSave !== 'timeout') {
+                if (cloudSave && Object.keys(cloudSave.saveData).length > 0 && !dirtyOffline) {
+                    hydrateFromCloudSave(cloudSave.saveData, cloudSave.sunmotes, cloudSave.starlight);
+                    if (moonLevel > 1 || unlockedItems.size > 0 || litLanternMap.size > 0) {
+                        dismissMoonGuideHint();
+                    }
+                } else if (cloudSave === null && !dirtyOffline) {
+                    const hasLocalProgress =
+                        moonLevel > 1 ||
+                        unlockedItems.size > 0 ||
+                        resources.sunmotes > 0 ||
+                        resources.starlight > 0 ||
+                        Object.keys(minigameRecords).length > 0;
+                    if (!hasLocalProgress) {
+                        shouldShowMoonGuideHint = true;
+                        localStorage.removeItem(MOON_GUIDE_HINT_KEY);
+                    }
+                    const payload = buildSavePayload();
+                    const saveRes = await withTimeout(
+                        upsertPlayerSave(
+                            session.user.id,
+                            resources.sunmotes,
+                            resources.starlight,
+                            payload as unknown as Record<string, unknown>,
+                        ),
+                        5000,
+                        { error: 'Timeout' },
+                    );
+                    if (!saveRes.error) setOfflineSaveDirty(false);
                 }
-            } else {
-                shouldShowMoonGuideHint = true;
-                localStorage.removeItem(MOON_GUIDE_HINT_KEY);
+            }
+
+            const flushRes = await flushOfflineScores(session.user.id);
+            uploadedScoreCount = flushRes.uploaded;
+            if (uploadedScoreCount > 0) {
+                mergeUploadedHighScores(flushRes.updatedHighScores);
+            }
+
+            if (dirtyOffline || uploadedScoreCount > 0) {
                 const payload = buildSavePayload();
-                await withTimeout(
+                const pushRes = await withTimeout(
                     upsertPlayerSave(
                         session.user.id,
                         resources.sunmotes,
@@ -8626,15 +8822,24 @@ const entryPortal = new EntryPortal({
                     5000,
                     { error: 'Timeout' },
                 );
+                if (!pushRes.error) setOfflineSaveDirty(false);
             }
         } catch (err) {
             console.warn('Cloud sync skipped on entry:', err);
         }
 
         const name = activeProfile?.displayName ?? metaName;
+        saveCachedAccount({
+            userId: session.user.id,
+            displayName: name,
+            friendCode: activeProfile?.friendCode ?? null,
+            email: session.user.email ?? null,
+        });
+        cachedAccount = loadCachedAccount();
+        entryPortal.setCachedAccount(name);
         entryPortal.setSession(session, name);
         settingsDrawer.syncAccount(name, activeProfile?.friendCode ?? null);
-        if (isRoomConfigured() && session.access_token) {
+        if (isRoomConfigured() && session.access_token && offlineManager.isOnline()) {
             roomClient.connect(activeRoomId, session.access_token);
         }
         void withTimeout(fetchFriendsList(session.user.id), 5000, []).then((list) => {
@@ -8647,17 +8852,24 @@ const entryPortal = new EntryPortal({
             syncScenePaperBoatsForZone(zoneManager.getCurrent());
         });
         void refreshPlayerMail();
+        pocketConsoleModal?.notifySyncStateChanged();
         syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
         refreshQuest();
         syncInterfaceChrome();
         syncVoicePill();
         hud.revealMobileHud();
-        hud.showToast(`Welcome back, ${name}`);
+        if (uploadedScoreCount > 0) {
+            const word = uploadedScoreCount === 1 ? 'score' : 'scores';
+            hud.showToast(`Welcome back, ${name} · Uploaded ${uploadedScoreCount} offline ${word}`);
+        } else {
+            hud.showToast(`Welcome back, ${name}`);
+        }
     },
-    onEnterOffline: () => {
+    onEnterOffline: (useCachedAccount = false) => {
         activeUserId = null;
         activeProfile = null;
         activeAccessToken = null;
+        wantsAutoReconnect = Boolean(useCachedAccount && cachedAccount);
         friendUnlocksMap.clear();
         confirmedFriendIds.clear();
         clearLocalSocialSession();
@@ -8688,7 +8900,10 @@ const entryPortal = new EntryPortal({
         syncSceneChristmasTreesForZone(zoneManager.getCurrent());
         syncScenePaperBoatsForZone(zoneManager.getCurrent());
         syncCustomizeProps();
-        settingsDrawer.syncAccount(null);
+        settingsDrawer.syncAccount(
+            wantsAutoReconnect && cachedAccount ? `${cachedAccount.displayName} · Offline` : null,
+        );
+        pocketConsoleModal?.notifySyncStateChanged();
         syncInterfaceChrome();
         hud.revealMobileHud();
     },
@@ -9406,6 +9621,13 @@ const zoneManager: ZoneManager = new ZoneManager({
         isSpecialBoatPlayer: () => areSpecialBoatsVisible(),
         onPaperBoatInteract: (boat) => handleZonePaperBoatInteract(boat),
     },
+    onZoneLoadFailed: () => {
+        hud.showToast(
+            offlineManager.isOnline()
+                ? 'Could not load that island. Please try again.'
+                : 'Island isn’t saved offline yet — download Offline World in Settings while online.',
+        );
+    },
     onZoneLoaded: (zone) => {
         boatsStillVisibleUntilZoneChange = false;
         if (specialBoatQuestCompleted && specialMusic.isPlaying()) {
@@ -10044,20 +10266,133 @@ settingsDrawer.syncMix(mix);
 settingsDrawer.syncGraphics(graphicsQuality, fpsCap, graphicsSettings, renderer.getPixelRatio());
 settingsDrawer.syncConsoleIdleMinutes(consoleIdleMinutes);
 settingsDrawer.syncAccount(null);
+offlineManager.init();
+syncSettingsOfflineUi();
+offlineManager.subscribe(() => {
+    syncSettingsOfflineUi();
+});
+
+const handleCameBackOnline = async (): Promise<void> => {
+    let uploadedCount = 0;
+    const withTimeout = <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+        Promise.race([
+            p,
+            new Promise<T>((resolve) => window.setTimeout(() => resolve(fallback), ms)),
+        ]);
+
+    if (!activeUserId && wantsAutoReconnect) {
+        try {
+            const session = await ensureFreshSession();
+            if (session && offlineManager.isOnline()) {
+                wantsAutoReconnect = false;
+                activeUserId = session.user.id;
+                activeUserEmail = session.user.email ?? null;
+                activeAccessToken = session.access_token;
+                const prof = await withTimeout(fetchOrCreateProfile(session.user), 5000, null);
+                if (prof) activeProfile = prof;
+                const name = activeProfile?.displayName ?? cachedAccount?.displayName ?? 'Wanderer';
+                saveCachedAccount({
+                    userId: session.user.id,
+                    displayName: name,
+                    friendCode: activeProfile?.friendCode ?? null,
+                    email: session.user.email ?? null,
+                });
+                cachedAccount = loadCachedAccount();
+                entryPortal.setCachedAccount(name);
+                entryPortal.setSession(session, name);
+                settingsDrawer.syncAccount(name, activeProfile?.friendCode ?? null);
+                if (isRoomConfigured() && session.access_token && !roomClient.isConnected()) {
+                    roomClient.connect(activeRoomId, session.access_token);
+                }
+                void withTimeout(fetchFriendsList(session.user.id), 5000, []).then((list) => {
+                    if (activeUserId !== session.user.id) return;
+                    for (const f of list) {
+                        confirmedFriendIds.add(f.userId);
+                        friendUnlocksMap.set(f.userId, new Set(f.unlockedNodes));
+                    }
+                    syncFriendsChatAvailability();
+                    syncScenePaperBoatsForZone(zoneManager.getCurrent());
+                });
+                void refreshPlayerMail();
+                syncZoneSpecialBoatVisibility(zoneManager.getCurrent());
+            }
+        } catch {
+            // keep offline state gracefully if session refresh fails
+        }
+    } else if (activeUserId) {
+        try {
+            const session = await ensureFreshSession();
+            if (session && activeUserId === session.user.id) {
+                activeAccessToken = session.access_token;
+                if (isRoomConfigured() && session.access_token && !roomClient.isConnected()) {
+                    roomClient.connect(activeRoomId, session.access_token);
+                }
+            }
+        } catch {
+            // continue to score/save flush
+        }
+    }
+
+    if (activeUserId && offlineManager.isOnline()) {
+        const uid = activeUserId;
+        const flushRes = await flushOfflineScores(uid);
+        uploadedCount = flushRes.uploaded;
+        if (uploadedCount > 0) {
+            mergeUploadedHighScores(flushRes.updatedHighScores);
+        }
+        if (isOfflineSaveDirty() || uploadedCount > 0) {
+            const payload = buildSavePayload();
+            const res = await upsertPlayerSave(
+                uid,
+                resources.sunmotes,
+                resources.starlight,
+                payload as unknown as Record<string, unknown>,
+            );
+            if (!res.error) setOfflineSaveDirty(false);
+        }
+        if (uploadedCount > 0) {
+            const word = uploadedCount === 1 ? 'score' : 'scores';
+            hud.showToast(`Back online · Uploaded ${uploadedCount} offline ${word} to leaderboards`);
+        }
+    }
+
+    pocketConsoleModal?.notifySyncStateChanged();
+};
+
+offlineManager.onConnectivityChange((online) => {
+    entryPortal.setOfflineState(!online);
+    syncSettingsOfflineUi();
+    pocketConsoleModal?.notifySyncStateChanged();
+    if (online) {
+        void handleCameBackOnline();
+    }
+});
 
 if (!isEditorMode) {
+    entryPortal.setOfflineState(!offlineManager.isOnline());
+    entryPortal.setCachedAccount(cachedAccount?.displayName ?? null);
     entryPortal.open('landing');
     syncInterfaceChrome();
-    void getCurrentSession().then(async (session) => {
-        if (!session) return;
-        const prof = await fetchOrCreateProfile(session.user);
-        const name =
-            prof?.displayName ??
-            (typeof session.user.user_metadata?.display_name === 'string'
-                ? session.user.user_metadata.display_name
-                : 'Wanderer');
-        entryPortal.setSession(session, name);
-    });
+    if (offlineManager.isOnline()) {
+        void getCurrentSession().then(async (session) => {
+            if (!session || !offlineManager.isOnline()) return;
+            const prof = await fetchOrCreateProfile(session.user);
+            const name =
+                prof?.displayName ??
+                (typeof session.user.user_metadata?.display_name === 'string'
+                    ? session.user.user_metadata.display_name
+                    : 'Wanderer');
+            saveCachedAccount({
+                userId: session.user.id,
+                displayName: name,
+                friendCode: prof?.friendCode ?? null,
+                email: session.user.email ?? null,
+            });
+            cachedAccount = loadCachedAccount();
+            entryPortal.setCachedAccount(name);
+            entryPortal.setSession(session, name);
+        });
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -53,6 +53,16 @@ import {
     submitMinigameScore,
     type MinigameLeaderboardEntry,
 } from '../net/supabaseClient';
+import {
+    enqueueOfflineScore,
+    flushOfflineScores,
+    getPendingCount,
+    getPendingCountForGame,
+    loadCachedLeaderboard,
+    saveCachedLeaderboard,
+    subscribeQueue,
+} from '../net/offlineLeaderboardQueue';
+import { formatBytes, offlineManager } from '../net/offlineManager';
 import { animatePanelReveal, syncSlidingThumb } from './segMotion';
 import { ConsoleGuideOverlay, hasInteractiveGuide } from './ConsoleGuideOverlay';
 import { CONSOLE_CARTRIDGE_EMBLEMS, CONSOLE_ICONS, getTimeIconSvg } from './consoleIcons';
@@ -61,6 +71,7 @@ export interface PocketConsoleCallbacks {
     readonly onClose: () => void;
     readonly getAppearance: () => { cloakId: CloakId; hairId: HairId };
     readonly getSessionUser: () => { userId: string | null; displayName: string };
+    readonly getCachedUserId?: () => string | null;
     readonly getGameRecord: (gameId: ConsoleGameId) => LocalMinigameRecord;
     readonly onGameRecordUpdated: (gameId: ConsoleGameId, record: LocalMinigameRecord) => void;
     readonly getOnlinePeers?: () => readonly SandSketchPeer[];
@@ -71,6 +82,12 @@ export interface PocketConsoleCallbacks {
     ) => void;
     readonly onSandSketchInviteHandled?: () => void;
     readonly onPlayStateChange?: (playing: boolean) => void;
+    readonly onRequestSignIn?: () => void;
+    readonly onToast?: (message: string) => void;
+    readonly onScoresUploaded?: (
+        count: number,
+        updatedHighScores: Partial<Record<ConsoleGameId, number>>,
+    ) => void;
 }
 
 export interface PendingSandSketchInvite {
@@ -321,6 +338,18 @@ export class PocketConsoleModal {
     private readonly btnSortBest: HTMLButtonElement | null;
     private readonly btnSortRecent: HTMLButtonElement | null;
 
+    // Offline & Queue DOM
+    private readonly elOfflineDot: HTMLElement | null;
+    private readonly elOfflineSummary: HTMLElement | null;
+    private readonly btnHomeUpload: HTMLButtonElement | null;
+    private readonly btnDownloadAll: HTMLButtonElement | null;
+    private readonly btnClearAll: HTMLButtonElement | null;
+    private readonly elOfflineNotice: HTMLElement | null;
+    private readonly elBoardPendingBadge: HTMLElement | null;
+    private readonly elBoardSyncBanner: HTMLElement | null;
+    private readonly elBoardSyncText: HTMLElement | null;
+    private readonly btnBoardUpload: HTMLButtonElement | null;
+
     private readonly iconFsExpand: HTMLElement | null;
     private readonly iconFsCompress: HTMLElement | null;
     private readonly exitConfirmOverlay: HTMLElement | null;
@@ -392,12 +421,16 @@ export class PocketConsoleModal {
     private activeGameId: ConsoleGameId = 'tide_runner';
     private boardGameId: ConsoleGameId = 'tide_runner';
     private boardSort: BoardSortMode = 'best';
-    private homeFilter: 'all' | 'solo' | 'multi' = 'all';
+    private homeFilter: 'all' | 'solo' | 'multi' | 'saved' = 'all';
 
     private open = false;
     private lastReportedPlaying = false;
     private fullscreen = false;
     private loadingBoard = false;
+    private uploadingScores = false;
+    private offlineNoticeTimer = 0;
+    private unsubscribeOffline: (() => void) | null = null;
+    private unsubscribeQueue: (() => void) | null = null;
     private lastTimeLabel = '';
     private milestoneHideTimer = 0;
     private scorePopTimer = 0;
@@ -613,6 +646,18 @@ export class PocketConsoleModal {
         this.btnSortBest = document.getElementById('btn-board-sort-best') as HTMLButtonElement | null;
         this.btnSortRecent = document.getElementById('btn-board-sort-recent') as HTMLButtonElement | null;
 
+        // Offline & Queue
+        this.elOfflineDot = document.getElementById('console-offline-dot');
+        this.elOfflineSummary = document.getElementById('console-offline-summary');
+        this.btnHomeUpload = document.getElementById('btn-console-home-upload') as HTMLButtonElement | null;
+        this.btnDownloadAll = document.getElementById('btn-console-download-all') as HTMLButtonElement | null;
+        this.btnClearAll = document.getElementById('btn-console-clear-all') as HTMLButtonElement | null;
+        this.elOfflineNotice = document.getElementById('console-offline-notice');
+        this.elBoardPendingBadge = document.getElementById('console-board-pending-badge');
+        this.elBoardSyncBanner = document.getElementById('console-board-sync-banner');
+        this.elBoardSyncText = document.getElementById('console-board-sync-text');
+        this.btnBoardUpload = document.getElementById('btn-console-board-upload') as HTMLButtonElement | null;
+
         this.iconFsExpand = document.getElementById('icon-fs-expand');
         this.iconFsCompress = document.getElementById('icon-fs-compress');
         this.exitConfirmOverlay = document.getElementById('console-exit-confirm-overlay');
@@ -621,7 +666,41 @@ export class PocketConsoleModal {
         this.guideOverlay = new ConsoleGuideOverlay(audio);
         this.bindEvents();
         this.loadSavedBotDifficulty();
+        this.unsubscribeOffline = offlineManager.subscribe(() => {
+            if (!this.open || this.disposed) return;
+            const screen = this.currentScreen();
+            if (screen === 'home') {
+                this.renderHomeLibrary();
+            } else if (screen === 'board') {
+                this.renderOfflineUi();
+                this.renderBoardSyncBanner();
+            }
+            if (screen === 'play' && this.activeGameId === 'sand_sketch') {
+                this.renderSandSketchPeers();
+            } else if (screen === 'play' && isArenaGameId(this.activeGameId)) {
+                this.renderArenaPeers();
+            }
+        });
+        this.unsubscribeQueue = subscribeQueue(() => {
+            if (!this.open || this.disposed) return;
+            this.renderOfflineUi();
+            if (this.currentScreen() === 'board') {
+                this.renderBoardSyncBanner();
+            }
+        });
         window.addEventListener('keyup', this.handleKeyUpBound);
+    }
+
+    public notifySyncStateChanged(): void {
+        if (this.disposed || !this.open) return;
+        this.renderOfflineUi();
+        const screen = this.currentScreen();
+        if (screen === 'home') {
+            this.renderHomeLibrary();
+        } else if (screen === 'board') {
+            this.renderBoardSyncBanner();
+            void this.refreshLeaderboard();
+        }
     }
 
     public isOpen(): boolean {
@@ -909,10 +988,15 @@ export class PocketConsoleModal {
 
     public dispose(): void {
         this.disposed = true;
+        this.unsubscribeOffline?.();
+        this.unsubscribeOffline = null;
+        this.unsubscribeQueue?.();
+        this.unsubscribeQueue = null;
         window.removeEventListener('resize', this.handleResizeBound);
         window.removeEventListener('keyup', this.handleKeyUpBound);
         window.clearTimeout(this.milestoneHideTimer);
         window.clearTimeout(this.scorePopTimer);
+        window.clearTimeout(this.offlineNoticeTimer);
         this.game?.dispose();
         this.game = null;
         this.gameLoadPromise = null;
@@ -1007,7 +1091,27 @@ export class PocketConsoleModal {
         this.mpViewport?.classList.toggle('hidden', !isArenaGameId(this.activeGameId));
     }
 
+    private handleGameLoadFailed(gameId: ConsoleGameId): void {
+        if (this.disposed) return;
+        const title = CONSOLE_GAMES.find((g) => g.id === gameId)?.title ?? 'This game';
+        void offlineManager.verifyCachedState();
+        if (this.open && this.currentScreen() === 'play' && this.activeGameId === gameId) {
+            this.screenStack = ['home'];
+            this.setFullscreen(false);
+            this.pauseAllGames();
+            this.renderHomeLibrary();
+            this.applyScreenVisibility();
+            this.springReveal(this.screenHome);
+        }
+        this.showOfflineNotice(`Couldn't load ${title} offline. Connect to download it.`);
+    }
+
     private launchGame(gameId: ConsoleGameId): void {
+        if (!offlineManager.isOnline() && !offlineManager.isGameCached(gameId)) {
+            const title = CONSOLE_GAMES.find((g) => g.id === gameId)?.title ?? 'This game';
+            this.showOfflineNotice(`Download ${title} while online to play offline.`);
+            return;
+        }
         this.activeGameId = gameId;
         this.boardGameId = gameId;
         this.pauseAllGames();
@@ -1019,7 +1123,11 @@ export class PocketConsoleModal {
 
         if (gameId === 'tide_runner') {
             void this.ensureGameInitialized().then((game) => {
-                if (!game || this.disposed) return;
+                if (!game) {
+                    this.handleGameLoadFailed(gameId);
+                    return;
+                }
+                if (this.disposed) return;
                 const { cloakId, hairId } = this.callbacks.getAppearance();
                 game.setAppearance(cloakId, hairId);
                 if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'tide_runner') {
@@ -1037,7 +1145,11 @@ export class PocketConsoleModal {
 
         if (gameId === 'lantern_drop') {
             void this.ensureLanternDropInitialized().then((game) => {
-                if (!game || this.disposed) return;
+                if (!game) {
+                    this.handleGameLoadFailed(gameId);
+                    return;
+                }
+                if (this.disposed) return;
                 if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'lantern_drop') {
                     game.setActive(false);
                     return;
@@ -1055,7 +1167,11 @@ export class PocketConsoleModal {
             this.renderSandSketchPeers();
             this.renderSandSketchIncomingInvite();
             void this.ensureSandSketchInitialized().then((game) => {
-                if (!game || this.disposed) return;
+                if (!game) {
+                    this.handleGameLoadFailed(gameId);
+                    return;
+                }
+                if (this.disposed) return;
                 if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'sand_sketch') {
                     game.setActive(false);
                     return;
@@ -1071,7 +1187,11 @@ export class PocketConsoleModal {
 
         if (gameId === 'pier_stack') {
             void this.ensurePierStackInitialized().then((game) => {
-                if (!game || this.disposed) return;
+                if (!game) {
+                    this.handleGameLoadFailed(gameId);
+                    return;
+                }
+                if (this.disposed) return;
                 if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'pier_stack') {
                     game.setActive(false);
                     return;
@@ -1087,7 +1207,11 @@ export class PocketConsoleModal {
 
         if (gameId === 'tide_sort') {
             void this.ensureTideSortInitialized().then((game) => {
-                if (!game || this.disposed) return;
+                if (!game) {
+                    this.handleGameLoadFailed(gameId);
+                    return;
+                }
+                if (this.disposed) return;
                 if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'tide_sort') {
                     game.setActive(false);
                     return;
@@ -1103,7 +1227,11 @@ export class PocketConsoleModal {
 
         if (gameId === 'tide_flood') {
             void this.ensureTideFloodInitialized().then((game) => {
-                if (!game || this.disposed) return;
+                if (!game) {
+                    this.handleGameLoadFailed(gameId);
+                    return;
+                }
+                if (this.disposed) return;
                 if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== 'tide_flood') {
                     game.setActive(false);
                     return;
@@ -1121,7 +1249,11 @@ export class PocketConsoleModal {
             this.activeSoloGameId = gameId;
             this.prepareSoloArcadeHeader(gameId);
             void this.ensureSoloArcadeInitialized(gameId).then((game) => {
-                if (!game || this.disposed) return;
+                if (!game) {
+                    this.handleGameLoadFailed(gameId);
+                    return;
+                }
+                if (this.disposed) return;
                 if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== gameId) {
                     game.setActive(false);
                     return;
@@ -1141,7 +1273,11 @@ export class PocketConsoleModal {
             this.renderArenaPeers();
             this.renderArenaIncomingInvite();
             void this.ensureArenaGameInitialized(gameId).then((game) => {
-                if (!game || this.disposed) return;
+                if (!game) {
+                    this.handleGameLoadFailed(gameId);
+                    return;
+                }
+                if (this.disposed) return;
                 if (!this.open || this.currentScreen() !== 'play' || this.activeGameId !== gameId) {
                     game.setActive(false);
                     return;
@@ -1331,24 +1467,270 @@ export class PocketConsoleModal {
         this.syncPlayState();
     }
 
+    private getEffectiveUserId(): string | null {
+        const { userId } = this.callbacks.getSessionUser();
+        return userId ?? this.callbacks.getCachedUserId?.() ?? null;
+    }
+
+    private showOfflineNotice(message: string, durationMs = 4200): void {
+        if (!this.elOfflineNotice) {
+            this.callbacks.onToast?.(message);
+            return;
+        }
+        this.elOfflineNotice.textContent = message;
+        this.elOfflineNotice.classList.remove('hidden');
+        window.clearTimeout(this.offlineNoticeTimer);
+        this.offlineNoticeTimer = window.setTimeout(() => {
+            this.elOfflineNotice?.classList.add('hidden');
+        }, durationMs);
+    }
+
+    private renderOfflineUi(): void {
+        const snap = offlineManager.getSnapshot();
+        const savedCount = snap.cachedGameIds.size;
+        const totalGames = CONSOLE_GAMES.length;
+        const { userId } = this.callbacks.getSessionUser();
+        const pendingCount = getPendingCount(this.getEffectiveUserId());
+
+        // Trophy badge for pending uploads
+        if (this.elBoardPendingBadge) {
+            this.elBoardPendingBadge.textContent = pendingCount > 9 ? '9+' : String(pendingCount);
+            this.elBoardPendingBadge.classList.toggle('hidden', pendingCount === 0);
+        }
+
+        // Status dot & summary text
+        if (this.elOfflineDot) {
+            this.elOfflineDot.classList.toggle('bg-[#7cf7e4]', snap.online && savedCount > 0);
+            this.elOfflineDot.classList.toggle('bg-[#fcf8ee]/35', snap.online && savedCount === 0);
+            this.elOfflineDot.classList.toggle('bg-[#e9c983]', !snap.online);
+        }
+        if (this.elOfflineSummary) {
+            if (snap.downloadingAll && snap.downloadAllProgress) {
+                this.elOfflineSummary.textContent = `Saving ${snap.downloadAllProgress.done}/${snap.downloadAllProgress.total}…`;
+            } else if (!snap.online) {
+                this.elOfflineSummary.textContent =
+                    pendingCount > 0
+                        ? `Offline · ${savedCount}/${totalGames} saved · ${pendingCount} queued`
+                        : `Offline · ${savedCount}/${totalGames} saved`;
+            } else {
+                const sizeText = snap.cachedBytes > 0 ? ` · ${formatBytes(snap.cachedBytes)}` : '';
+                this.elOfflineSummary.textContent = `${savedCount}/${totalGames} saved offline${sizeText}`;
+            }
+        }
+
+        // Home upload button (shown when online with queued scores)
+        if (this.btnHomeUpload) {
+            const showUpload = pendingCount > 0 && snap.online;
+            this.btnHomeUpload.classList.toggle('hidden', !showUpload);
+            if (showUpload) {
+                this.btnHomeUpload.disabled = this.uploadingScores;
+                this.btnHomeUpload.textContent = this.uploadingScores
+                    ? 'Uploading…'
+                    : userId
+                      ? `Upload (${pendingCount})`
+                      : `Sign in (${pendingCount})`;
+            }
+        }
+
+        // Save All / All Saved button
+        if (this.btnDownloadAll) {
+            const allSaved = savedCount >= totalGames;
+            if (snap.downloadingAll && snap.downloadAllProgress) {
+                this.btnDownloadAll.textContent = `${snap.downloadAllProgress.done}/${snap.downloadAllProgress.total}`;
+                this.btnDownloadAll.disabled = true;
+                this.btnDownloadAll.classList.remove('hidden');
+            } else if (allSaved) {
+                this.btnDownloadAll.classList.add('hidden');
+            } else {
+                this.btnDownloadAll.classList.remove('hidden');
+                this.btnDownloadAll.disabled = !snap.online;
+                const estBytes = Math.max(0, snap.totalGamesBytes - snap.cachedBytes);
+                this.btnDownloadAll.textContent =
+                    snap.online && estBytes > 0 ? `Save All (${formatBytes(estBytes)})` : 'Save All';
+            }
+        }
+
+        // Clear All link (shown online when at least 1 game is saved)
+        if (this.btnClearAll) {
+            this.btnClearAll.classList.toggle(
+                'hidden',
+                !(snap.online && savedCount > 0 && !snap.downloadingAll),
+            );
+        }
+    }
+
+    private renderBoardSyncBanner(): void {
+        if (!this.elBoardSyncBanner || !this.elBoardSyncText || !this.btnBoardUpload) return;
+        const { userId } = this.callbacks.getSessionUser();
+        const online = offlineManager.isOnline();
+        const pendingCount = getPendingCount(this.getEffectiveUserId());
+        if (pendingCount === 0) {
+            this.elBoardSyncBanner.classList.add('hidden');
+            return;
+        }
+        this.elBoardSyncBanner.classList.remove('hidden');
+        const scoreWord = pendingCount === 1 ? 'score' : 'scores';
+        if (!online) {
+            this.elBoardSyncText.textContent = `${pendingCount} offline ${scoreWord} waiting · Uploads when online`;
+            this.btnBoardUpload.textContent = 'Offline';
+            this.btnBoardUpload.disabled = true;
+        } else if (!userId) {
+            this.elBoardSyncText.textContent = `${pendingCount} local ${scoreWord} ready to upload`;
+            this.btnBoardUpload.textContent = 'Sign In';
+            this.btnBoardUpload.disabled = false;
+        } else {
+            this.elBoardSyncText.textContent = `${pendingCount} offline ${scoreWord} ready to upload`;
+            this.btnBoardUpload.textContent = this.uploadingScores ? 'Uploading…' : 'Upload';
+            this.btnBoardUpload.disabled = this.uploadingScores;
+        }
+    }
+
+    private async handleUploadPendingScores(): Promise<void> {
+        if (this.uploadingScores) return;
+        if (!offlineManager.isOnline()) {
+            this.showOfflineNotice('Connect to the internet to upload queued scores.');
+            return;
+        }
+        const { userId } = this.callbacks.getSessionUser();
+        if (!userId) {
+            this.callbacks.onRequestSignIn?.();
+            return;
+        }
+        this.uploadingScores = true;
+        this.renderOfflineUi();
+        this.renderBoardSyncBanner();
+        const res = await flushOfflineScores(userId);
+        this.uploadingScores = false;
+        this.renderOfflineUi();
+        this.renderBoardSyncBanner();
+
+        if (res.uploaded > 0) {
+            this.callbacks.onScoresUploaded?.(res.uploaded, res.updatedHighScores);
+            const word = res.uploaded === 1 ? 'score' : 'scores';
+            this.callbacks.onToast?.(`Uploaded ${res.uploaded} offline ${word} to leaderboards`);
+        } else if (res.error) {
+            this.showOfflineNotice(res.error);
+        }
+        if (this.currentScreen() === 'board') {
+            void this.refreshLeaderboard();
+        }
+    }
+
+    private async submitOrQueueScore(
+        gameId: ConsoleGameId,
+        score: number,
+        metricA: number,
+        metricB: number,
+    ): Promise<'synced' | 'record_synced' | 'queued' | 'local_guest' | 'skipped'> {
+        if (score <= 0) return 'skipped';
+        const { userId } = this.callbacks.getSessionUser();
+        const cachedUserId = this.callbacks.getCachedUserId?.() ?? null;
+        const targetUserId = userId ?? cachedUserId;
+
+        if (!offlineManager.isOnline() || !userId) {
+            enqueueOfflineScore({
+                gameId,
+                score,
+                distance: metricA,
+                sunmotes: metricB,
+                userId: targetUserId,
+            });
+            return targetUserId ? 'queued' : 'local_guest';
+        }
+
+        const res = await submitMinigameScore(gameId, score, metricA, metricB);
+        if (res.error) {
+            enqueueOfflineScore({
+                gameId,
+                score,
+                distance: metricA,
+                sunmotes: metricB,
+                userId,
+            });
+            return 'queued';
+        }
+
+        if (typeof res.highScore === 'number') {
+            const cur = this.callbacks.getGameRecord(gameId);
+            if (res.highScore > cur.bestScore) {
+                this.callbacks.onGameRecordUpdated(gameId, { ...cur, bestScore: res.highScore });
+                this.syncBestDisplays();
+            }
+        }
+        return res.isNewBest ? 'record_synced' : 'synced';
+    }
+
+    private formatSyncNote(
+        status: 'synced' | 'record_synced' | 'queued' | 'local_guest' | 'skipped',
+    ): string {
+        if (status === 'record_synced') return 'Record synced';
+        if (status === 'synced') return 'Synced';
+        if (status === 'queued') {
+            return offlineManager.isOnline()
+                ? 'Saved locally · Upload ready'
+                : 'Saved offline · Uploads when online';
+        }
+        if (status === 'local_guest') return 'Saved locally · Sign in to upload';
+        return 'Saved locally';
+    }
+
     private renderHomeLibrary(): void {
         if (!this.elGameGrid) return;
+        this.renderOfflineUi();
+        const snap = offlineManager.getSnapshot();
+        const effectiveUserId = this.getEffectiveUserId();
         const filtered = CONSOLE_GAMES.filter((g) => {
             if (this.homeFilter === 'solo') return !g.multiplayer;
             if (this.homeFilter === 'multi') return Boolean(g.multiplayer);
+            if (this.homeFilter === 'saved') return snap.cachedGameIds.has(g.id);
             return true;
         });
+
+        if (filtered.length === 0 && this.homeFilter === 'saved') {
+            this.elGameGrid.innerHTML = `
+                <div class="col-span-full py-10 px-4 text-center rounded-2xl bg-[#0c1a21]/35 border border-[#fff6e0]/12">
+                    <div class="w-8 h-8 mx-auto mb-2.5 text-[#fcf8ee]/45">${CONSOLE_ICONS.download}</div>
+                    <p class="serif-title text-[19px] text-[#fcf8ee]">No games saved offline yet</p>
+                    <p class="text-[11.5px] text-[#fcf8ee]/52 mt-1 mb-3">
+                        ${snap.online ? 'Tap the download icon on any cartridge to save it for offline play.' : 'Connect to the internet to download console games.'}
+                    </p>
+                    ${
+                        snap.online
+                            ? `<button type="button" data-empty-save-all class="console-mini-pill is-gold">Save All Games</button>`
+                            : ''
+                    }
+                </div>
+            `;
+            this.elGameGrid
+                .querySelector<HTMLButtonElement>('[data-empty-save-all]')
+                ?.addEventListener('click', () => {
+                    void offlineManager.downloadAllGames();
+                });
+            return;
+        }
 
         this.elGameGrid.innerHTML = filtered
             .map((g) => {
                 const rec = this.callbacks.getGameRecord(g.id);
-                const emblemSvg = CONSOLE_CARTRIDGE_EMBLEMS[g.iconKey] ?? CONSOLE_ICONS[g.iconKey] ?? CONSOLE_ICONS.wave;
+                const isSaved = snap.cachedGameIds.has(g.id);
+                const isDownloading = snap.downloadingGames.has(g.id);
+                const offlineLocked = !snap.online && !isSaved;
+                const sizeBytes = offlineManager.getGameBytes(g.id);
+                const sizeLabel = sizeBytes > 0 ? formatBytes(sizeBytes) : '';
+                const pendingForGame = getPendingCountForGame(g.id, effectiveUserId);
+                const emblemSvg =
+                    CONSOLE_CARTRIDGE_EMBLEMS[g.iconKey] ?? CONSOLE_ICONS[g.iconKey] ?? CONSOLE_ICONS.wave;
                 const mpTag = g.multiplayer
-                    ? `<span class="inline-flex items-center justify-center w-[18px] h-[18px] text-[#89b8ff]/85" title="Multiplayer"><span class="w-3.5 h-3.5 block">${CONSOLE_ICONS.users}</span></span>`
-                    : `<span class="h-[18px]"></span>`;
+                    ? `<span class="inline-flex items-center justify-center w-[15px] h-[15px] text-[#89b8ff]/85" title="Multiplayer"><span class="w-3.5 h-3.5 block">${CONSOLE_ICONS.users}</span></span>`
+                    : '';
 
                 let subStatHtml = '';
-                if ((g.id === 'tide_sort' || g.id === 'tide_flood') && (rec.currentLevel ?? 1) > 1) {
+                if (pendingForGame > 0) {
+                    subStatHtml = `<span class="inline-flex items-center gap-1 text-[#e9c983]">
+                        <span class="w-3 h-3 block">${CONSOLE_ICONS.upload}</span>
+                        <span>Queued</span>
+                    </span>`;
+                } else if ((g.id === 'tide_sort' || g.id === 'tide_flood') && (rec.currentLevel ?? 1) > 1) {
                     const lbl = g.id === 'tide_sort' ? `Lv ${rec.currentLevel}` : `Board ${rec.currentLevel}`;
                     subStatHtml = `<span class="text-[#e9c983]/90 font-medium">${lbl}</span>`;
                 } else if (rec.bestScore > 0) {
@@ -1362,23 +1744,56 @@ export class PocketConsoleModal {
                     subStatHtml = `<span class="text-[#fcf8ee]/42">${escapeHtml(g.badge.replace('2P · ', ''))}</span>`;
                 }
 
+                const dlBtnClass = isDownloading
+                    ? 'is-downloading'
+                    : isSaved
+                      ? 'is-downloaded'
+                      : offlineLocked
+                        ? 'is-offline-unavailable'
+                        : '';
+                const dlIcon = isDownloading
+                    ? CONSOLE_ICONS.refresh
+                    : isSaved
+                      ? CONSOLE_ICONS.check
+                      : offlineLocked
+                        ? CONSOLE_ICONS.wifiOff
+                        : CONSOLE_ICONS.download;
+                const dlTitle = isDownloading
+                    ? `Downloading ${g.title}…`
+                    : isSaved
+                      ? snap.online
+                          ? `Saved offline${sizeLabel ? ` (${sizeLabel})` : ''} · Tap to remove`
+                          : 'Saved for offline play'
+                      : snap.online
+                        ? `Download ${g.title} for offline play${sizeLabel ? ` (${sizeLabel})` : ''}`
+                        : 'Connect to download';
+                const dlDisabled = isDownloading || (isSaved && !snap.online);
+
                 return `
-                    <button type="button" data-launch-game="${g.id}" aria-label="Play ${escapeHtml(g.title)}"
-                        class="console-cart-tile">
-                        <div class="flex items-center justify-between w-full">
-                            <span class="font-sans text-[10px] font-medium tabular-nums tracking-[0.06em] text-[#fcf8ee]/42">${g.cartridgeNo}</span>
-                            ${mpTag}
-                        </div>
-                        <span class="console-cart-emblem">${emblemSvg}</span>
-                        <div class="w-full min-w-0">
-                            <div class="console-cart-title truncate">
-                                ${escapeHtml(g.title)}
+                    <div class="console-cart-wrap">
+                        <button type="button" data-launch-game="${g.id}" aria-label="Play ${escapeHtml(g.title)}"
+                            class="console-cart-tile ${offlineLocked ? 'is-offline-locked' : ''}">
+                            <div class="flex items-center gap-1.5 w-full min-h-[20px] pr-8">
+                                <span class="font-sans text-[10px] font-medium tabular-nums tracking-[0.06em] text-[#fcf8ee]/42">${g.cartridgeNo}</span>
+                                ${mpTag}
                             </div>
-                            <div class="mt-0.5 text-[11px] tabular-nums leading-snug truncate">
-                                ${subStatHtml}
+                            <span class="console-cart-emblem">${emblemSvg}</span>
+                            <div class="w-full min-w-0">
+                                <div class="console-cart-title truncate">
+                                    ${escapeHtml(g.title)}
+                                </div>
+                                <div class="mt-0.5 text-[11px] tabular-nums leading-snug truncate">
+                                    ${subStatHtml}
+                                </div>
                             </div>
-                        </div>
-                    </button>
+                        </button>
+                        <button type="button" data-download-game="${g.id}"
+                            title="${escapeHtml(dlTitle)}" aria-label="${escapeHtml(dlTitle)}"
+                            ${dlDisabled ? 'disabled' : ''}
+                            class="console-cart-dl-btn ${dlBtnClass}">
+                            <span class="w-3.5 h-3.5 block">${dlIcon}</span>
+                        </button>
+                    </div>
                 `;
             })
             .join('');
@@ -1389,6 +1804,30 @@ export class PocketConsoleModal {
                 this.audio.init();
                 const id = btn.dataset.launchGame as ConsoleGameId;
                 this.launchGame(id);
+            });
+        });
+
+        this.elGameGrid.querySelectorAll<HTMLButtonElement>('[data-download-game]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                navigator.vibrate?.(5);
+                const id = btn.dataset.downloadGame as ConsoleGameId;
+                const title = CONSOLE_GAMES.find((g) => g.id === id)?.title ?? 'Game';
+                if (!offlineManager.isOnline()) {
+                    this.showOfflineNotice(`Connect to the internet to download ${title}.`);
+                    return;
+                }
+                if (offlineManager.isGameCached(id)) {
+                    void offlineManager.removeGame(id).then((res) => {
+                        if (res.ok) this.showOfflineNotice(`Removed ${title} from offline storage.`, 2600);
+                        else if (res.error) this.showOfflineNotice(res.error);
+                    });
+                    return;
+                }
+                void offlineManager.downloadGame(id).then((res) => {
+                    if (res.ok) this.showOfflineNotice(`${title} saved for offline play.`, 2600);
+                    else if (res.error) this.showOfflineNotice(res.error);
+                });
             });
         });
     }
@@ -1730,7 +2169,7 @@ export class PocketConsoleModal {
         this.elHomeFilters?.querySelectorAll<HTMLButtonElement>('[data-console-filter]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const f = btn.dataset.consoleFilter;
-                if (f !== 'all' && f !== 'solo' && f !== 'multi') return;
+                if (f !== 'all' && f !== 'solo' && f !== 'multi' && f !== 'saved') return;
                 if (f === this.homeFilter) return;
                 this.homeFilter = f;
                 this.elHomeFilters?.querySelectorAll<HTMLButtonElement>('[data-console-filter]').forEach((b) => {
@@ -1739,6 +2178,42 @@ export class PocketConsoleModal {
                 syncSlidingThumb(this.elHomeFilters, btn, true);
                 this.renderHomeLibrary();
                 animatePanelReveal(this.elGameGrid);
+            });
+        });
+
+        this.btnHomeUpload?.addEventListener('click', () => {
+            navigator.vibrate?.(5);
+            void this.handleUploadPendingScores();
+        });
+        this.btnBoardUpload?.addEventListener('click', () => {
+            navigator.vibrate?.(5);
+            void this.handleUploadPendingScores();
+        });
+        this.btnDownloadAll?.addEventListener('click', () => {
+            navigator.vibrate?.(6);
+            if (!offlineManager.isOnline()) {
+                this.showOfflineNotice('Connect to the internet to download games.');
+                return;
+            }
+            void offlineManager.downloadAllGames().then((res) => {
+                if (res.downloaded > 0 && res.failed === 0) {
+                    this.showOfflineNotice(`Saved ${res.downloaded} games for offline play.`, 3200);
+                } else if (res.failed > 0) {
+                    this.showOfflineNotice(
+                        `Saved ${res.downloaded} games (${res.failed} failed — try again).`,
+                    );
+                }
+            });
+        });
+        this.btnClearAll?.addEventListener('click', () => {
+            navigator.vibrate?.(5);
+            if (!offlineManager.isOnline()) {
+                this.showOfflineNotice('Reconnect before removing offline games.');
+                return;
+            }
+            void offlineManager.removeAllGames().then((res) => {
+                if (res.ok) this.showOfflineNotice('Cleared saved console games.', 2600);
+                else if (res.error) this.showOfflineNotice(res.error);
             });
         });
 
@@ -2205,25 +2680,15 @@ export class PocketConsoleModal {
         this.ldOverBestBadge?.classList.toggle('hidden', !isNewLocalBest);
         this.ldOverBestBadge?.classList.toggle('inline-flex', isNewLocalBest);
 
-        const { userId } = this.callbacks.getSessionUser();
-        if (!userId) {
-            if (this.ldOverSyncNote) this.ldOverSyncNote.textContent = 'Saved locally';
-            return;
-        }
-
         if (this.ldOverSyncNote) this.ldOverSyncNote.textContent = 'Syncing…';
-        const res = await submitMinigameScore(
+        const status = await this.submitOrQueueScore(
             'lantern_drop',
             stats.score,
             stats.merges,
             stats.maxTier,
         );
-        if (res.error) {
-            if (this.ldOverSyncNote) this.ldOverSyncNote.textContent = `Saved locally (${res.error})`;
-            return;
-        }
         if (this.ldOverSyncNote) {
-            this.ldOverSyncNote.textContent = res.isNewBest ? 'Record synced' : 'Synced';
+            this.ldOverSyncNote.textContent = this.formatSyncNote(status);
         }
     }
 
@@ -2245,9 +2710,12 @@ export class PocketConsoleModal {
         if (!this.ssPeerList) return;
         const peers = this.callbacks.getOnlinePeers?.() ?? [];
         if (peers.length === 0) {
+            const msg = offlineManager.isOnline()
+                ? 'No one else in your room'
+                : 'Offline · Sketch solo below';
             this.ssPeerList.innerHTML = `
                 <div class="text-[11.5px] text-[#fcf8ee]/42 py-1">
-                    No one else in your room
+                    ${msg}
                 </div>
             `;
             return;
@@ -2489,9 +2957,8 @@ export class PocketConsoleModal {
         };
         this.callbacks.onGameRecordUpdated('sand_sketch', updatedRecord);
 
-        const { userId } = this.callbacks.getSessionUser();
-        if (userId && score > 0) {
-            await submitMinigameScore('sand_sketch', score, roundsWon, 0);
+        if (score > 0) {
+            await this.submitOrQueueScore('sand_sketch', score, roundsWon, 0);
         }
     }
 
@@ -2670,7 +3137,6 @@ export class PocketConsoleModal {
     ): Promise<void> {
         const prev = this.callbacks.getGameRecord(gameId);
         const isNewLocalBest = res.score > prev.bestScore && res.score > 0;
-        await this.syncSimpleMinigameScore(gameId, res.score, res.metricA, res.metricB);
         if (isNewLocalBest) this.audio.playMilestoneCue();
 
         if (this.soloOverScore) this.soloOverScore.textContent = res.score.toLocaleString();
@@ -2680,9 +3146,11 @@ export class PocketConsoleModal {
         if (this.soloOverBVal) this.soloOverBVal.textContent = res.overMetricBValue;
         this.soloOverBestBadge?.classList.toggle('hidden', !isNewLocalBest);
         this.soloOverBestBadge?.classList.toggle('inline-flex', isNewLocalBest);
+        if (this.soloOverSyncNote) this.soloOverSyncNote.textContent = 'Syncing…';
+
+        const status = await this.syncSimpleMinigameScore(gameId, res.score, res.metricA, res.metricB);
         if (this.soloOverSyncNote) {
-            const { userId } = this.callbacks.getSessionUser();
-            this.soloOverSyncNote.textContent = userId ? 'Synced' : 'Saved locally';
+            this.soloOverSyncNote.textContent = this.formatSyncNote(status);
         }
     }
 
@@ -2714,7 +3182,6 @@ export class PocketConsoleModal {
     private async handlePierStackGameOver(stats: PierStackStats): Promise<void> {
         const prev = this.callbacks.getGameRecord('pier_stack');
         const isNewLocalBest = stats.score > prev.bestScore && stats.score > 0;
-        await this.syncSimpleMinigameScore('pier_stack', stats.score, stats.height, stats.perfects);
         if (isNewLocalBest) this.audio.playMilestoneCue();
 
         if (this.psOverScore) this.psOverScore.textContent = stats.score.toLocaleString();
@@ -2722,9 +3189,16 @@ export class PocketConsoleModal {
         if (this.psOverPerfects) this.psOverPerfects.textContent = String(stats.perfects);
         this.psOverBestBadge?.classList.toggle('hidden', !isNewLocalBest);
         this.psOverBestBadge?.classList.toggle('inline-flex', isNewLocalBest);
+        if (this.psOverSyncNote) this.psOverSyncNote.textContent = 'Syncing…';
+
+        const status = await this.syncSimpleMinigameScore(
+            'pier_stack',
+            stats.score,
+            stats.height,
+            stats.perfects,
+        );
         if (this.psOverSyncNote) {
-            const { userId } = this.callbacks.getSessionUser();
-            this.psOverSyncNote.textContent = userId ? 'Synced' : 'Saved locally';
+            this.psOverSyncNote.textContent = this.formatSyncNote(status);
         }
     }
 
@@ -2927,9 +3401,12 @@ export class PocketConsoleModal {
         const gid = this.activeArenaGameId;
         const peers = this.callbacks.getOnlinePeers?.() ?? [];
         if (peers.length === 0) {
+            const msg = offlineManager.isOnline()
+                ? 'No one else in your room'
+                : 'Offline · Play vs Bot below';
             this.mpPeerList.innerHTML = `
                 <div class="text-[11.5px] text-[#fcf8ee]/42 py-1">
-                    No one else in your room
+                    ${msg}
                 </div>
             `;
             return;
@@ -3099,7 +3576,7 @@ export class PocketConsoleModal {
         score: number,
         metricA: number,
         metricB: number,
-    ): Promise<void> {
+    ): Promise<'synced' | 'record_synced' | 'queued' | 'local_guest' | 'skipped'> {
         const prev = this.callbacks.getGameRecord(gameId);
         const nowIso = new Date().toISOString();
         const updatedRecord: LocalMinigameRecord = {
@@ -3116,10 +3593,7 @@ export class PocketConsoleModal {
         this.callbacks.onGameRecordUpdated(gameId, updatedRecord);
         this.syncBestDisplays();
 
-        const { userId } = this.callbacks.getSessionUser();
-        if (userId && score > 0) {
-            await submitMinigameScore(gameId, score, metricA, metricB);
-        }
+        return this.submitOrQueueScore(gameId, score, metricA, metricB);
     }
 
     private renderStats(stats: TideRunnerStats): void {
@@ -3175,32 +3649,15 @@ export class PocketConsoleModal {
         this.elOverBestBadge?.classList.toggle('hidden', !isNewLocalBest);
         this.elOverBestBadge?.classList.toggle('inline-flex', isNewLocalBest);
 
-        const { userId } = this.callbacks.getSessionUser();
-        if (!userId) {
-            if (this.elOverSyncNote) this.elOverSyncNote.textContent = 'Saved locally';
-            return;
-        }
-
         if (this.elOverSyncNote) this.elOverSyncNote.textContent = 'Syncing…';
-        const res = await submitMinigameScore(
+        const status = await this.submitOrQueueScore(
             'tide_runner',
             result.score,
             result.distance,
             result.sunmotes,
         );
-        if (res.error) {
-            if (this.elOverSyncNote) this.elOverSyncNote.textContent = `Saved locally (${res.error})`;
-            return;
-        }
-        if (typeof res.highScore === 'number' && res.highScore > updatedRecord.bestScore) {
-            this.callbacks.onGameRecordUpdated('tide_runner', {
-                ...updatedRecord,
-                bestScore: res.highScore,
-            });
-            this.syncBestDisplays();
-        }
         if (this.elOverSyncNote) {
-            this.elOverSyncNote.textContent = res.isNewBest ? 'Record synced' : 'Synced';
+            this.elOverSyncNote.textContent = this.formatSyncNote(status);
         }
     }
 
@@ -3210,31 +3667,89 @@ export class PocketConsoleModal {
 
     private async refreshLeaderboard(): Promise<void> {
         if (!this.elBoardList || this.loadingBoard) return;
+        this.renderBoardSyncBanner();
         const { userId, displayName } = this.callbacks.getSessionUser();
+        const cachedUserId = this.callbacks.getCachedUserId?.() ?? null;
+        const effectiveUserId = userId ?? cachedUserId;
         const localRec = this.callbacks.getGameRecord(this.boardGameId);
+        const { cloakId } = this.callbacks.getAppearance();
+
+        const buildOfflineEntries = (fallbackUid: string): MinigameLeaderboardEntry[] => {
+            const cached = loadCachedLeaderboard(effectiveUserId, this.boardGameId);
+            if (!cached || cached.length === 0) {
+                return [
+                    {
+                        userId: fallbackUid,
+                        gameId: this.boardGameId,
+                        displayName: displayName || 'You',
+                        cloakColor: cloakId,
+                        highScore: localRec.bestScore,
+                        bestDistance: localRec.bestDistance,
+                        bestSunmotes: localRec.bestSunmotes,
+                        recentScore: localRec.recentScore,
+                        recentDistance: localRec.recentDistance,
+                        recentSunmotes: localRec.recentSunmotes,
+                        recentPlayedAt: localRec.recentPlayedAt,
+                        updatedAt: localRec.recentPlayedAt,
+                        isSelf: true,
+                    },
+                ];
+            }
+            const merged = cached.map((e) => {
+                if (!e.isSelf) return e;
+                const localTime = localRec.recentPlayedAt ? Date.parse(localRec.recentPlayedAt) : 0;
+                const cachedTime = e.recentPlayedAt ? Date.parse(e.recentPlayedAt) : 0;
+                const useLocalRecent = localTime >= cachedTime;
+                return {
+                    ...e,
+                    highScore: Math.max(e.highScore, localRec.bestScore),
+                    bestDistance:
+                        localRec.bestScore >= e.highScore
+                            ? Math.max(e.bestDistance, localRec.bestDistance)
+                            : e.bestDistance,
+                    bestSunmotes:
+                        localRec.bestScore >= e.highScore
+                            ? Math.max(e.bestSunmotes, localRec.bestSunmotes)
+                            : e.bestSunmotes,
+                    recentScore: useLocalRecent ? localRec.recentScore : e.recentScore,
+                    recentDistance: useLocalRecent ? localRec.recentDistance : e.recentDistance,
+                    recentSunmotes: useLocalRecent ? localRec.recentSunmotes : e.recentSunmotes,
+                    recentPlayedAt: useLocalRecent ? localRec.recentPlayedAt : e.recentPlayedAt,
+                };
+            });
+            merged.sort((a, b) => {
+                if (this.boardSort === 'recent') {
+                    const tA = a.recentPlayedAt ? Date.parse(a.recentPlayedAt) : 0;
+                    const tB = b.recentPlayedAt ? Date.parse(b.recentPlayedAt) : 0;
+                    if (tB !== tA) return tB - tA;
+                    if (b.recentScore !== a.recentScore) return b.recentScore - a.recentScore;
+                }
+                if (b.highScore !== a.highScore) return b.highScore - a.highScore;
+                if (b.bestDistance !== a.bestDistance) return b.bestDistance - a.bestDistance;
+                if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
+                return a.displayName.localeCompare(b.displayName);
+            });
+            return merged;
+        };
+
+        if (!offlineManager.isOnline()) {
+            const entries = buildOfflineEntries(effectiveUserId ?? 'local');
+            const hasCachedFriends = entries.length > 1 || Boolean(loadCachedLeaderboard(effectiveUserId, this.boardGameId));
+            if (this.elBoardStatus) {
+                this.elBoardStatus.textContent = hasCachedFriends
+                    ? 'Offline · Cached'
+                    : 'Offline · Local';
+            }
+            this.renderLeaderboardRows(entries);
+            return;
+        }
 
         if (!userId) {
-            const { cloakId } = this.callbacks.getAppearance();
+            const entries = buildOfflineEntries('local');
             if (this.elBoardStatus) {
-                this.elBoardStatus.textContent = 'Offline · Sign in to compare with friends';
+                this.elBoardStatus.textContent = 'Sign in to compare';
             }
-            this.renderLeaderboardRows([
-                {
-                    userId: 'local',
-                    gameId: this.boardGameId,
-                    displayName: displayName || 'You',
-                    cloakColor: cloakId,
-                    highScore: localRec.bestScore,
-                    bestDistance: localRec.bestDistance,
-                    bestSunmotes: localRec.bestSunmotes,
-                    recentScore: localRec.recentScore,
-                    recentDistance: localRec.recentDistance,
-                    recentSunmotes: localRec.recentSunmotes,
-                    recentPlayedAt: localRec.recentPlayedAt,
-                    updatedAt: localRec.recentPlayedAt,
-                    isSelf: true,
-                },
-            ]);
+            this.renderLeaderboardRows(entries);
             return;
         }
 
@@ -3251,27 +3766,18 @@ export class PocketConsoleModal {
         if (this.btnBoardRefresh) this.btnBoardRefresh.disabled = false;
 
         if (error) {
-            if (this.elBoardStatus) this.elBoardStatus.textContent = error;
-            const { cloakId } = this.callbacks.getAppearance();
-            this.renderLeaderboardRows([
-                {
-                    userId,
-                    gameId: this.boardGameId,
-                    displayName: displayName || 'You',
-                    cloakColor: cloakId,
-                    highScore: localRec.bestScore,
-                    bestDistance: localRec.bestDistance,
-                    bestSunmotes: localRec.bestSunmotes,
-                    recentScore: localRec.recentScore,
-                    recentDistance: localRec.recentDistance,
-                    recentSunmotes: localRec.recentSunmotes,
-                    recentPlayedAt: localRec.recentPlayedAt,
-                    updatedAt: localRec.recentPlayedAt,
-                    isSelf: true,
-                },
-            ]);
+            const fallbackEntries = buildOfflineEntries(userId);
+            const hasCachedFriends = Boolean(loadCachedLeaderboard(userId, this.boardGameId));
+            if (this.elBoardStatus) {
+                this.elBoardStatus.textContent = hasCachedFriends
+                    ? 'Offline · Cached'
+                    : error;
+            }
+            this.renderLeaderboardRows(fallbackEntries);
             return;
         }
+
+        saveCachedLeaderboard(userId, this.boardGameId, entries);
 
         const selfRow = entries.find((e) => e.isSelf);
         if (selfRow && selfRow.highScore > localRec.bestScore) {

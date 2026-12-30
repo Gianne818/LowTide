@@ -189,6 +189,7 @@ export class RoomClient {
     private selfUserId: string | null = null;
     private reconnectTimer: number | null = null;
     private heartbeatTimer: number | null = null;
+    private onlineReconnectBound: (() => void) | null = null;
     private reconnectAttempt = 0;
     private manualClose = false;
     private sessionBlocked = false;
@@ -250,6 +251,7 @@ export class RoomClient {
 
     public disconnect(): void {
         this.manualClose = true;
+        this.clearOnlineReconnect();
         if (this.reconnectTimer !== null) {
             window.clearTimeout(this.reconnectTimer);
             this.reconnectTimer = null;
@@ -505,8 +507,33 @@ export class RoomClient {
         this.callbacks.onStatusChange?.(next, this.roomId);
     }
 
+    private clearOnlineReconnect(): void {
+        if (this.onlineReconnectBound && typeof window !== 'undefined') {
+            window.removeEventListener('online', this.onlineReconnectBound);
+        }
+        this.onlineReconnectBound = null;
+    }
+
+    private waitForOnlineReconnect(): void {
+        if (this.onlineReconnectBound || typeof window === 'undefined') return;
+        this.onlineReconnectBound = () => {
+            this.clearOnlineReconnect();
+            if (!this.manualClose && !this.sessionBlocked && this.roomId && this.accessToken) {
+                this.reconnectAttempt = 0;
+                this.openSocket();
+            }
+        };
+        window.addEventListener('online', this.onlineReconnectBound, { once: true });
+    }
+
     private openSocket(): void {
         if (!this.roomId || !this.accessToken || !RAW_WS_URL) return;
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            this.setStatus('disconnected');
+            this.waitForOnlineReconnect();
+            return;
+        }
+        this.clearOnlineReconnect();
         this.setStatus('connecting');
         const forceParam = this.forceConnect ? '&force=1' : '';
         const wsUrl = `${RAW_WS_URL}/room/${encodeURIComponent(this.roomId)}?token=${encodeURIComponent(this.accessToken)}&cid=${encodeURIComponent(this.clientId)}${forceParam}`;
@@ -515,6 +542,7 @@ export class RoomClient {
 
         ws.addEventListener('open', () => {
             if (this.ws !== ws) return;
+            this.clearOnlineReconnect();
             this.forceConnect = false;
             this.reconnectAttempt = 0;
             this.hasSentState = false;
@@ -560,6 +588,11 @@ export class RoomClient {
             }
             if (ev.code === 1008 || ev.reason.includes('full')) {
                 this.setStatus('full');
+                return;
+            }
+            if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                this.setStatus('disconnected');
+                this.waitForOnlineReconnect();
                 return;
             }
             this.setStatus('error');

@@ -81,6 +81,29 @@ export async function getCurrentSession(): Promise<Session | null> {
     return data.session ?? null;
 }
 
+export async function ensureFreshSession(): Promise<Session | null> {
+    const sb = getSupabase();
+    if (!sb) return null;
+    const { data, error } = await sb.auth.getSession();
+    if (error || !data.session) return null;
+    const session = data.session;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return session;
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!session.expires_at || session.expires_at - nowSec <= 60) {
+        try {
+            const refreshed = await sb.auth.refreshSession();
+            if (!refreshed.error && refreshed.data.session) {
+                return refreshed.data.session;
+            }
+        } catch {
+            // fall back to existing cached session
+        }
+    }
+    return session;
+}
+
 export async function signInWithEmail(
     email: string,
     password: string,

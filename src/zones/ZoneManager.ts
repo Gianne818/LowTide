@@ -15,6 +15,7 @@ export interface ZoneManagerDeps {
     readonly projectiles: ProjectileSystem;
     readonly wanderer: Wanderer;
     readonly onZoneLoaded?: (zone: ZoneInstance) => void;
+    readonly onZoneLoadFailed?: (id: ZoneId) => void;
 }
 
 export class ZoneManager {
@@ -183,6 +184,7 @@ export class ZoneManager {
             .catch((err) => {
                 console.error(`Failed to transition to zone "${id}":`, err);
                 if (!this.disposed) {
+                    this.deps.onZoneLoadFailed?.(id);
                     onFade?.(false);
                     this.transitioning = false;
                 }
